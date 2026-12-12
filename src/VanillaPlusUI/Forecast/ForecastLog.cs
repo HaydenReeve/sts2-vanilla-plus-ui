@@ -3,13 +3,14 @@ using System.Diagnostics;
 using System.Linq;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Runs;
 using VanillaPlusUI.Core.Odds;
 
 namespace VanillaPlusUI.Forecast
 {
     /// <summary>
-    /// Debug builds only: logs the forecast at the start of each player turn, so the forecast can be checked
-    /// against the game before any display exists.
+    /// Debug builds only: logs the forecast and a dispatch parity check at the start of each player turn, so the
+    /// forecast can be checked against the game before any display exists.
     /// </summary>
     internal static class ForecastLog
     {
@@ -52,6 +53,10 @@ namespace VanillaPlusUI.Forecast
                 return $"  {c.Name} #{c.CombatId}: {c.CurrentHp} -> {f.LikeliestHp} (death {f.DeathChance:P0}, outcomes {f.HpChances.Count})";
             }));
             Log.Info($"[VanillaPlusUI] Forecast at round {combat.RoundNumber} (truncated {result.Truncated}):\n{lines}");
+            if (RunManager.Instance.DebugOnlyGetState() is { } run)
+            {
+                DispatchParity.Check(run, combat);
+            }
         }
     }
 }

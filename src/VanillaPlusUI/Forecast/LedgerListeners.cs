@@ -24,7 +24,8 @@ namespace VanillaPlusUI.Forecast
     /// match the start of the round, it returns <see langword="null"/>, so the caller uses the game's own
     /// dispatchers. Otherwise it takes the game's lists in the game's order, swaps each changed power for a
     /// detached clone with the forecast's amount, and leaves out each spent power and each power of a creature the
-    /// forecast has killed.
+    /// forecast has killed, unless the game keeps that power after its owner's death. A dead enemy's monster leaves
+    /// the list too, as the game removes the enemy from the combat.
     /// </summary>
     /// <remarks>
     /// A clone never joins a creature, and its owner and amount are written on the clone alone, so the game never
@@ -45,6 +46,8 @@ namespace VanillaPlusUI.Forecast
         private readonly Ledger _baseline;
         private readonly Dictionary<string, Listeners> _byChange = new();
         private readonly Dictionary<(PowerModel Power, int Amount), PowerModel> _clones = new();
+        private Ledger? _lastLedger;
+        private Listeners? _lastListeners;
 
         public LedgerListeners(IRunState run, ICombatState combat, Ledger baseline)
         {
@@ -64,6 +67,20 @@ namespace VanillaPlusUI.Forecast
                 return null;
             }
 
+            if (!ReferenceEquals(ledger, _lastLedger))
+            {
+                _lastLedger = ledger;
+                _lastListeners = Lookup(ledger);
+            }
+
+            return _lastListeners;
+        }
+
+        /// <summary>Builds the lists for the start of the round, for comparing this dispatch with the game's.</summary>
+        public Listeners Unchanged() => new(Build(_run.IterateHookListeners(_combat), _baseline), Build(_combat.IterateHookListeners(), _baseline));
+
+        private Listeners? Lookup(Ledger ledger)
+        {
             string change = ChangeKey(ledger);
             if (change.Length == 0)
             {
@@ -118,6 +135,12 @@ namespace VanillaPlusUI.Forecast
             var listeners = new List<AbstractModel>();
             foreach (AbstractModel listener in source)
             {
+                if (listener is MonsterModel monster && CreatureMap.TryIdOf(monster.Creature) is { } monsterId && ledger.Contains(monsterId) && !ledger[monsterId].IsAlive)
+                {
+                    // The game removes a dead enemy from the combat, so its monster stops listening.
+                    continue;
+                }
+
                 if (listener is not PowerModel { IsMutable: true } power
                     || OwnerOf(power) is not { } owner
                     || CreatureMap.TryIdOf(owner) is not { } id
@@ -128,7 +151,7 @@ namespace VanillaPlusUI.Forecast
                     continue;
                 }
 
-                if (!ledger[id].IsAlive)
+                if (!ledger[id].IsAlive && power.ShouldPowerBeRemovedAfterOwnerDeath())
                 {
                     continue;
                 }
@@ -166,6 +189,20 @@ namespace VanillaPlusUI.Forecast
         }
 
         private static bool FindDispatcherPatches()
+        {
+            try
+            {
+                return ListDispatcherPatches();
+            }
+            catch (Exception ex)
+            {
+                // Without proof that the dispatchers are unpatched, the game's own dispatchers are the safe choice.
+                Log.Warn($"[VanillaPlusUI] Couldn't check the game's damage dispatchers for other mods' patches, so the forecast reads live power amounts: {ex.Message}");
+                return true;
+            }
+        }
+
+        private static bool ListDispatcherPatches()
         {
             MethodBase?[] dispatchers =
             [
