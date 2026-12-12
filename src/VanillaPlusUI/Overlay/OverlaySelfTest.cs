@@ -9,8 +9,8 @@ using VanillaPlusUI.Forecast;
 namespace VanillaPlusUI.Overlay
 {
     /// <summary>
-    /// Confirms in the running game that every patched path sees the overlay, by hiding one live power inside a
-    /// frame, then confirms every path sees it again outside the frame.
+    /// Confirms in the running game that the patched hook listener iterator sees the overlay, by hiding one live
+    /// power inside a frame, then confirms the iterator lists it again outside the frame.
     /// </summary>
     internal static class OverlaySelfTest
     {
@@ -37,14 +37,14 @@ namespace VanillaPlusUI.Overlay
             try
             {
                 using PowerOverlay.Scope scope = frame.Enter(hidden);
-                inside = !Sees(combat, creature, power);
+                inside = !Lists(combat, power);
             }
             finally
             {
                 PowerOverlay.Enabled = false;
             }
 
-            bool outside = Sees(combat, creature, power);
+            bool outside = Lists(combat, power);
             if (!inside || !outside)
             {
                 Log.Warn($"[VanillaPlusUI] The power overlay's self-test failed (inside {inside}, outside {outside}), so it is off.");
@@ -53,12 +53,7 @@ namespace VanillaPlusUI.Overlay
             return inside && outside;
         }
 
-        /// <summary>Whether every patched path finds <paramref name="power"/> on <paramref name="creature"/>.</summary>
-        private static bool Sees(ICombatState combat, Creature creature, PowerModel power) =>
-            creature.HasPower(power.Id)
-            && creature.GetPower(power.Id) == power
-            && creature.GetPowerById(power.Id) == power
-            && creature.GetPowerInstances(power.Id).Contains(power)
-            && combat.IterateHookListeners().Contains(power);
+        /// <summary>Whether the hook listener iterator lists <paramref name="power"/>.</summary>
+        private static bool Lists(ICombatState combat, PowerModel power) => combat.IterateHookListeners().Contains(power);
     }
 }

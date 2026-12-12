@@ -8,8 +8,8 @@ namespace VanillaPlusUI.Overlay
 {
     /// <summary>
     /// Hands the game's hooks a creature's powers as the forecast has them, during a forecast hook call only.
-    /// The patched game methods call <see cref="ListFor"/>; with no frame active it returns the creature's own
-    /// list, so the game behaves exactly as unpatched.
+    /// The patched hook listener iterator calls <see cref="ListFor"/>; with no frame active it returns the
+    /// creature's own list, so the game behaves exactly as unpatched.
     /// </summary>
     internal static class PowerOverlay
     {
@@ -22,7 +22,7 @@ namespace VanillaPlusUI.Overlay
         /// <summary>Whether the self-test has passed in the running game, so forecasts may enter frames.</summary>
         public static bool Enabled { get; set; }
 
-        /// <summary>Replaces the game's reads of a creature's power list in the patched methods.</summary>
+        /// <summary>Replaces the hook listener iterator's read of a creature's power list.</summary>
         public static List<PowerModel> ListFor(Creature creature) => _active?.PowersOf(creature) ?? LivePowers(creature);
 
         /// <summary>Makes <paramref name="frame"/> active until the returned scope is disposed, restoring the previous one.</summary>
