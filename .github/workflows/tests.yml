@@ -22,5 +22,8 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
+      - name: Restore
+        run: dotnet restore tests/CombatForecast.Core.Tests --locked-mode
+
       - name: Test
-        run: dotnet test tests/CombatForecast.Core.Tests --locked-mode
+        run: dotnet test tests/CombatForecast.Core.Tests --no-restore
