@@ -9,7 +9,10 @@ namespace CombatForecast.Core.Rounds
     /// </summary>
     public interface IEffectReader
     {
-        /// <summary>Returns the effects this reader forecasts at <paramref name="step"/>, given the branch's state.</summary>
-        IEnumerable<ForecastEffect> Read(RoundStep step, Ledger ledger);
+        /// <summary>
+        /// Returns the effects this reader forecasts for <paramref name="actor"/> at <paramref name="step"/>,
+        /// given the branch's state. The runner asks once per creature, in combat order.
+        /// </summary>
+        IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger);
     }
 }

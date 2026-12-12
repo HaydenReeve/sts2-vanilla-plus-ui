@@ -37,9 +37,10 @@ namespace CombatForecast.Core.Rounds
             bool truncated = false;
             foreach (RoundStep step in steps)
             {
-                // Each reader reads the state the readers before it left, as the game's listeners do.
-                IEnumerable<ForecastEffect> readers = _readers.Select(r => new Deferred(ledger => r.Read(step, ledger).ToList()));
-                branches = ApplyAll(branches, readers, step, 0);
+                // The game visits creatures in combat order, and each reader reads the state the ones before it left.
+                IEnumerable<ForecastEffect> reads = start.Creatures
+                    .SelectMany(actor => _readers.Select(r => new Deferred(ledger => r.Read(step, actor.Id, ledger).ToList())));
+                branches = ApplyAll(branches, reads, step, 0);
                 if (branches.Count > _maxBranches)
                 {
                     truncated = true;

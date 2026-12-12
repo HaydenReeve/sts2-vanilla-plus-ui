@@ -69,7 +69,7 @@ namespace CombatForecast.Core.Tests
         [Fact]
         public void LightningSplitsItsOddsAcrossTheEnemies()
         {
-            var start = new Ledger([
+            var start = new Ledger([Player(), 
                 new CreatureState(EnemyA, Side.Enemy, 33, 33),
                 new CreatureState(EnemyB, Side.Enemy, 74, 74),
                 new CreatureState(EnemyC, Side.Enemy, 3, 22),
@@ -86,7 +86,7 @@ namespace CombatForecast.Core.Tests
         [Fact]
         public void ARandomTargetSkipsEnemiesAnEarlierHitKilled()
         {
-            var start = new Ledger([new CreatureState(EnemyA, Side.Enemy, 3, 20), new CreatureState(EnemyB, Side.Enemy, 50, 50)]);
+            var start = new Ledger([Player(), new CreatureState(EnemyA, Side.Enemy, 3, 20), new CreatureState(EnemyB, Side.Enemy, 50, 50)]);
 
             ForecastResult result = Run(start, [Orbs(Lightning(3), Lightning(3))]);
 
@@ -97,7 +97,7 @@ namespace CombatForecast.Core.Tests
         [Fact]
         public void IdenticalOutcomesMerge()
         {
-            var start = new Ledger([new CreatureState(EnemyA, Side.Enemy, 50, 50), new CreatureState(EnemyB, Side.Enemy, 50, 50)]);
+            var start = new Ledger([Player(), new CreatureState(EnemyA, Side.Enemy, 50, 50), new CreatureState(EnemyB, Side.Enemy, 50, 50)]);
 
             ForecastResult result = Run(start, [Orbs(Lightning(3), Lightning(3))]);
 
@@ -124,7 +124,7 @@ namespace CombatForecast.Core.Tests
         [Fact]
         public void TheLowerHpWinsATie()
         {
-            var start = new Ledger([new CreatureState(EnemyA, Side.Enemy, 50, 50), new CreatureState(EnemyB, Side.Enemy, 50, 50)]);
+            var start = new Ledger([Player(), new CreatureState(EnemyA, Side.Enemy, 50, 50), new CreatureState(EnemyB, Side.Enemy, 50, 50)]);
 
             Assert.Equal(47, Run(start, [Orbs(Lightning(3))]).For(EnemyA).LikeliestHp);
         }
@@ -136,7 +136,7 @@ namespace CombatForecast.Core.Tests
                 new CreatureState(You, Side.Player, 50, 50),
                 new CreatureState(EnemyA, Side.Enemy, 20, 20).WithPowerDelta(FakeStages.Slippery, 1),
             ]);
-            var strikes = new StepReader(RoundStep.PlayerTurnEnd, _ => [
+            var strikes = new StepReader(RoundStep.PlayerTurnEnd, You, _ => [
                 new Hit(new DamageRequest(EnemyA, 10, You)),
                 new Hit(new DamageRequest(EnemyA, 10, You)),
             ]);
@@ -156,7 +156,7 @@ namespace CombatForecast.Core.Tests
                 new CreatureState(Ally, Side.Player, 40, 80),
                 new CreatureState(EnemyA, Side.Enemy, 30, 30),
             ]);
-            var frost = new StepReader(RoundStep.PlayerOrbsTurnEnd, _ => [new GainBlock(You, 6)]);
+            var frost = new StepReader(RoundStep.PlayerTurnEndActions, You, _ => [new GainBlock(You, 6)]);
             var beacon = new LambdaReactor((change, _) =>
                 change is BlockGained gained && gained.Creature == You ? [new GainBlock(Ally, gained.Amount / 2)] : []);
 
@@ -170,7 +170,7 @@ namespace CombatForecast.Core.Tests
         public void BlockClearsAtItsStep()
         {
             var start = new Ledger([new CreatureState(You, Side.Player, 40, 70, Block: 12), new CreatureState(EnemyA, Side.Enemy, 30, 30)]);
-            var clear = new StepReader(RoundStep.PlayerBlockClear, _ => [new ClearBlock(You)]);
+            var clear = new StepReader(RoundStep.PlayerBlockClear, You, _ => [new ClearBlock(You)]);
 
             ForecastResult result = Run(start, [clear, Attack(EnemyA, 10)]);
 
@@ -215,7 +215,7 @@ namespace CombatForecast.Core.Tests
                 new CreatureState(You, Side.Player, 40, 70, Block: 4),
                 new CreatureState(Pet, Side.Player, 7, 7, OwnerId: You),
             ]);
-            var hit = new StepReader(RoundStep.EnemyActions, _ => [new Hit(new DamageRequest(Pet, 6))]);
+            var hit = new StepReader(RoundStep.EnemyActions, You, _ => [new Hit(new DamageRequest(Pet, 6))]);
 
             Ledger end = Run(start, [hit]).Outcomes.Single().Ledger;
 
@@ -227,7 +227,7 @@ namespace CombatForecast.Core.Tests
         public void DoomKillsOutright()
         {
             var start = new Ledger([new CreatureState(EnemyA, Side.Enemy, 20, 30)]);
-            var doom = new StepReader(RoundStep.EnemyTurnEnd, _ => [new Kill(EnemyA)]);
+            var doom = new StepReader(RoundStep.EnemyTurnEnd, EnemyA, _ => [new Kill(EnemyA)]);
 
             Assert.True(Run(start, [doom]).For(EnemyA).CertainDeath);
         }
@@ -235,7 +235,7 @@ namespace CombatForecast.Core.Tests
         [Fact]
         public void TheRunnerKeepsItsLikeliestBranchesPastItsLimit()
         {
-            var start = new Ledger([
+            var start = new Ledger([Player(), 
                 new CreatureState(EnemyA, Side.Enemy, 50, 50),
                 new CreatureState(EnemyB, Side.Enemy, 50, 50),
                 new CreatureState(EnemyC, Side.Enemy, 50, 50),
@@ -253,11 +253,23 @@ namespace CombatForecast.Core.Tests
         public void AReaderThatFeedsItselfStops()
         {
             var start = new Ledger([new CreatureState(You, Side.Player, 40, 70)]);
-            var gain = new StepReader(RoundStep.PlayerTurnEnd, _ => [new GainBlock(You, 1)]);
+            var gain = new StepReader(RoundStep.PlayerTurnEnd, You, _ => [new GainBlock(You, 1)]);
             var echo = new LambdaReactor((change, _) => change is BlockGained ? [new GainBlock(You, 1)] : []);
 
             Assert.Throws<InvalidOperationException>(() => Run(start, [gain], [echo]));
         }
+
+        [Fact]
+        public void EachPlayerEndsTheirTurnBeforeTheNextPlayerStarts()
+        {
+            var start = new Ledger([new CreatureState(You, Side.Player, 50, 50), new CreatureState(Ally, Side.Player, 50, 50)]);
+            var burn = new StepReader(RoundStep.PlayerTurnEndActions, You, _ => [new Hit(new DamageRequest(You, 2))]);
+            var sharedFrost = new StepReader(RoundStep.PlayerTurnEndActions, Ally, _ => [new GainBlock(You, 2)]);
+
+            Assert.Equal(48, Run(start, [sharedFrost, burn]).For(You).LikeliestHp);
+        }
+
+        private static CreatureState Player() => new(You, Side.Player, 70, 70);
 
         private static ForecastResult Run(Ledger start, IEnumerable<IEffectReader> readers, IEnumerable<IReactiveReader>? reactors = null, int maxBranches = 4096)
         {
@@ -267,15 +279,15 @@ namespace CombatForecast.Core.Tests
 
         /// <summary>An enemy attack that hits every living player, read from the enemy's state when it acts.</summary>
         private static StepReader Attack(CreatureId enemy, int damage) =>
-            new(RoundStep.EnemyActions, ledger =>
+            new(RoundStep.EnemyActions, enemy, ledger =>
                 ledger[enemy].IsAlive
                     ? ledger.Alive(Side.Player).Where(p => p.OwnerId is null).Select(p => new Hit(new DamageRequest(p.Id, damage, enemy))).ToList()
                     : []);
 
         private static StepReader Poison(CreatureId target, int amount) =>
-            new(RoundStep.EnemyTurnStart, _ => [new Hit(new DamageRequest(target, amount, Flags: DamageFlags.Unblockable | DamageFlags.Unpowered))]);
+            new(RoundStep.EnemyTurnStart, target, _ => [new Hit(new DamageRequest(target, amount, Flags: DamageFlags.Unblockable | DamageFlags.Unpowered))]);
 
-        private static StepReader Orbs(params ForecastEffect[] effects) => new(RoundStep.PlayerOrbsTurnEnd, _ => effects);
+        private static StepReader Orbs(params ForecastEffect[] effects) => new(RoundStep.PlayerTurnEndActions, You, _ => effects);
 
         private static RandomChoice Lightning(int damage) =>
             new(

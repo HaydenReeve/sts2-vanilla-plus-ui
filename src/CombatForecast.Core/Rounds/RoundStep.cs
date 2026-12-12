@@ -2,7 +2,8 @@ namespace CombatForecast.Core.Rounds
 {
     /// <summary>
     /// The points in one round, from the players ending their turn to the start of their next turn,
-    /// in the order the game runs them. Readers key their effects to these steps.
+    /// in the order the game runs them. At each step the runner visits every creature in combat order,
+    /// allies first, and asks each reader what that creature does.
     /// </summary>
     public enum RoundStep
     {
@@ -15,11 +16,11 @@ namespace CombatForecast.Core.Rounds
         /// <summary>The players' turn-end hook, normal pass.</summary>
         PlayerTurnEnd,
 
-        /// <summary>Each player's orbs trigger at turn end, such as Frost and Lightning passives.</summary>
-        PlayerOrbsTurnEnd,
-
-        /// <summary>Cards left in hand trigger their turn-end effect, such as Burn and Regret.</summary>
-        PlayerTurnEndInHand,
+        /// <summary>
+        /// Each player in turn ends their turn: their orbs trigger, such as Frost and Lightning passives, then
+        /// cards left in their hand trigger their turn-end effect, such as Burn and Regret.
+        /// </summary>
+        PlayerTurnEndActions,
 
         /// <summary>The players' after-turn-end hook, where player Doom kills and debuffs tick down.</summary>
         PlayerAfterTurnEnd,

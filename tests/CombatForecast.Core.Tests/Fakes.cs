@@ -38,20 +38,22 @@ namespace CombatForecast.Core.Tests
             phase == HpLossPhase.AfterUnblockedRedirect && ledger[receiver].PowerAmount(Slippery) > 0 ? Math.Min(amount, 1m) : amount;
     }
 
-    /// <summary>A reader that returns fixed effects at one step.</summary>
+    /// <summary>A reader that returns effects for one creature at one step.</summary>
     internal sealed class StepReader : IEffectReader
     {
         private readonly RoundStep _step;
+        private readonly CreatureId _actor;
         private readonly Func<Ledger, IEnumerable<ForecastEffect>> _effects;
 
-        public StepReader(RoundStep step, Func<Ledger, IEnumerable<ForecastEffect>> effects)
+        public StepReader(RoundStep step, CreatureId actor, Func<Ledger, IEnumerable<ForecastEffect>> effects)
         {
             _step = step;
+            _actor = actor;
             _effects = effects;
         }
 
-        public IEnumerable<ForecastEffect> Read(RoundStep step, Ledger ledger) =>
-            step == _step ? _effects(ledger) : Enumerable.Empty<ForecastEffect>();
+        public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger) =>
+            step == _step && actor == _actor ? _effects(ledger) : Enumerable.Empty<ForecastEffect>();
     }
 
     /// <summary>A reactive reader built from a function.</summary>
