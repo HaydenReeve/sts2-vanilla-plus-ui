@@ -1,0 +1,12 @@
+{
+  "id": "CombatForecast",
+  "name": "Combat Forecast",
+  "author": "HaydenReeve",
+  "description": "Forecasts the round's damage, block, and HP for every player and enemy. Cosmetic only: it works when you are the only player in the party who has it.",
+  "version": "0.1.0",
+  "min_game_version": "0.115.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": false
+}

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>CombatForecast</AssemblyName>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == ''">$(STS2_GAME_DIR)</Sts2GameDir>
+    <Sts2ModDeployDir>$(Sts2GameDir)\mods\CombatForecast</Sts2ModDeployDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compile-only reference assemblies for sts2 and 0Harmony; the game supplies the real ones at runtime. -->
+    <PackageReference Include="lamali.StS2.RefLib" Version="[0.115.0]" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(Sts2GameDir)' != '' And Exists('$(Sts2GameDir)')">
+    <MakeDir Directories="$(Sts2ModDeployDir)" />
+    <Copy SourceFiles="$(TargetPath);$(MSBuildProjectDirectory)\CombatForecast.json" DestinationFolder="$(Sts2ModDeployDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
