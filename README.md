@@ -7,12 +7,6 @@ It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no 
 > [!NOTE]
 > Vanilla+ UI is in early development and has no release yet.
 
-## Settings
-
-The mod reads `settings.json` from its folder in the game's per-account `mod_data` storage. Without the file, the mod uses the defaults.
-
-- `ledgerAwareHooks` (default `true`) lets the game's damage maths see the power amounts the forecast changes during the round, such as a Buffer stack already spent. It patches how the game lists the effects that change damage, checks itself on the first forecast of each combat, and turns itself off if the check fails. Set it to `false` if another mod conflicts.
-
 ## Layout
 
 - `src/VanillaPlusUI/` holds the mod's entry point, project file, manifest, and its adapter to the game.
