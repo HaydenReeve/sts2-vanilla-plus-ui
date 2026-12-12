@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using MegaCrit.Sts2.Core.Combat;
@@ -72,22 +71,28 @@ namespace VanillaPlusUI.Forecast
         {
             Creature target = _map[receiver];
             ValueProp props = Props(request.Flags);
-            IEnumerable<AbstractModel> changedBy;
+            var changed = new List<AbstractModel>();
             decimal result;
             if (_listeners.For(ledger) is { } listeners)
             {
-                var changed = new List<AbstractModel>();
                 result = ListenerDispatch.ModifyHpLost(listeners.Run, target, amount, props, Dealer(request), DamagePreviewTiming.Immediate, Phase(phase), changed);
-                changedBy = changed;
             }
             else
             {
-                result = Hook.ModifyHpLost(_run, _combat, target, amount, props, Dealer(request), null, DamagePreviewTiming.Immediate, Phase(phase), out changedBy);
+                result = Hook.ModifyHpLost(_run, _combat, target, amount, props, Dealer(request), null, DamagePreviewTiming.Immediate, Phase(phase), out IEnumerable<AbstractModel> gameChanged);
+                changed.AddRange(gameChanged);
             }
 
-            modifiers = changedBy.OfType<PowerModel>()
-                .SelectMany(p => CreatureMap.TryIdOf(LedgerListeners.OwnerOf(p)) is { } owner ? [new PowerRef(owner, PowerKeys.Of(p))] : Array.Empty<PowerRef>())
-                .ToList();
+            var spenders = new List<PowerRef>();
+            foreach (PowerModel power in changed.OfType<PowerModel>())
+            {
+                if (CreatureMap.TryIdOf(LedgerListeners.OwnerOf(power)) is { } owner)
+                {
+                    spenders.Add(new PowerRef(owner, PowerKeys.Of(power)));
+                }
+            }
+
+            modifiers = spenders;
             return result;
         }
 

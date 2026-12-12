@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -45,7 +44,6 @@ namespace VanillaPlusUI.Forecast
         private readonly ICombatState _combat;
         private readonly Ledger _baseline;
         private readonly Dictionary<string, Listeners> _byChange = new();
-        private readonly Dictionary<(PowerModel Power, int Amount), PowerModel> _clones = new();
         private Ledger? _lastLedger;
         private Listeners? _lastListeners;
 
@@ -75,9 +73,6 @@ namespace VanillaPlusUI.Forecast
 
             return _lastListeners;
         }
-
-        /// <summary>Builds the lists for the start of the round, for comparing this dispatch with the game's.</summary>
-        public Listeners Unchanged() => new(Build(_run.IterateHookListeners(_combat), _baseline), Build(_combat.IterateHookListeners(), _baseline));
 
         private Listeners? Lookup(Ledger ledger)
         {
@@ -174,17 +169,12 @@ namespace VanillaPlusUI.Forecast
             return listeners;
         }
 
-        private PowerModel CloneOf(PowerModel power, Creature owner, int amount)
+        private static PowerModel CloneOf(PowerModel power, Creature owner, int amount)
         {
-            if (!_clones.TryGetValue((power, amount), out PowerModel? clone))
-            {
-                clone = (PowerModel)power.MutableClone();
-                OwnerField(clone) = owner;
-                InternalData(clone) = InternalData(power);
-                Amount(clone) = amount;
-                _clones[(power, amount)] = clone;
-            }
-
+            var clone = (PowerModel)power.MutableClone();
+            OwnerField(clone) = owner;
+            InternalData(clone) = InternalData(power);
+            Amount(clone) = amount;
             return clone;
         }
 
@@ -192,7 +182,17 @@ namespace VanillaPlusUI.Forecast
         {
             try
             {
-                return ListDispatcherPatches();
+                string[] patchedBy = new[] { nameof(Hook.ModifyDamage), "ModifyDamageInternal", nameof(Hook.ModifyHpLost), nameof(Hook.ModifyPreBlockDamageTarget), nameof(Hook.ModifyUnblockedDamageTarget) }
+                    .Select(name => AccessTools.Method(typeof(Hook), name) ?? throw new MissingMethodException(nameof(Hook), name))
+                    .SelectMany(method => Harmony.GetPatchInfo(method)?.Owners ?? (IEnumerable<string>)[])
+                    .Distinct()
+                    .ToArray();
+                if (patchedBy.Length > 0)
+                {
+                    Log.Warn($"[VanillaPlusUI] {string.Join(", ", patchedBy)} patch the game's damage dispatchers, so the forecast reads live power amounts.");
+                }
+
+                return patchedBy.Length > 0;
             }
             catch (Exception ex)
             {
@@ -200,29 +200,6 @@ namespace VanillaPlusUI.Forecast
                 Log.Warn($"[VanillaPlusUI] Couldn't check the game's damage dispatchers for other mods' patches, so the forecast reads live power amounts: {ex.Message}");
                 return true;
             }
-        }
-
-        private static bool ListDispatcherPatches()
-        {
-            MethodBase?[] dispatchers =
-            [
-                AccessTools.Method(typeof(Hook), nameof(Hook.ModifyDamage)),
-                AccessTools.Method(typeof(Hook), "ModifyDamageInternal"),
-                AccessTools.Method(typeof(Hook), nameof(Hook.ModifyHpLost)),
-                AccessTools.Method(typeof(Hook), nameof(Hook.ModifyPreBlockDamageTarget)),
-                AccessTools.Method(typeof(Hook), nameof(Hook.ModifyUnblockedDamageTarget)),
-            ];
-            string[] patchedBy = dispatchers
-                .Where(m => m is not null)
-                .SelectMany(m => Harmony.GetPatchInfo(m)?.Owners ?? (IEnumerable<string>)[])
-                .Distinct()
-                .ToArray();
-            if (patchedBy.Length > 0)
-            {
-                Log.Warn($"[VanillaPlusUI] {string.Join(", ", patchedBy)} patch the game's damage dispatchers, so the forecast reads live power amounts.");
-            }
-
-            return patchedBy.Length > 0;
         }
     }
 }

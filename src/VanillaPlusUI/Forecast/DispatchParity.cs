@@ -21,8 +21,7 @@ namespace VanillaPlusUI.Forecast
 
         public static void Check(IRunState run, ICombatState combat)
         {
-            (var ledger, CreatureMap _) = LedgerReader.Read(combat);
-            Listeners lists = new LedgerListeners(run, combat, ledger).Unchanged();
+            var lists = new Listeners([.. run.IterateHookListeners(combat)], [.. combat.IterateHookListeners()]);
             var differences = new List<string>();
             int checks = 0;
             foreach (Creature dealer in combat.Creatures.Where(c => c.IsAlive))
