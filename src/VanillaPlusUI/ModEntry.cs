@@ -1,22 +1,22 @@
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
+
 using VanillaPlusUI.Forecast;
 
-namespace VanillaPlusUI
+namespace VanillaPlusUI;
+
+/// <summary>
+///     Entry point the game calls when it loads the mod.
+/// </summary>
+[ModInitializer(nameof(Initialize))]
+public static class ModEntry
 {
     /// <summary>
-    /// Entry point the game calls when it loads the mod.
+    ///     Runs once during Slay the Spire 2 mod initialization.
     /// </summary>
-    [ModInitializer(nameof(Initialize))]
-    public static class ModEntry
+    public static void Initialize()
     {
-        /// <summary>
-        /// Runs once during Slay the Spire 2 mod initialization.
-        /// </summary>
-        public static void Initialize()
-        {
-            ForecastLog.Attach();
-            Log.Info("[VanillaPlusUI] Initialized.");
-        }
+        ForecastLog.Attach();
+        Log.Info("[VanillaPlusUI] Initialized.");
     }
 }
