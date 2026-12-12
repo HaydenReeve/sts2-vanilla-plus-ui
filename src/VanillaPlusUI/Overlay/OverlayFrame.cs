@@ -12,8 +12,8 @@ namespace VanillaPlusUI.Overlay
     /// One forecast's view of every creature's powers. A creature whose power amounts match the start of the
     /// round keeps its own list. For any other creature, each changed power becomes a detached copy with the
     /// forecast's amount, and a spent power drops out. A power held as several instances, such as Covered, keeps
-    /// its live instances, because the ledger holds only their sum. Copies never join a creature, so the game never sees them
-    /// outside a forecast hook call.
+    /// its live instances, because the ledger holds only their sum. Copies never join a creature, so the game
+    /// never sees them outside a forecast hook call.
     /// </summary>
     internal sealed class OverlayFrame
     {
@@ -22,7 +22,6 @@ namespace VanillaPlusUI.Overlay
         private static readonly AccessTools.FieldRef<PowerModel, object?> InternalData = AccessTools.FieldRefAccess<PowerModel, object?>("_internalData");
 
         private readonly Ledger _baseline;
-        private readonly Dictionary<PowerModel, PowerModel> _copies = new();
         private readonly Dictionary<Creature, List<PowerModel>> _lists = new();
         private Ledger _ledger;
 
@@ -32,8 +31,8 @@ namespace VanillaPlusUI.Overlay
             _ledger = baseline;
         }
 
-        /// <summary>Points the frame at the forecast's current state.</summary>
-        public OverlayFrame At(Ledger ledger)
+        /// <summary>Points the frame at the forecast's current state and makes it active for the returned scope.</summary>
+        public PowerOverlay.Scope Enter(Ledger ledger)
         {
             if (!ReferenceEquals(ledger, _ledger))
             {
@@ -41,19 +40,13 @@ namespace VanillaPlusUI.Overlay
                 _lists.Clear();
             }
 
-            return this;
+            return PowerOverlay.Enter(this);
         }
 
         /// <summary>Returns the creature's powers as the forecast has them, or <see langword="null"/> to use its own list.</summary>
         public List<PowerModel>? PowersOf(Creature creature)
         {
-            if (creature.CombatId is not { } combatId)
-            {
-                return null;
-            }
-
-            var id = new CreatureId((int)combatId);
-            if (!_ledger.Contains(id) || _ledger[id].HasSamePowers(_baseline[id]))
+            if (CreatureMap.TryIdOf(creature) is not { } id || !_ledger.Contains(id) || _ledger[id].HasSamePowers(_baseline[id]))
             {
                 return null;
             }
@@ -67,7 +60,7 @@ namespace VanillaPlusUI.Overlay
             return list;
         }
 
-        private List<PowerModel> Build(Creature creature, CreatureState forecast, CreatureState start)
+        private static List<PowerModel> Build(Creature creature, CreatureState forecast, CreatureState start)
         {
             var list = new List<PowerModel>(creature.Powers.Count);
             ILookup<string, PowerModel> byKey = creature.Powers.ToLookup(PowerKeys.Of);
@@ -81,8 +74,7 @@ namespace VanillaPlusUI.Overlay
                     continue;
                 }
 
-                PowerModel copy = CopyOf(power);
-                Amount(copy) = amount;
+                PowerModel copy = CopyOf(power, amount);
                 if (!copy.ShouldRemoveDueToAmount())
                 {
                     list.Add(copy);
@@ -92,17 +84,13 @@ namespace VanillaPlusUI.Overlay
             return list;
         }
 
-        private PowerModel CopyOf(PowerModel power)
+        /// <summary>Clones a live power with another amount. The owner and internal data are written on the copy alone.</summary>
+        private static PowerModel CopyOf(PowerModel power, int amount)
         {
-            if (!_copies.TryGetValue(power, out PowerModel? copy))
-            {
-                // A clone shares nothing the game tracks; the owner and internal data are written on the copy alone.
-                copy = (PowerModel)power.MutableClone();
-                Owner(copy) = power.Owner;
-                InternalData(copy) = InternalData(power);
-                _copies[power] = copy;
-            }
-
+            var copy = (PowerModel)power.MutableClone();
+            Owner(copy) = power.Owner;
+            InternalData(copy) = InternalData(power);
+            Amount(copy) = amount;
             return copy;
         }
     }

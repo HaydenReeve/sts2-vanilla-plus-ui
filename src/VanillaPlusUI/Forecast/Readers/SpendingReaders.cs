@@ -31,7 +31,8 @@ namespace VanillaPlusUI.Forecast.Readers
 
     /// <summary>
     /// Weak, Vulnerable, Frail, and Intangible each lose a stack after the enemies' turn ends, on every creature.
-    /// Weak, Vulnerable, and Frail skip that tick when the game has marked them to.
+    /// Weak, Vulnerable, and Frail skip that tick when the game has marked them to, which it does for a debuff
+    /// an enemy applies to a player during the enemies' turn.
     /// </summary>
     internal sealed class DurationReader : IEffectReader
     {
@@ -46,7 +47,8 @@ namespace VanillaPlusUI.Forecast.Readers
 
         public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
         {
-            if (step != RoundStep.EnemyAfterTurnEnd || !ledger[actor].IsAlive)
+            CreatureState state = ledger[actor];
+            if (step != RoundStep.EnemyAfterTurnEnd || !state.IsAlive)
             {
                 yield break;
             }
@@ -54,13 +56,13 @@ namespace VanillaPlusUI.Forecast.Readers
             Creature creature = _map[actor];
             foreach (PowerModel? power in new PowerModel?[] { creature.GetPower<WeakPower>(), creature.GetPower<VulnerablePower>(), creature.GetPower<FrailPower>() })
             {
-                if (power is { SkipNextDurationTick: false } && ledger[actor].PowerAmount(PowerKeys.Of(power)) > 0)
+                if (power is { SkipNextDurationTick: false } && state.PowerAmount(PowerKeys.Of(power)) > 0)
                 {
                     yield return new ChangePower(actor, PowerKeys.Of(power), -1);
                 }
             }
 
-            if (ledger[actor].PowerAmount(Intangible) > 0)
+            if (state.PowerAmount(Intangible) > 0)
             {
                 yield return new ChangePower(actor, Intangible, -1);
             }

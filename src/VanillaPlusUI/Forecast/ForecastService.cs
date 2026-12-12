@@ -25,9 +25,6 @@ namespace VanillaPlusUI.Forecast
         private static CombatId? _lastFailedCombat;
         private static CombatId? _selfTestedCombat;
 
-        /// <summary>Whether the overlay patches applied at load, so a self-test can turn the overlay on.</summary>
-        public static bool OverlayPatched { get; set; }
-
         /// <summary>
         /// Returns the forecast, or <see langword="null"/> outside the players' turn of a combat, off the main
         /// thread, or when a reader fails, in which case the display shows the round as not previewed.
@@ -74,21 +71,42 @@ namespace VanillaPlusUI.Forecast
             return runner.Run(ledger, Round);
         }
 
-        /// <summary>Turns the overlay on once its self-test passes in a combat, and keeps it off after a failure.</summary>
+        /// <summary>
+        /// Turns the overlay on once its self-test passes in a combat. A failure removes the patches for the session.
+        /// </summary>
         private static void SelfTestOnce(ICombatState combat, Ledger ledger)
         {
             CombatId? combatId = CombatManager.Instance.CurrentCombatId;
-            if (!OverlayPatched || _selfTestedCombat == combatId)
+            if (!OverlayPatches.Applied || _selfTestedCombat == combatId)
             {
                 return;
             }
 
-            bool? passed = OverlaySelfTest.Run(combat, ledger);
-            if (passed is not null)
+            PowerOverlay.Enabled = false;
+            bool? passed;
+            try
             {
-                _selfTestedCombat = combatId;
-                PowerOverlay.Enabled = passed.Value;
-                OverlayPatched = passed.Value;
+                passed = OverlaySelfTest.Run(combat, ledger);
+            }
+            catch
+            {
+                OverlayPatches.Remove();
+                throw;
+            }
+
+            if (passed is null)
+            {
+                return;
+            }
+
+            _selfTestedCombat = combatId;
+            if (passed.Value)
+            {
+                PowerOverlay.Enabled = true;
+            }
+            else
+            {
+                OverlayPatches.Remove();
             }
         }
 

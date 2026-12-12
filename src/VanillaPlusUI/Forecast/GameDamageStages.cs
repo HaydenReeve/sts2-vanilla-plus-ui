@@ -21,7 +21,8 @@ namespace VanillaPlusUI.Forecast
     /// Every damage, HP-loss, and redirect listener in the base game only reads, and vanilla's own previews call
     /// the same hooks at their own rate. Listeners from other mods can't be checked from here.
     /// Each call runs inside a power overlay frame, so the hooks see the forecast's power amounts, such as a
-    /// Buffer stack already spent, when the overlay is on.
+    /// Buffer stack already spent, when the overlay is on. Listeners that look a power up by type, such as
+    /// Tracking checking for Weak, still see the live powers.
     /// The game passes its BeforeWuppy phase through the same hook, which runs no listeners for it.
     /// </remarks>
     internal sealed class GameDamageStages : IDamageStages
@@ -41,13 +42,13 @@ namespace VanillaPlusUI.Forecast
 
         public decimal ModifyDamage(DamageRequest request, Ledger ledger)
         {
-            using PowerOverlay.Scope scope = PowerOverlay.Enter(_overlay.At(ledger));
+            using PowerOverlay.Scope scope = _overlay.Enter(ledger);
             return Hook.ModifyDamage(_run, _combat, _map[request.Target], Dealer(request), request.Amount, Props(request.Flags), null, null, ModifyDamageHookType.All, CardPreviewMode.None, out _);
         }
 
         public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger)
         {
-            using PowerOverlay.Scope scope = PowerOverlay.Enter(_overlay.At(ledger));
+            using PowerOverlay.Scope scope = _overlay.Enter(ledger);
             return Hook.ModifyPreBlockDamageTarget(_combat, _map[request.Target], amount, Props(request.Flags), Dealer(request)) is { } shield
                 ? CreatureMap.IdOf(shield)
                 : null;
@@ -55,15 +56,18 @@ namespace VanillaPlusUI.Forecast
 
         public CreatureId RedirectUnblocked(DamageRequest request, decimal amount, Ledger ledger)
         {
-            using PowerOverlay.Scope scope = PowerOverlay.Enter(_overlay.At(ledger));
+            using PowerOverlay.Scope scope = _overlay.Enter(ledger);
             return CreatureMap.IdOf(Hook.ModifyUnblockedDamageTarget(_combat, _map[request.Target], amount, Props(request.Flags), Dealer(request)));
         }
 
         public decimal ModifyHpLost(DamageRequest request, CreatureId receiver, decimal amount, CoreHpLossPhase phase, Ledger ledger, out IReadOnlyList<PowerRef> modifiers)
         {
-            using PowerOverlay.Scope scope = PowerOverlay.Enter(_overlay.At(ledger));
+            using PowerOverlay.Scope scope = _overlay.Enter(ledger);
             decimal result = Hook.ModifyHpLost(_run, _combat, _map[receiver], amount, Props(request.Flags), Dealer(request), null, DamagePreviewTiming.Immediate, Phase(phase), out IEnumerable<AbstractModel> changedBy);
-            modifiers = changedBy.OfType<PowerModel>().Select(p => new PowerRef(CreatureMap.IdOf(p.Owner), PowerKeys.Of(p))).ToList();
+            modifiers = changedBy.OfType<PowerModel>()
+                .Where(p => CreatureMap.TryIdOf(p.Owner) is not null)
+                .Select(p => new PowerRef(CreatureMap.IdOf(p.Owner), PowerKeys.Of(p)))
+                .ToList();
             return result;
         }
 

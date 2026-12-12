@@ -1,5 +1,5 @@
-#if DEBUG
 using System;
+using System.Diagnostics;
 using System.Linq;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Logging;
@@ -13,6 +13,7 @@ namespace VanillaPlusUI.Forecast
     /// </summary>
     internal static class ForecastLog
     {
+        [Conditional("DEBUG")]
         public static void Attach()
         {
             try
@@ -26,6 +27,19 @@ namespace VanillaPlusUI.Forecast
         }
 
         private static void OnTurnStarted(CombatState combat)
+        {
+            // The game raises this event inside its turn start, so nothing may escape the handler.
+            try
+            {
+                Write(combat);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[VanillaPlusUI] The debug forecast log failed: {ex.Message}");
+            }
+        }
+
+        private static void Write(CombatState combat)
         {
             if (combat.CurrentSide != CombatSide.Player || ForecastService.TryForecast() is not { } result)
             {
@@ -41,4 +55,3 @@ namespace VanillaPlusUI.Forecast
         }
     }
 }
-#endif

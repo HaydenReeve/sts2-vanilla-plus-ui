@@ -12,20 +12,30 @@ using MegaCrit.Sts2.Core.Models;
 namespace VanillaPlusUI.Overlay
 {
     /// <summary>
-    /// Points the game's power reads at <see cref="PowerOverlay"/>: the hook listener iterator, and the seven
-    /// creature methods that look powers up. The patches fail closed: each must replace exactly one read, and
-    /// any failure removes every patch.
+    /// Points the game's power reads at <see cref="PowerOverlay"/>: the hook listener iterator, and the four
+    /// creature methods that look powers up by identifier. The patches fail closed: each must replace exactly one
+    /// read, and any failure removes every patch.
     /// </summary>
+    /// <remarks>
+    /// The generic lookups, such as <c>GetPower&lt;T&gt;</c>, stay unpatched. Every reference-type instantiation
+    /// shares one compiled body, and Harmony's replacement fixes <c>T</c> for all of them, which would change
+    /// what the game finds in normal play.
+    /// </remarks>
     internal static class OverlayPatches
     {
         private static readonly MethodInfo PowersGetter = AccessTools.PropertyGetter(typeof(Creature), nameof(Creature.Powers));
         private static readonly FieldInfo PowersField = AccessTools.Field(typeof(Creature), "_powers");
-        private static readonly MethodInfo PowersFor = AccessTools.Method(typeof(PowerOverlay), nameof(PowerOverlay.PowersFor));
         private static readonly MethodInfo ListFor = AccessTools.Method(typeof(PowerOverlay), nameof(PowerOverlay.ListFor));
 
-        /// <summary>Applies every patch, or none, and returns whether they applied.</summary>
-        public static bool TryApply(Harmony harmony)
+        private static Harmony? _harmony;
+
+        /// <summary>Whether the patches are in place.</summary>
+        public static bool Applied => _harmony is not null;
+
+        /// <summary>Applies every patch, or none.</summary>
+        public static void TryApply(string harmonyId)
         {
+            var harmony = new Harmony(harmonyId);
             try
             {
                 MethodBase iterator = AccessTools.EnumeratorMoveNext(AccessTools.Method(typeof(CombatState), nameof(CombatState.IterateHookListeners)));
@@ -35,41 +45,38 @@ namespace VanillaPlusUI.Overlay
                     harmony.Patch(lookup, transpiler: new HarmonyMethod(typeof(OverlayPatches), nameof(SwapPowersField)));
                 }
 
-                return true;
+                _harmony = harmony;
             }
             catch (Exception ex)
             {
                 harmony.UnpatchAll(harmony.Id);
                 Log.Warn($"[VanillaPlusUI] The power overlay couldn't patch the game and is off: {ex.Message}");
-                return false;
             }
+        }
+
+        /// <summary>Removes every patch and turns the overlay off.</summary>
+        public static void Remove()
+        {
+            PowerOverlay.Enabled = false;
+            _harmony?.UnpatchAll(_harmony.Id);
+            _harmony = null;
         }
 
         private static IEnumerable<MethodBase> Lookups()
         {
-            Type creature = typeof(Creature);
             Type[] byId = [typeof(ModelId)];
-            yield return AccessTools.Method(creature, nameof(Creature.HasPower), byId);
-            yield return AccessTools.Method(creature, nameof(Creature.GetPower), byId);
-            yield return AccessTools.Method(creature, nameof(Creature.GetPowerInstances), byId);
-            yield return AccessTools.Method(creature, nameof(Creature.GetPowerById), byId);
-
-            // Every instantiation shares one body for reference types, so patching one patches them all.
-            foreach (string name in new[] { nameof(Creature.HasPower), nameof(Creature.GetPower), nameof(Creature.GetPowerInstances) })
-            {
-                yield return creature.GetMethods()
-                    .Single(m => m.Name == name && m.IsGenericMethodDefinition)
-                    .MakeGenericMethod(typeof(PowerModel));
-            }
+            return new[] { nameof(Creature.HasPower), nameof(Creature.GetPower), nameof(Creature.GetPowerInstances), nameof(Creature.GetPowerById) }
+                .Select(name => AccessTools.Method(typeof(Creature), name, byId))
+                .Select(method => method is { IsGenericMethod: false } ? method : throw new InvalidOperationException($"Expected a non-generic {method?.Name}."));
         }
 
         private static IEnumerable<CodeInstruction> SwapPowersGetter(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
-            SwapOne(instructions, original, i => i.Calls(PowersGetter), PowersFor);
+            SwapOne(instructions, original, i => i.Calls(PowersGetter));
 
         private static IEnumerable<CodeInstruction> SwapPowersField(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
-            SwapOne(instructions, original, i => i.LoadsField(PowersField), ListFor);
+            SwapOne(instructions, original, i => i.LoadsField(PowersField));
 
-        private static List<CodeInstruction> SwapOne(IEnumerable<CodeInstruction> instructions, MethodBase original, Func<CodeInstruction, bool> matches, MethodInfo replacement)
+        private static List<CodeInstruction> SwapOne(IEnumerable<CodeInstruction> instructions, MethodBase original, Func<CodeInstruction, bool> matches)
         {
             List<CodeInstruction> code = instructions.ToList();
             List<CodeInstruction> found = code.Where(matches).ToList();
@@ -80,7 +87,7 @@ namespace VanillaPlusUI.Overlay
 
             // Both the getter and the field read take the creature from the stack, as the replacement does.
             found[0].opcode = OpCodes.Call;
-            found[0].operand = replacement;
+            found[0].operand = ListFor;
             return code;
         }
     }

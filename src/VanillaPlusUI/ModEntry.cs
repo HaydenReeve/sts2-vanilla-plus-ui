@@ -1,4 +1,3 @@
-using HarmonyLib;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
 using VanillaPlusUI.Forecast;
@@ -24,13 +23,11 @@ namespace VanillaPlusUI
             VanillaPlusSettings settings = VanillaPlusSettings.Load();
             if (settings.LedgerAwareHooks)
             {
-                ForecastService.OverlayPatched = OverlayPatches.TryApply(new Harmony("HaydenReeve.VanillaPlusUI"));
+                OverlayPatches.TryApply("HaydenReeve.VanillaPlusUI");
             }
 
-#if DEBUG
             ForecastLog.Attach();
-#endif
-            Log.Info($"[VanillaPlusUI] Initialized; ledger-aware hooks {(ForecastService.OverlayPatched ? "patched" : "off")}.");
+            Log.Info($"[VanillaPlusUI] Initialized; ledger-aware hooks {(OverlayPatches.Applied ? "patched" : "off")}.");
         }
     }
 }
