@@ -14,9 +14,11 @@ namespace VanillaPlusUI.Forecast
     /// Supplies the game's own damage modifiers and redirects through its hooks.
     /// </summary>
     /// <remarks>
-    /// The hooks read the live creatures, so power amounts the forecast changed during the round, such as a
-    /// Slippery stack it removed, don't reach them yet. Every call passes no card and no card play, so no
-    /// listener writes state; the one writing listener, Stretch, writes only when given a card play.
+    /// Every damage, HP-loss, and redirect listener in the base game only reads, and vanilla's own previews call
+    /// the same hooks at their own rate. Listeners from other mods can't be checked from here.
+    /// The hooks read the live creatures, so power amounts the forecast changes during the round don't reach
+    /// them yet: a Buffer or Slippery stack used up partway through, or Intangible expiring before Poison ticks.
+    /// The game passes its BeforeWuppy phase through the same hook, which runs no listeners for it.
     /// </remarks>
     internal sealed class GameDamageStages : IDamageStages
     {

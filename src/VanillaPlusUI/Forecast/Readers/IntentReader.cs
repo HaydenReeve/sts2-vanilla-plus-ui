@@ -8,8 +8,9 @@ using VanillaPlusUI.Core.Rounds;
 namespace VanillaPlusUI.Forecast.Readers
 {
     /// <summary>
-    /// Forecasts each monster's attack intents. A monster attack hits every living player, once per repeat,
-    /// and a monster that died earlier in the round takes no move.
+    /// Forecasts each monster's attack intents. A monster attack hits every living player, never a summon,
+    /// once per repeat. A monster that died earlier in the round takes no move, and one that dies partway
+    /// through its attack lands no further hits.
     /// </summary>
     internal sealed class IntentReader : IEffectReader
     {
@@ -33,10 +34,12 @@ namespace VanillaPlusUI.Forecast.Readers
                 decimal damage = attack.DamageCalc?.Invoke() ?? 0m;
                 for (int hit = 0; hit < attack.Repeats; hit++)
                 {
-                    yield return new Deferred(state => state.Alive(Side.Player)
-                        .Where(p => p.OwnerId is null)
-                        .Select(p => (ForecastEffect)new Hit(new DamageRequest(p.Id, damage, actor, DamageFlags.Move)))
-                        .ToList());
+                    yield return new Deferred(state => state[actor].IsAlive
+                        ? state.Alive(Side.Player)
+                            .Where(p => p.OwnerId is null)
+                            .Select(p => (ForecastEffect)new Hit(new DamageRequest(p.Id, damage, actor, DamageFlags.Move)))
+                            .ToList()
+                        : []);
                 }
             }
         }

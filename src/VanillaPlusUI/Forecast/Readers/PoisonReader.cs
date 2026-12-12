@@ -15,13 +15,7 @@ namespace VanillaPlusUI.Forecast.Readers
     internal sealed class PoisonReader : IEffectReader
     {
         private static readonly string Poison = PowerKeys.Of<PoisonPower>();
-
-        private readonly CreatureMap _map;
-
-        public PoisonReader(CreatureMap map)
-        {
-            _map = map;
-        }
+        private static readonly string Accelerant = PowerKeys.Of<AccelerantPower>();
 
         public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
         {
@@ -33,9 +27,8 @@ namespace VanillaPlusUI.Forecast.Readers
                 yield break;
             }
 
-            int accelerant = _map[actor].CombatState?.GetOpponentsOf(_map[actor])
-                .Where(o => o.IsAlive)
-                .Sum(o => o.GetPowerAmount<AccelerantPower>()) ?? 0;
+            Side opponents = owner.Side == Side.Enemy ? Side.Player : Side.Enemy;
+            int accelerant = ledger.Alive(opponents).Sum(o => o.PowerAmount(Accelerant));
             int ticks = Math.Min(amount, 1 + accelerant);
             for (int tick = 0; tick < ticks; tick++)
             {
