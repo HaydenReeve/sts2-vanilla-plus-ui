@@ -7,8 +7,14 @@ namespace CombatForecast.Core.Rounds
 {
     /// <summary>
     /// One change a reader forecasts. The runner applies effects to every branch of the forecast in order.
+    /// Readers compose these effects; the set is closed, because the runner applies each one itself.
     /// </summary>
-    public abstract record ForecastEffect;
+    public abstract record ForecastEffect
+    {
+        private protected ForecastEffect()
+        {
+        }
+    }
 
     /// <summary>One hit of damage, resolved through the game's damage stages.</summary>
     public sealed record Hit(DamageRequest Request) : ForecastEffect;

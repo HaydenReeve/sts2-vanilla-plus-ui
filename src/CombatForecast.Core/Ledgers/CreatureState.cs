@@ -7,45 +7,23 @@ namespace CombatForecast.Core.Ledgers
     /// <summary>
     /// One creature's HP, block, and power amounts at a point in the forecast.
     /// </summary>
-    public sealed record CreatureState
+    /// <param name="Id">The creature's identifier.</param>
+    /// <param name="Side">The side the creature fights on.</param>
+    /// <param name="Hp">Current HP.</param>
+    /// <param name="MaxHp">Maximum HP, which the display draws the bar against.</param>
+    /// <param name="Block">Current block.</param>
+    /// <param name="OwnerId">The player that owns this summon, or <see langword="null"/> for a creature with no owner.</param>
+    public sealed record CreatureState(CreatureId Id, Side Side, int Hp, int MaxHp, int Block = 0, CreatureId? OwnerId = null)
     {
-        /// <summary>Creates a creature with no powers.</summary>
-        public CreatureState(CreatureId id, Side side, int hp, int maxHp, int block = 0, CreatureId? ownerId = null)
-        {
-            Id = id;
-            Side = side;
-            Hp = hp;
-            MaxHp = maxHp;
-            Block = block;
-            OwnerId = ownerId;
-        }
-
-        /// <summary>The creature's identifier.</summary>
-        public CreatureId Id { get; init; }
-
-        /// <summary>The side the creature fights on.</summary>
-        public Side Side { get; init; }
-
-        /// <summary>Current HP.</summary>
-        public int Hp { get; init; }
-
-        /// <summary>Maximum HP.</summary>
-        public int MaxHp { get; init; }
-
-        /// <summary>Current block.</summary>
-        public int Block { get; init; }
-
-        /// <summary>The player that owns this summon, or <see langword="null"/> for a creature with no owner.</summary>
-        public CreatureId? OwnerId { get; init; }
-
-        /// <summary>Power amounts keyed by the adapter's power identifier.</summary>
-        public ImmutableSortedDictionary<string, int> Powers { get; init; } = ImmutableSortedDictionary<string, int>.Empty.WithComparers(StringComparer.Ordinal);
+        /// <summary>Power amounts keyed by the adapter's power identifier, in ordinal order.</summary>
+        public ImmutableSortedDictionary<string, int> Powers { get; private init; } =
+            ImmutableSortedDictionary<string, int>.Empty.WithComparers(StringComparer.Ordinal);
 
         /// <summary>Whether the creature has HP left.</summary>
         public bool IsAlive => Hp > 0;
 
         /// <summary>Returns the amount of a power, or zero when the creature lacks it.</summary>
-        public int PowerAmount(string powerId) => Powers.TryGetValue(powerId, out int amount) ? amount : 0;
+        public int PowerAmount(string powerId) => Powers.GetValueOrDefault(powerId);
 
         /// <summary>Returns this creature with a power changed by <paramref name="delta"/>, removed at zero.</summary>
         public CreatureState WithPowerDelta(string powerId, int delta)
@@ -63,8 +41,8 @@ namespace CombatForecast.Core.Ledgers
             && MaxHp == other.MaxHp
             && Block == other.Block
             && OwnerId == other.OwnerId
-            && Powers.Count == other.Powers.Count
-            && Powers.All(p => other.Powers.TryGetValue(p.Key, out int amount) && amount == p.Value);
+            && Powers.Keys.SequenceEqual(other.Powers.Keys, StringComparer.Ordinal)
+            && Powers.Values.SequenceEqual(other.Powers.Values);
 
         /// <inheritdoc/>
         public override int GetHashCode()
@@ -73,10 +51,10 @@ namespace CombatForecast.Core.Ledgers
             hash.Add(Id);
             hash.Add(Hp);
             hash.Add(Block);
-            foreach (var power in Powers)
+            foreach ((string key, int value) in Powers)
             {
-                hash.Add(power.Key, StringComparer.Ordinal);
-                hash.Add(power.Value);
+                hash.Add(key, StringComparer.Ordinal);
+                hash.Add(value);
             }
 
             return hash.ToHashCode();

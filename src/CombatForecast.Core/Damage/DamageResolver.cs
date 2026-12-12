@@ -22,26 +22,26 @@ namespace CombatForecast.Core.Damage
         public (Ledger Ledger, IReadOnlyList<LedgerEvent> Events) Resolve(Ledger ledger, DamageRequest request)
         {
             var events = new List<LedgerEvent>();
-            Ledger before = ledger;
             CreatureState target = ledger[request.Target];
             if (!target.IsAlive)
             {
                 return (ledger, events);
             }
 
+            // The game reads every stage against the state before the hit, then applies the results.
+            Ledger before = ledger;
             decimal remaining = _stages.ModifyDamage(request, before);
 
-            CreatureId? shield = _stages.RedirectBeforeBlock(request, remaining, before);
-            if (shield is { } shieldId)
+            if (_stages.RedirectBeforeBlock(request, remaining, before) is { } shield)
             {
                 decimal shieldLoss = _stages.ModifyHpLost(request, request.Target, remaining, HpLossPhase.BeforePreBlockRedirect, before);
-                (ledger, remaining) = LoseHp(ledger, shieldId, shieldLoss, request.Dealer, events);
+                (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, events);
             }
 
             CreatureId blockHolder = target.OwnerId ?? target.Id;
             int block = ledger[blockHolder].Block;
             decimal blocked = request.Flags.HasFlag(DamageFlags.Unblockable) ? 0m : Math.Min(block, remaining);
-            if (blocked > 0m)
+            if ((int)blocked > 0)
             {
                 ledger = ledger.With(ledger[blockHolder] with { Block = block - (int)blocked });
                 events.Add(new BlockLost(blockHolder, (int)blocked));
@@ -56,35 +56,29 @@ namespace CombatForecast.Core.Damage
             if (receiver != request.Target)
             {
                 decimal spill = _stages.ModifyHpLost(request, request.Target, overkill, HpLossPhase.AfterUnblockedRedirect, before);
-                if (spill > 0m)
-                {
-                    (ledger, _) = LoseHp(ledger, request.Target, spill, request.Dealer, events);
-                }
+                (ledger, _) = LoseHp(ledger, request.Target, spill, request.Dealer, events);
             }
 
             return (ledger, events);
         }
 
-        /// <summary>Removes HP the way the game does: whole points, never below zero, with any excess returned as overkill.</summary>
+        /// <summary>Removes whole HP points, never below zero, and returns the damage left over as overkill.</summary>
         internal static (Ledger Ledger, decimal Overkill) LoseHp(Ledger ledger, CreatureId id, decimal amount, CreatureId? dealer, List<LedgerEvent> events)
         {
             CreatureState creature = ledger[id];
-            int hp = creature.Hp;
-            int loss = (int)Math.Clamp(amount, 0m, 999_999_999m);
-            int after = Math.Max(hp - loss, 0);
-            bool killed = hp > 0 && amount >= hp;
-            if (hp - after > 0)
+            int lost = (int)Math.Clamp(amount, 0m, creature.Hp);
+            if (lost > 0)
             {
-                ledger = ledger.With(creature with { Hp = after });
-                events.Add(new HpLost(id, hp - after, dealer));
+                ledger = ledger.With(creature with { Hp = creature.Hp - lost });
+                events.Add(new HpLost(id, lost, dealer));
             }
 
-            if (killed)
+            if (creature.IsAlive && amount >= creature.Hp)
             {
                 events.Add(new Died(id));
             }
 
-            return (ledger, killed ? Math.Max(loss - hp, 0) : 0m);
+            return (ledger, Math.Max(Math.Floor(amount) - creature.Hp, 0m));
         }
     }
 }

@@ -9,13 +9,15 @@ namespace CombatForecast.Core.Tests
 {
     /// <summary>
     /// Plain damage stages: Weak on the dealer cuts damage by a quarter, Slippery caps HP loss at one,
-    /// and a creature with a "Guard" power takes its owner's unblocked damage.
+    /// a summon with "Wall" takes its owner's hits ahead of block, and a summon with "Guard" takes its
+    /// owner's unblocked damage.
     /// </summary>
     internal sealed class FakeStages : IDamageStages
     {
         public const string Weak = "Weak";
         public const string Slippery = "Slippery";
         public const string Guard = "Guard";
+        public const string Wall = "Wall";
 
         public decimal ModifyDamage(DamageRequest request, Ledger ledger)
         {
@@ -23,7 +25,8 @@ namespace CombatForecast.Core.Tests
             return weak ? Math.Floor(request.Amount * 0.75m) : request.Amount;
         }
 
-        public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger) => null;
+        public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger) =>
+            ledger.Creatures.FirstOrDefault(c => c.OwnerId == request.Target && c.IsAlive && c.PowerAmount(Wall) > 0)?.Id;
 
         public CreatureId RedirectUnblocked(DamageRequest request, decimal amount, Ledger ledger)
         {

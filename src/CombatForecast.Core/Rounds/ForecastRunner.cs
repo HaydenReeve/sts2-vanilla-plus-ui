@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using CombatForecast.Core.Damage;
@@ -11,7 +12,8 @@ namespace CombatForecast.Core.Rounds
     /// </summary>
     public sealed class ForecastRunner
     {
-        private const int MaxReactionDepth = 8;
+        /// <summary>How deeply effects may nest through reactions, deferred effects, and random choices.</summary>
+        public const int MaxDepth = 32;
 
         private readonly DamageResolver _resolver;
         private readonly IReadOnlyList<IEffectReader> _readers;
@@ -28,20 +30,16 @@ namespace CombatForecast.Core.Rounds
         }
 
         /// <summary>Runs <paramref name="steps"/> from <paramref name="start"/> and returns every outcome with its chance.</summary>
+        /// <exception cref="InvalidOperationException">A reader's effects nest deeper than <see cref="MaxDepth"/>.</exception>
         public ForecastResult Run(Ledger start, IEnumerable<RoundStep> steps)
         {
-            var branches = new List<Branch> { new(start, 1d) };
+            List<Branch> branches = [new(start, 1d)];
             bool truncated = false;
             foreach (RoundStep step in steps)
             {
-                var next = new List<Branch>();
-                foreach (Branch branch in branches)
-                {
-                    List<ForecastEffect> effects = _readers.SelectMany(r => r.Read(step, branch.Ledger)).ToList();
-                    next.AddRange(ApplyAll(new List<Branch> { branch }, effects, step, 0));
-                }
-
-                branches = Merge(next);
+                // Each reader reads the state the readers before it left, as the game's listeners do.
+                IEnumerable<ForecastEffect> readers = _readers.Select(r => new Deferred(ledger => r.Read(step, ledger).ToList()));
+                branches = ApplyAll(branches, readers, step, 0);
                 if (branches.Count > _maxBranches)
                 {
                     truncated = true;
@@ -54,13 +52,17 @@ namespace CombatForecast.Core.Rounds
 
         private List<Branch> ApplyAll(List<Branch> branches, IEnumerable<ForecastEffect> effects, RoundStep step, int depth)
         {
-            List<Branch> current = branches;
-            foreach (ForecastEffect effect in effects)
+            if (depth > MaxDepth)
             {
-                current = Merge(current.SelectMany(b => Apply(b, effect, step, depth)));
+                throw new InvalidOperationException($"Forecast effects nested deeper than {MaxDepth} at {step}; a reader may be feeding itself.");
             }
 
-            return current;
+            foreach (ForecastEffect effect in effects)
+            {
+                branches = Merge(branches.SelectMany(b => Apply(b, effect, step, depth)));
+            }
+
+            return branches;
         }
 
         private List<Branch> Apply(Branch branch, ForecastEffect effect, RoundStep step, int depth)
@@ -72,16 +74,14 @@ namespace CombatForecast.Core.Rounds
                     IReadOnlyList<CreatureId> candidates = choice.Candidates(ledger);
                     if (candidates.Count == 0)
                     {
-                        return new List<Branch> { branch };
+                        return [branch];
                     }
 
-                    double share = branch.Probability / candidates.Count;
-                    return candidates
-                        .SelectMany(c => ApplyAll(new List<Branch> { branch with { Probability = share } }, choice.Then(c), step, depth))
-                        .ToList();
+                    Branch share = branch with { Probability = branch.Probability / candidates.Count };
+                    return candidates.SelectMany(c => ApplyAll([share], choice.Then(c), step, depth + 1)).ToList();
 
                 case Deferred deferred:
-                    return ApplyAll(new List<Branch> { branch }, deferred.Resolve(ledger), step, depth);
+                    return ApplyAll([branch], deferred.Resolve(ledger), step, depth + 1);
             }
 
             var events = new List<LedgerEvent>();
@@ -92,32 +92,46 @@ namespace CombatForecast.Core.Rounds
                     events.AddRange(hitEvents);
                     break;
 
-                case GainBlock gain when gain.Amount > 0 && ledger[gain.Target].IsAlive:
-                    ledger = ledger.With(ledger[gain.Target] with { Block = ledger[gain.Target].Block + gain.Amount });
-                    events.Add(new BlockGained(gain.Target, gain.Amount));
+                case GainBlock gain:
+                    if (gain.Amount > 0 && ledger[gain.Target].IsAlive)
+                    {
+                        ledger = ledger.With(ledger[gain.Target] with { Block = ledger[gain.Target].Block + gain.Amount });
+                        events.Add(new BlockGained(gain.Target, gain.Amount));
+                    }
+
                     break;
 
-                case ClearBlock clear when ledger[clear.Target].Block > 0:
-                    events.Add(new BlockLost(clear.Target, ledger[clear.Target].Block));
-                    ledger = ledger.With(ledger[clear.Target] with { Block = 0 });
+                case ClearBlock clear:
+                    if (ledger[clear.Target].Block > 0)
+                    {
+                        events.Add(new BlockLost(clear.Target, ledger[clear.Target].Block));
+                        ledger = ledger.With(ledger[clear.Target] with { Block = 0 });
+                    }
+
                     break;
 
-                case ChangePower change when change.Delta != 0 && ledger[change.Target].IsAlive:
-                    ledger = ledger.With(ledger[change.Target].WithPowerDelta(change.PowerId, change.Delta));
-                    events.Add(new PowerChanged(change.Target, change.PowerId, change.Delta));
+                case ChangePower change:
+                    if (change.Delta != 0 && ledger[change.Target].IsAlive)
+                    {
+                        ledger = ledger.With(ledger[change.Target].WithPowerDelta(change.PowerId, change.Delta));
+                        events.Add(new PowerChanged(change.Target, change.PowerId, change.Delta));
+                    }
+
                     break;
 
-                case Kill kill when ledger[kill.Target].IsAlive:
-                    (ledger, _) = DamageResolver.LoseHp(ledger, kill.Target, ledger[kill.Target].Hp, null, events);
+                case Kill kill:
+                    if (ledger[kill.Target].IsAlive)
+                    {
+                        (ledger, _) = DamageResolver.LoseHp(ledger, kill.Target, ledger[kill.Target].Hp, null, events);
+                    }
+
                     break;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(effect), effect, "The runner has no rule for this effect.");
             }
 
-            var applied = new List<Branch> { branch with { Ledger = ledger } };
-            if (depth >= MaxReactionDepth || events.Count == 0)
-            {
-                return applied;
-            }
-
+            List<Branch> applied = [branch with { Ledger = ledger }];
             List<ForecastEffect> reactions = events
                 .SelectMany(change => _reactors.SelectMany(r => r.React(change, step, ledger)))
                 .ToList();

@@ -5,10 +5,8 @@ namespace CombatForecast.Core.Lethal
     /// </summary>
     public static class LethalCountdown
     {
-        private const int MaxTurns = 99;
-
         /// <summary>
-        /// Returns the number of Poison ticks until the creature dies, counting the next tick as one,
+        /// Returns the number of turns until Poison kills the creature, counting the next turn as one,
         /// or <see langword="null"/> when Poison runs out first. Each tick deals the current amount, then lowers it by one.
         /// </summary>
         /// <param name="hp">The creature's HP.</param>
@@ -16,7 +14,12 @@ namespace CombatForecast.Core.Lethal
         /// <param name="ticksPerTurn">How many times Poison triggers each turn.</param>
         public static int? PoisonTurns(int hp, int poison, int ticksPerTurn = 1)
         {
-            for (int turn = 1; turn <= MaxTurns && poison > 0; turn++)
+            if (ticksPerTurn < 1)
+            {
+                return null;
+            }
+
+            for (int turn = 1; poison > 0; turn++)
             {
                 for (int tick = 0; tick < ticksPerTurn && poison > 0; tick++)
                 {
