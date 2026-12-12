@@ -24,6 +24,9 @@ namespace VanillaPlusUI.Core.Ledgers
         /// <summary>Returns the creature with <paramref name="id"/>.</summary>
         public CreatureState this[CreatureId id] => _creatures.First(c => c.Id == id);
 
+        /// <summary>Whether the ledger holds a creature with <paramref name="id"/>.</summary>
+        public bool Contains(CreatureId id) => _creatures.Any(c => c.Id == id);
+
         /// <summary>Returns the living creatures on <paramref name="side"/>, in combat order.</summary>
         public IEnumerable<CreatureState> Alive(Side side) => _creatures.Where(c => c.Side == side && c.IsAlive);
 

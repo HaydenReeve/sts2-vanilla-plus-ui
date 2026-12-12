@@ -1,0 +1,44 @@
+#if DEBUG
+using System;
+using System.Linq;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Logging;
+using VanillaPlusUI.Core.Odds;
+
+namespace VanillaPlusUI.Forecast
+{
+    /// <summary>
+    /// Debug builds only: logs the forecast at the start of each player turn, so the forecast can be checked
+    /// against the game before any display exists.
+    /// </summary>
+    internal static class ForecastLog
+    {
+        public static void Attach()
+        {
+            try
+            {
+                CombatManager.Instance.TurnStarted += OnTurnStarted;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[VanillaPlusUI] Couldn't attach the debug forecast log: {ex.Message}");
+            }
+        }
+
+        private static void OnTurnStarted(CombatState combat)
+        {
+            if (combat.CurrentSide != CombatSide.Player || ForecastService.TryForecast() is not { } result)
+            {
+                return;
+            }
+
+            string lines = string.Join("\n", combat.Creatures.Select(c =>
+            {
+                CreatureForecast f = result.For(CreatureMap.IdOf(c));
+                return $"  {c.Name} #{c.CombatId}: {c.CurrentHp} -> {f.LikeliestHp} (death {f.DeathChance:P0}, outcomes {f.HpChances.Count})";
+            }));
+            Log.Info($"[VanillaPlusUI] Forecast at round {combat.RoundNumber} (truncated {result.Truncated}):\n{lines}");
+        }
+    }
+}
+#endif

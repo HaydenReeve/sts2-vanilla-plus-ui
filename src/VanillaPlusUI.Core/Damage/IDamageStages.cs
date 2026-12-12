@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using VanillaPlusUI.Core.Ledgers;
 
 namespace VanillaPlusUI.Core.Damage
@@ -17,7 +18,10 @@ namespace VanillaPlusUI.Core.Damage
         /// <summary>Returns the creature that takes the hit's unblocked damage.</summary>
         CreatureId RedirectUnblocked(DamageRequest request, decimal amount, Ledger ledger);
 
-        /// <summary>Applies the modifiers that change HP lost at <paramref name="phase"/>, such as Slippery and Intangible.</summary>
-        decimal ModifyHpLost(DamageRequest request, CreatureId receiver, decimal amount, HpLossPhase phase, Ledger ledger);
+        /// <summary>
+        /// Applies the modifiers that change HP lost at <paramref name="phase"/>, such as Slippery and Intangible,
+        /// and returns the powers that changed it in <paramref name="modifiers"/>.
+        /// </summary>
+        decimal ModifyHpLost(DamageRequest request, CreatureId receiver, decimal amount, HpLossPhase phase, Ledger ledger, out IReadOnlyList<PowerRef> modifiers);
     }
 }

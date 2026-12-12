@@ -8,7 +8,9 @@ using MegaCrit.Sts2.Core.Runs;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Forecast.Readers;
+using VanillaPlusUI.Overlay;
 
 namespace VanillaPlusUI.Forecast
 {
@@ -21,6 +23,10 @@ namespace VanillaPlusUI.Forecast
         private static readonly RoundStep[] Round = Enum.GetValues<RoundStep>();
 
         private static CombatId? _lastFailedCombat;
+        private static CombatId? _selfTestedCombat;
+
+        /// <summary>Whether the overlay patches applied at load, so a self-test can turn the overlay on.</summary>
+        public static bool OverlayPatched { get; set; }
 
         /// <summary>
         /// Returns the forecast, or <see langword="null"/> outside the players' turn of a combat, off the main
@@ -60,11 +66,30 @@ namespace VanillaPlusUI.Forecast
         private static ForecastResult Forecast(IRunState run, ICombatState combat)
         {
             (var ledger, CreatureMap map) = LedgerReader.Read(combat);
+            SelfTestOnce(combat, ledger);
             var runner = new ForecastRunner(
-                new DamageResolver(new GameDamageStages(run, combat, map)),
-                [new BlockClearReader(map), new PoisonReader(), new IntentReader(map), new DoomReader()],
-                []);
+                new DamageResolver(new GameDamageStages(run, combat, map, new OverlayFrame(ledger))),
+                [new BlockClearReader(map), new PoisonReader(), new IntentReader(map), new DoomReader(), new DurationReader(map)],
+                [new SlipperyReader(), new BufferReader()]);
             return runner.Run(ledger, Round);
+        }
+
+        /// <summary>Turns the overlay on once its self-test passes in a combat, and keeps it off after a failure.</summary>
+        private static void SelfTestOnce(ICombatState combat, Ledger ledger)
+        {
+            CombatId? combatId = CombatManager.Instance.CurrentCombatId;
+            if (!OverlayPatched || _selfTestedCombat == combatId)
+            {
+                return;
+            }
+
+            bool? passed = OverlaySelfTest.Run(combat, ledger);
+            if (passed is not null)
+            {
+                _selfTestedCombat = combatId;
+                PowerOverlay.Enabled = passed.Value;
+                OverlayPatched = passed.Value;
+            }
         }
 
         /// <summary>

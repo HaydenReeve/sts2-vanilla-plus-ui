@@ -41,7 +41,11 @@ namespace VanillaPlusUI.Core.Ledgers
             && MaxHp == other.MaxHp
             && Block == other.Block
             && OwnerId == other.OwnerId
-            && Powers.Keys.SequenceEqual(other.Powers.Keys, StringComparer.Ordinal)
+            && HasSamePowers(other);
+
+        /// <summary>Whether <paramref name="other"/> holds exactly the same powers at the same amounts.</summary>
+        public bool HasSamePowers(CreatureState other) =>
+            Powers.Keys.SequenceEqual(other.Powers.Keys, StringComparer.Ordinal)
             && Powers.Values.SequenceEqual(other.Powers.Values);
 
         /// <inheritdoc/>
