@@ -14,9 +14,9 @@ using CoreHpLossPhase = VanillaPlusUI.Core.Damage.HpLossPhase;
 namespace VanillaPlusUI.Forecast
 {
     /// <summary>
-    /// Supplies the game's own damage modifiers and redirects. While every creature's powers match the start of
-    /// the round, it calls the game's dispatchers. Once the forecast has changed a power, such as spending a
-    /// Buffer stack, it runs the forecast's listener list through <see cref="ListenerDispatch"/>.
+    /// Supplies the game's own damage modifiers and redirects. While every creature's powers and life match the
+    /// start of the round, it calls the game's dispatchers. Once the forecast has changed a power, such as spending
+    /// a Buffer stack, or killed a creature, it runs the forecast's listener lists through <see cref="ListenerDispatch"/>.
     /// </summary>
     /// <remarks>
     /// Every damage, HP-loss, and redirect listener in the base game only reads, and vanilla's own previews call
@@ -44,7 +44,7 @@ namespace VanillaPlusUI.Forecast
             Creature target = _map[request.Target];
             ValueProp props = Props(request.Flags);
             return _listeners.For(ledger) is { } listeners
-                ? ListenerDispatch.ModifyDamage(listeners, target, Dealer(request), request.Amount, props)
+                ? ListenerDispatch.ModifyDamage(listeners.Run, target, Dealer(request), request.Amount, props)
                 : Hook.ModifyDamage(_run, _combat, target, Dealer(request), request.Amount, props, null, null, ModifyDamageHookType.All, CardPreviewMode.None, out _);
         }
 
@@ -53,7 +53,7 @@ namespace VanillaPlusUI.Forecast
             Creature target = _map[request.Target];
             ValueProp props = Props(request.Flags);
             Creature? shield = _listeners.For(ledger) is { } listeners
-                ? ListenerDispatch.RedirectBeforeBlock(listeners, target, amount, props, Dealer(request))
+                ? ListenerDispatch.RedirectBeforeBlock(listeners.Combat, target, amount, props, Dealer(request))
                 : Hook.ModifyPreBlockDamageTarget(_combat, target, amount, props, Dealer(request));
             return shield is null ? null : CreatureMap.IdOf(shield);
         }
@@ -63,7 +63,7 @@ namespace VanillaPlusUI.Forecast
             Creature target = _map[request.Target];
             ValueProp props = Props(request.Flags);
             return CreatureMap.IdOf(_listeners.For(ledger) is { } listeners
-                ? ListenerDispatch.RedirectUnblocked(listeners, target, amount, props, Dealer(request))
+                ? ListenerDispatch.RedirectUnblocked(listeners.Combat, target, amount, props, Dealer(request))
                 : Hook.ModifyUnblockedDamageTarget(_combat, target, amount, props, Dealer(request)));
         }
 
@@ -76,7 +76,7 @@ namespace VanillaPlusUI.Forecast
             if (_listeners.For(ledger) is { } listeners)
             {
                 var changed = new List<AbstractModel>();
-                result = ListenerDispatch.ModifyHpLost(listeners, target, amount, props, Dealer(request), DamagePreviewTiming.Immediate, Phase(phase), changed);
+                result = ListenerDispatch.ModifyHpLost(listeners.Run, target, amount, props, Dealer(request), DamagePreviewTiming.Immediate, Phase(phase), changed);
                 changedBy = changed;
             }
             else
@@ -85,8 +85,9 @@ namespace VanillaPlusUI.Forecast
             }
 
             modifiers = changedBy.OfType<PowerModel>()
-                .Where(p => CreatureMap.TryIdOf(p.Owner) is not null)
-                .Select(p => new PowerRef(CreatureMap.IdOf(p.Owner), PowerKeys.Of(p)))
+                .Select(p => (Owner: CreatureMap.TryIdOf(LedgerListeners.OwnerOf(p)), Key: PowerKeys.Of(p)))
+                .Where(m => m.Owner is not null)
+                .Select(m => new PowerRef(m.Owner!.Value, m.Key))
                 .ToList();
             return result;
         }

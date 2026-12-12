@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Hooks;
@@ -12,7 +13,7 @@ namespace VanillaPlusUI.Forecast
     /// </summary>
     /// <remarks>
     /// The order matches the game's dispatchers: additive damage, then multiplicative, then late multiplicative,
-    /// then the lowest cap. HP loss runs the normal pass then the late pass of each phase, and a listener counts as
+    /// then the lowest cap, never below zero. HP loss runs the normal pass then the late pass of each phase, and a listener counts as
     /// a modifier when it changes the whole-number HP lost. A game update that changes this order needs the same
     /// change here.
     /// </remarks>
@@ -44,7 +45,7 @@ namespace VanillaPlusUI.Forecast
                 }
             }
 
-            return amount;
+            return Math.Max(0m, amount);
         }
 
         public static decimal ModifyHpLost(IReadOnlyList<AbstractModel> listeners, Creature target, decimal amount, ValueProp props, Creature? dealer, DamagePreviewTiming timing, HpLossHookPhase phase, List<AbstractModel> modifiers)
@@ -85,7 +86,7 @@ namespace VanillaPlusUI.Forecast
             return target;
         }
 
-        private static decimal Pass(IReadOnlyList<AbstractModel> listeners, decimal amount, List<AbstractModel> modifiers, System.Func<AbstractModel, decimal, decimal> modify)
+        private static decimal Pass(IReadOnlyList<AbstractModel> listeners, decimal amount, List<AbstractModel> modifiers, Func<AbstractModel, decimal, decimal> modify)
         {
             foreach (AbstractModel listener in listeners)
             {
