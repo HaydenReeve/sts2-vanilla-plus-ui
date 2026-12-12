@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using MegaCrit.Sts2.Core.Combat;
@@ -85,9 +86,7 @@ namespace VanillaPlusUI.Forecast
             }
 
             modifiers = changedBy.OfType<PowerModel>()
-                .Select(p => (Owner: CreatureMap.TryIdOf(LedgerListeners.OwnerOf(p)), Key: PowerKeys.Of(p)))
-                .Where(m => m.Owner is not null)
-                .Select(m => new PowerRef(m.Owner!.Value, m.Key))
+                .SelectMany(p => CreatureMap.TryIdOf(LedgerListeners.OwnerOf(p)) is { } owner ? [new PowerRef(owner, PowerKeys.Of(p))] : Array.Empty<PowerRef>())
                 .ToList();
             return result;
         }
