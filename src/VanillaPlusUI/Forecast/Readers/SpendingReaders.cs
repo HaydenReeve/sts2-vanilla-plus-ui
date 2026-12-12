@@ -14,7 +14,7 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </summary>
 internal sealed class SlipperyReader : IReactiveReader
 {
-    private static readonly string Slippery = PowerKeys.Of<SlipperyPower>();
+    private static readonly string slippery = PowerKeys.Of<SlipperyPower>();
 
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
@@ -22,8 +22,8 @@ internal sealed class SlipperyReader : IReactiveReader
             {
                 Amount: >= 1,
             } lost
-            && ledger[lost.Creature].PowerAmount(Slippery) > 0
-                ? [new ChangePower(lost.Creature, Slippery, -1)]
+            && ledger[lost.Creature].PowerAmount(slippery) > 0
+                ? [new ChangePower(lost.Creature, slippery, -1)]
                 : [];
     }
 }
@@ -33,12 +33,12 @@ internal sealed class SlipperyReader : IReactiveReader
 /// </summary>
 internal sealed class BufferReader : IReactiveReader
 {
-    private static readonly string Buffer = PowerKeys.Of<BufferPower>();
+    private static readonly string buffer = PowerKeys.Of<BufferPower>();
 
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
-        return change is HpLossModified used && used.PowerId == Buffer && ledger[used.Creature].PowerAmount(Buffer) > 0
-            ? [new ChangePower(used.Creature, Buffer, -1)]
+        return change is HpLossModified used && used.PowerId == buffer && ledger[used.Creature].PowerAmount(buffer) > 0
+            ? [new ChangePower(used.Creature, buffer, -1)]
             : [];
     }
 }
@@ -50,13 +50,13 @@ internal sealed class BufferReader : IReactiveReader
 /// </summary>
 internal sealed class DurationReader : IEffectReader
 {
-    private static readonly string Intangible = PowerKeys.Of<IntangiblePower>();
+    private static readonly string intangible = PowerKeys.Of<IntangiblePower>();
 
-    private readonly CreatureMap _map;
+    private readonly CreatureMap map;
 
     public DurationReader(CreatureMap map)
     {
-        _map = map;
+        this.map = map;
     }
 
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
@@ -65,7 +65,7 @@ internal sealed class DurationReader : IEffectReader
         if (step != RoundStep.EnemyAfterTurnEnd || !state.IsAlive)
             yield break;
 
-        Creature creature = _map[actor];
+        Creature creature = map[actor];
 
         foreach (PowerModel? power in new PowerModel?[]
                  {
@@ -81,7 +81,7 @@ internal sealed class DurationReader : IEffectReader
                 yield return new ChangePower(actor, PowerKeys.Of(power), -1);
         }
 
-        if (state.PowerAmount(Intangible) > 0)
-            yield return new ChangePower(actor, Intangible, -1);
+        if (state.PowerAmount(intangible) > 0)
+            yield return new ChangePower(actor, intangible, -1);
     }
 }

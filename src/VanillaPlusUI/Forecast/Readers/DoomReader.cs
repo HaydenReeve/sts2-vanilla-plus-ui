@@ -17,7 +17,7 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </summary>
 internal sealed class DoomReader : IEffectReader
 {
-    private static readonly string Doom = PowerKeys.Of<DoomPower>();
+    private static readonly string doom = PowerKeys.Of<DoomPower>();
 
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
@@ -29,6 +29,6 @@ internal sealed class DoomReader : IEffectReader
 
     private static bool Doomed(CreatureState creature)
     {
-        return LethalCountdown.DoomKills(creature.Hp, creature.PowerAmount(Doom));
+        return LethalCountdown.DoomKills(creature.Hp, creature.PowerAmount(doom));
     }
 }

@@ -13,11 +13,11 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </summary>
 internal sealed class BlockClearReader : IEffectReader
 {
-    private readonly CreatureMap _map;
+    private readonly CreatureMap map;
 
     public BlockClearReader(CreatureMap map)
     {
-        _map = map;
+        this.map = map;
     }
 
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
@@ -26,10 +26,10 @@ internal sealed class BlockClearReader : IEffectReader
         RoundStep clearStep = creature.Side == Side.Enemy ? RoundStep.EnemyBlockClear : RoundStep.PlayerBlockClear;
         if (step != clearStep
             || creature.Block == 0
-            || _map[actor].CombatState is not
+            || map[actor].CombatState is not
                 { } combat)
             return [];
 
-        return Hook.ShouldClearBlock(combat, _map[actor], out _) ? [new ClearBlock(actor)] : [];
+        return Hook.ShouldClearBlock(combat, map[actor], out _) ? [new ClearBlock(actor)] : [];
     }
 }

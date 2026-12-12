@@ -20,6 +20,8 @@ namespace VanillaPlusUI.Core.Odds;
 ///     chances of the kept outcomes then sum to less than one, and the shortfall is the chance the
 ///     forecast can't show.
 /// </param>
+// Start is part of the result shape; a later change reads it.
+// ReSharper disable once NotAccessedPositionalProperty.Global
 public sealed record ForecastResult(Ledger Start, IReadOnlyList<Branch> Outcomes, bool Truncated)
 {
     /// <summary>Summarises the round for one creature.</summary>

@@ -16,33 +16,33 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </summary>
 internal sealed class PoisonReader : IEffectReader
 {
-    private static readonly string Poison = PowerKeys.Of<PoisonPower>();
-    private static readonly string Accelerant = PowerKeys.Of<AccelerantPower>();
+    private static readonly string poison = PowerKeys.Of<PoisonPower>();
+    private static readonly string accelerant = PowerKeys.Of<AccelerantPower>();
 
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         CreatureState owner = ledger[actor];
         bool ownersTurnStart
             = step == (owner.Side == Side.Enemy ? RoundStep.EnemyTurnStart : RoundStep.PlayerTurnStart);
-        int amount = owner.PowerAmount(Poison);
+        int amount = owner.PowerAmount(poison);
         if (!ownersTurnStart || !owner.IsAlive || amount <= 0)
             yield break;
 
         Side opponents = owner.Side == Side.Enemy ? Side.Player : Side.Enemy;
-        int accelerant = ledger.Alive(opponents).Sum(o => o.PowerAmount(Accelerant));
-        int ticks = Math.Min(amount, 1 + accelerant);
+        int accelerantStacks = ledger.Alive(opponents).Sum(o => o.PowerAmount(accelerant));
+        int ticks = Math.Min(amount, 1 + accelerantStacks);
         for (int tick = 0; tick < ticks; tick++)
             yield return new Deferred(state => Tick(state[actor]));
     }
 
     private static IReadOnlyList<ForecastEffect> Tick(CreatureState owner)
     {
-        int amount = owner.PowerAmount(Poison);
+        int amount = owner.PowerAmount(poison);
         return owner.IsAlive && amount > 0
             ?
             [
                 new Hit(new DamageRequest(owner.Id, amount, Flags: DamageFlags.Unblockable | DamageFlags.Unpowered)),
-                new ChangePower(owner.Id, Poison, -1),
+                new ChangePower(owner.Id, poison, -1),
             ]
             : [];
     }

@@ -17,13 +17,13 @@ public sealed class ForecastRunner
     /// <summary>
     ///     How deeply effects may nest through reactions, deferred effects, and random choices.
     /// </summary>
-    public const int MaxDepth = 32;
+    public const int MAX_DEPTH = 32;
 
-    private readonly int _maxBranches;
-    private readonly IReadOnlyList<IReactiveReader> _reactors;
-    private readonly IReadOnlyList<IEffectReader> _readers;
+    private readonly int maxBranches;
+    private readonly IReadOnlyList<IReactiveReader> reactors;
+    private readonly IReadOnlyList<IEffectReader> readers;
 
-    private readonly DamageResolver _resolver;
+    private readonly DamageResolver resolver;
 
     /// <summary>
     ///     Creates a runner over the game's damage resolution and the registered readers.
@@ -35,10 +35,10 @@ public sealed class ForecastRunner
         int maxBranches = 4096
     )
     {
-        _resolver = resolver;
-        _readers = readers;
-        _reactors = reactors;
-        _maxBranches = maxBranches;
+        this.resolver = resolver;
+        this.readers = readers;
+        this.reactors = reactors;
+        this.maxBranches = maxBranches;
     }
 
     /// <summary>
@@ -46,7 +46,7 @@ public sealed class ForecastRunner
     ///     chance.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    ///     A reader's effects nest deeper than <see cref="MaxDepth"/>.
+    ///     A reader's effects nest deeper than <see cref="MAX_DEPTH"/>.
     /// </exception>
     public ForecastResult Run(Ledger start, IEnumerable<RoundStep> steps)
     {
@@ -57,14 +57,14 @@ public sealed class ForecastRunner
         {
             // The game visits creatures in combat order, and each reader reads the state the ones before it left.
             IEnumerable<ForecastEffect> reads = start.Creatures.SelectMany(actor =>
-                _readers.Select(r => new Deferred(ledger => r.Read(step, actor.Id, ledger).ToList()))
+                readers.Select(r => new Deferred(ledger => r.Read(step, actor.Id, ledger).ToList()))
             );
             branches = ApplyAll(branches, reads, step, 0);
 
-            if (branches.Count > _maxBranches)
+            if (branches.Count > maxBranches)
             {
                 truncated = true;
-                branches = branches.OrderByDescending(b => b.Probability).Take(_maxBranches).ToList();
+                branches = branches.OrderByDescending(b => b.Probability).Take(maxBranches).ToList();
             }
         }
 
@@ -73,10 +73,10 @@ public sealed class ForecastRunner
 
     private List<Branch> ApplyAll(List<Branch> branches, IEnumerable<ForecastEffect> effects, RoundStep step, int depth)
     {
-        if (depth > MaxDepth)
+        if (depth > MAX_DEPTH)
         {
             throw new InvalidOperationException(
-                $"Forecast effects nested deeper than {MaxDepth} at {step}; a reader may be feeding itself."
+                $"Forecast effects nested deeper than {MAX_DEPTH} at {step}; a reader may be feeding itself."
             );
         }
 
@@ -109,7 +109,7 @@ public sealed class ForecastRunner
         switch (effect)
         {
             case Hit hit:
-                (ledger, IReadOnlyList<LedgerEvent> hitEvents) = _resolver.Resolve(ledger, hit.Request);
+                (ledger, IReadOnlyList<LedgerEvent> hitEvents) = resolver.Resolve(ledger, hit.Request);
                 events.AddRange(hitEvents);
                 break;
 
@@ -156,7 +156,7 @@ public sealed class ForecastRunner
 
         List<Branch> applied = [branch with { Ledger = ledger }];
         List<ForecastEffect> reactions = events
-            .SelectMany(change => _reactors.SelectMany(r => r.React(change, step, ledger)))
+            .SelectMany(change => reactors.SelectMany(r => r.React(change, step, ledger)))
             .ToList();
         return reactions.Count == 0 ? applied : ApplyAll(applied, reactions, step, depth + 1);
     }

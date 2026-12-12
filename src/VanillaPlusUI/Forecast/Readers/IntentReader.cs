@@ -16,11 +16,11 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </summary>
 internal sealed class IntentReader : IEffectReader
 {
-    private readonly CreatureMap _map;
+    private readonly CreatureMap map;
 
     public IntentReader(CreatureMap map)
     {
-        _map = map;
+        this.map = map;
     }
 
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
@@ -28,7 +28,7 @@ internal sealed class IntentReader : IEffectReader
         if (step != RoundStep.EnemyActions || ledger[actor].Side != Side.Enemy || !ledger[actor].IsAlive)
             yield break;
 
-        IEnumerable<AttackIntent> attacks = _map[actor].Monster?.NextMove?.Intents.OfType<AttackIntent>() ?? [];
+        IEnumerable<AttackIntent> attacks = map[actor].Monster?.NextMove?.Intents.OfType<AttackIntent>() ?? [];
 
         foreach (AttackIntent attack in attacks)
         {

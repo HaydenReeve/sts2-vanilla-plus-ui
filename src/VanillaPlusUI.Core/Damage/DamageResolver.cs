@@ -13,14 +13,14 @@ namespace VanillaPlusUI.Core.Damage;
 /// </summary>
 public sealed class DamageResolver
 {
-    private readonly IDamageStages _stages;
+    private readonly IDamageStages stages;
 
     /// <summary>
     ///     Creates a resolver over the game's damage stages.
     /// </summary>
     public DamageResolver(IDamageStages stages)
     {
-        _stages = stages;
+        this.stages = stages;
     }
 
     /// <summary>
@@ -35,12 +35,12 @@ public sealed class DamageResolver
 
         // The game reads every stage against the state before the hit, then applies the results.
         Ledger before = ledger;
-        decimal remaining = _stages.ModifyDamage(request, before);
+        decimal remaining = stages.ModifyDamage(request, before);
 
-        if (_stages.RedirectBeforeBlock(request, remaining, before) is
+        if (stages.RedirectBeforeBlock(request, remaining, before) is
             { } shield)
         {
-            decimal shieldLoss = _stages.ModifyHpLost(
+            decimal shieldLoss = stages.ModifyHpLost(
                 request,
                 request.Target,
                 remaining,
@@ -62,7 +62,7 @@ public sealed class DamageResolver
         }
 
         remaining -= blocked;
-        decimal unblocked = _stages.ModifyHpLost(
+        decimal unblocked = stages.ModifyHpLost(
             request,
             request.Target,
             remaining,
@@ -70,8 +70,8 @@ public sealed class DamageResolver
             before,
             out _
         );
-        CreatureId receiver = _stages.RedirectUnblocked(request, unblocked, before);
-        unblocked = _stages.ModifyHpLost(
+        CreatureId receiver = stages.RedirectUnblocked(request, unblocked, before);
+        unblocked = stages.ModifyHpLost(
             request,
             receiver,
             unblocked,
@@ -83,7 +83,7 @@ public sealed class DamageResolver
 
         if (receiver != request.Target)
         {
-            decimal spill = _stages.ModifyHpLost(
+            decimal spill = stages.ModifyHpLost(
                 request,
                 request.Target,
                 overkill,

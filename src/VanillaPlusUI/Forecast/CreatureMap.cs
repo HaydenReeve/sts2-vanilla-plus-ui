@@ -12,14 +12,14 @@ namespace VanillaPlusUI.Forecast;
 /// </summary>
 internal sealed class CreatureMap
 {
-    private readonly Dictionary<CreatureId, Creature> _creatures = new();
+    private readonly Dictionary<CreatureId, Creature> creatures = new();
 
-    public Creature this[CreatureId id] => _creatures[id];
+    public Creature this[CreatureId id] => creatures[id];
 
     public CreatureMap(IEnumerable<Creature> creatures)
     {
         foreach (Creature creature in creatures)
-            _creatures[IdOf(creature)] = creature;
+            this.creatures[IdOf(creature)] = creature;
     }
 
     /// <summary>

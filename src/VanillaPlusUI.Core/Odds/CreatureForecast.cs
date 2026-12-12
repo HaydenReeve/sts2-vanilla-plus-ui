@@ -16,6 +16,8 @@ namespace VanillaPlusUI.Core.Odds;
 /// <param name="HpChances">
 ///     Every possible HP after the round, with its chance.
 /// </param>
+// Creature is part of the result shape; a later change reads it.
+// ReSharper disable NotAccessedPositionalProperty.Global
 public sealed record CreatureForecast
     (CreatureId Creature, int LikeliestHp, double DeathChance, IReadOnlyDictionary<int, double> HpChances)
 {
@@ -29,3 +31,4 @@ public sealed record CreatureForecast
     /// </summary>
     public bool Uncertain => HpChances.Count > 1;
 }
+// ReSharper restore NotAccessedPositionalProperty.Global

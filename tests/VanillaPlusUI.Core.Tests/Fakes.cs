@@ -15,30 +15,30 @@ namespace VanillaPlusUI.Core.Tests;
 /// </summary>
 internal sealed class FakeStages : IDamageStages
 {
-    public const string Weak = "Weak";
-    public const string Slippery = "Slippery";
-    public const string Guard = "Guard";
-    public const string Wall = "Wall";
-    public const string Buffer = "Buffer";
+    public const string WEAK = "Weak";
+    public const string SLIPPERY = "Slippery";
+    public const string GUARD = "Guard";
+    public const string WALL = "Wall";
+    public const string BUFFER = "Buffer";
 
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
         bool weak = request.Dealer is
                 { } dealer
-            && ledger[dealer].PowerAmount(Weak) > 0;
+            && ledger[dealer].PowerAmount(WEAK) > 0;
         return weak ? Math.Floor(request.Amount * 0.75m) : request.Amount;
     }
 
     public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger)
     {
-        return ledger.Creatures.FirstOrDefault(c => c.OwnerId == request.Target && c.IsAlive && c.PowerAmount(Wall) > 0)
+        return ledger.Creatures.FirstOrDefault(c => c.OwnerId == request.Target && c.IsAlive && c.PowerAmount(WALL) > 0)
             ?.Id;
     }
 
     public CreatureId RedirectUnblocked(DamageRequest request, decimal amount, Ledger ledger)
     {
         CreatureState? guard
-            = ledger.Creatures.FirstOrDefault(c => c.OwnerId == request.Target && c.IsAlive && c.PowerAmount(Guard) > 0
+            = ledger.Creatures.FirstOrDefault(c => c.OwnerId == request.Target && c.IsAlive && c.PowerAmount(GUARD) > 0
             );
         return amount > 0m && guard is not null ? guard.Id : request.Target;
     }
@@ -56,13 +56,13 @@ internal sealed class FakeStages : IDamageStages
         if (phase != HpLossPhase.AfterUnblockedRedirect || amount <= 0m)
             return amount;
 
-        if (ledger[receiver].PowerAmount(Buffer) > 0)
+        if (ledger[receiver].PowerAmount(BUFFER) > 0)
         {
-            modifiers = [new PowerRef(receiver, Buffer)];
+            modifiers = [new PowerRef(receiver, BUFFER)];
             return 0m;
         }
 
-        return ledger[receiver].PowerAmount(Slippery) > 0 ? Math.Min(amount, 1m) : amount;
+        return ledger[receiver].PowerAmount(SLIPPERY) > 0 ? Math.Min(amount, 1m) : amount;
     }
 }
 
@@ -71,35 +71,35 @@ internal sealed class FakeStages : IDamageStages
 /// </summary>
 internal sealed class StepReader : IEffectReader
 {
-    private readonly CreatureId _actor;
-    private readonly Func<Ledger, IEnumerable<ForecastEffect>> _effects;
-    private readonly RoundStep _step;
+    private readonly CreatureId actor;
+    private readonly Func<Ledger, IEnumerable<ForecastEffect>> effects;
+    private readonly RoundStep step;
 
     public StepReader(RoundStep step, CreatureId actor, Func<Ledger, IEnumerable<ForecastEffect>> effects)
     {
-        _step = step;
-        _actor = actor;
-        _effects = effects;
+        this.step = step;
+        this.actor = actor;
+        this.effects = effects;
     }
 
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
-        return step == _step && actor == _actor ? _effects(ledger) : Enumerable.Empty<ForecastEffect>();
+        return step == this.step && actor == this.actor ? effects(ledger) : Enumerable.Empty<ForecastEffect>();
     }
 }
 
 /// <summary>A reactive reader built from a function.</summary>
 internal sealed class LambdaReactor : IReactiveReader
 {
-    private readonly Func<LedgerEvent, Ledger, IEnumerable<ForecastEffect>> _react;
+    private readonly Func<LedgerEvent, Ledger, IEnumerable<ForecastEffect>> react;
 
     public LambdaReactor(Func<LedgerEvent, Ledger, IEnumerable<ForecastEffect>> react)
     {
-        _react = react;
+        this.react = react;
     }
 
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
-        return _react(change, ledger);
+        return react(change, ledger);
     }
 }

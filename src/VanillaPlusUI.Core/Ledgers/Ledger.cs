@@ -10,28 +10,28 @@ namespace VanillaPlusUI.Core.Ledgers;
 /// </summary>
 public sealed class Ledger : IEquatable<Ledger>
 {
-    private readonly ImmutableArray<CreatureState> _creatures;
+    private readonly ImmutableArray<CreatureState> creatures;
 
     /// <summary>Every creature, in combat order.</summary>
-    public IReadOnlyList<CreatureState> Creatures => _creatures;
+    public IReadOnlyList<CreatureState> Creatures => creatures;
 
     /// <summary>
     ///     Returns the creature with <paramref name="id"/>.
     /// </summary>
-    public CreatureState this[CreatureId id] => _creatures.First(c => c.Id == id);
+    public CreatureState this[CreatureId id] => creatures.First(c => c.Id == id);
 
     /// <summary>
     ///     Creates a ledger holding <paramref name="creatures"/> in combat order.
     /// </summary>
     public Ledger(IEnumerable<CreatureState> creatures)
     {
-        _creatures = creatures.ToImmutableArray();
+        this.creatures = creatures.ToImmutableArray();
     }
 
     /// <inheritdoc/>
     public bool Equals(Ledger? other)
     {
-        return other is not null && _creatures.SequenceEqual(other._creatures);
+        return other is not null && creatures.SequenceEqual(other.creatures);
     }
 
     /// <summary>
@@ -39,7 +39,7 @@ public sealed class Ledger : IEquatable<Ledger>
     /// </summary>
     public bool Contains(CreatureId id)
     {
-        return _creatures.Any(c => c.Id == id);
+        return creatures.Any(c => c.Id == id);
     }
 
     /// <summary>
@@ -47,7 +47,7 @@ public sealed class Ledger : IEquatable<Ledger>
     /// </summary>
     public IEnumerable<CreatureState> Alive(Side side)
     {
-        return _creatures.Where(c => c.Side == side && c.IsAlive);
+        return creatures.Where(c => c.Side == side && c.IsAlive);
     }
 
     /// <summary>
@@ -55,7 +55,7 @@ public sealed class Ledger : IEquatable<Ledger>
     /// </summary>
     public Ledger With(CreatureState state)
     {
-        return new Ledger(_creatures.Select(c => c.Id == state.Id ? state : c));
+        return new Ledger(creatures.Select(c => c.Id == state.Id ? state : c));
     }
 
     /// <inheritdoc/>
@@ -68,7 +68,7 @@ public sealed class Ledger : IEquatable<Ledger>
     public override int GetHashCode()
     {
         HashCode hash = default;
-        foreach (CreatureState creature in _creatures)
+        foreach (CreatureState creature in creatures)
             hash.Add(creature);
 
         return hash.ToHashCode();
