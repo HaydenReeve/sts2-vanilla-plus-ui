@@ -1,4 +1,4 @@
-namespace CombatForecast.Core.Rounds
+namespace VanillaPlusUI.Core.Rounds
 {
     /// <summary>
     /// The points in one round, from the players ending their turn to the start of their next turn,

@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using CombatForecast.Core.Ledgers;
+using VanillaPlusUI.Core.Ledgers;
 
-namespace CombatForecast.Core.Damage
+namespace VanillaPlusUI.Core.Damage
 {
     /// <summary>
     /// Resolves one hit against a ledger in the game's order: modifiers, a redirect ahead of block, block,

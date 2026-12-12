@@ -1,7 +1,7 @@
 using System.Collections.Generic;
-using CombatForecast.Core.Ledgers;
+using VanillaPlusUI.Core.Ledgers;
 
-namespace CombatForecast.Core.Odds
+namespace VanillaPlusUI.Core.Odds
 {
     /// <summary>
     /// One creature's HP after the round: its likeliest value, its chance of dying, and every possible value.

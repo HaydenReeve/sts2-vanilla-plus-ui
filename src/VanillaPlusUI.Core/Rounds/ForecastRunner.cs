@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using CombatForecast.Core.Damage;
-using CombatForecast.Core.Ledgers;
-using CombatForecast.Core.Odds;
+using VanillaPlusUI.Core.Damage;
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
 
-namespace CombatForecast.Core.Rounds
+namespace VanillaPlusUI.Core.Rounds
 {
     /// <summary>
     /// Replays one round step by step over every branch of the forecast, asking the readers what happens at each step.

@@ -11,7 +11,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\CombatForecast.Core\CombatForecast.Core.csproj" />
+    <ProjectReference Include="..\..\src\VanillaPlusUI.Core\VanillaPlusUI.Core.csproj" />
   </ItemGroup>
 
 </Project>

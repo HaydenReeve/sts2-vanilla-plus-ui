@@ -1,7 +1,7 @@
-using CombatForecast.Core.Lethal;
+using VanillaPlusUI.Core.Lethal;
 using Xunit;
 
-namespace CombatForecast.Core.Tests
+namespace VanillaPlusUI.Core.Tests
 {
     public class LethalCountdownTests
     {

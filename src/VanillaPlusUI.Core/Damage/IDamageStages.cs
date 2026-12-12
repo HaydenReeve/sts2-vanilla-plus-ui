@@ -1,6 +1,6 @@
-using CombatForecast.Core.Ledgers;
+using VanillaPlusUI.Core.Ledgers;
 
-namespace CombatForecast.Core.Damage
+namespace VanillaPlusUI.Core.Damage
 {
     /// <summary>
     /// The game's damage modifiers and redirects, which the adapter supplies from the game's own hooks.

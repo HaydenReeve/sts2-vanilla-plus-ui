@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 
-namespace CombatForecast.Core.Ledgers
+namespace VanillaPlusUI.Core.Ledgers
 {
     /// <summary>
     /// The state of every creature at one point in the forecast. Every change returns a new ledger.

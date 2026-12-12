@@ -1,7 +1,7 @@
 using System.Collections.Generic;
-using CombatForecast.Core.Ledgers;
+using VanillaPlusUI.Core.Ledgers;
 
-namespace CombatForecast.Core.Rounds
+namespace VanillaPlusUI.Core.Rounds
 {
     /// <summary>
     /// Forecasts what an effect does in response to a change, such as Beacon of Hope sharing block a player gains.

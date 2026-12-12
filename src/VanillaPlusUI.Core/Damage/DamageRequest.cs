@@ -1,6 +1,6 @@
-using CombatForecast.Core.Ledgers;
+using VanillaPlusUI.Core.Ledgers;
 
-namespace CombatForecast.Core.Damage
+namespace VanillaPlusUI.Core.Damage
 {
     /// <summary>
     /// One hit of damage before any modifier applies.

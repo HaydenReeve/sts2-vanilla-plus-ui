@@ -23,7 +23,7 @@ jobs:
           dotnet-version: '9.0.x'
 
       - name: Restore
-        run: dotnet restore tests/CombatForecast.Core.Tests --locked-mode
+        run: dotnet restore tests/VanillaPlusUI.Core.Tests --locked-mode
 
       - name: Test
-        run: dotnet test tests/CombatForecast.Core.Tests --no-restore
+        run: dotnet test tests/VanillaPlusUI.Core.Tests --no-restore

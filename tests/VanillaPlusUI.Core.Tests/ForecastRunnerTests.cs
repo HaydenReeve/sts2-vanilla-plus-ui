@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using CombatForecast.Core.Damage;
-using CombatForecast.Core.Ledgers;
-using CombatForecast.Core.Odds;
-using CombatForecast.Core.Rounds;
+using VanillaPlusUI.Core.Damage;
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Rounds;
 using Xunit;
 
-namespace CombatForecast.Core.Tests
+namespace VanillaPlusUI.Core.Tests
 {
     public class ForecastRunnerTests
     {

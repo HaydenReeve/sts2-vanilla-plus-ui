@@ -1,4 +1,4 @@
-namespace CombatForecast.Core.Lethal
+namespace VanillaPlusUI.Core.Lethal
 {
     /// <summary>
     /// Estimates how many turns damage over time takes to kill a creature, assuming nothing else changes.

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 
-namespace CombatForecast.Core.Ledgers
+namespace VanillaPlusUI.Core.Ledgers
 {
     /// <summary>
     /// One creature's HP, block, and power amounts at a point in the forecast.

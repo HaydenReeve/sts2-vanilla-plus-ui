@@ -1,6 +1,6 @@
-using CombatForecast.Core.Ledgers;
+using VanillaPlusUI.Core.Ledgers;
 
-namespace CombatForecast.Core.Rounds
+namespace VanillaPlusUI.Core.Rounds
 {
     /// <summary>
     /// One possible state of the round and how likely it is.

@@ -1,4 +1,4 @@
-namespace CombatForecast.Core.Damage
+namespace VanillaPlusUI.Core.Damage
 {
     /// <summary>
     /// The points in a hit where the game lets modifiers change the HP lost.

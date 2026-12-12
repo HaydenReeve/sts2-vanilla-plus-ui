@@ -101,7 +101,7 @@
           "xunit.extensibility.core": "[2.9.2]"
         }
       },
-      "combatforecast.core": {
+      "vanillaplusui.core": {
         "type": "Project"
       }
     }

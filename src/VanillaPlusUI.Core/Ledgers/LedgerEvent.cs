@@ -1,4 +1,4 @@
-namespace CombatForecast.Core.Ledgers
+namespace VanillaPlusUI.Core.Ledgers
 {
     /// <summary>
     /// A change the forecast applied to a creature, which reactive readers can respond to.

@@ -1,6 +1,6 @@
 using System;
 
-namespace CombatForecast.Core.Damage
+namespace VanillaPlusUI.Core.Damage
 {
     /// <summary>
     /// Properties of a hit that change how block and modifiers treat it.

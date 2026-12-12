@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using CombatForecast.Core.Damage;
-using CombatForecast.Core.Ledgers;
+using VanillaPlusUI.Core.Damage;
+using VanillaPlusUI.Core.Ledgers;
 
-namespace CombatForecast.Core.Rounds
+namespace VanillaPlusUI.Core.Rounds
 {
     /// <summary>
     /// One change a reader forecasts. The runner applies effects to every branch of the forecast in order.

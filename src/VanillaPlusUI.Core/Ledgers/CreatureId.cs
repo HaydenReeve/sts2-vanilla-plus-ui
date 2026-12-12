@@ -1,4 +1,4 @@
-namespace CombatForecast.Core.Ledgers
+namespace VanillaPlusUI.Core.Ledgers
 {
     /// <summary>
     /// Identifies one creature in a forecast. The game adapter assigns the value.

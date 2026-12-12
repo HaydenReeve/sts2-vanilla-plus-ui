@@ -1,9 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
-using CombatForecast.Core.Ledgers;
-using CombatForecast.Core.Rounds;
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Rounds;
 
-namespace CombatForecast.Core.Odds
+namespace VanillaPlusUI.Core.Odds
 {
     /// <summary>
     /// Every way the round can end, with the chance of each, and what that means for each creature.

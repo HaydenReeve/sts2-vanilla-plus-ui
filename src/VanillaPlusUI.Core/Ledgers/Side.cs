@@ -1,4 +1,4 @@
-namespace CombatForecast.Core.Ledgers
+namespace VanillaPlusUI.Core.Ledgers
 {
     /// <summary>
     /// The side of combat a creature fights on.
