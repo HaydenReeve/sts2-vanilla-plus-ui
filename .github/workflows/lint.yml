@@ -15,10 +15,6 @@ jobs:
     ## Stays off while the repository is private.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
-    env:
-      ## Keeps the jb caches and the inspection report out of the checkout, so the drift check sees only source changes.
-      JB_CACHES: ${{ runner.temp }}/jb-caches
-      SARIF: ${{ runner.temp }}/inspection.sarif
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,7 +32,7 @@ jobs:
       - name: Cache jb
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ env.JB_CACHES }}
+          path: ${{ runner.temp }}/jb-caches
           key: lint-jb-${{ hashFiles('.config/dotnet-tools.json', '**/.editorconfig', '**/*.DotSettings') }}-${{ github.sha }}
           restore-keys: lint-jb-${{ hashFiles('.config/dotnet-tools.json', '**/.editorconfig', '**/*.DotSettings') }}-
 
@@ -49,8 +45,12 @@ jobs:
       - name: Build
         run: dotnet build --no-restore -warnaserror
 
+      ## The jb caches and the inspection report sit outside the checkout, so the drift check sees only source changes.
       ## The disabled settings layers keep a machine's global ReSharper settings out of the result.
       - name: Inspect
+        env:
+          SARIF: ${{ runner.temp }}/inspection.sarif
+          JB_CACHES: ${{ runner.temp }}/jb-caches
         run: |
           dotnet jb inspectcode VanillaPlusUI.sln --no-build --severity=WARNING --output="$SARIF" --caches-home="$JB_CACHES" --disable-settings-layers="GlobalAll;GlobalPerProduct" --verbosity=WARN
           count=$(jq '[.runs[].results[]?] | length' "$SARIF")
@@ -61,6 +61,8 @@ jobs:
           fi
 
       - name: Check cleanup drift
+        env:
+          JB_CACHES: ${{ runner.temp }}/jb-caches
         run: |
           dotnet jb cleanupcode VanillaPlusUI.sln --no-build --profile="Custom: Full Cleanup" --caches-home="$JB_CACHES" --disable-settings-layers="GlobalAll;GlobalPerProduct" --verbosity=WARN
           git diff --exit-code
