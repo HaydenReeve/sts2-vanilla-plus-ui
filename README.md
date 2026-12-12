@@ -19,6 +19,17 @@ It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no 
 
 Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder. Run the engine's tests with `dotnet test`.
 
+## Linting
+
+The lint workflow runs these checks once the repository is public. To run them locally, install the .NET 9 and .NET 10 SDKs, because the JetBrains tools need the .NET 10 runtime.
+
+1. `dotnet tool restore`
+2. `dotnet build -warnaserror` must report no warnings.
+3. `dotnet jb inspectcode VanillaPlusUI.sln --no-build --severity=WARNING --output=artifacts/inspection.sarif --disable-settings-layers="GlobalAll;GlobalPerProduct"` must write a report with no results.
+4. `dotnet jb cleanupcode VanillaPlusUI.sln --no-build --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct"` must leave `git diff` empty.
+
+`.editorconfig` and `VanillaPlusUI.sln.DotSettings` define the rules.
+
 ## Licence
 
 GPL-3.0. See `LICENSE`.
