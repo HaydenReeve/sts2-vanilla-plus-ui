@@ -1,45 +1,53 @@
 using System;
 using System.Collections.Generic;
+
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 
-namespace VanillaPlusUI.Core.Rounds
+namespace VanillaPlusUI.Core.Rounds;
+
+/// <summary>
+///     One change a reader forecasts. The runner applies effects to every branch of the forecast in
+///     order. Readers compose these effects; the set is closed, because the runner applies each one
+///     itself.
+/// </summary>
+public abstract record ForecastEffect
 {
-    /// <summary>
-    /// One change a reader forecasts. The runner applies effects to every branch of the forecast in order.
-    /// Readers compose these effects; the set is closed, because the runner applies each one itself.
-    /// </summary>
-    public abstract record ForecastEffect
-    {
-        private protected ForecastEffect()
-        {
-        }
-    }
-
-    /// <summary>One hit of damage, resolved through the game's damage stages.</summary>
-    public sealed record Hit(DamageRequest Request) : ForecastEffect;
-
-    /// <summary>The target gains block. The reader has already applied the game's block modifiers.</summary>
-    public sealed record GainBlock(CreatureId Target, int Amount) : ForecastEffect;
-
-    /// <summary>The target's block clears.</summary>
-    public sealed record ClearBlock(CreatureId Target) : ForecastEffect;
-
-    /// <summary>The amount of one of the target's powers changes.</summary>
-    public sealed record ChangePower(CreatureId Target, string PowerId, int Delta) : ForecastEffect;
-
-    /// <summary>The target dies outright, as with Doom.</summary>
-    public sealed record Kill(CreatureId Target) : ForecastEffect;
-
-    /// <summary>
-    /// An effect that reads the branch's state when it applies, such as the second hit of an attack that
-    /// depends on what the first hit did.
-    /// </summary>
-    public sealed record Deferred(Func<Ledger, IReadOnlyList<ForecastEffect>> Resolve) : ForecastEffect;
-
-    /// <summary>
-    /// The game picks one creature at random from <see cref="Candidates"/>, each equally likely, and applies
-    /// <see cref="Then"/> to it. The candidates are read from each branch's own state when the choice applies.
-    /// </summary>
-    public sealed record RandomChoice(Func<Ledger, IReadOnlyList<CreatureId>> Candidates, Func<CreatureId, IReadOnlyList<ForecastEffect>> Then) : ForecastEffect;
+    private protected ForecastEffect() { }
 }
+
+/// <summary>
+///     One hit of damage, resolved through the game's damage stages.
+/// </summary>
+public sealed record Hit(DamageRequest Request) : ForecastEffect;
+
+/// <summary>
+///     The target gains block. The reader has already applied the game's block modifiers.
+/// </summary>
+public sealed record GainBlock(CreatureId Target, int Amount) : ForecastEffect;
+
+/// <summary>The target's block clears.</summary>
+public sealed record ClearBlock(CreatureId Target) : ForecastEffect;
+
+/// <summary>
+///     The amount of one of the target's powers changes.
+/// </summary>
+public sealed record ChangePower(CreatureId Target, string PowerId, int Delta) : ForecastEffect;
+
+/// <summary>The target dies outright, as with Doom.</summary>
+public sealed record Kill(CreatureId Target) : ForecastEffect;
+
+/// <summary>
+///     An effect that reads the branch's state when it applies, such as the second hit of an attack
+///     that depends on what the first hit did.
+/// </summary>
+public sealed record Deferred(Func<Ledger, IReadOnlyList<ForecastEffect>> Resolve) : ForecastEffect;
+
+/// <summary>
+///     The game picks one creature at random from <see cref="Candidates"/>, each equally likely, and
+///     applies <see cref="Then"/> to it. The candidates are read from each branch's own state when the
+///     choice applies.
+/// </summary>
+public sealed record RandomChoice
+    (Func<Ledger, IReadOnlyList<CreatureId>> Candidates, Func<CreatureId, IReadOnlyList<ForecastEffect>> Then)
+    : ForecastEffect;
