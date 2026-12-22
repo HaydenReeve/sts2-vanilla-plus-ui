@@ -1,17 +1,25 @@
+<!-- Keep only the sections this pull request needs, and delete this comment. -->
+
 ## Overview
 
-Summarise the changes in this PR.
+Say what changes for the user, in one sentence.
 
-## Tests
+### Context
 
-Explain how this PR has been self-reviewed and tested. Include some screenshots or media if applicable.
+Say what was wrong or missing, and why it matters.
 
-## Management of Change
+### Details
 
-<!-- Tick only what is true. -->
+Say how it works now, and anything a reviewer would not expect.
 
-- [ ] PR title is release-note-ready
-- [ ] Release note labels applied (`bug`, `enhancement` etc.)
-- [ ] Tested in game in a `Debug` build
-- [ ] Built and tested in `Release`
-- [ ] Tested in co-op with only one player running the mod, if the change reads or calls the game
+## Proofs
+
+Say what proves the change works, in one sentence. Name anything unproven.
+
+### Screenshots
+
+Show anything visible, with before and after where it helps.
+
+### Tests
+
+List what you ran or did, and what you saw.
