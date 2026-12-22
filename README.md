@@ -13,6 +13,7 @@ It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no 
 - `src/VanillaPlusUI.Core/` holds the forecast engine, which has no game references.
 - `tests/VanillaPlusUI.Core.Tests/` holds the engine's unit tests.
 - `artifacts/` holds build output and is git-ignored.
+- `.config/` holds the local .NET tool manifest.
 - `.githooks/` holds the leak guard that checks commits and pushes.
 
 ## Building
@@ -21,12 +22,12 @@ Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and se
 
 ## Linting
 
-The lint workflow runs these checks once the repository is public. To run them locally, install the .NET 9 and .NET 10 SDKs, because the JetBrains tools need the .NET 10 runtime.
+Once the repository is public, the lint workflow runs these checks on every pull request and posts the result as a comment. Any finding fails the check. To run them locally, install the .NET 9 SDK for the build and the .NET 10 SDK for the JetBrains tools.
 
 1. `dotnet tool restore`
-2. `dotnet build -warnaserror` must report no warnings.
+2. `dotnet build -warnaserror` must succeed.
 3. `dotnet jb inspectcode VanillaPlusUI.sln --no-build --severity=WARNING --output=artifacts/inspection.sarif --disable-settings-layers="GlobalAll;GlobalPerProduct"` must write a report with no results.
-4. `dotnet jb cleanupcode VanillaPlusUI.sln --no-build --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct"` must leave `git diff` empty.
+4. `dotnet jb cleanupcode VanillaPlusUI.sln --no-build --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct"` must change no files. Commit your own changes first.
 
 `.editorconfig` and `VanillaPlusUI.sln.DotSettings` define the rules.
 
