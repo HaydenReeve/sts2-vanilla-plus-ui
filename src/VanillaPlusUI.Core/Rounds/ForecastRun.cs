@@ -153,7 +153,7 @@ public sealed class ForecastRun
             yield return null;
         }
 
-        Result = new ForecastResult(start, branches, truncated, creatures);
+        Result = new ForecastResult(branches, truncated, creatures);
     }
 
     /// <summary>
