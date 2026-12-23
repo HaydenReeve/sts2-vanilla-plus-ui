@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core.Ledgers;
@@ -29,7 +30,7 @@ internal static class ForecastLog
         {
             CombatManager.Instance.PlayerEndedTurn += (player, _) => Guard(() => OnPlayerEndedTurn(player));
             CombatManager.Instance.TurnStarted += combat => Guard(() => OnTurnStarted(combat));
-            CombatManager.Instance.CombatEnded += _ => Guard(OnCombatEnded);
+            CombatManager.Instance.CombatEnded += room => Guard(() => OnCombatEnded(room));
         }
         catch (Exception ex)
         {
@@ -72,7 +73,7 @@ internal static class ForecastLog
 
         // In co-op, the last player to end their turn sets the forecast that counts.
         List<Creature> creatures = combat.Creatures.ToList();
-        pending = new PendingForecast(combat.RoundNumber, forecast, creatures);
+        pending = new PendingForecast(combat, combat.RoundNumber, forecast, creatures);
         Log.Info(
             $"[VanillaPlusUI] Forecast as round {combat.RoundNumber} ends (truncated {forecast.Truncated}):\n{Lines(creatures, c => $"{State(c)} -> {Describe(forecast, c)}")}"
         );
@@ -83,52 +84,72 @@ internal static class ForecastLog
         if (combat.CurrentSide != CombatSide.Player)
             return;
 
-        LogResult(_ => true);
+        LogResult(combat, _ => true);
         if (RunManager.Instance.DebugOnlyGetState() is
             { } run)
             DispatchParity.Check(run, combat);
     }
 
-    private static void OnCombatEnded()
+    private static void OnCombatEnded(CombatRoom room)
     {
         // Relics such as Burning Blood have healed the living players by now, so their HP no longer shows the round.
-        LogResult(c => c.Side == CombatSide.Enemy || c.IsDead);
+        LogResult(room.CombatState, c => c.Side == CombatSide.Enemy || c.IsDead);
     }
 
-    private static void LogResult(Func<Creature, bool> comparable)
+    private static void LogResult(ICombatState combat, Func<Creature, bool> comparable)
     {
         if (pending is not
             { } round)
             return;
 
         pending = null;
+
+        if (!ReferenceEquals(round.Combat, combat))
+        {
+            Log.Info($"[VanillaPlusUI] Round {round.Number} has no result, because its fight was abandoned.");
+            return;
+        }
+
         List<Creature> creatures = round.Creatures.Where(comparable).ToList();
-        bool matches = creatures.All(c => Chance(round.Forecast, c) > 0d);
+        List<Creature> joined = combat.Creatures.Except(round.Creatures).ToList();
+        double chance = Chance(round.Forecast, creatures);
+        string verdict = (chance > 0d, joined.Count > 0) switch
+        {
+            (false, _) => "MISMATCH, no forecast outcome fits every creature",
+            (true, true) => $"PARTIAL, the forecast creatures fit at {chance:0.##%} but others joined",
+            (true, false) => $"MATCH at {chance:0.##%}",
+        };
+        IEnumerable<string> lines =
+        [
+            Lines(creatures, c => Compare(round.Forecast, c)),
+            Lines(joined, c => $"{State(c)}, joined, not forecast"),
+        ];
         Log.Info(
-            $"[VanillaPlusUI] Result of round {round.Number}: {(matches ? "MATCH" : "MISMATCH")}\n{Lines(creatures, c => Compare(round.Forecast, c))}"
+            $"[VanillaPlusUI] Result of round {round.Number}: {verdict}\n{string.Join("\n", lines.Where(l => l.Length > 0))}"
         );
     }
 
     private static string Compare(ForecastResult forecast, Creature creature)
     {
-        double chance = Chance(forecast, creature);
+        double chance = Chance(forecast, [creature]);
         return chance > 0d
             ? $"{State(creature)}, match at {chance:P0}"
             : $"{State(creature)}, MISMATCH, forecast {Describe(forecast, creature)}";
     }
 
     /// <summary>
-    ///     Returns the chance the forecast gave the creature's present HP and block. A dead creature's
-    ///     block doesn't count.
+    ///     Returns the chance the forecast gave all the creatures' present HP and block together, in one
+    ///     outcome. A dead creature's block doesn't count.
     /// </summary>
-    private static double Chance(ForecastResult forecast, Creature creature)
+    private static double Chance(ForecastResult forecast, IReadOnlyList<Creature> creatures)
     {
-        CreatureId id = CreatureMap.IdOf(creature);
-        return forecast
-            .Outcomes.Where(b =>
-                b.Ledger[id].Hp == creature.CurrentHp && (creature.IsDead || b.Ledger[id].Block == creature.Block)
-            )
-            .Sum(b => b.Probability);
+        return forecast.Outcomes.Where(b => creatures.All(c => Fits(b.Ledger, c))).Sum(b => b.Probability);
+    }
+
+    private static bool Fits(Ledger ledger, Creature creature)
+    {
+        CreatureState state = ledger[CreatureMap.IdOf(creature)];
+        return state.Hp == creature.CurrentHp && (creature.IsDead || state.Block == creature.Block);
     }
 
     private static string Describe(ForecastResult forecast, Creature creature)
@@ -152,5 +173,6 @@ internal static class ForecastLog
         return string.Join("\n", creatures.Select(c => $"  {c.Name} #{c.CombatId}: {describe(c)}"));
     }
 
-    private sealed record PendingForecast(int Number, ForecastResult Forecast, IReadOnlyList<Creature> Creatures);
+    private sealed record PendingForecast
+        (ICombatState Combat, int Number, ForecastResult Forecast, IReadOnlyList<Creature> Creatures);
 }

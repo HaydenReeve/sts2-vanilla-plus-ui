@@ -1,0 +1,9 @@
+# A new fight starts before the first one's round finishes, so the first forecast has no result.
+fight MAWLER_NORMAL 7
+wait combat-started
+endturn
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 1
+endturn
+wait turn-started

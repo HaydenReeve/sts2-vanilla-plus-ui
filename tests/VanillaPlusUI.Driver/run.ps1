@@ -103,6 +103,7 @@ while ($running = @($copies | Where-Object { -not $_.Process.HasExited })) {
     Start-Sleep -Milliseconds 200
 }
 
+$failed = $false
 foreach ($copy in $copies) {
     $log = Join-Path $copy.AppData 'SlayTheSpire2/logs/godot.log'
     if ($players) { Write-Output "===== $($copy.Name)" }
@@ -111,6 +112,10 @@ foreach ($copy in $copies) {
         $diverged = @(Select-String -Path $log -Pattern '^\[ERROR\] State divergence').Count
         Write-Output "State divergence reports: $diverged"
     }
+    $modErrors = @(Select-String -Path $log -Pattern '^\[ERROR\] \[VanillaPlusUI\]').Count
+    if ($modErrors) { Write-Output "FAILED: Vanilla+ UI logged $modErrors errors." }
     Write-Output "Exit code $($copy.Process.ExitCode). Full log: $log"
+    # A crashed or stopped copy can have a negative exit code.
+    if ($modErrors -or $copy.Process.ExitCode) { $failed = $true }
 }
-exit ($copies.Process.ExitCode | Measure-Object -Maximum).Maximum
+exit [int]$failed
