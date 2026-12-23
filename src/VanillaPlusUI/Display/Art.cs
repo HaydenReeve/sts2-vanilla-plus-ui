@@ -56,17 +56,17 @@ internal static class Art
     ///     is any part of the loss gives the game's attack intent for that much damage. Otherwise the
     ///     largest cause gives its own symbol, or <see langword="null"/> when it has none.
     /// </summary>
-    public static (Texture2D? Icon, float Size) CauseOf(HpOutcome outcome)
+    public static (Texture2D? Icon, Vector2 Size) CauseOf(HpOutcome outcome)
     {
-        // The attack art has a wide clear margin, so it needs more room to look as large as the rest.
+        // The attack art has a wide clear margin, so it is drawn larger than the rest and trimmed.
         if (outcome.HpLosses.Any(l => l is { Source: HpLoss.ATTACK, Amount: > 0 }))
-            return (attacks[outcome.Loss switch { < 5 => 0, < 10 => 1, < 20 => 2, < 40 => 3, _ => 4 }], 38f);
+            return (attacks[outcome.Loss switch { < 5 => 0, < 10 => 1, < 20 => 2, < 40 => 3, _ => 4 }], new Vector2(30f, 38f));
 
         string? largest = outcome.HpLosses
             .GroupBy(l => l.Source)
             .MaxBy(g => g.Sum(l => l.Amount))
             ?.Key;
-        return (IconOf(largest), 28f);
+        return (IconOf(largest), new Vector2(28f, 28f));
     }
 
     /// <summary>

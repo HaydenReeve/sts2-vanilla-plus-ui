@@ -31,6 +31,10 @@ internal sealed class Layout
     /// <summary>How far past the bar's end the middle of the shield sits.</summary>
     private const float SHIELD_OUT = 10f;
 
+    /// <summary>How far above its bar a creature's feet reach, which cover its neighbour's line.</summary>
+    private const float FEET = 40f;
+
+    private const float BAR_GAP = 12f;
     private const float LINE_HEIGHT = 30f;
     private const float FONT_SIZE = 24f;
 
@@ -79,9 +83,21 @@ internal sealed class Layout
         if (marks.Forecast is { } forecast && HasLine(marks))
             Fill(forecast, loss, end, scale);
 
-        List<Cell> all = [.. loss, .. end];
-        bool fits = loss.Count == 0 || Fits(marks, bars, start, marks.Row.WidthOf(all));
-        marks.Row.Show(fits ? all : end);
+        List<Cell> cells = [.. loss, .. end];
+        if (cells.Count > 0 && !Fits(marks, bars, start, marks.Row.WidthOf(cells)))
+        {
+            cells = end;
+            float width = marks.Row.WidthOf(cells);
+            // Between two bars that nearly touch, the result goes on the bar's own top edge instead.
+            if (!Fits(marks, bars, start, width))
+            {
+                Vector2 bar = marks.Bar.HpBarContainer.Size;
+                float shield = marks.Creature.Block > 0 ? 24f * scale : 0f;
+                start = new Vector2(bar.X - width - shield, (bar.Y / 2f) - HP_LIFT);
+            }
+        }
+
+        marks.Row.Show(cells);
 
         Control row = marks.Row.Node;
         row.GrowHorizontal = Control.GrowDirection.End;
@@ -101,12 +117,12 @@ internal sealed class Layout
 
         if (likeliest.Loss > 0)
         {
-            (Texture2D? icon, float iconSize) = Art.CauseOf(likeliest);
+            (Texture2D? icon, Vector2 iconSize) = Art.CauseOf(likeliest);
             loss.Add(new Cell(icon, $"\u2212{likeliest.Loss}") { IconSize = iconSize * scale, FontSize = fontSize });
             loss.Add(new Cell(null, "=") { FontSize = fontSize });
 
             if (!likeliest.Dies)
-                end.Add(new Cell(Art.Heart, $"{likeliest.Hp}") { IconSize = 30f * scale, FontSize = fontSize });
+                end.Add(new Cell(Art.Heart, $"{likeliest.Hp}") { IconSize = new Vector2(30f, 24f) * scale, FontSize = fontSize });
         }
 
         if (forecast.Death is { } death)
@@ -114,13 +130,13 @@ internal sealed class Layout
             end.Add(
                 new Cell(Art.Skull, death.Certain ? "" : death.Odds)
                 {
-                    IconSize = 28f * scale, IconColor = StsColors.red, FontSize = fontSize,
+                    IconSize = new Vector2(28f, 28f) * scale, IconColor = StsColors.red, FontSize = fontSize,
                 }
             );
         }
 
         if (forecast.NotPreviewed.Count > 0)
-            end.Add(new Cell(Art.Unknown) { IconSize = 36f * scale });
+            end.Add(new Cell(Art.Unknown) { IconSize = new Vector2(20f, 36f) * scale });
     }
 
     /// <summary>
@@ -139,8 +155,8 @@ internal sealed class Layout
     }
 
     /// <summary>
-    ///     Whether a line of <paramref name="width"/> stays on the screen and clear of the bars, HP
-    ///     numbers, and powers of the creatures that have lines too.
+    ///     Whether a line of <paramref name="width"/> stays on the screen and clear of the bars, feet,
+    ///     and powers of the creatures that have lines too.
     /// </summary>
     private static bool Fits(BarMarks marks, IReadOnlyList<BarMarks> bars, Vector2 start, float width)
     {
@@ -154,6 +170,7 @@ internal sealed class Layout
         return !bars.Any(
             other => other != marks
                 && GodotObject.IsInstanceValid(other.Bar)
+                && other.Bar.Owner is not NMultiplayerPlayerState
                 && other.Creature.IsAlive
                 && HasLine(other)
                 && AreaOf(other).Intersects(line)
@@ -165,6 +182,6 @@ internal sealed class Layout
         Control bar = marks.Bar.HpBarContainer;
         float powers = marks.Creature.Powers.Any(p => p.IsVisible) ? 45f : 0f;
         return bar.GetGlobalTransformWithCanvas()
-            * new Rect2(0f, -HP_LIFT, bar.Size.X, bar.Size.Y + HP_LIFT + powers);
+            * new Rect2(-BAR_GAP, -FEET, bar.Size.X + BAR_GAP, bar.Size.Y + FEET + powers);
     }
 }

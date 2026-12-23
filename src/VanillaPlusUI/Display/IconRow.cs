@@ -12,9 +12,10 @@ namespace VanillaPlusUI.Display;
 internal readonly record struct Cell(Texture2D? Icon, string Text = "")
 {
     /// <summary>
-    ///     The height and width of the icon's texture, which can have a clear margin.
+    ///     The room the icon takes. A texture of another shape fills it and loses what is outside, which
+    ///     trims a clear margin.
     /// </summary>
-    public float IconSize { get; init; }
+    public Vector2 IconSize { get; init; }
 
     public Color IconColor { get; init; } = Colors.White;
     public int FontSize { get; init; } = 24;
@@ -66,7 +67,7 @@ internal sealed class IconRow
             icon.Visible = cell.Icon is not null;
             icon.Texture = cell.Icon;
             icon.SelfModulate = cell.IconColor;
-            icon.CustomMinimumSize = new Vector2(cell.IconSize, cell.IconSize);
+            icon.CustomMinimumSize = cell.IconSize;
             text.Visible = cell.Text.Length > 0;
             text.Text = cell.Text;
             text.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, cell.FontSize);
@@ -83,7 +84,7 @@ internal sealed class IconRow
     {
         Font font = style.GetThemeFont(ThemeConstants.Label.Font);
         return cells.Sum(
-                c => (c.Icon is null ? 0f : c.IconSize)
+                c => (c.Icon is null ? 0f : c.IconSize.X)
                     + (c.Icon is null || c.Text.Length == 0 ? 0f : ICON_GAP)
                     + (c.Text.Length == 0 ? 0f : font.GetStringSize(c.Text, fontSize: c.FontSize).X)
             )
@@ -96,7 +97,7 @@ internal sealed class IconRow
         TextureRect icon = new()
         {
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
             SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
