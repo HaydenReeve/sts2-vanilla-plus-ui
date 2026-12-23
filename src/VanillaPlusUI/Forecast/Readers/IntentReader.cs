@@ -46,6 +46,16 @@ internal sealed class IntentReader : IEffectReader
                 : [];
     }
 
+    /// <summary>
+    ///     Whether <paramref name="monster"/> shows or plans an intent of the kind
+    ///     <typeparamref name="T"/> names. Another mod can show one kind of attack as another while the
+    ///     planned move still runs, or show a second move beside it.
+    /// </summary>
+    public static bool Has<T>(Creature monster) where T : AbstractIntent
+    {
+        return Shown(monster).Concat(Planned(monster)).OfType<T>().Any();
+    }
+
     private static IEnumerable<AbstractIntent?> Shown(Creature monster)
     {
         // A creature has a node before that node is ready while its room loads.

@@ -100,7 +100,7 @@ internal static class UnreadEffects
     {
         return creature.Monster is
                 { } monster
-            && monster.NextMove?.Intents.OfType<HealIntent>().Any() == true
+            && IntentReader.Has<HealIntent>(creature)
                 ? [monster]
                 : [];
     }

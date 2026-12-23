@@ -174,7 +174,7 @@ internal sealed class TurnReaders
         IEnumerable<OwnedEffect> fromPowers = combat.Creatures.SelectMany(c => c.Powers).SelectMany(OfPower);
         IEnumerable<OwnedEffect> fromRelics = combat.Players.SelectMany(p => p.Relics).SelectMany(OfRelic);
         IEnumerable<OwnedEffect> deathBlows = combat
-            .Enemies.Where(e => e.Monster?.NextMove?.Intents.OfType<DeathBlowIntent>().Any() == true)
+            .Enemies.Where(IntentReader.Has<DeathBlowIntent>)
             .Select(e => owned.DeathBlow(CreatureMap.IdOf(e)));
         return fromPowers.Concat(fromRelics).Concat(deathBlows);
     }
