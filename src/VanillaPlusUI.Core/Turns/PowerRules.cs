@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+
+using VanillaPlusUI.Core.Damage;
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Rounds;
+
+namespace VanillaPlusUI.Core.Turns;
+
+/// <summary>
+///     The game's rules for the powers that act at a set point of their owner's turn. Each rule takes
+///     the adapter's identifier for its power, and any amount the power declares apart from its
+///     stacks.
+/// </summary>
+public sealed class PowerRules
+{
+    private readonly TurnEffects effects;
+
+    /// <summary>
+    ///     Creates the rules over <paramref name="effects"/>.
+    /// </summary>
+    public PowerRules(TurnEffects effects)
+    {
+        this.effects = effects;
+    }
+
+    /// <summary>
+    ///     Plating gives its amount in block as its owner's turn ends, and drops by
+    ///     <paramref name="drop"/> as the owner's turn starts. An enemy's Plating so drops before it gives
+    ///     block, and a player's after.
+    /// </summary>
+    public IEnumerable<PowerEffect> Plating(string plating, Func<CreatureId, int> drop)
+    {
+        yield return new PowerEffect(
+            TurnPoint.Start,
+            plating,
+            (owner, amount) => [new ChangePower(owner.Id, plating, -Math.Min(amount, drop(owner.Id)))]
+        );
+        yield return new PowerEffect(TurnPoint.EndEarly, plating, (owner, amount) => [effects.Block(owner.Id, amount)]);
+    }
+
+    /// <summary>
+    ///     On its last turn, Asleep takes its owner's Plating away before the Plating gives block.
+    /// </summary>
+    public static PowerEffect Asleep(string asleep, string plating)
+    {
+        return new PowerEffect(
+            TurnPoint.EndVeryEarly,
+            asleep,
+            (owner, amount) => amount <= 1 ? [Remove(owner, plating)] : []
+        );
+    }
+
+    /// <summary>
+    ///     Regen heals its amount as its owner's turn ends, then drops by one.
+    /// </summary>
+    public PowerEffect Regen(string regen)
+    {
+        return new PowerEffect(
+            TurnPoint.EndEarly,
+            regen,
+            (owner, amount) =>
+            [
+                effects.While(owner.Id, _ => [new Heal(owner.Id, amount, regen)]),
+                new ChangePower(owner.Id, regen, -1),
+            ]
+        );
+    }
+
+    /// <summary>
+    ///     Hailstorm hits every enemy as its owner's turn ends, while <paramref name="ready"/> says the
+    ///     owner holds enough Frost.
+    /// </summary>
+    public PowerEffect Hailstorm(string hailstorm, Func<CreatureId, bool> ready)
+    {
+        return new PowerEffect(
+            TurnPoint.End,
+            hailstorm,
+            (owner, amount) => ready(owner.Id) ? [effects.HitAll(owner.Id, amount, hailstorm)] : []
+        );
+    }
+
+    /// <summary>
+    ///     Damage equal to the power's amount, which the owner takes after their turn ends, such as
+    ///     Constrict.
+    /// </summary>
+    public PowerEffect HurtsAfterTurn(string power, TurnPoint point, DamageFlags flags = DamageFlags.Unpowered)
+    {
+        return new PowerEffect(point, power, (owner, amount) => [effects.HitSelf(owner.Id, amount, power, flags)]);
+    }
+
+    /// <summary>
+    ///     A power that its owner loses after their turn ends, such as Shadowmeld.
+    /// </summary>
+    public static PowerEffect EndsWithTurn(string power)
+    {
+        return new PowerEffect(TurnPoint.AfterEnd, power, (owner, _) => [Remove(owner, power)]);
+    }
+
+    /// <summary>
+    ///     A power that gives its amount in block once, after its owner's block clears.
+    /// </summary>
+    public PowerEffect BlockNextTurn(string power)
+    {
+        return new PowerEffect(
+            TurnPoint.BlockCleared,
+            power,
+            (owner, amount) => [effects.Block(owner.Id, amount), Remove(owner, power)]
+        );
+    }
+
+    /// <summary>
+    ///     Coolant gives its amount in block for each kind of orb its owner holds.
+    /// </summary>
+    public PowerEffect Coolant(string coolant, Func<CreatureId, int> orbKinds)
+    {
+        return new PowerEffect(
+            TurnPoint.Start,
+            coolant,
+            (owner, amount) => [effects.Block(owner.Id, amount * orbKinds(owner.Id))]
+        );
+    }
+
+    /// <summary>
+    ///     Crimson Mantle costs its owner <paramref name="selfDamage"/> HP as they draw their hand, then
+    ///     gives its amount in block.
+    /// </summary>
+    public PowerEffect CrimsonMantle(string mantle, Func<CreatureId, decimal> selfDamage)
+    {
+        return new PowerEffect(
+            TurnPoint.SetUp,
+            mantle,
+            (owner, amount) =>
+            [
+                effects.HitSelf(
+                    owner.Id,
+                    selfDamage(owner.Id),
+                    mantle,
+                    DamageFlags.Unblockable | DamageFlags.Unpowered
+                ),
+                effects.Block(owner.Id, amount),
+            ]
+        );
+    }
+
+    /// <summary>
+    ///     Inferno costs its owner <paramref name="selfDamage"/> HP as they draw their hand.
+    ///     <see cref="InfernoReader"/> forecasts what that sets off.
+    /// </summary>
+    public PowerEffect Inferno(string inferno, Func<CreatureId, decimal> selfDamage)
+    {
+        return new PowerEffect(
+            TurnPoint.SetUp,
+            inferno,
+            (owner, _) =>
+            [
+                effects.HitSelf(
+                    owner.Id,
+                    selfDamage(owner.Id),
+                    inferno,
+                    DamageFlags.Unblockable | DamageFlags.Unpowered
+                ),
+            ]
+        );
+    }
+
+    /// <summary>
+    ///     A power that hits every enemy for its amount as its owner draws their hand, then goes.
+    /// </summary>
+    public PowerEffect HitsAllNextTurn(string power)
+    {
+        return new PowerEffect(
+            TurnPoint.SetUp,
+            power,
+            (owner, amount) => [effects.HitAll(owner.Id, amount, power), Remove(owner, power)]
+        );
+    }
+
+    private static ChangePower Remove(CreatureState owner, string power)
+    {
+        return new ChangePower(owner.Id, power, -owner.PowerAmount(power));
+    }
+}
