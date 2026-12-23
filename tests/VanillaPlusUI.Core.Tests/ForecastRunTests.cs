@@ -56,6 +56,7 @@ public class ForecastRunTests
             Assert.Equal(expected.HpChances, actual.HpChances);
             Assert.Equal(expected.HpLosses, actual.HpLosses);
             Assert.Equal(expected.BlockArriving, actual.BlockArriving);
+            Assert.Equal(expected.Overkill, actual.Overkill);
             Assert.Equal(expected.DeathBeforeActingChance, actual.DeathBeforeActingChance);
         }
     }

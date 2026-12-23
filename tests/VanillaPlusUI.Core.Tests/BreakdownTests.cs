@@ -69,6 +69,55 @@ public class BreakdownTests
             [new HpLoss(POISON, 6), new HpLoss(DOOM, 14)],
             Run(start, [Poison(enemyA, 6), doom]).For(enemyA).HpLosses
         );
+        Assert.Equal(0, Run(start, [Poison(enemyA, 6), doom]).For(enemyA).Overkill);
+    }
+
+    [Theory]
+    [InlineData(18, 6)]
+    [InlineData(12, 0)]
+    [InlineData(5, 0)]
+    public void DamagePastZeroHpIsSeparateFromTheHpLost(int damage, int overkill)
+    {
+        Ledger start = new(
+            [new CreatureState(you, Side.Player, 9, 80, 3), new CreatureState(enemyA, Side.Enemy, 44, 44)]
+        );
+
+        CreatureForecast yours = Run(start, [Attack(enemyA, damage)]).For(you);
+
+        int lost = Math.Min(9, damage - 3);
+        Assert.Equal(9 - lost, yours.LikeliestHp);
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, lost)], yours.HpLosses);
+        Assert.Equal(overkill, yours.Overkill);
+    }
+
+    [Fact]
+    public void DamageASummonPassesOnCountsAgainstItsOwnerOnly()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(you, Side.Player, 9, 70),
+                new CreatureState(pet, Side.Player, 7, 7, OwnerId: you).WithPowerDelta(FakeStages.GUARD, 1),
+                new CreatureState(enemyA, Side.Enemy, 30, 30),
+            ]
+        );
+
+        ForecastResult result = Run(start, [Attack(enemyA, 20)]);
+
+        Assert.Equal(0, result.For(pet).Overkill);
+        Assert.Equal(4, result.For(you).Overkill);
+    }
+
+    [Fact]
+    public void OverkillComesFromTheLikeliestOutcome()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 5, 20)]);
+        RandomChoice choice = Chances(3, c => [Strike(enemyA, c == 0 ? 6 : 8, BURN)]);
+        StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [choice]);
+
+        ForecastResult result = Run(start, [effect]);
+
+        Assert.Single(result.Outcomes);
+        Assert.Equal(3, result.For(enemyA).Overkill);
     }
 
     [Fact]

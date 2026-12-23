@@ -24,7 +24,7 @@ namespace VanillaPlusUI.Core.Ledgers;
 public sealed record CreatureState
     (CreatureId Id, Side Side, int Hp, int MaxHp, int Block = 0, CreatureId? OwnerId = null)
 {
-    private static readonly ImmutableArray<History> untouched = [new([], 0, 1d)];
+    private static readonly ImmutableArray<History> untouched = [new([], 0, 0, 1d)];
 
     /// <summary>
     ///     Power amounts keyed by the adapter's power identifier, in ordinal order.
@@ -93,6 +93,14 @@ public sealed record CreatureState
                 (amount, source)
             ),
         };
+    }
+
+    /// <summary>
+    ///     Returns this creature with <paramref name="amount"/> more damage past zero HP.
+    /// </summary>
+    internal CreatureState WithOverkill(int amount)
+    {
+        return WithHistories(h => h with { Overkill = h.Overkill + amount });
     }
 
     /// <summary>

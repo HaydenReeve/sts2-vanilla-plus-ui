@@ -91,9 +91,12 @@ public sealed class DamageResolver
                 before,
                 out IReadOnlyList<PowerRef> spillModifiers
             );
-            (ledger, _) = LoseHp(ledger, request.Target, spill, request.Dealer, request.Source, events);
+            (ledger, overkill) = LoseHp(ledger, request.Target, spill, request.Dealer, request.Source, events);
             modifiers = [.. modifiers, .. spillModifiers];
         }
+
+        if (overkill > 0m)
+            ledger = ledger.With(ledger[request.Target].WithOverkill((int)overkill));
 
         // The game tells these powers they changed the hit once its damage has applied.
         events.AddRange(modifiers.Select(m => new HpLossModified(m.Owner, m.PowerId)));

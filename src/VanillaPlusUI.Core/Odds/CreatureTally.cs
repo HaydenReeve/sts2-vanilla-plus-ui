@@ -46,6 +46,7 @@ internal sealed class CreatureTally
             hpChances,
             breakdown.HpLosses,
             breakdown.BlockArriving,
+            breakdown.Overkill,
             deathBeforeActing
         );
     }
