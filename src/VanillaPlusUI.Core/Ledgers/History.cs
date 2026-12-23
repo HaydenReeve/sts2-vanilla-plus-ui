@@ -91,8 +91,11 @@ internal readonly record struct History(ImmutableArray<HpLoss> HpLosses, int Blo
             return first;
 
         List<History> merged = new(first.Length + second.Length);
+
+        // The first branch's histories differ from each other, so only the second's need a match. Clearing
+        // block can leave two alike, and the tally joins those.
         foreach (History history in first)
-            Add(merged, history, 1d - share);
+            merged.Add(history with { Weight = history.Weight * (1d - share) });
 
         foreach (History history in second)
             Add(merged, history, share);
