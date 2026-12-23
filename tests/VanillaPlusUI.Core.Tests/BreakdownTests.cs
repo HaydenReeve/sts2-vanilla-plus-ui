@@ -310,6 +310,19 @@ public class BreakdownTests
     }
 
     [Fact]
+    public void ALikelyBreakdownInManyPiecesOutlastsTheHistoryLimit()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20)]);
+        RandomChoice choice = Chances(40, c => [Strike(enemyA, 3, c < 16 ? $"RARE.{c}" : "MAIN")]);
+        StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [choice]);
+
+        ForecastResult result = Run(start, [effect]);
+
+        Assert.Equal([new HpLoss("MAIN", 3)], result.For(enemyA).HpLosses);
+        Assert.Equal(History.MOST, result.Outcomes[0].Ledger[enemyA].Histories.Length);
+    }
+
+    [Fact]
     public void DyingBeforeActingIsNeverLikelierThanDyingInATruncatedForecast()
     {
         CreatureId[] enemies = [enemyA, enemyB, enemyC];

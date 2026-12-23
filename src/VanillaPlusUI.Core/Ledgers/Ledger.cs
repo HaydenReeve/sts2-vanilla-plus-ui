@@ -77,6 +77,26 @@ public sealed class Ledger : IEquatable<Ledger>
         return merged == Creatures ? this : new Ledger(merged);
     }
 
+    /// <summary>
+    ///     Returns this ledger with only the likeliest histories of each creature, up to
+    ///     <see cref="History.MOST"/>.
+    /// </summary>
+    internal Ledger WithLikeliestHistories()
+    {
+        Ledger trimmed = this;
+
+        foreach (CreatureState creature in Creatures)
+        {
+            if (creature.Histories.Length <= History.MOST)
+                continue;
+
+            IEnumerable<History> likeliest = creature.Histories.OrderByDescending(h => h.Weight).Take(History.MOST);
+            trimmed = trimmed.With(creature with { Histories = [.. likeliest] });
+        }
+
+        return trimmed;
+    }
+
     /// <inheritdoc/>
     public override bool Equals(object? obj)
     {

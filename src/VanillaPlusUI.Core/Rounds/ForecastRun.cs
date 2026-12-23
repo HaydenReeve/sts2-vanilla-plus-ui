@@ -18,7 +18,7 @@ namespace VanillaPlusUI.Core.Rounds;
 public sealed class ForecastRun
 {
     /// <summary>
-    ///     How many branches a run reads, copies, or summarises between two looks at the time.
+    ///     How many branches a run reads, copies, trims, or summarises between two looks at the time.
     /// </summary>
     public const int PACE = 32;
 
@@ -60,8 +60,8 @@ public sealed class ForecastRun
     /// <summary>
     ///     Works until the run finishes or <paramref name="budget"/> is spent, and returns whether it
     ///     finished. It always makes progress, and looks at the time after each effect on a branch, and
-    ///     after at most <see cref="PACE"/> branches it only reads, copies, or summarises. Marking the
-    ///     dead and picking the likeliest branches are cheap enough to run whole. Drop the run if this
+    ///     after at most <see cref="PACE"/> branches it only reads, copies, trims, or summarises. Marking
+    ///     the dead and picking the likeliest branches are cheap enough to run whole. Drop the run if this
     ///     throws.
     /// </summary>
     /// <exception cref="InvalidOperationException">
@@ -127,18 +127,19 @@ public sealed class ForecastRun
                         // Later branches can still merge into these, so the set gets some room past the limit.
                         if (next.Branches.Count / 2 > maxBranches)
                         {
-                            work.Push(KeepLikeliest(next));
+                            List<Branch> kept = Likeliest(next.Branches);
+                            next = new BranchSet();
+                            work.Push(Copy(kept, kept.Count, next));
                             yield return null;
                         }
                     }
 
-                    if (next is not null && next.Branches.Count > maxBranches)
+                    if (next is not null)
                     {
-                        work.Push(KeepLikeliest(next));
-                        yield return null;
+                        branches = Likeliest(next.Branches);
+                        work.Push(TrimHistories(branches));
                     }
 
-                    branches = next?.Branches ?? branches;
                     yield return null;
                 }
             }
@@ -175,16 +176,35 @@ public sealed class ForecastRun
     }
 
     /// <summary>
-    ///     Drops the least likely branches from <paramref name="set"/> to bring it down to the branch
-    ///     limit.
+    ///     Returns the likeliest of <paramref name="branches"/>, up to the branch limit.
     /// </summary>
-    private IEnumerator KeepLikeliest(BranchSet set)
+    private List<Branch> Likeliest(List<Branch> branches)
     {
+        if (branches.Count <= maxBranches)
+            return branches;
+
         truncated = true;
-        List<Branch> kept = set.Branches.OrderByDescending(b => b.Probability).Take(maxBranches).ToList();
-        set.Clear();
-        work.Push(Copy(kept, kept.Count, set));
-        yield return null;
+        return branches.OrderByDescending(b => b.Probability).Take(maxBranches).ToList();
+    }
+
+    /// <summary>
+    ///     Drops the least likely histories from <paramref name="branches"/>. It runs once no more
+    ///     branches can merge into them, because a likely history can arrive in many unlikely pieces.
+    /// </summary>
+    private static IEnumerator TrimHistories(List<Branch> branches)
+    {
+        for (int i = 0; i < branches.Count; i++)
+        {
+            Ledger trimmed = branches[i].Ledger.WithLikeliestHistories();
+
+            if (!ReferenceEquals(trimmed, branches[i].Ledger))
+            {
+                branches[i] = branches[i] with { Ledger = trimmed };
+                yield return null;
+            }
+            else if (PauseAt(i))
+                yield return null;
+        }
     }
 
     /// <summary>
@@ -271,13 +291,15 @@ public sealed class ForecastRun
                 yield return null;
             }
 
-            if (!last && next.Branches.Count > maxBranches)
-            {
-                work.Push(KeepLikeliest(next));
-                yield return null;
-            }
+            // The caller limits the output, once every branch that can reach it has.
+            if (last)
+                yield break;
 
-            branches = next.Branches;
+            List<Branch> kept = Likeliest(next.Branches);
+            work.Push(TrimHistories(kept));
+            yield return null;
+
+            branches = kept;
         }
     }
 

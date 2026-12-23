@@ -21,8 +21,9 @@ namespace VanillaPlusUI.Core.Ledgers;
 internal readonly record struct History(ImmutableArray<HpLoss> HpLosses, int BlockArriving, double Weight)
 {
     /// <summary>
-    ///     How many histories one creature keeps in one branch. Past it, a merge drops the least likely,
-    ///     so the likeliest breakdown is approximate, but it still sums to the HP lost.
+    ///     How many histories one creature carries from one effect, or one reader, to the next. Past it,
+    ///     the least likely are dropped, so the likeliest breakdown is approximate, but it still sums to
+    ///     the HP lost.
     /// </summary>
     public const int MOST = 16;
 
@@ -91,12 +92,6 @@ internal readonly record struct History(ImmutableArray<HpLoss> HpLosses, int Blo
         foreach (History history in second)
             Add(merged, history, share);
 
-        if (merged.Count > MOST)
-        {
-            merged.Sort((a, b) => b.Weight.CompareTo(a.Weight));
-            merged.RemoveRange(MOST, merged.Count - MOST);
-        }
-
         return [.. merged];
     }
 
@@ -107,10 +102,16 @@ internal readonly record struct History(ImmutableArray<HpLoss> HpLosses, int Blo
     public static void Add(List<History> histories, History history, double share)
     {
         double weight = history.Weight * share;
-        int same = histories.FindIndex(history.HasBreakdownOf);
-        if (same < 0)
-            histories.Add(history with { Weight = weight });
-        else
-            histories[same] = histories[same] with { Weight = histories[same].Weight + weight };
+
+        for (int i = 0; i < histories.Count; i++)
+        {
+            if (!history.HasBreakdownOf(histories[i]))
+                continue;
+
+            histories[i] = histories[i] with { Weight = histories[i].Weight + weight };
+            return;
+        }
+
+        histories.Add(history with { Weight = weight });
     }
 }

@@ -22,12 +22,6 @@ internal sealed class BranchSet
     /// </summary>
     public List<Branch> Branches { get; } = new();
 
-    public void Clear()
-    {
-        Branches.Clear();
-        positions = null;
-    }
-
     public void Add(Branch branch)
     {
         if (Branches.Count == 0)

@@ -20,7 +20,7 @@ public sealed class ForecastRunner
 
     /// <summary>
     ///     How many branches a forecast keeps unless told otherwise. It holds every outcome of eight equal
-    ///     hits on random targets among five enemies, and keeps the garbage collector's pauses short.
+    ///     hits on random targets among five enemies, and bounds the memory a forecast holds at once.
     /// </summary>
     public const int MAX_BRANCHES = 512;
 
