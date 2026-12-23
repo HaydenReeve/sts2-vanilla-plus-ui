@@ -7,6 +7,7 @@ using System.Linq;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 
 namespace VanillaPlusUI.Core.Rounds;
 
@@ -26,6 +27,7 @@ public sealed class ForecastRun
     private readonly int maxBranches;
     private readonly IReactiveReader[] reactors;
     private readonly IEffectReader[] readers;
+    private readonly ReceiptRecorder? recorder;
     private readonly DamageResolver resolver;
 
     /// <summary>
@@ -50,10 +52,12 @@ public sealed class ForecastRun
         int maxBranches,
         Ledger start,
         IEnumerable<RoundStep> steps,
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed,
+        ReceiptRecorder? recorder
     )
     {
         this.resolver = resolver;
+        this.recorder = recorder;
         this.readers = readers;
         this.reactors = reactors;
         this.maxBranches = maxBranches;
@@ -98,7 +102,8 @@ public sealed class ForecastRun
     )
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
-        List<Branch> branches = [new(new Ledger(start.Creatures.Select(c => c.WithoutPast())), 1d)];
+        Ledger fresh = new(start.Creatures.Select(c => c.WithoutPast()));
+        List<Branch> branches = [new(fresh, 1d) { Trails = recorder is null ? null : Trails.Start }];
 
         foreach (RoundStep step in steps)
         {
@@ -165,13 +170,19 @@ public sealed class ForecastRun
             yield return null;
         }
 
-        Result = new ForecastResult(branches, truncated, creatures);
+        if (recorder is not null)
+        {
+            work.Push(recorder.Write(start[recorder.Creature], branches, creatures[recorder.Creature].Likeliest));
+            yield return null;
+        }
+
+        Result = new ForecastResult(branches, truncated, creatures) { Receipt = recorder?.Receipt };
     }
 
     /// <summary>
     ///     Whether a loop over branches pauses before the item at <paramref name="index"/>.
     /// </summary>
-    private static bool PauseAt(int index)
+    internal static bool PauseAt(int index)
     {
         return index % PACE == PACE - 1;
     }
@@ -427,6 +438,9 @@ public sealed class ForecastRun
         }
 
         Branch applied = branch with { Ledger = ledger };
+        if (recorder is not null)
+            applied = recorder.Record(applied, effect, step, branch.Ledger, events);
+
         List<ForecastEffect>? reactions = null;
 
         foreach (LedgerEvent change in events)

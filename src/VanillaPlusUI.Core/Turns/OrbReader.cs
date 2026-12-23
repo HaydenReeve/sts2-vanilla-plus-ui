@@ -101,7 +101,9 @@ public sealed class OrbReader : IEffectReader
                     {
                         OrbPassive.HitRandom => [effects.HitRandom(owner, amount, orb.Source)],
                         OrbPassive.HitAll => [effects.HitAll(owner, amount, orb.Source)],
-                        OrbPassive.Block => Sharers(owner, ledger).Select(p => effects.Block(p, amount)).ToList(),
+                        OrbPassive.Block => Sharers(owner, ledger)
+                            .Select(p => effects.Block(p, amount, orb.Source))
+                            .ToList(),
                         _ => [],
                     };
             }

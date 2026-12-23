@@ -23,9 +23,9 @@ public sealed class OwnedRules
     }
 
     /// <summary>The owner gains block.</summary>
-    public OwnedEffect Block(RoundStep step, CreatureId owner, decimal amount)
+    public OwnedEffect Block(RoundStep step, CreatureId owner, decimal amount, string source)
     {
-        return new OwnedEffect(step, owner, _ => [effects.Block(owner, amount)]);
+        return new OwnedEffect(step, owner, _ => [effects.Block(owner, amount, source)]);
     }
 
     /// <summary>
@@ -33,12 +33,12 @@ public sealed class OwnedRules
     ///     turn. The game gives it after Plating, and it is forecast ahead of Plating, which comes to the
     ///     same block.
     /// </summary>
-    public OwnedEffect Orichalcum(CreatureId owner, decimal amount)
+    public OwnedEffect Orichalcum(CreatureId owner, decimal amount, string source)
     {
         return new OwnedEffect(
             RoundStep.PlayerTurnEndVeryEarly,
             owner,
-            ledger => ledger[owner].Block == 0 ? [effects.Block(owner, amount)] : []
+            ledger => ledger[owner].Block == 0 ? [effects.Block(owner, amount, source)] : []
         );
     }
 
@@ -112,20 +112,25 @@ public sealed class OwnedRules
     /// <summary>
     ///     Rampart gives block to each of <paramref name="allies"/> as the players' turn starts.
     /// </summary>
-    public OwnedEffect Rampart(CreatureId owner, decimal amount, IReadOnlyList<CreatureId> allies)
+    public OwnedEffect Rampart(CreatureId owner, decimal amount, IReadOnlyList<CreatureId> allies, string source)
     {
         return new OwnedEffect(
             RoundStep.PlayerTurnStart,
             owner,
-            _ => allies.Select(a => effects.Block(a, amount)).ToList()
+            _ => allies.Select(a => effects.Block(a, amount, source)).ToList()
         );
     }
 
     /// <summary>
-    ///     The owner kills itself once it has attacked.
+    ///     The owner kills itself once it has attacked. <paramref name="source"/> names the owner, because
+    ///     nothing it holds does this.
     /// </summary>
-    public OwnedEffect DeathBlow(CreatureId owner)
+    public OwnedEffect DeathBlow(CreatureId owner, string source)
     {
-        return new OwnedEffect(RoundStep.EnemyActions, owner, _ => [effects.While(owner, _ => [new Kill(owner)])]);
+        return new OwnedEffect(
+            RoundStep.EnemyActions,
+            owner,
+            _ => [effects.While(owner, _ => [new Kill(owner, source)])]
+        );
     }
 }

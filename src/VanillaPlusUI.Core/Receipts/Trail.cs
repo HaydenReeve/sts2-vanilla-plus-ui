@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Runtime.InteropServices;
+
+namespace VanillaPlusUI.Core.Receipts;
+
+/// <summary>
+///     One way the round can go for the creature. Two are equal when their receipts read the same.
+/// </summary>
+internal sealed class Trail : IEquatable<Trail>
+{
+    public static readonly Trail Empty = new([]);
+
+    private readonly int hash;
+
+    /// <summary>The lines so far, in order.</summary>
+    public ImmutableArray<ReceiptLine> Lines { get; }
+
+    private Trail(ImmutableArray<ReceiptLine> lines)
+    {
+        Lines = lines;
+        HashCode code = default;
+        foreach (ReceiptLine line in lines)
+            code.Add((line.Moment, line.Event, line.Source, line.Dealer, line.HpChange, line.BlockChange, line.Times));
+
+        hash = code.ToHashCode();
+    }
+
+    public bool Equals(Trail? other)
+    {
+        return other is not null
+            && hash == other.hash
+            && Lines.Length == other.Lines.Length
+            && Lines.Zip(other.Lines).All(pair => ReadsAs(pair.First, pair.Second));
+    }
+
+    /// <summary>
+    ///     Returns this trail with <paramref name="line"/> at its end, joined to the last line when it is
+    ///     more of the same.
+    /// </summary>
+    public Trail With(ReceiptLine line)
+    {
+        if (Lines is not [.., { } last] || !Repeats(last, line))
+            return new Trail(Lines.Add(line));
+
+        ReceiptLine joined = line with
+        {
+            Times = last.Times + line.Times,
+            HpChange = last.HpChange + line.HpChange,
+            BlockChange = last.BlockChange + line.BlockChange,
+        };
+        return new Trail(Lines.SetItem(Lines.Length - 1, joined));
+    }
+
+    /// <summary>
+    ///     Whether two lines show the player the same thing. The HP and block after them can differ,
+    ///     because those depend on the lines before.
+    /// </summary>
+    public static bool ReadsAs(ReceiptLine first, ReceiptLine second)
+    {
+        return first.HpChange == second.HpChange
+            && first.BlockChange == second.BlockChange
+            && first.Times == second.Times
+            && Repeats(first, second);
+    }
+
+    /// <summary>
+    ///     Whether two lines have the same cause and the same amounts. What each cost can differ, as when
+    ///     block runs out partway through an attack.
+    /// </summary>
+    private static bool Repeats(ReceiptLine first, ReceiptLine second)
+    {
+        return first.Moment == second.Moment
+            && first.Event == second.Event
+            && first.Source == second.Source
+            && first.Dealer == second.Dealer
+            && first.AimedAt == second.AimedAt
+            && first.TakenBy == second.TakenBy
+            && first.IgnoresBlock == second.IgnoresBlock
+            && first.Unmodified == second.Unmodified
+            && first.Amount == second.Amount
+            && first.Modifiers.SequenceEqual(second.Modifiers)
+            && first.HpModifiers.SequenceEqual(second.HpModifiers);
+    }
+
+    public override bool Equals(object? obj)
+    {
+        return Equals(obj as Trail);
+    }
+
+    public override int GetHashCode()
+    {
+        return hash;
+    }
+}
+
+/// <summary>
+///     Every way the creature can have come to one branch of the forecast. The weights sum to one,
+///     less any dropped to stay within <see cref="MOST"/>.
+/// </summary>
+internal sealed class Trails
+{
+    /// <summary>
+    ///     How many trails one branch keeps. Past it, the least likely are dropped.
+    /// </summary>
+    private const int MOST = 32;
+
+    public static readonly Trails Start = new([(Trail.Empty, 1d)]);
+
+    /// <summary>Each trail, with its weight.</summary>
+    public IReadOnlyList<(Trail Trail, double Weight)> All { get; }
+
+    private Trails(IReadOnlyList<(Trail Trail, double Weight)> all)
+    {
+        All = all;
+    }
+
+    /// <summary>
+    ///     Returns these trails, each with <paramref name="line"/> at its end.
+    /// </summary>
+    public Trails With(ReceiptLine line)
+    {
+        return new Trails(All.Select(t => (t.Trail.With(line), t.Weight)).ToList());
+    }
+
+    /// <summary>
+    ///     Returns the trails of two merged branches, where <paramref name="share"/> of the merged chance
+    ///     comes from <paramref name="other"/>.
+    /// </summary>
+    public Trails MergedWith(Trails other, double share)
+    {
+        Dictionary<Trail, double> merged = new();
+        Add(merged, 1d - share);
+        other.Add(merged, share);
+        return new Trails(merged.OrderByDescending(t => t.Value).Take(MOST).Select(t => (t.Key, t.Value)).ToList());
+    }
+
+    /// <summary>
+    ///     Adds these trails to <paramref name="total"/>, with each weight scaled by
+    ///     <paramref name="share"/>.
+    /// </summary>
+    public void Add(Dictionary<Trail, double> total, double share)
+    {
+        foreach ((Trail trail, double weight) in All)
+            CollectionsMarshal.GetValueRefOrAddDefault(total, trail, out _) += weight * share;
+    }
+}

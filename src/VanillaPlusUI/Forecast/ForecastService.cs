@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Runs;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Turns;
 using VanillaPlusUI.Forecast.Readers;
@@ -49,6 +50,21 @@ internal static class ForecastService
     /// </summary>
     public static ForecastRun? Start(params IEffectReader[] extra)
     {
+        return Start(null, extra);
+    }
+
+    /// <summary>
+    ///     Starts a forecast as <see cref="Start(IEffectReader[])"/> does, which also writes the
+    ///     <see cref="ForecastResult.Receipt"/> of <paramref name="hovered"/>. It works out what every
+    ///     modifier did, so start one only for a creature the player looks at.
+    /// </summary>
+    public static ForecastRun? StartReceipt(CreatureId hovered, params IEffectReader[] extra)
+    {
+        return Start(hovered, extra);
+    }
+
+    private static ForecastRun? Start(CreatureId? hovered, IEffectReader[] extra)
+    {
         if (!NGame.IsMainThread() || CombatManager.Instance.ShouldSkipCombatEffect)
             return null;
 
@@ -57,7 +73,7 @@ internal static class ForecastService
         {
             CurrentSide: CombatSide.Player,
         } combat
-            ? WithPurityCheck(() => Start(me.RunState, combat, extra))
+            ? WithPurityCheck(() => Start(me.RunState, combat, hovered, extra))
             : null;
     }
 
@@ -70,15 +86,20 @@ internal static class ForecastService
         return WithPurityCheck(() => run.Advance(budget));
     }
 
-    private static ForecastRun Start(IRunState run, ICombatState combat, IEffectReader[] extra)
+    private static ForecastRun Start(IRunState run, ICombatState combat, CreatureId? hovered, IEffectReader[] extra)
     {
         (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
         LedgerListeners listeners = new(run, combat, ledger);
         IReadOnlyList<TurnLossCounter> counters = TurnLossCaps.Counters(map);
         GameTurnStages stages = new(combat, map, listeners);
         TurnReaders turns = new(combat, map, stages);
+        GameDamageStages damage = new(map, listeners);
+        ReceiptRecorder? recorder = hovered is
+            { } creature
+            ? new ReceiptRecorder(creature, damage, new ModifierReader(listeners, damage, stages))
+            : null;
         ForecastRunner runner = new(
-            new DamageResolver(new GameDamageStages(map, listeners)),
+            new DamageResolver(recorder ?? (IDamageStages)damage),
             [
                 new BlockClearReader(map, listeners), new PoisonReader(), new IntentReader(map, stages),
                 .. turns.Effects, new DoomReader(), new DurationReader(map), .. counters, .. extra,
@@ -86,7 +107,7 @@ internal static class ForecastService
             // The counts go up before an effect that answers the same loss can deal more damage.
             [new SlipperyReader(), new BufferReader(), .. counters, .. turns.Reactions]
         );
-        return runner.Start(ledger, Steps(combat), UnreadEffects.Find(combat));
+        return runner.Start(ledger, Steps(combat), UnreadEffects.Find(combat), recorder);
     }
 
     /// <summary>

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 
 namespace VanillaPlusUI.Core.Rounds;
 
@@ -76,13 +77,16 @@ public sealed class ForecastRunner
     ///     Starts a forecast of <paramref name="steps"/> from <paramref name="start"/> for the caller to
     ///     advance. <paramref name="notPreviewed"/> holds each creature's
     ///     <see cref="CreatureForecast.NotPreviewed"/>, with no entry for a creature that has none.
+    ///     <paramref name="recorder"/> writes a receipt as well, when this runner's
+    ///     <see cref="DamageResolver"/> reads the game through it.
     /// </summary>
     public ForecastRun Start(
         Ledger start,
         IEnumerable<RoundStep> steps,
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed = null
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed = null,
+        ReceiptRecorder? recorder = null
     )
     {
-        return new ForecastRun(resolver, readers, reactors, maxBranches, start, steps, notPreviewed);
+        return new ForecastRun(resolver, readers, reactors, maxBranches, start, steps, notPreviewed, recorder);
     }
 }

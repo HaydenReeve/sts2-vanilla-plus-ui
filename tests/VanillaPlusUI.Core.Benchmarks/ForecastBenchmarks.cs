@@ -8,6 +8,7 @@ using BenchmarkDotNet.Running;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Tests;
 
@@ -23,6 +24,7 @@ public class ForecastBenchmarks
 {
     private static readonly RoundStep[] round = Enum.GetValues<RoundStep>();
 
+    private List<IEffectReader> readers = null!;
     private ForecastRunner runner = null!;
     private Ledger start = null!;
 
@@ -49,7 +51,7 @@ public class ForecastBenchmarks
             _ => (1, 5, 1),
         };
         List<CreatureState> creatures = new();
-        List<IEffectReader> readers = new();
+        readers = new List<IEffectReader>();
 
         for (int player = 1; player <= players; player++)
         {
@@ -134,6 +136,23 @@ public class ForecastBenchmarks
     {
         ForecastResult result = runner.Run(start, round);
         return start.Creatures.Sum(c => result.For(c.Id).ChanceOf(0));
+    }
+
+    /// <summary>
+    ///     Forecasts the round again for the receipt of one enemy, as when the player hovers it.
+    /// </summary>
+    [Benchmark]
+    public Receipt Receipt()
+    {
+        FakeGame game = new();
+        ReceiptRecorder recorder = new(new CreatureId(11), game, game);
+        ForecastRun run = new ForecastRunner(new DamageResolver(recorder), readers, []).Start(
+            start,
+            round,
+            recorder: recorder
+        );
+        run.Advance(TimeSpan.MaxValue);
+        return run.Result!.Receipt!;
     }
 }
 
