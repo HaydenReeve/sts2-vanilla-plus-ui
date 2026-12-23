@@ -190,6 +190,60 @@ public class ForecastRunTests
         Assert.Equal(5, most);
     }
 
+    [Fact]
+    public void AReaderWithEndlessEffectsEndsTheRunWithNoResult()
+    {
+        Hit hit = new(new DamageRequest(you, 1));
+        StepReader endless = new(RoundStep.EnemyActions, enemyA, _ => Enumerable.Repeat(hit, int.MaxValue));
+
+        ForecastRun run = Runner([endless]).Start(start, Steps);
+
+        Assert.True(run.Advance(TimeSpan.MaxValue));
+        Assert.Null(run.Result);
+        Assert.True(run.Advance(TimeSpan.MaxValue));
+    }
+
+    [Fact]
+    public void ARunWithTooMuchWorkEndsWithNoResult()
+    {
+        int resolved = 0;
+        Deferred idle = new(_ =>
+            {
+                resolved++;
+                return [];
+            }
+        );
+        IEnumerable<StepReader> busy = Steps
+            .SelectMany(_ => Steps)
+            .Select(step => new StepReader(step, you, _ => Enumerable.Repeat(idle, ForecastRunner.MAX_EFFECTS)));
+
+        ForecastRun run = Runner(busy).Start(start, Steps);
+
+        Assert.True(run.Advance(TimeSpan.MaxValue));
+        Assert.Null(run.Result);
+        Assert.InRange(resolved, 1, ForecastRunner.MAX_STEPS);
+    }
+
+    [Fact]
+    public void ARoundOfEightRandomHitsStaysWellWithinTheWorkLimit()
+    {
+        Ledger crowd = new(
+            [
+                new CreatureState(you, Side.Player, 70, 70),
+                .. Enumerable.Range(10, 5).Select(id => new CreatureState(new CreatureId(id), Side.Enemy, 50, 50)),
+            ]
+        );
+        StepReader orbs = new(RoundStep.PlayerTurnEndActions, you, _ => Enumerable.Repeat(Lightning(3), 8));
+        ForecastRun run = Runner([orbs, Attack(enemyA, 6, 5)]).Start(crowd, Steps);
+
+        int slices = 1;
+        while (!run.Advance(TimeSpan.Zero))
+            slices++;
+
+        Assert.NotNull(run.Result);
+        Assert.InRange(slices, 1, ForecastRunner.MAX_STEPS / 4);
+    }
+
     private static ForecastRunner BranchingRound()
     {
         StepReader orbs = new(
