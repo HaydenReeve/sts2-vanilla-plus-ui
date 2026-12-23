@@ -1,3 +1,5 @@
+using HarmonyLib;
+
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
 
@@ -16,6 +18,8 @@ public static class ModEntry
     /// </summary>
     public static void Initialize()
     {
+        new Harmony("VanillaPlusUI").PatchAll(typeof(ModEntry).Assembly);
+        ForecastFeed.Attach();
         ForecastLog.Attach();
         Log.Info("[VanillaPlusUI] Initialized.");
     }
