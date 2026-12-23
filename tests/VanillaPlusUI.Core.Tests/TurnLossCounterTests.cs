@@ -36,6 +36,22 @@ public class TurnLossCounterTests
     }
 
     /// <summary>
+    ///     HP regained gives the cap no more room. The first 15 leaves 5 of the 20, and 10 HP come back
+    ///     before the second, so 60 HP ends on 60 - 15 + 10 - 5.
+    /// </summary>
+    [Fact]
+    public void HealingBetweenTwoHitsLeavesTheCountAlone()
+    {
+        Ledger start = new([Capped(you, Side.Player, 60, 20, 0), new CreatureState(enemy, Side.Enemy, 40, 40)]);
+        TurnLossCounter counter = Counter(RoundStep.PlayerTurnStartBefore);
+        StepReader heal = new(RoundStep.EnemyActions, enemy, _ => [new Heal(you, 10)]);
+
+        ForecastResult result = Run(start, [counter, Attack(enemy, 15), heal, Attack(enemy, 15)], [counter]);
+
+        Assert.Equal(((60 - 15) + 10) - 5, result.For(you).Likeliest.Hp);
+    }
+
+    /// <summary>
     ///     Hardened Shell of 15 has taken all 15 this turn, and starts again as the enemies' turn does.
     ///     Two Poison ticks of 9 then cost 9 and 15 - 9 = 6.
     /// </summary>

@@ -351,6 +351,17 @@ public class TurnEffectsTests
     }
 
     [Fact]
+    public void PlatingAndFrostFillTheShield()
+    {
+        // 5 block now, then 4 from Plating and 3 from Frost. Burn uses up 2, so a 24 attack gets 24 - 10 = 14 through.
+        Ledger start = new([Player(you, 50, 5, (PLATING, 4)), Enemy(enemyA, 30)]);
+
+        CreatureForecast yours = Run(start, [Plating(), Orbs(Frost(3)), Hand(0, Burn()), Attack(enemyA, 24)]).For(you);
+
+        Assert.Equal(new BlockCover(5, 7, 14), BlockCover.Of(5, yours.Likeliest.BlockArriving, [yours]));
+    }
+
+    [Fact]
     public void HibernateGivesFrostsBlockToEveryPlayer()
     {
         Ledger with = new([Player(you, 50, 0, (HIBERNATE, 1)), Player(ally, 60), Enemy(enemyA, 30)]);
