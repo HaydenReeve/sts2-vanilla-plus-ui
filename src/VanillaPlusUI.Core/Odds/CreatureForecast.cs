@@ -19,21 +19,21 @@ namespace VanillaPlusUI.Core.Odds;
 /// </param>
 /// <param name="HpLosses">
 ///     The HP each source costs the creature, in an order the sources can hit in. The amounts sum to
-///     the HP lost. This, <paramref name="BlockArriving"/>, and <paramref name="Overkill"/> are the
-///     likeliest combination among the outcomes that end at <paramref name="LikeliestHp"/>, so each
-///     can be likelier in another combination. It is approximate when many sources hit at random.
+///     the HP lost. This and <paramref name="BlockArriving"/> are the likeliest pair among the
+///     outcomes that end at <paramref name="LikeliestHp"/>, so either can be likelier with another
+///     partner. The pair is approximate when many sources hit at random.
 /// </param>
 /// <param name="BlockArriving">
-///     The block the creature gains before the enemies act, in the same combination as
-///     <paramref name="HpLosses"/>. It includes block that damage uses up first, and leaves out the
-///     block the creature starts with and any that clears before the enemies act. Damage uses up the
-///     block the creature starts with first.
+///     The block the creature gains before the enemies act, paired with <paramref name="HpLosses"/>.
+///     It includes block that damage uses up first, and leaves out the block the creature starts with
+///     and any that clears before the enemies act. Damage uses up the block the creature starts with
+///     first.
 /// </param>
 /// <param name="Overkill">
-///     The damage past zero HP, including hits after the one that kills, in the same combination as
-///     <paramref name="HpLosses"/>, so the HP lost plus this is the loss to show for a creature that
-///     dies. A <see cref="Kill"/> adds none, and damage a summon passes on counts against its owner
-///     only.
+///     The likeliest damage past zero HP when <paramref name="HpLosses"/> and
+///     <paramref name="BlockArriving"/> are as given, including hits after the one that kills. The HP
+///     lost plus this is the loss to show for a creature that dies. A <see cref="Kill"/> adds none,
+///     and damage a summon passes on counts against its owner only.
 /// </param>
 /// <param name="DeathBeforeActingChance">
 ///     The chance the creature is dead by the time an enemy in its place would act, after every enemy

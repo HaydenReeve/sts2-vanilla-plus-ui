@@ -149,6 +149,18 @@ public class BreakdownTests
     }
 
     [Fact]
+    public void OverkillDoesNotSplitABreakdown()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 5, 20)]);
+
+        // Burn kills three times in five, and Poison twice, always with the same overkill.
+        RandomChoice choice = Chances(5, c => [c < 3 ? Strike(enemyA, 6 + c, BURN) : Strike(enemyA, 9, POISON)]);
+        StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [choice]);
+
+        Assert.Equal([new HpLoss(BURN, 5)], Run(start, [effect]).For(enemyA).HpLosses);
+    }
+
+    [Fact]
     public void OverkillComesFromTheLikeliestOutcome()
     {
         Ledger start = new([new CreatureState(enemyA, Side.Enemy, 5, 20)]);
