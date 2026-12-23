@@ -155,6 +155,7 @@ public sealed class ForecastConsoleCmd : MeasureConsoleCmd
 public sealed class CostConsoleCmd : AbstractConsoleCmd
 {
     private static readonly List<(double Milliseconds, long Bytes)> frames = new(200_000);
+    private static readonly List<(double Cpu, double Gpu)> renders = new(200_000);
 
     private static long bytesBefore;
     private static (double Milliseconds, long Bytes) frame;
@@ -184,6 +185,7 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
             Report(args[0]);
 
         frames.Clear();
+        renders.Clear();
         return new CmdResult(true, $"Counting from {args[0]}.");
     }
 
@@ -199,6 +201,7 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
                      AccessTools.Method(typeof(ForecastFeed), "WarmUp"),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Add)),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Refresh)),
+                     AccessTools.Method(typeof(BoardConsoleCmd), nameof(BoardConsoleCmd.Hover)),
                  })
         {
             harmony.Patch(
@@ -209,8 +212,15 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
         }
 
         startedAt = Stopwatch.GetTimestamp();
-        ((SceneTree)Engine.GetMainLoop()).ProcessFrame += () =>
+        SceneTree tree = (SceneTree)Engine.GetMainLoop();
+        Rid screen = tree.Root.GetViewportRid();
+        RenderingServer.ViewportSetMeasureRenderTime(screen, true);
+        tree.ProcessFrame += () =>
         {
+            renders.Add(
+                (RenderingServer.ViewportGetMeasuredRenderTimeCpu(screen),
+                    RenderingServer.ViewportGetMeasuredRenderTimeGpu(screen))
+            );
             frames.Add(frame);
             frame = default((double Milliseconds, long Bytes));
         };
@@ -233,6 +243,8 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
         List<(double Milliseconds, long Bytes)> busy = frames.Where(f => f.Milliseconds > 0d).ToList();
         Log.Info($"[Driver] {label}: the display worked in {busy.Count} of {frames.Count} frames");
         MeasureConsoleCmd.Report($"{label}, every frame", frames.Select(f => f.Milliseconds).ToArray(), "ms");
+        MeasureConsoleCmd.Report($"{label}, whole screen on the CPU", renders.Select(r => r.Cpu).ToArray(), "ms");
+        MeasureConsoleCmd.Report($"{label}, whole screen on the GPU", renders.Select(r => r.Gpu).ToArray(), "ms");
         if (busy.Count == 0)
             return;
 

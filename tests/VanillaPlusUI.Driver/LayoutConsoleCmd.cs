@@ -1,3 +1,5 @@
+using HarmonyLib;
+
 using MegaCrit.Sts2.Core.DevConsole;
 using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -8,7 +10,8 @@ namespace VanillaPlusUI.Driver;
 
 /// <summary>
 ///     Switches between the forecast's layout and the plain game during a fight, on every copy that
-///     has the display.
+///     has the display. The bare layout sets nothing out, which shows that the marks on the shield and
+///     the bar need no layout.
 /// </summary>
 public sealed class LayoutConsoleCmd : AbstractConsoleCmd
 {
@@ -16,7 +19,7 @@ public sealed class LayoutConsoleCmd : AbstractConsoleCmd
     public override string CmdName => "layout";
 
     /// <inheritdoc/>
-    public override string Args => "<a|vanilla>";
+    public override string Args => "<a|bare|vanilla>";
 
     /// <inheritdoc/>
     public override string Description => "Switches between the forecast's layout and the plain game.";
@@ -27,7 +30,7 @@ public sealed class LayoutConsoleCmd : AbstractConsoleCmd
     /// <inheritdoc/>
     public override CmdResult Process(Player? issuingPlayer, string[] args)
     {
-        if (args is not ["a" or "vanilla"])
+        if (args is not ["a" or "bare" or "vanilla"])
             return new CmdResult(false, $"Usage: {CmdName} {Args}");
 
         if (DriverEntry.HasDisplay)
@@ -38,6 +41,22 @@ public sealed class LayoutConsoleCmd : AbstractConsoleCmd
 
     private static void Use(string name)
     {
-        ForecastDisplay.Use(name == "a" ? new Layout() : null);
+        Harmony harmony = new("VanillaPlusUI.Driver.Layout");
+        harmony.UnpatchAll(harmony.Id);
+
+        if (name == "bare")
+        {
+            harmony.Patch(
+                AccessTools.Method(typeof(Layout), nameof(Layout.Place)),
+                new HarmonyMethod(typeof(LayoutConsoleCmd), nameof(SkipPlace))
+            );
+        }
+
+        ForecastDisplay.Use(name == "vanilla" ? null : new Layout());
+    }
+
+    private static bool SkipPlace()
+    {
+        return false;
     }
 }
