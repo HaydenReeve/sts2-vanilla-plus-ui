@@ -10,28 +10,28 @@ namespace VanillaPlusUI.Core.Ledgers;
 /// </summary>
 public sealed class Ledger : IEquatable<Ledger>
 {
-    private readonly ImmutableArray<CreatureState> creatures;
-
     /// <summary>Every creature, in combat order.</summary>
-    public IReadOnlyList<CreatureState> Creatures => creatures;
+    public ImmutableArray<CreatureState> Creatures { get; }
 
     /// <summary>
     ///     Returns the creature with <paramref name="id"/>.
     /// </summary>
-    public CreatureState this[CreatureId id] => creatures.First(c => c.Id == id);
+    public CreatureState this[CreatureId id] => Creatures[PositionOf(id)];
 
     /// <summary>
     ///     Creates a ledger holding <paramref name="creatures"/> in combat order.
     /// </summary>
-    public Ledger(IEnumerable<CreatureState> creatures)
+    public Ledger(IEnumerable<CreatureState> creatures) : this(creatures.ToImmutableArray()) { }
+
+    private Ledger(ImmutableArray<CreatureState> creatures)
     {
-        this.creatures = creatures.ToImmutableArray();
+        Creatures = creatures;
     }
 
     /// <inheritdoc/>
     public bool Equals(Ledger? other)
     {
-        return other is not null && creatures.SequenceEqual(other.creatures);
+        return other is not null && Creatures.SequenceEqual(other.Creatures);
     }
 
     /// <summary>
@@ -39,7 +39,7 @@ public sealed class Ledger : IEquatable<Ledger>
     /// </summary>
     public bool Contains(CreatureId id)
     {
-        return creatures.Any(c => c.Id == id);
+        return Creatures.Any(c => c.Id == id);
     }
 
     /// <summary>
@@ -47,7 +47,7 @@ public sealed class Ledger : IEquatable<Ledger>
     /// </summary>
     public IEnumerable<CreatureState> Alive(Side side)
     {
-        return creatures.Where(c => c.Side == side && c.IsAlive);
+        return Creatures.Where(c => c.Side == side && c.IsAlive);
     }
 
     /// <summary>
@@ -55,7 +55,7 @@ public sealed class Ledger : IEquatable<Ledger>
     /// </summary>
     public Ledger With(CreatureState state)
     {
-        return new Ledger(creatures.Select(c => c.Id == state.Id ? state : c));
+        return new Ledger(Creatures.SetItem(PositionOf(state.Id), state));
     }
 
     /// <summary>
@@ -64,9 +64,9 @@ public sealed class Ledger : IEquatable<Ledger>
     /// </summary>
     internal bool HasBreakdownOf(Ledger other)
     {
-        for (int i = 0; i < creatures.Length; i++)
+        for (int i = 0; i < Creatures.Length; i++)
         {
-            if (!creatures[i].HasBreakdownOf(other.creatures[i]))
+            if (!Creatures[i].HasBreakdownOf(other.Creatures[i]))
                 return false;
         }
 
@@ -83,9 +83,20 @@ public sealed class Ledger : IEquatable<Ledger>
     public override int GetHashCode()
     {
         HashCode hash = default;
-        foreach (CreatureState creature in creatures)
+        foreach (CreatureState creature in Creatures)
             hash.Add(creature);
 
         return hash.ToHashCode();
+    }
+
+    private int PositionOf(CreatureId id)
+    {
+        for (int i = 0; i < Creatures.Length; i++)
+        {
+            if (Creatures[i].Id == id)
+                return i;
+        }
+
+        throw new KeyNotFoundException($"The ledger holds no creature {id.Value}.");
     }
 }

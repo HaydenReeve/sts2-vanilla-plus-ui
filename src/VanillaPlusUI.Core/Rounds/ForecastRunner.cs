@@ -19,8 +19,8 @@ public sealed class ForecastRunner
     public const int MAX_DEPTH = 32;
 
     private readonly int maxBranches;
-    private readonly IReadOnlyList<IReactiveReader> reactors;
-    private readonly IReadOnlyList<IEffectReader> readers;
+    private readonly IReactiveReader[] reactors;
+    private readonly IEffectReader[] readers;
 
     private readonly DamageResolver resolver;
 
@@ -35,8 +35,8 @@ public sealed class ForecastRunner
     )
     {
         this.resolver = resolver;
-        this.readers = readers;
-        this.reactors = reactors;
+        this.readers = [.. readers];
+        this.reactors = [.. reactors];
         this.maxBranches = maxBranches;
     }
 

@@ -19,8 +19,8 @@ public sealed class ForecastRun
 {
     private readonly List<LedgerEvent> events = new();
     private readonly int maxBranches;
-    private readonly IReadOnlyList<IReactiveReader> reactors;
-    private readonly IReadOnlyList<IEffectReader> readers;
+    private readonly IReactiveReader[] reactors;
+    private readonly IEffectReader[] readers;
     private readonly DamageResolver resolver;
 
     /// <summary>
@@ -36,8 +36,8 @@ public sealed class ForecastRun
 
     internal ForecastRun(
         DamageResolver resolver,
-        IReadOnlyList<IEffectReader> readers,
-        IReadOnlyList<IReactiveReader> reactors,
+        IEffectReader[] readers,
+        IReactiveReader[] reactors,
         int maxBranches,
         Ledger start,
         IEnumerable<RoundStep> steps
@@ -90,22 +90,25 @@ public sealed class ForecastRun
 
                 foreach (IEffectReader reader in readers)
                 {
-                    BranchSet next = new();
+                    // Stays null while the reader leaves every branch alone, which spares the merge.
+                    BranchSet? next = null;
 
-                    foreach (Branch branch in branches)
+                    for (int i = 0; i < branches.Count; i++)
                     {
-                        List<ForecastEffect> effects = [.. reader.Read(step, actor, branch.Ledger)];
+                        IReadOnlyList<ForecastEffect> effects = Listed(reader.Read(step, actor, branches[i].Ledger));
 
                         if (effects.Count == 0)
-                            next.Add(branch);
-                        else
                         {
-                            work.Push(ApplyAll(branch, effects, step, 1, next));
-                            yield return null;
+                            next?.Add(branches[i]);
+                            continue;
                         }
+
+                        next ??= new BranchSet(branches.Take(i));
+                        work.Push(ApplyAll(branches[i], effects, step, 1, next));
+                        yield return null;
                     }
 
-                    branches = next.Merged();
+                    branches = next?.Merged() ?? branches;
                     yield return null;
                 }
             }
@@ -118,6 +121,17 @@ public sealed class ForecastRun
         }
 
         Result = new ForecastResult(start, branches, truncated, deathsBeforeActing);
+    }
+
+    /// <summary>
+    ///     Copies a reader's effects, so the reader does its work now. Most reads return an empty
+    ///     collection, which needs no copy.
+    /// </summary>
+    private static IReadOnlyList<ForecastEffect> Listed(IEnumerable<ForecastEffect> effects)
+    {
+        return effects.TryGetNonEnumeratedCount(out int count) && count == 0
+            ? Array.Empty<ForecastEffect>()
+            : effects.ToList();
     }
 
     /// <summary>
@@ -143,7 +157,7 @@ public sealed class ForecastRun
 
         foreach (ForecastEffect effect in effects)
         {
-            BranchSet next = new();
+            BranchSet next = new([]);
 
             foreach (Branch current in branches)
             {
@@ -252,9 +266,14 @@ public sealed class ForecastRun
         }
 
         Branch applied = branch with { Ledger = ledger };
-        List<ForecastEffect> reactions = events
-            .SelectMany(change => reactors.SelectMany(r => r.React(change, step, ledger)))
-            .ToList();
+        List<ForecastEffect> reactions = new();
+
+        foreach (LedgerEvent change in events)
+        {
+            foreach (IReactiveReader reactor in reactors)
+                reactions.AddRange(reactor.React(change, step, ledger));
+        }
+
         if (reactions.Count == 0)
             output.Add(applied);
         else

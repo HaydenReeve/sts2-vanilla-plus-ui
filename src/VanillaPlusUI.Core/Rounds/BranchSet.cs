@@ -22,12 +22,30 @@ internal sealed class BranchSet
     ///     Each breakdown seen for a merged branch, by the branch's position. A position is absent while
     ///     every branch merged there shares one breakdown.
     /// </summary>
-    private readonly Dictionary<int, List<Branch>> breakdowns = new();
+    private Dictionary<int, List<Branch>>? breakdowns;
 
-    private readonly Dictionary<Ledger, int> positions = new();
+    /// <summary>
+    ///     Where each ledger sits in the set, or <see langword="null"/> until a second branch arrives,
+    ///     because most sets only ever hold one.
+    /// </summary>
+    private Dictionary<Ledger, int>? positions;
+
+    public BranchSet(IEnumerable<Branch> branches)
+    {
+        foreach (Branch branch in branches)
+            Add(branch);
+    }
 
     public void Add(Branch branch)
     {
+        if (branches.Count == 0)
+        {
+            branches.Add(branch);
+            return;
+        }
+
+        positions ??= new Dictionary<Ledger, int> { [branches[0].Ledger] = 0 };
+
         if (positions.TryAdd(branch.Ledger, branches.Count))
         {
             branches.Add(branch);
@@ -38,11 +56,12 @@ internal sealed class BranchSet
         Branch merged = branches[position];
         branches[position] = merged.Plus(branch);
 
-        if (!breakdowns.TryGetValue(position, out List<Branch>? seen))
+        if (breakdowns is null || !breakdowns.TryGetValue(position, out List<Branch>? seen))
         {
             if (merged.Ledger.HasBreakdownOf(branch.Ledger))
                 return;
 
+            breakdowns ??= new Dictionary<int, List<Branch>>();
             breakdowns[position] = seen = [merged];
         }
 
@@ -58,6 +77,9 @@ internal sealed class BranchSet
     /// </summary>
     public List<Branch> Merged()
     {
+        if (breakdowns is null)
+            return branches;
+
         foreach ((int position, List<Branch> seen) in breakdowns)
             branches[position] = branches[position] with { Ledger = seen.MaxBy(b => b.Probability)!.Ledger };
 

@@ -47,6 +47,9 @@ public sealed record CreatureState
     /// <inheritdoc/>
     public bool Equals(CreatureState? other)
     {
+        if (ReferenceEquals(this, other))
+            return true;
+
         return other is not null
             && Id == other.Id
             && Side == other.Side
@@ -54,8 +57,8 @@ public sealed record CreatureState
             && MaxHp == other.MaxHp
             && Block == other.Block
             && OwnerId == other.OwnerId
-            && Powers.Keys.SequenceEqual(other.Powers.Keys, StringComparer.Ordinal)
-            && Powers.Values.SequenceEqual(other.Powers.Values);
+            && (ReferenceEquals(Powers, other.Powers)
+                || (Powers.Count == other.Powers.Count && Powers.All(p => other.PowerAmount(p.Key) == p.Value)));
     }
 
     /// <summary>
