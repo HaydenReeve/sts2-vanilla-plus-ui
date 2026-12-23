@@ -27,8 +27,8 @@ internal sealed record Listeners(IReadOnlyList<AbstractModel> Run, IReadOnlyList
 ///     the game's own dispatchers. Otherwise it takes the game's lists in the game's order, swaps each
 ///     changed power for a detached clone with the forecast's amount, and leaves out each spent power
 ///     and each power of a creature the forecast has killed, unless the game keeps that power after
-///     its owner's death. A dead enemy's monster leaves the list too, as the game removes the enemy
-///     from the combat.
+///     its owner's death. A power from another mod keeps its live amount, and goes with its owner. A
+///     dead enemy's monster leaves the list too, as the game removes the enemy from the combat.
 /// </summary>
 /// <remarks>
 ///     A clone never joins a creature, and its owner and amount are written on the clone alone, so the
@@ -177,13 +177,14 @@ internal sealed class LedgerListeners
                 continue;
             }
 
-            if (!ledger[id].IsAlive && power.ShouldPowerBeRemovedAfterOwnerDeath())
+            bool fromGame = ListenerDispatch.IsFromGame(power);
+            if (!ledger[id].IsAlive && (!fromGame || power.ShouldPowerBeRemovedAfterOwnerDeath()))
                 continue;
 
             string key = PowerKeys.Of(power);
             int amount = ledger[id].PowerAmount(key);
 
-            if (amount == baseline[id].PowerAmount(key) || owner.Powers.Count(p => p.Id == power.Id) > 1)
+            if (!fromGame || amount == baseline[id].PowerAmount(key) || owner.Powers.Count(p => p.Id == power.Id) > 1)
             {
                 listeners.Add(listener);
                 continue;
