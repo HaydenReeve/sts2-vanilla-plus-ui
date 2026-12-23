@@ -1,22 +1,30 @@
 using System.Collections.Generic;
 using System.Linq;
 
-using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using HarmonyLib;
 
-using VanillaPlusUI.Core.Damage;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Forecast.Readers;
 
 /// <summary>
-///     Forecasts each monster's attack intents. A monster attack hits every living player, never a
-///     summon, once per repeat. A player who dies in the forecast still takes the attacks that follow,
-///     so their overkill counts every attack they had to survive. A monster that died earlier in the
-///     round takes no move, and one that dies partway through its attack lands no further hits.
+///     Forecasts each monster's attack intents, as the game shows them. A monster attack hits every
+///     living player, never a summon, once per repeat. A player who dies in the forecast still takes
+///     the attacks that follow, so their overkill counts every attack they had to survive. A monster
+///     that died earlier in the round takes no move, and one that dies partway through its attack
+///     lands no further hits.
 /// </summary>
 internal sealed class IntentReader : IEffectReader
 {
+    private static readonly AccessTools.FieldRef<NIntent, AbstractIntent?> intentRef
+        = AccessTools.FieldRefAccess<NIntent, AbstractIntent?>("_intent");
+
     private readonly CreatureMap map;
 
     public IntentReader(CreatureMap map)
@@ -27,31 +35,37 @@ internal sealed class IntentReader : IEffectReader
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         return step == RoundStep.EnemyActions && ledger[actor].Side == Side.Enemy && ledger[actor].IsAlive
-            ? Attacks(actor)
+            ? MonsterAttack.Hits(actor, Attacks(Shown(map[actor])), Attacks(Planned(map[actor])), CanBeHit)
             : [];
     }
 
-    private IEnumerable<ForecastEffect> Attacks(CreatureId actor)
+    private static IEnumerable<AbstractIntent?> Shown(Creature monster)
     {
-        IEnumerable<AttackIntent> attacks = map[actor].Monster?.NextMove?.Intents.OfType<AttackIntent>() ?? [];
+        // A creature has a node before that node is ready while its room loads.
+        return NCombatRoom.Instance?.GetCreatureNode(monster) is
+                { } node
+            && node.IsNodeReady()
+                ? node.IntentContainer.GetChildren().OfType<NIntent>().Select(intent => intentRef(intent))
+                : [];
+    }
 
-        foreach (AttackIntent attack in attacks)
-        {
-            decimal damage = attack.DamageCalc?.Invoke() ?? 0m;
+    private static IEnumerable<AbstractIntent?> Planned(Creature monster)
+    {
+        return monster.Monster?.NextMove?.Intents ?? [];
+    }
 
-            for (int hit = 0; hit < attack.Repeats; hit++)
-            {
-                yield return new Deferred(state => state[actor].IsAlive
-                    ? state
-                        .Creatures.Where(p => p.Side == Side.Player && p.OwnerId is null && map[p.Id].IsAlive)
-                        .Select(p => (ForecastEffect)new Hit(
-                                new DamageRequest(p.Id, damage, actor, DamageFlags.Move, HpLoss.ATTACK)
-                            )
-                        )
-                        .ToList()
-                    : []
-                );
-            }
-        }
+    private static MonsterAttack?[] Attacks(IEnumerable<AbstractIntent?> intents)
+    {
+        return intents
+            .Select(intent => intent is AttackIntent attack
+                ? new MonsterAttack(attack.DamageCalc?.Invoke() ?? 0m, attack.Repeats)
+                : null
+            )
+            .ToArray();
+    }
+
+    private bool CanBeHit(CreatureState creature)
+    {
+        return creature.Side == Side.Player && creature.OwnerId is null && map[creature.Id].IsAlive;
     }
 }
