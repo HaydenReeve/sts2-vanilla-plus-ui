@@ -163,7 +163,7 @@ internal static class FakeRound
         Ledger start,
         IEnumerable<IEffectReader> readers,
         IEnumerable<IReactiveReader>? reactors = null,
-        int maxBranches = 4096
+        int maxBranches = ForecastRunner.MAX_BRANCHES
     )
     {
         return Runner(readers, reactors, maxBranches).Run(start, Steps);
@@ -172,7 +172,7 @@ internal static class FakeRound
     public static ForecastRunner Runner(
         IEnumerable<IEffectReader> readers,
         IEnumerable<IReactiveReader>? reactors = null,
-        int maxBranches = 4096
+        int maxBranches = ForecastRunner.MAX_BRANCHES
     )
     {
         return new ForecastRunner(

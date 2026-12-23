@@ -59,18 +59,23 @@ public sealed class Ledger : IEquatable<Ledger>
     }
 
     /// <summary>
-    ///     Whether every creature in this ledger has the same breakdown as in <paramref name="other"/>,
-    ///     which holds the same creatures.
+    ///     Returns this ledger with the histories of <paramref name="other"/>, an equal ledger, merged
+    ///     into its own. <paramref name="share"/> is the part of the merged chance that comes from
+    ///     <paramref name="other"/>.
     /// </summary>
-    internal bool HasBreakdownOf(Ledger other)
+    internal Ledger MergedWith(Ledger other, double share)
     {
+        ImmutableArray<CreatureState> merged = Creatures;
+
         for (int i = 0; i < Creatures.Length; i++)
         {
-            if (!Creatures[i].HasBreakdownOf(other.Creatures[i]))
-                return false;
+            ImmutableArray<History> own = Creatures[i].Histories;
+            ImmutableArray<History> histories = History.Merge(own, other.Creatures[i].Histories, share);
+            if (histories != own)
+                merged = merged.SetItem(i, Creatures[i] with { Histories = histories });
         }
 
-        return true;
+        return merged == Creatures ? this : new Ledger(merged);
     }
 
     /// <inheritdoc/>

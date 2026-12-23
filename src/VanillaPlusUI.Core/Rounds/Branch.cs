@@ -12,10 +12,11 @@ namespace VanillaPlusUI.Core.Rounds;
 public sealed record Branch(Ledger Ledger, double Probability)
 {
     /// <summary>
-    ///     Returns this branch with the chance of <paramref name="other"/> added to its own.
+    ///     Returns this branch merged with <paramref name="other"/>, whose ledger is equal.
     /// </summary>
-    internal Branch Plus(Branch other)
+    internal Branch MergedWith(Branch other)
     {
-        return this with { Probability = Probability + other.Probability };
+        double probability = Probability + other.Probability;
+        return new Branch(Ledger.MergedWith(other.Ledger, other.Probability / probability), probability);
     }
 }

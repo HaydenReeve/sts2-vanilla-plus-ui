@@ -17,13 +17,14 @@ namespace VanillaPlusUI.Core.Odds;
 ///     Every possible HP after the round, with its chance.
 /// </param>
 /// <param name="HpLosses">
-///     The HP each source costs the creature in the likeliest outcome that ends at
-///     <paramref name="LikeliestHp"/>, in the order each source first hits. The amounts sum to the HP
-///     the creature loses.
+///     The likeliest split by source of the HP the creature loses when it ends at
+///     <paramref name="LikeliestHp"/>, in an order the sources can hit in. The amounts sum to the HP
+///     lost.
 /// </param>
 /// <param name="BlockArriving">
-///     The block the creature gains before the enemies act, in the same outcome as
-///     <paramref name="HpLosses"/>. It leaves out the block the creature starts with.
+///     The block the creature gains before the enemies act, alongside <paramref name="HpLosses"/>. It
+///     includes block that damage uses up first, and leaves out the block the creature starts with and
+///     any that clears before the enemies act.
 /// </param>
 /// <param name="DeathBeforeActingChance">
 ///     The chance the creature is dead by the time an enemy in its place would act, after every enemy

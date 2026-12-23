@@ -17,6 +17,11 @@ namespace VanillaPlusUI.Core.Rounds;
 /// </summary>
 public sealed class ForecastRun
 {
+    /// <summary>
+    ///     How many branches a run reads, copies, or summarises between two looks at the time.
+    /// </summary>
+    public const int PACE = 32;
+
     private readonly List<LedgerEvent> events = new();
     private readonly int maxBranches;
     private readonly IReactiveReader[] reactors;
@@ -28,6 +33,8 @@ public sealed class ForecastRun
     ///     pushes another resumes once that one has finished.
     /// </summary>
     private readonly Stack<IEnumerator> work = new();
+
+    private bool truncated;
 
     /// <summary>
     ///     The finished forecast, or <see langword="null"/> while the run has work left.
@@ -52,8 +59,9 @@ public sealed class ForecastRun
 
     /// <summary>
     ///     Works until the run finishes or <paramref name="budget"/> is spent, and returns whether it
-    ///     finished. It applies at least one effect to one branch however small the budget, and checks the
-    ///     time after each. Drop the run if this throws.
+    ///     finished. It always makes progress, and looks at the time after each effect on a branch, and
+    ///     after at most <see cref="PACE"/> branches it only reads, copies, or summarises. Drop the run if
+    ///     this throws.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     ///     A reader's effects nest deeper than <see cref="ForecastRunner.MAX_DEPTH"/>.
@@ -77,8 +85,6 @@ public sealed class ForecastRun
     private IEnumerator Replay(Ledger start, IEnumerable<RoundStep> steps)
     {
         List<Branch> branches = [new(start, 1d)];
-        Dictionary<CreatureId, double> deathsBeforeActing = new();
-        bool truncated = false;
 
         foreach (RoundStep step in steps)
         {
@@ -86,7 +92,10 @@ public sealed class ForecastRun
             foreach (CreatureId actor in start.Creatures.Select(c => c.Id))
             {
                 if (step == RoundStep.EnemyActions)
-                    deathsBeforeActing[actor] = branches.Where(b => !b.Ledger[actor].IsAlive).Sum(b => b.Probability);
+                {
+                    work.Push(MarkDead(branches, actor));
+                    yield return null;
+                }
 
                 foreach (IEffectReader reader in readers)
                 {
@@ -95,6 +104,9 @@ public sealed class ForecastRun
 
                     for (int i = 0; i < branches.Count; i++)
                     {
+                        if (PauseAt(i))
+                            yield return null;
+
                         IReadOnlyList<ForecastEffect> effects = Listed(reader.Read(step, actor, branches[i].Ledger));
 
                         if (effects.Count == 0)
@@ -103,24 +115,131 @@ public sealed class ForecastRun
                             continue;
                         }
 
-                        next ??= new BranchSet(branches.Take(i));
+                        if (next is null)
+                        {
+                            next = new BranchSet();
+                            work.Push(Copy(branches, i, next));
+                            yield return null;
+                        }
+
                         work.Push(ApplyAll(branches[i], effects, step, 1, next));
+                        yield return null;
+
+                        // Later branches can still merge into these, so the set gets some room past the limit.
+                        if (next.Branches.Count / 2 > maxBranches)
+                        {
+                            work.Push(KeepLikeliest(next));
+                            yield return null;
+                        }
+                    }
+
+                    if (next is not null && next.Branches.Count > maxBranches)
+                    {
+                        work.Push(KeepLikeliest(next));
                         yield return null;
                     }
 
-                    branches = next?.Merged() ?? branches;
+                    branches = next?.Branches ?? branches;
                     yield return null;
                 }
             }
-
-            if (branches.Count > maxBranches)
-            {
-                truncated = true;
-                branches = branches.OrderByDescending(b => b.Probability).Take(maxBranches).ToList();
-            }
         }
 
-        Result = new ForecastResult(start, branches, truncated, deathsBeforeActing);
+        Dictionary<CreatureId, CreatureForecast> creatures = new();
+
+        foreach (CreatureId id in start.Creatures.Select(c => c.Id))
+        {
+            work.Push(Summarise(id, branches, creatures));
+            yield return null;
+        }
+
+        Result = new ForecastResult(start, branches, truncated, creatures);
+    }
+
+    /// <summary>
+    ///     Whether a loop over branches pauses before the item at <paramref name="index"/>.
+    /// </summary>
+    private static bool PauseAt(int index)
+    {
+        return index % PACE == PACE - 1;
+    }
+
+    private static IEnumerator Copy(List<Branch> branches, int count, BranchSet output)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (PauseAt(i))
+                yield return null;
+
+            output.Add(branches[i]);
+        }
+    }
+
+    /// <summary>
+    ///     Drops the least likely branches from <paramref name="set"/> to bring it down to the branch
+    ///     limit, and keeps the rest in their order.
+    /// </summary>
+    private IEnumerator KeepLikeliest(BranchSet set)
+    {
+        truncated = true;
+        List<Branch> branches = set.Branches;
+        PriorityQueue<int, (double Probability, int Earliness)> likeliest = new(maxBranches + 1);
+
+        for (int i = 0; i < branches.Count; i++)
+        {
+            if (PauseAt(i))
+                yield return null;
+
+            likeliest.Enqueue(i, (branches[i].Probability, -i));
+            if (likeliest.Count > maxBranches)
+                likeliest.Dequeue();
+        }
+
+        List<Branch> kept = likeliest.UnorderedItems.Select(e => e.Element).Order().Select(i => branches[i]).ToList();
+        set.Clear();
+        work.Push(Copy(kept, kept.Count, set));
+        yield return null;
+    }
+
+    /// <summary>
+    ///     Records in each branch where <paramref name="actor"/> is dead that it died before it could act.
+    /// </summary>
+    private static IEnumerator MarkDead(List<Branch> branches, CreatureId actor)
+    {
+        for (int i = 0; i < branches.Count; i++)
+        {
+            if (PauseAt(i))
+                yield return null;
+
+            CreatureState state = branches[i].Ledger[actor];
+            if (state.IsAlive)
+                continue;
+
+            state = state.WithHistories(h => h with { DiedBeforeActing = true });
+            branches[i] = branches[i] with { Ledger = branches[i].Ledger.With(state) };
+        }
+    }
+
+    /// <summary>
+    ///     Adds one creature's summary over every outcome to <paramref name="summaries"/>.
+    /// </summary>
+    private static IEnumerator Summarise(
+        CreatureId id,
+        List<Branch> outcomes,
+        Dictionary<CreatureId, CreatureForecast> summaries
+    )
+    {
+        CreatureTally tally = new(id);
+
+        for (int i = 0; i < outcomes.Count; i++)
+        {
+            if (PauseAt(i))
+                yield return null;
+
+            tally.Add(outcomes[i]);
+        }
+
+        summaries[id] = tally.Summary();
     }
 
     /// <summary>
@@ -153,23 +272,30 @@ public sealed class ForecastRun
             );
         }
 
-        List<Branch> branches = [branch];
+        if (effects.Count == 0)
+            output.Add(branch);
 
-        foreach (ForecastEffect effect in effects)
+        IReadOnlyList<Branch> branches = [branch];
+
+        for (int i = 0; i < effects.Count; i++)
         {
-            BranchSet next = new([]);
+            bool last = i == effects.Count - 1;
+            BranchSet next = last ? output : new BranchSet();
 
             foreach (Branch current in branches)
             {
-                Apply(current, effect, step, depth, next);
+                Apply(current, effects[i], step, depth, next);
                 yield return null;
             }
 
-            branches = next.Merged();
-        }
+            if (!last && next.Branches.Count > maxBranches)
+            {
+                work.Push(KeepLikeliest(next));
+                yield return null;
+            }
 
-        foreach (Branch final in branches)
-            output.Add(final);
+            branches = next.Branches;
+        }
     }
 
     /// <summary>
@@ -212,13 +338,10 @@ public sealed class ForecastRun
                 if (gain.Amount > 0 && ledger[gain.Target].IsAlive)
                 {
                     CreatureState target = ledger[gain.Target];
-                    int arriving = step < RoundStep.EnemyActions ? gain.Amount : 0;
-                    ledger = ledger.With(
-                        target with
-                        {
-                            Block = target.Block + gain.Amount, BlockArriving = target.BlockArriving + arriving,
-                        }
-                    );
+                    if (step < RoundStep.EnemyActions)
+                        target = target.WithHistories(h => h with { BlockArriving = h.BlockArriving + gain.Amount });
+
+                    ledger = ledger.With(target with { Block = target.Block + gain.Amount });
                     events.Add(new BlockGained(gain.Target, gain.Amount));
                 }
 
@@ -227,8 +350,12 @@ public sealed class ForecastRun
             case ClearBlock clear:
                 if (ledger[clear.Target].Block > 0)
                 {
-                    events.Add(new BlockLost(clear.Target, ledger[clear.Target].Block));
-                    ledger = ledger.With(ledger[clear.Target] with { Block = 0 });
+                    CreatureState target = ledger[clear.Target];
+                    events.Add(new BlockLost(clear.Target, target.Block));
+                    if (step < RoundStep.EnemyActions)
+                        target = target.WithHistories(h => h with { BlockArriving = 0 });
+
+                    ledger = ledger.With(target with { Block = 0 });
                 }
 
                 break;
@@ -266,15 +393,19 @@ public sealed class ForecastRun
         }
 
         Branch applied = branch with { Ledger = ledger };
-        List<ForecastEffect> reactions = new();
+        List<ForecastEffect>? reactions = null;
 
         foreach (LedgerEvent change in events)
         {
             foreach (IReactiveReader reactor in reactors)
-                reactions.AddRange(reactor.React(change, step, ledger));
+            {
+                IReadOnlyList<ForecastEffect> listed = Listed(reactor.React(change, step, ledger));
+                if (listed.Count > 0)
+                    (reactions ??= new List<ForecastEffect>()).AddRange(listed);
+            }
         }
 
-        if (reactions.Count == 0)
+        if (reactions is null)
             output.Add(applied);
         else
             work.Push(ApplyAll(applied, reactions, step, depth + 1, output));

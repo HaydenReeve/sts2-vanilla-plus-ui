@@ -1,16 +1,15 @@
 using System;
 using System.Collections.Immutable;
-using System.Linq;
 
 namespace VanillaPlusUI.Core.Ledgers;
 
 /// <summary>
-///     One creature's HP, block, and power amounts at a point in the forecast, and how it came to
-///     them.
+///     One creature's HP, block, and power amounts at a point in the forecast, and the ways it can
+///     have come to them.
 /// </summary>
 /// <remarks>
 ///     Two states are equal when the round can only go on the same way from both, so
-///     <see cref="HpLosses"/> and <see cref="BlockArriving"/> don't count towards equality.
+///     <see cref="Histories"/> don't count towards equality.
 /// </remarks>
 /// <param name="Id">The creature's identifier.</param>
 /// <param name="Side">The side the creature fights on.</param>
@@ -25,6 +24,8 @@ namespace VanillaPlusUI.Core.Ledgers;
 public sealed record CreatureState
     (CreatureId Id, Side Side, int Hp, int MaxHp, int Block = 0, CreatureId? OwnerId = null)
 {
+    private static readonly ImmutableArray<History> untouched = [new([], 0, false, 1d)];
+
     /// <summary>
     ///     Power amounts keyed by the adapter's power identifier, in ordinal order.
     /// </summary>
@@ -32,14 +33,9 @@ public sealed record CreatureState
         = ImmutableSortedDictionary<string, int>.Empty.WithComparers(StringComparer.Ordinal);
 
     /// <summary>
-    ///     The HP each source has cost the creature so far, in the order each source first hit.
+    ///     Every way the creature can have come to this state.
     /// </summary>
-    public ImmutableArray<HpLoss> HpLosses { get; private init; } = [];
-
-    /// <summary>
-    ///     The block the creature has gained so far, up to the enemies' actions.
-    /// </summary>
-    public int BlockArriving { get; internal init; }
+    internal ImmutableArray<History> Histories { get; init; } = untouched;
 
     /// <summary>Whether the creature has HP left.</summary>
     public bool IsAlive => Hp > 0;
@@ -57,8 +53,7 @@ public sealed record CreatureState
             && MaxHp == other.MaxHp
             && Block == other.Block
             && OwnerId == other.OwnerId
-            && (ReferenceEquals(Powers, other.Powers)
-                || (Powers.Count == other.Powers.Count && Powers.All(p => other.PowerAmount(p.Key) == p.Value)));
+            && HasPowersOf(other);
     }
 
     /// <summary>
@@ -83,26 +78,41 @@ public sealed record CreatureState
     /// </summary>
     internal CreatureState WithHpLost(int amount, string? source)
     {
-        int position = HpLosses.Length - 1;
-        while (position >= 0 && HpLosses[position].Source != source)
-            position--;
-
         return this with
         {
             Hp = Hp - amount,
-            HpLosses = position < 0
-                ? HpLosses.Add(new HpLoss(source, amount))
-                : HpLosses.SetItem(position, new HpLoss(source, HpLosses[position].Amount + amount)),
+            Histories = ImmutableArray.CreateRange(
+                Histories,
+                static (history, loss) => history.WithHpLost(loss.amount, loss.source),
+                (amount, source)
+            ),
         };
     }
 
     /// <summary>
-    ///     Whether <paramref name="other"/> lost its HP to the same sources and has the same block
-    ///     arriving.
+    ///     Returns this creature with <paramref name="change"/> applied to each of its histories.
     /// </summary>
-    internal bool HasBreakdownOf(CreatureState other)
+    internal CreatureState WithHistories(Func<History, History> change)
     {
-        return BlockArriving == other.BlockArriving && HpLosses.SequenceEqual(other.HpLosses);
+        return this with { Histories = ImmutableArray.CreateRange(Histories, change) };
+    }
+
+    // Merging compares powers often, so this avoids the allocations LINQ would make.
+    private bool HasPowersOf(CreatureState other)
+    {
+        if (ReferenceEquals(Powers, other.Powers))
+            return true;
+
+        if (Powers.Count != other.Powers.Count)
+            return false;
+
+        foreach ((string key, int value) in Powers)
+        {
+            if (other.PowerAmount(key) != value)
+                return false;
+        }
+
+        return true;
     }
 
     /// <inheritdoc/>

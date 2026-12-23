@@ -18,6 +18,12 @@ public sealed class ForecastRunner
     /// </summary>
     public const int MAX_DEPTH = 32;
 
+    /// <summary>
+    ///     How many branches a forecast keeps unless told otherwise. It holds every outcome of eight equal
+    ///     hits on random targets among five enemies, and keeps the garbage collector's pauses short.
+    /// </summary>
+    public const int MAX_BRANCHES = 512;
+
     private readonly int maxBranches;
     private readonly IReactiveReader[] reactors;
     private readonly IEffectReader[] readers;
@@ -31,7 +37,7 @@ public sealed class ForecastRunner
         DamageResolver resolver,
         IReadOnlyList<IEffectReader> readers,
         IReadOnlyList<IReactiveReader> reactors,
-        int maxBranches = 4096
+        int maxBranches = MAX_BRANCHES
     )
     {
         this.resolver = resolver;

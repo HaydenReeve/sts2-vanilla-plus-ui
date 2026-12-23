@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
@@ -157,6 +159,98 @@ public class BreakdownTests
         Assert.Single(result.Outcomes);
         Assert.Equal(1d, result.Outcomes[0].Probability, 9);
         Assert.Equal([new HpLoss(LIGHTNING, 3)], result.For(enemyA).HpLosses);
+    }
+
+    [Fact]
+    public void ABreakdownThatLosesOneMergeCanStillWinOverall()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20)]);
+
+        // Burn takes the first merge, 4 chances to 3, and Lightning then takes the 3 chances left.
+        RandomChoice first = Chances(
+            10,
+            c => c < 4 ? [Strike(enemyA, 3, BURN)] : c < 7 ? [Strike(enemyA, 3, LIGHTNING)] : []
+        );
+        Deferred second = new(ledger => ledger[enemyA].Hp == 20 ? [Strike(enemyA, 3, LIGHTNING)] : []);
+        StepReader effects = new(RoundStep.PlayerTurnEnd, enemyA, _ => [first, second]);
+
+        Assert.Equal([new HpLoss(LIGHTNING, 3)], Run(start, [effects]).For(enemyA).HpLosses);
+    }
+
+    [Fact]
+    public void WhatHappensToOtherCreaturesDoesNotSplitABreakdown()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(enemyA, Side.Enemy, 6, 20), new CreatureState(enemyB, Side.Enemy, 40, 40),
+                new CreatureState(enemyC, Side.Enemy, 40, 40),
+                new CreatureState(new CreatureId(13), Side.Enemy, 40, 40),
+                new CreatureState(new CreatureId(14), Side.Enemy, 40, 40),
+            ]
+        );
+        StepReader orb = new(RoundStep.PlayerTurnEndActions, enemyA, _ => [Lightning(3)]);
+
+        CreatureForecast forecast = Run(start, [orb, Poison(enemyA, 6)]).For(enemyA);
+
+        // Poison alone kills enemy A four times in five, once for each other enemy the Lightning hits.
+        Assert.Equal(0, forecast.LikeliestHp);
+        Assert.Equal([new HpLoss(POISON, 6)], forecast.HpLosses);
+    }
+
+    [Fact]
+    public void TheOrderSourcesHitInDoesNotSplitABreakdown()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20)]);
+        Hit burn = Strike(enemyA, 3, BURN);
+        Hit lightning = Strike(enemyA, 3, LIGHTNING);
+        RandomChoice choice = Chances(
+            10,
+            c => c < 4 ? [Strike(enemyA, 6, POISON)] : c < 7 ? [burn, lightning] : [lightning, burn]
+        );
+        StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [choice]);
+
+        Assert.Equal([new HpLoss(BURN, 3), new HpLoss(LIGHTNING, 3)], Run(start, [effect]).For(enemyA).HpLosses);
+    }
+
+    [Fact]
+    public void BlockThatClearsBeforeTheEnemiesActDoesNotArrive()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20, 3)]);
+        StepReader gain = new(RoundStep.PlayerTurnEnd, enemyA, _ => [new GainBlock(enemyA, 5)]);
+        StepReader clear = new(RoundStep.EnemyBlockClear, enemyA, _ => [new ClearBlock(enemyA)]);
+        StepReader regain = new(RoundStep.EnemyTurnStart, enemyA, _ => [new GainBlock(enemyA, 2)]);
+
+        Assert.Equal(0, Run(start, [gain, clear]).For(enemyA).BlockArriving);
+        Assert.Equal(2, Run(start, [gain, clear, regain]).For(enemyA).BlockArriving);
+    }
+
+    [Fact]
+    public void DyingBeforeActingIsNeverLikelierThanDyingInATruncatedForecast()
+    {
+        CreatureId[] enemies = [enemyA, enemyB, enemyC];
+        Ledger start = new(enemies.Select(e => new CreatureState(e, Side.Enemy, 3, 20)));
+        StepReader orb = new(RoundStep.PlayerTurnEndActions, enemyA, _ => [Lightning(3)]);
+        StepReader late = new(RoundStep.PlayerTurnStart, enemyA, _ => [Lightning(1)]);
+
+        ForecastResult result = Run(start, [orb, late], maxBranches: 3);
+
+        Assert.True(result.Truncated);
+        Assert.All(
+            enemies.Select(result.For),
+            f => Assert.InRange(f.DeathBeforeActingChance, 0d, f.DeathChance + 1e-9)
+        );
+        Assert.Contains(enemies.Select(result.For), f => f.DeathBeforeActingChance > 0d);
+    }
+
+    /// <summary>
+    ///     A choice between <paramref name="count"/> equal chances, numbered from zero.
+    /// </summary>
+    private static RandomChoice Chances(int count, Func<int, IReadOnlyList<ForecastEffect>> then)
+    {
+        return new RandomChoice(
+            _ => Enumerable.Range(0, count).Select(c => new CreatureId(c)).ToList(),
+            c => then(c.Value)
+        );
     }
 
     private static Hit Strike(CreatureId target, int damage, string? source)

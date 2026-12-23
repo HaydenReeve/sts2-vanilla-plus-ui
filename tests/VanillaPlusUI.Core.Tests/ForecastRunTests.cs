@@ -103,6 +103,67 @@ public class ForecastRunTests
         Assert.Same(result, run.Result);
     }
 
+    [Fact]
+    public void ASliceCanEndWhileAReaderIsAskedAboutManyBranches()
+    {
+        int reads = 0;
+        Ledger sturdy = new(start.Creatures.Select(c => c with { Hp = 50 }));
+        StepReader orbs = new(RoundStep.PlayerTurnEndActions, you, _ => Enumerable.Repeat(Lightning(1), 14));
+        StepReader idle = new(
+            RoundStep.EnemyActions,
+            enemyA,
+            _ =>
+            {
+                reads++;
+                return [];
+            }
+        );
+        ForecastRun run = Runner([orbs, idle]).Start(sturdy, Steps);
+
+        int most = 0;
+
+        for (bool finished = false; !finished;)
+        {
+            int before = reads;
+            finished = run.Advance(TimeSpan.Zero);
+            most = Math.Max(most, reads - before);
+        }
+
+        Assert.True(reads > 2 * ForecastRun.PACE);
+        Assert.InRange(most, 1, ForecastRun.PACE);
+    }
+
+    [Fact]
+    public void TheBranchLimitAppliesAfterEachEffectAndEachReader()
+    {
+        int most = 0;
+        Dictionary<string, int> seen = new();
+
+        Deferred Counted(string name)
+        {
+            return new Deferred(_ =>
+                {
+                    seen[name] = seen.GetValueOrDefault(name) + 1;
+                    most = Math.Max(most, seen[name]);
+                    return [];
+                }
+            );
+        }
+
+        StepReader orbs = new(
+            RoundStep.PlayerTurnEndActions,
+            you,
+            _ => [Lightning(1), Lightning(2), Counted("effect"), Lightning(3)]
+        );
+        StepReader next = new(RoundStep.PlayerTurnEndActions, you, _ => [Counted("reader")]);
+
+        ForecastResult result = Run(start, [orbs, next], maxBranches: 5);
+
+        Assert.True(result.Truncated);
+        Assert.Equal(5, result.Outcomes.Count);
+        Assert.Equal(5, most);
+    }
+
     private static ForecastRunner BranchingRound()
     {
         StepReader orbs = new(

@@ -27,7 +27,7 @@ public class ForecastBenchmarks
     private Ledger start = null!;
 
     /// <summary>The fight to forecast.</summary>
-    [Params(Fight.Small, Fight.Large, Fight.Branching)]
+    [Params(Fight.Small, Fight.Large, Fight.Branching, Fight.Capped)]
     // BenchmarkDotNet sets it by reflection.
     // ReSharper disable once UnusedAutoPropertyAccessor.Global
     public Fight Fight { get; set; }
@@ -85,6 +85,19 @@ public class ForecastBenchmarks
             );
         }
 
+        if (Fight == Fight.Capped)
+        {
+            RandomChoice light = Lightning(3);
+            RandomChoice heavy = Lightning(8);
+            readers.Add(
+                new StepReader(
+                    RoundStep.PlayerTurnEndActions,
+                    new CreatureId(1),
+                    _ => Enumerable.Range(1, 10).Select(hit => hit % 3 == 0 ? heavy : light)
+                )
+            );
+        }
+
         for (int enemy = 11; enemy <= 10 + enemies; enemy++)
         {
             CreatureId id = new(enemy);
@@ -133,4 +146,10 @@ public enum Fight
     ///     One player and five enemies, with four hits on random enemies.
     /// </summary>
     Branching,
+
+    /// <summary>
+    ///     One player and five enemies, with ten hits of two sizes on random enemies, which reaches the
+    ///     branch limit.
+    /// </summary>
+    Capped,
 }
