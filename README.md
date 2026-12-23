@@ -30,7 +30,9 @@ The test driver plays a scripted fight in a copy of the game, so your own saves 
 2. Run `dotnet build -p:DeployDriver=true` to put both mods in the copy. Add `-c Release` before you measure anything.
 3. Run `pwsh tests/VanillaPlusUI.Driver/run.ps1 attack`, where `attack` is a file in the driver's `scenarios/` folder.
 
-A debug build logs the forecast when the turn ends, then `MATCH` or `MISMATCH` once the game has played the round. Each `-ProfileName` keeps its own saves and log in the copy's `profiles/` folder, and `-Vanilla` switches Vanilla+ UI off. A scenario is a list of the game's console commands plus `endturn`, `wait <seconds>`, `wait combat-started`, and `wait turn-started`. The driver adds two commands: `frames <count>` logs frame times, and `forecast <count>` logs what a forecast costs.
+A debug build logs the forecast when the turn ends, then `MATCH` or `MISMATCH` once the game has played the round. Each `-ProfileName` keeps its own saves and log in the copy's `profiles/` folder, and `-Vanilla` switches Vanilla+ UI off. A scenario is a list of the game's console commands plus `endturn`, `wait <seconds>`, `wait combat-started`, and `wait turn-started`. The driver adds three commands: `frames <count>` logs frame times, `forecast <count>` logs what a forecast costs, and `diverge <net-id>` breaks a co-op run on purpose.
+
+A scenario that starts with `players <CHARACTER> <CHARACTER>` is co-op, with two to four players. `run.ps1` starts one copy of the game per player and connects them on this machine, with Vanilla+ UI on in the host only. Every other line then starts with `host:`, `client1:`, `client2:`, `client3:`, or `all:`, and `expect in-sync` compares the state of every copy. Send console commands from one player only, and play cards with `play <card> [target]`. A run fails if any copy's state diverges, which `coop-diverge` does on purpose.
 
 ## Code quality
 

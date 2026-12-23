@@ -1,0 +1,37 @@
+# Three players against three enemies for three rounds. Only the host sends console commands.
+players IRONCLAD SILENT REGENT
+host: fight EXOSKELETONS_WEAK 7
+all: wait combat-started
+all: expect in-sync
+client1: wait 4
+client1: screenshot coop-three-players
+host: play STRIKE_IRONCLAD 3
+client1: play DEFEND_SILENT
+client2: play STRIKE_REGENT 3
+all: endturn
+all: wait turn-started
+
+host: relic add ANCHOR
+host: card BASH
+host: power WEAK_POWER 2 3
+host: power VULNERABLE_POWER 2 1
+host: block 6 2
+host: play BASH 4
+client1: play STRIKE_SILENT 4
+client2: play DEFEND_REGENT
+client1: wait 4
+client1: screenshot coop-three-players-with-powers-and-block
+all: endturn
+all: wait turn-started
+
+host: play DEFEND_IRONCLAD
+client1: play DEFEND_SILENT
+client2: play STRIKE_REGENT 3
+# The players end their turns one at a time, and the last of them sets the forecast that counts.
+client2: endturn
+client1: endturn
+client1: wait 2
+client1: screenshot coop-three-players-two-turns-ended
+host: endturn
+all: wait turn-started
+all: expect in-sync

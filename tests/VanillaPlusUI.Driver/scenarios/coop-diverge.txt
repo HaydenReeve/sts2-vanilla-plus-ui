@@ -1,0 +1,8 @@
+# Fails on purpose: the last player's copy loses 1 HP that the others keep, which the game must notice.
+players IRONCLAD SILENT REGENT
+host: fight MAWLER_NORMAL 7
+all: wait combat-started
+all: expect in-sync
+host: diverge 2000
+all: endturn
+all: wait turn-started

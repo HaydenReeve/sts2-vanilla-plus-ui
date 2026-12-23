@@ -32,6 +32,10 @@ public static class DriverEntry
         // The desktop pointer must not hover a card or an enemy while the script runs.
         ((SceneTree)Engine.GetMainLoop()).Root.GuiDisableInput = true;
         new Harmony("VanillaPlusUI.Driver").PatchAll(typeof(DriverEntry).Assembly);
+        // The co-op runner opens the main menu itself, and the game counts opening it twice as an error.
+        if (MultiplayerScenarioRunner.IsRequested)
+            NGame.Instance!.StartOnMainMenu = false;
+
         ScenarioRunner.StartFromCommandLine();
     }
 }

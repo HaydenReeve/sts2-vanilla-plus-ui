@@ -1,0 +1,18 @@
+# Another player's summon takes hits for its owner.
+players IRONCLAD NECROBINDER
+host: fight EXOSKELETONS_WEAK 7
+all: wait combat-started
+# A bigger summon, which takes part of the attack before it dies.
+client1: play BODYGUARD
+all: endturn
+all: wait turn-started
+
+# Enough block on the summon's owner to stop part of the attack.
+host: block 3 1
+all: endturn
+all: wait turn-started
+
+# No help at all: the summon has only the HP its owner's relic gave it.
+all: endturn
+all: wait turn-started
+all: expect in-sync
