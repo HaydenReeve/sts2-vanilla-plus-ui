@@ -134,12 +134,14 @@ internal sealed class Layout
             loss.Add(new Cell(null, "=") { FontSize = fontSize });
 
             if (!likeliest.Dies)
+            {
                 end.Add(
                     new Cell(Art.Heart, $"{likeliest.Hp}")
                     {
                         IconSize = new Vector2(30f, 24f) * scale, FontSize = fontSize,
                     }
                 );
+            }
         }
 
         if (forecast.Death is

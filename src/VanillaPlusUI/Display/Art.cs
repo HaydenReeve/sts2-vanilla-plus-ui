@@ -65,6 +65,7 @@ internal static class Art
                     Source: HpLoss.ATTACK, Amount: > 0,
                 }
             ))
+        {
             return (attacks[outcome.Loss switch
             {
                 < 5 => 0,
@@ -73,6 +74,7 @@ internal static class Art
                 < 40 => 3,
                 _ => 4,
             }], new Vector2(30f, 38f));
+        }
 
         string? largest = outcome.HpLosses.GroupBy(l => l.Source).MaxBy(g => g.Sum(l => l.Amount))?.Key;
         return (IconOf(largest), new Vector2(28f, 28f));
