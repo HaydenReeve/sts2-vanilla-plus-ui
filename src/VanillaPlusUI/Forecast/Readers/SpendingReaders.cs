@@ -62,9 +62,11 @@ internal sealed class DurationReader : IEffectReader
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         CreatureState state = ledger[actor];
-        if (step != RoundStep.EnemyAfterTurnEnd || !state.IsAlive)
-            yield break;
+        return step == RoundStep.EnemyAfterTurnEnd && state.IsAlive ? Ticks(actor, state) : [];
+    }
 
+    private IEnumerable<ForecastEffect> Ticks(CreatureId actor, CreatureState state)
+    {
         Creature creature = map[actor];
 
         foreach (PowerModel? power in new PowerModel?[]

@@ -25,9 +25,13 @@ internal sealed class IntentReader : IEffectReader
 
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
-        if (step != RoundStep.EnemyActions || ledger[actor].Side != Side.Enemy || !ledger[actor].IsAlive)
-            yield break;
+        return step == RoundStep.EnemyActions && ledger[actor].Side == Side.Enemy && ledger[actor].IsAlive
+            ? Attacks(actor)
+            : [];
+    }
 
+    private IEnumerable<ForecastEffect> Attacks(CreatureId actor)
+    {
         IEnumerable<AttackIntent> attacks = map[actor].Monster?.NextMove?.Intents.OfType<AttackIntent>() ?? [];
 
         foreach (AttackIntent attack in attacks)

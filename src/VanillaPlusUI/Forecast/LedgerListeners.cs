@@ -120,6 +120,9 @@ internal sealed class LedgerListeners
         foreach (CreatureState creature in ledger.Creatures.Where(c => baseline.Contains(c.Id)))
         {
             CreatureState start = baseline[creature.Id];
+            if (ReferenceEquals(creature.Powers, start.Powers) && creature.IsAlive == start.IsAlive)
+                continue;
+
             if (start.IsAlive && !creature.IsAlive)
                 parts.Add($"{creature.Id.Value}:dead");
 
