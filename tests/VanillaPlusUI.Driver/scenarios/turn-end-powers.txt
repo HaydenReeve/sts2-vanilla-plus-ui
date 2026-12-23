@@ -1,0 +1,13 @@
+# Powers that hurt their owner after the turn, block kept for the next turn, and The Bomb on its last turn.
+fight EXOSKELETONS_WEAK 7
+wait combat-started
+power CONSTRICT_POWER 4 0
+power DEMISE_POWER 2 0
+power DISINTEGRATION_POWER 3 0
+power BLOCK_NEXT_TURN_POWER 5 0
+block 5
+endturn
+wait turn-started
+power THE_BOMB_POWER 1 0
+endturn
+wait turn-started

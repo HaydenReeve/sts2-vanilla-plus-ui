@@ -1,0 +1,12 @@
+# Plating on the player and on an enemy, with Regen, over two rounds, because an enemy's Plating holds in the first.
+fight MAWLER_NORMAL 7
+wait combat-started
+power PLATING_POWER 4 0
+power REGEN_POWER 3 0
+power PLATING_POWER 6 1
+wait 1.5
+screenshot plating-1-block-still-to-come
+endturn
+wait turn-started
+endturn
+wait turn-started

@@ -1,0 +1,12 @@
+# Thorns, Flame Barrier, and Reflect against an attack of several hits.
+fight TURRET_OPERATOR_WEAK 7
+wait combat-started
+power THORNS_POWER 2 0
+power FLAME_BARRIER_POWER 3 0
+block 6
+endturn
+wait turn-started
+power REFLECT_POWER 1 0
+block 6
+endturn
+wait turn-started

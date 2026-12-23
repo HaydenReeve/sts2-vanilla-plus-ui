@@ -1,0 +1,16 @@
+# Hibernate and Beacon of Hope share one player's Frost and Plating with the others, and two Beacons share on.
+players DEFECT REGENT SILENT
+host: fight EXOSKELETONS_WEAK 7
+all: wait combat-started
+host: power HIBERNATE_POWER 2 0
+host: power BEACON_OF_HOPE_POWER 1 0
+host: power PLATING_POWER 12 0
+host: card COOLHEADED
+host: play COOLHEADED
+all: endturn
+all: wait turn-started
+
+host: power BEACON_OF_HOPE_POWER 1 1
+all: endturn
+all: wait turn-started
+all: expect in-sync

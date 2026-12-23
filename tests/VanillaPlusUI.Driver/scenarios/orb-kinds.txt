@@ -1,0 +1,19 @@
+# Glass and Frost with Focus and Hailstorm against several enemies, Gold-Plated Cables for a second trigger, and Loop
+# for one more next turn. Run it as DEFECT.
+fight EXOSKELETONS_WEAK 7
+wait combat-started
+energy 9
+relic add GOLD_PLATED_CABLES
+power FOCUS_POWER 1 0
+power HAILSTORM_POWER 2 0
+power LOOP_POWER 1 0
+card GLASSWORK
+play GLASSWORK
+wait 1
+card COOLHEADED
+play COOLHEADED
+wait 1
+endturn
+wait turn-started
+endturn
+wait turn-started
