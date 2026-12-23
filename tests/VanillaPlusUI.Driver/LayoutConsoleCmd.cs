@@ -7,8 +7,8 @@ using VanillaPlusUI.Display;
 namespace VanillaPlusUI.Driver;
 
 /// <summary>
-///     Switches between the forecast's layout and the plain game during a fight, on every copy that has
-///     the display.
+///     Switches between the forecast's layout and the plain game during a fight, on every copy that
+///     has the display.
 /// </summary>
 public sealed class LayoutConsoleCmd : AbstractConsoleCmd
 {

@@ -28,7 +28,8 @@ internal static class Art
     /// <summary>
     ///     The game's attack intents, from the smallest attack to the largest.
     /// </summary>
-    private static readonly Texture2D[] attacks = Enumerable.Range(1, 5)
+    private static readonly Texture2D[] attacks = Enumerable
+        .Range(1, 5)
         .Select(i => Load($"atlases/intent_atlas.sprites/attack/intent_attack_{i}.tres"))
         .ToArray();
 
@@ -59,13 +60,21 @@ internal static class Art
     public static (Texture2D? Icon, Vector2 Size) CauseOf(HpOutcome outcome)
     {
         // The attack art has a wide clear margin, so it is drawn larger than the rest and trimmed.
-        if (outcome.HpLosses.Any(l => l is { Source: HpLoss.ATTACK, Amount: > 0 }))
-            return (attacks[outcome.Loss switch { < 5 => 0, < 10 => 1, < 20 => 2, < 40 => 3, _ => 4 }], new Vector2(30f, 38f));
+        if (outcome.HpLosses.Any(l => l is
+                {
+                    Source: HpLoss.ATTACK, Amount: > 0,
+                }
+            ))
+            return (attacks[outcome.Loss switch
+            {
+                < 5 => 0,
+                < 10 => 1,
+                < 20 => 2,
+                < 40 => 3,
+                _ => 4,
+            }], new Vector2(30f, 38f));
 
-        string? largest = outcome.HpLosses
-            .GroupBy(l => l.Source)
-            .MaxBy(g => g.Sum(l => l.Amount))
-            ?.Key;
+        string? largest = outcome.HpLosses.GroupBy(l => l.Source).MaxBy(g => g.Sum(l => l.Amount))?.Key;
         return (IconOf(largest), new Vector2(28f, 28f));
     }
 

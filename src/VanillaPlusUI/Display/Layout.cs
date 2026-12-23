@@ -20,18 +20,26 @@ namespace VanillaPlusUI.Display;
 /// </summary>
 internal sealed class Layout
 {
-    /// <summary>How much smaller the co-op list is than the battlefield.</summary>
+    /// <summary>
+    ///     How much smaller the co-op list is than the battlefield.
+    /// </summary>
     private const float LIST_SCALE = 0.75f;
 
-    /// <summary>How far the game's HP number moves up to sit on the bar's top edge.</summary>
+    /// <summary>
+    ///     How far the game's HP number moves up to sit on the bar's top edge.
+    /// </summary>
     private const float HP_LIFT = 14f;
 
     private const float HP_INSET = 4f;
 
-    /// <summary>How far past the bar's end the middle of the shield sits.</summary>
+    /// <summary>
+    ///     How far past the bar's end the middle of the shield sits.
+    /// </summary>
     private const float SHIELD_OUT = 10f;
 
-    /// <summary>How far above its bar a creature's feet reach, which cover its neighbour's line.</summary>
+    /// <summary>
+    ///     How far above its bar a creature's feet reach, which cover its neighbour's line.
+    /// </summary>
     private const float FEET = 40f;
 
     private const float BAR_GAP = 12f;
@@ -56,7 +64,7 @@ internal sealed class Layout
         Vector2 shield = marks.MoveShield(bar.Position.X + bar.Size.X + (SHIELD_OUT * scale));
 
         marks.Arriving.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, (int)(20f * scale));
-        marks.Arriving.Position = shield + (new Vector2(28f, -20f) * scale)
+        marks.Arriving.Position = (shield + (new Vector2(28f, -20f) * scale))
             - (marks.Arriving.Size * new Vector2(1f, 0.5f));
 
         bool pastShield = marks.Creature.Block > 0 || marks.Arriving.Visible;
@@ -80,14 +88,18 @@ internal sealed class Layout
     {
         List<Cell> loss = new();
         List<Cell> end = new();
-        if (marks.Forecast is { } forecast && HasLine(marks))
+        if (marks.Forecast is
+                { } forecast
+            && HasLine(marks))
             Fill(forecast, loss, end, scale);
 
         List<Cell> cells = [.. loss, .. end];
+
         if (cells.Count > 0 && !Fits(marks, bars, start, marks.Row.WidthOf(cells)))
         {
             cells = end;
             float width = marks.Row.WidthOf(cells);
+
             // Between two bars that nearly touch, the result goes on the bar's own top edge instead.
             if (!Fits(marks, bars, start, width))
             {
@@ -107,8 +119,8 @@ internal sealed class Layout
     }
 
     /// <summary>
-    ///     Writes the likeliest result. <paramref name="loss"/> takes the part that can go when there
-    ///     is no room, and <paramref name="end"/> takes the rest.
+    ///     Writes the likeliest result. <paramref name="loss"/> takes the part that can go when there is
+    ///     no room, and <paramref name="end"/> takes the rest.
     /// </summary>
     private static void Fill(CreatureForecast forecast, List<Cell> loss, List<Cell> end, float scale)
     {
@@ -122,10 +134,16 @@ internal sealed class Layout
             loss.Add(new Cell(null, "=") { FontSize = fontSize });
 
             if (!likeliest.Dies)
-                end.Add(new Cell(Art.Heart, $"{likeliest.Hp}") { IconSize = new Vector2(30f, 24f) * scale, FontSize = fontSize });
+                end.Add(
+                    new Cell(Art.Heart, $"{likeliest.Hp}")
+                    {
+                        IconSize = new Vector2(30f, 24f) * scale, FontSize = fontSize,
+                    }
+                );
         }
 
-        if (forecast.Death is { } death)
+        if (forecast.Death is
+            { } death)
         {
             end.Add(
                 new Cell(Art.Skull, death.Certain ? "" : death.Odds)
@@ -149,14 +167,12 @@ internal sealed class Layout
         if (marks.Bar.Owner is NMultiplayerPlayerState)
             return !LocalContext.IsMe(creature);
 
-        return creature.Side == CombatSide.Enemy
-            || LocalContext.IsMe(creature)
-            || LocalContext.IsMe(creature.PetOwner);
+        return creature.Side == CombatSide.Enemy || LocalContext.IsMe(creature) || LocalContext.IsMe(creature.PetOwner);
     }
 
     /// <summary>
-    ///     Whether a line of <paramref name="width"/> stays on the screen and clear of the bars, feet,
-    ///     and powers of the creatures that have lines too.
+    ///     Whether a line of <paramref name="width"/> stays on the screen and clear of the bars, feet, and
+    ///     powers of the creatures that have lines too.
     /// </summary>
     private static bool Fits(BarMarks marks, IReadOnlyList<BarMarks> bars, Vector2 start, float width)
     {
@@ -167,13 +183,13 @@ internal sealed class Layout
         if (line.End.X > bar.GetViewportRect().Size.X)
             return false;
 
-        return !bars.Any(
-            other => other != marks
-                && GodotObject.IsInstanceValid(other.Bar)
-                && other.Bar.Owner is not NMultiplayerPlayerState
-                && other.Creature.IsAlive
-                && HasLine(other)
-                && AreaOf(other).Intersects(line)
+        return !bars.Any(other =>
+            other != marks
+            && GodotObject.IsInstanceValid(other.Bar)
+            && other.Bar.Owner is not NMultiplayerPlayerState
+            && other.Creature.IsAlive
+            && HasLine(other)
+            && AreaOf(other).Intersects(line)
         );
     }
 

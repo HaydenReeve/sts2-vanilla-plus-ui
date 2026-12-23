@@ -25,8 +25,8 @@ internal readonly record struct Cell(Texture2D? Icon, string Text = "")
 
 /// <summary>
 ///     A row of icons and numbers in the style of the game's HP number. The layout places
-///     <see cref="Node"/> and calls <see cref="Show"/> as often as it likes, because
-///     the row keeps its nodes and redraws only when the cells change.
+///     <see cref="Node"/> and calls <see cref="Show"/> as often as it likes, because the row keeps its
+///     nodes and redraws only when the cells change.
 /// </summary>
 internal sealed class IconRow
 {
@@ -83,10 +83,10 @@ internal sealed class IconRow
     public float WidthOf(IReadOnlyList<Cell> cells)
     {
         Font font = style.GetThemeFont(ThemeConstants.Label.Font);
-        return cells.Sum(
-                c => (c.Icon is null ? 0f : c.IconSize.X)
-                    + (c.Icon is null || c.Text.Length == 0 ? 0f : ICON_GAP)
-                    + (c.Text.Length == 0 ? 0f : font.GetStringSize(c.Text, fontSize: c.FontSize).X)
+        return cells.Sum(c =>
+                (c.Icon is null ? 0f : c.IconSize.X)
+                + (c.Icon is null || c.Text.Length == 0 ? 0f : ICON_GAP)
+                + (c.Text.Length == 0 ? 0f : font.GetStringSize(c.Text, fontSize: c.FontSize).X)
             )
             + (CELL_GAP * (cells.Count - 1));
     }
