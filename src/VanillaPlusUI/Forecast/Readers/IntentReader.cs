@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Turns;
 
 namespace VanillaPlusUI.Forecast.Readers;
 
@@ -18,7 +19,8 @@ namespace VanillaPlusUI.Forecast.Readers;
 ///     living player, never a summon, once per repeat. A player who dies in the forecast still takes
 ///     the attacks that follow, so their overkill counts every attack they had to survive. A monster
 ///     that died earlier in the round takes no move, and one that dies partway through its attack
-///     lands no further hits.
+///     lands no further hits. The minions of a leader that died earlier take none either, because the
+///     fight ends with it.
 /// </summary>
 internal sealed class IntentReader : IEffectReader
 {
@@ -26,17 +28,22 @@ internal sealed class IntentReader : IEffectReader
         = AccessTools.FieldRefAccess<NIntent, AbstractIntent?>("_intent");
 
     private readonly CreatureMap map;
+    private readonly ITurnStages stages;
 
-    public IntentReader(CreatureMap map)
+    public IntentReader(CreatureMap map, ITurnStages stages)
     {
         this.map = map;
+        this.stages = stages;
     }
 
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
-        return step == RoundStep.EnemyActions && ledger[actor].Side == Side.Enemy && ledger[actor].IsAlive
-            ? MonsterAttack.Hits(actor, Attacks(Shown(map[actor])), Attacks(Planned(map[actor])), CanBeHit)
-            : [];
+        return step == RoundStep.EnemyActions
+            && ledger[actor].Side == Side.Enemy
+            && ledger[actor].IsAlive
+            && stages.FightContinues(ledger)
+                ? MonsterAttack.Hits(actor, Attacks(Shown(map[actor])), Attacks(Planned(map[actor])), CanBeHit)
+                : [];
     }
 
     private static IEnumerable<AbstractIntent?> Shown(Creature monster)

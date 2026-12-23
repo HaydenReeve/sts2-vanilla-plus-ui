@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Runs;
@@ -14,6 +16,7 @@ using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Turns;
 using VanillaPlusUI.Forecast.Readers;
 
 namespace VanillaPlusUI.Forecast;
@@ -70,16 +73,38 @@ internal static class ForecastService
     private static ForecastRun Start(IRunState run, ICombatState combat, IEffectReader[] extra)
     {
         (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
+        LedgerListeners listeners = new(run, combat, ledger);
         IReadOnlyList<TurnLossCounter> counters = TurnLossCaps.Counters(map);
+        GameTurnStages stages = new(combat, map, listeners);
+        TurnReaders turns = new(combat, map, stages);
         ForecastRunner runner = new(
-            new DamageResolver(new GameDamageStages(map, new LedgerListeners(run, combat, ledger))),
+            new DamageResolver(new GameDamageStages(map, listeners)),
             [
-                new BlockClearReader(map), new PoisonReader(), new IntentReader(map), new DoomReader(),
-                new DurationReader(map), .. counters, .. extra,
+                new BlockClearReader(map, listeners), new PoisonReader(), new IntentReader(map, stages),
+                .. turns.Effects, new DoomReader(), new DurationReader(map), .. counters, .. extra,
             ],
-            [new SlipperyReader(), new BufferReader(), .. counters]
+            // The counts go up before an effect that answers the same loss can deal more damage.
+            [new SlipperyReader(), new BufferReader(), .. counters, .. turns.Reactions]
         );
-        return runner.Start(ledger, round);
+        return runner.Start(ledger, Steps(combat));
+    }
+
+    /// <summary>
+    ///     Returns the steps of the round. When a player takes another turn straight away, the enemies
+    ///     have none. In co-op the other players then start no turn, so the forecast stops before it.
+    /// </summary>
+    private static IEnumerable<RoundStep> Steps(ICombatState combat)
+    {
+        List<AbstractModel> listeners = combat.IterateHookListeners().Where(LedgerListeners.IsFromGame).ToList();
+        bool another = combat.Players.Any(p =>
+            listeners.Any(l => l.ShouldTakeExtraTurnEarly(p) || l.ShouldTakeExtraTurn(p))
+        );
+        if (!another)
+            return round;
+
+        return combat.Players.Count == 1
+            ? round.Where(s => s.IsTurnOf(Side.Player))
+            : round.Where(s => s < RoundStep.EnemyTurnStartBefore);
     }
 
     /// <summary>

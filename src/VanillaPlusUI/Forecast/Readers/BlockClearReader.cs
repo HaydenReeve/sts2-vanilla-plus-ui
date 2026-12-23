@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.Linq;
 
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Relics;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
@@ -14,28 +16,34 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </summary>
 internal sealed class BlockClearReader : IEffectReader
 {
+    private readonly LedgerListeners listeners;
     private readonly CreatureMap map;
 
-    public BlockClearReader(CreatureMap map)
+    public BlockClearReader(CreatureMap map, LedgerListeners listeners)
     {
         this.map = map;
+        this.listeners = listeners;
     }
 
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         CreatureState creature = ledger[actor];
         RoundStep clearStep = creature.Side == Side.Enemy ? RoundStep.EnemyBlockClear : RoundStep.PlayerBlockClear;
-        if (step != clearStep
-            || creature.Block == 0
-            || map[actor].CombatState is not
-                { } combat)
+        if (step != clearStep || creature.Block == 0)
             return [];
 
         Creature owner = map[actor];
-        bool clears = combat
-            .IterateHookListeners()
+        AbstractModel? keeper = listeners
+            .For(ledger)
+            .Combat.IterateHookListeners()
             .Where(LedgerListeners.IsFromGame)
-            .All(l => l.ShouldClearBlock(owner));
-        return clears ? [new ClearBlock(actor)] : [];
+            .FirstOrDefault(l => !l.ShouldClearBlock(owner));
+        return keeper switch
+        {
+            null => [new ClearBlock(actor)],
+            // Sturdy Clamp keeps only part of the block, and only when nothing before it keeps the whole.
+            SturdyClamp clamp => [new ClearBlock(actor, clamp.DynamicVars.Block.IntValue)],
+            _ => [],
+        };
     }
 }
