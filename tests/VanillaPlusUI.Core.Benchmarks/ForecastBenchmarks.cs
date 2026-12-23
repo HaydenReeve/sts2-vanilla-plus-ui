@@ -27,7 +27,7 @@ public class ForecastBenchmarks
     private Ledger start = null!;
 
     /// <summary>The fight to forecast.</summary>
-    [Params(Fight.Small, Fight.Large, Fight.Branching, Fight.Capped)]
+    [Params(Fight.Small, Fight.Large, Fight.Branching, Fight.Capped, Fight.ManySources)]
     // BenchmarkDotNet sets it by reflection.
     // ReSharper disable once UnusedAutoPropertyAccessor.Global
     public Fight Fight { get; set; }
@@ -98,6 +98,17 @@ public class ForecastBenchmarks
             );
         }
 
+        if (Fight == Fight.ManySources)
+        {
+            readers.Add(
+                new StepReader(
+                    RoundStep.PlayerTurnEndActions,
+                    new CreatureId(1),
+                    _ => Enumerable.Range(1, 8).Select(source => Lightning(3, $"SOURCE.{source}"))
+                )
+            );
+        }
+
         for (int enemy = 11; enemy <= 10 + enemies; enemy++)
         {
             CreatureId id = new(enemy);
@@ -152,4 +163,10 @@ public enum Fight
     ///     branch limit.
     /// </summary>
     Capped,
+
+    /// <summary>
+    ///     One player and five enemies, with eight hits on random enemies that each come from their own
+    ///     source, which reaches the limit on a creature's histories.
+    /// </summary>
+    ManySources,
 }

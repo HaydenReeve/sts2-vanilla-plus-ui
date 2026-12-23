@@ -151,11 +151,11 @@ internal static class FakeRound
         );
     }
 
-    public static RandomChoice Lightning(int damage)
+    public static RandomChoice Lightning(int damage, string source = LIGHTNING)
     {
         return new RandomChoice(
             ledger => ledger.Alive(Side.Enemy).Select(e => e.Id).ToList(),
-            target => [new Hit(new DamageRequest(target, damage, Flags: DamageFlags.Unpowered, Source: LIGHTNING))]
+            target => [new Hit(new DamageRequest(target, damage, Flags: DamageFlags.Unpowered, Source: source))]
         );
     }
 
