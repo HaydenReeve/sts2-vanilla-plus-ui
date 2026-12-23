@@ -193,11 +193,6 @@ public class ForecastRunTests
             you,
             _ => [Lightning(3), Lightning(3), new GainBlock(you, 4), Lightning(5)]
         );
-        LambdaReactor slippery = new((change, ledger) =>
-            change is HpLost lost && ledger[lost.Creature].PowerAmount(FakeStages.SLIPPERY) > 0
-                ? [new ChangePower(lost.Creature, FakeStages.SLIPPERY, -1)]
-                : []
-        );
-        return Runner([orbs, Poison(enemyC, 4), Attack(enemyA, 6, 2), Attack(enemyC, 3)], [slippery]);
+        return Runner([orbs, Poison(enemyC, 4), Attack(enemyA, 6, 2), Attack(enemyC, 3)], [SlipperyWearsOff]);
     }
 }

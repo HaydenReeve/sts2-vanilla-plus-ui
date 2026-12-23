@@ -117,6 +117,15 @@ internal static class FakeRound
     public static IReadOnlyList<RoundStep> Steps { get; } = Enum.GetValues<RoundStep>();
 
     /// <summary>
+    ///     Takes one Slippery off a creature each time it loses HP.
+    /// </summary>
+    public static LambdaReactor SlipperyWearsOff { get; } = new((change, ledger) =>
+        change is HpLost lost && ledger[lost.Creature].PowerAmount(FakeStages.SLIPPERY) > 0
+            ? [new ChangePower(lost.Creature, FakeStages.SLIPPERY, -1)]
+            : []
+    );
+
+    /// <summary>
     ///     An enemy attack that hits every living player, read from the enemy's state at each hit.
     /// </summary>
     public static StepReader Attack(CreatureId enemy, int damage, int hits = 1)

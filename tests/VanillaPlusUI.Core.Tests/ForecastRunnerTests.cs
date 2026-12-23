@@ -154,13 +154,8 @@ public class ForecastRunnerTests
             you,
             _ => [new Hit(new DamageRequest(enemyA, 10, you)), new Hit(new DamageRequest(enemyA, 10, you))]
         );
-        LambdaReactor slippery = new((change, ledger) =>
-            change is HpLost lost && ledger[lost.Creature].PowerAmount(FakeStages.SLIPPERY) > 0
-                ? [new ChangePower(lost.Creature, FakeStages.SLIPPERY, -1)]
-                : []
-        );
 
-        Assert.Equal(9, Run(start, [strikes], [slippery]).For(enemyA).LikeliestHp);
+        Assert.Equal(9, Run(start, [strikes], [SlipperyWearsOff]).For(enemyA).LikeliestHp);
     }
 
     [Fact]

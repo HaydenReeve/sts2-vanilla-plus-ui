@@ -122,13 +122,8 @@ public class ForecastBenchmarks
             readers.Add(Attack(id, 7, hits));
         }
 
-        LambdaReactor slippery = new((change, ledger) =>
-            change is HpLost lost && ledger[lost.Creature].PowerAmount(FakeStages.SLIPPERY) > 0
-                ? [new ChangePower(lost.Creature, FakeStages.SLIPPERY, -1)]
-                : []
-        );
         start = new Ledger(creatures);
-        runner = new ForecastRunner(new DamageResolver(new FakeStages()), readers, [slippery]);
+        runner = new ForecastRunner(new DamageResolver(new FakeStages()), readers, [SlipperyWearsOff]);
     }
 
     /// <summary>
