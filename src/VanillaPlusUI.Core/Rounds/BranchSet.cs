@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 using VanillaPlusUI.Core.Ledgers;
 
@@ -37,13 +38,16 @@ internal sealed class BranchSet
 
         positions ??= new Dictionary<Ledger, int> { [Branches[0].Ledger] = 0 };
 
-        if (positions.TryAdd(branch.Ledger, Branches.Count))
+        // One lookup finds the place or makes it, because hashing a ledger walks every power.
+        ref int position = ref CollectionsMarshal.GetValueRefOrAddDefault(positions, branch.Ledger, out bool seen);
+
+        if (seen)
         {
-            Branches.Add(branch);
+            Branches[position] = Branches[position].MergedWith(branch);
             return;
         }
 
-        int position = positions[branch.Ledger];
-        Branches[position] = Branches[position].MergedWith(branch);
+        position = Branches.Count;
+        Branches.Add(branch);
     }
 }
