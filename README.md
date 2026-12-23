@@ -32,8 +32,8 @@ The test driver plays a scripted fight in a copy of the game, so your own saves 
 
 A debug build logs the forecast when the turn ends, then the result once the game has played the round: `MATCH` with the chance the forecast gave it, `MISMATCH`, or `PARTIAL` when a creature joined that the forecast didn't hold, or when a forecast creature couldn't be compared. A round that ends the fight compares HP and not block, and its result says so. `run.ps1` exits with 1 when a copy of the game fails or Vanilla+ UI logs an error or a warning. A `MISMATCH` or `PARTIAL` doesn't change the exit code, so read the results too. Each `-ProfileName` keeps its own saves and log in the copy's `profiles/` folder, and `-Vanilla` switches Vanilla+ UI off. A scenario is a list of the game's console commands plus `endturn`, `wait <seconds>`, `wait combat-started`, and `wait turn-started`. The driver adds these commands:
 
-- `layout <a|b|c|vanilla>` switches the display's layout, or turns the display off.
-- `board <0-9>` sets up one of the fixed boards that every layout is compared on, with a hand-written forecast. `boards`, `board-6`, and `board-9` take a screenshot of each board.
+- `layout <a|vanilla>` turns the display on or off.
+- `board <0-9>` sets up one of the fixed boards that show how the display looks, with a hand-written forecast. `boards`, `board-6`, and `board-9` take a screenshot of each board.
 - `frames <count>` logs frame times, and `forecast <count>` logs what a forecast costs.
 - `cost <label>` logs what the display cost the main thread each frame since the last call.
 - `diverge <net-id>` breaks a co-op run on purpose.

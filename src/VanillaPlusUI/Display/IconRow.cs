@@ -14,26 +14,29 @@ internal readonly record struct Cell(Texture2D? Icon, string Text = "")
     /// <summary>
     ///     The height and width of the icon's texture, which can have a clear margin.
     /// </summary>
-    public float IconSize { get; init; } = 28f;
+    public float IconSize { get; init; }
 
     public Color IconColor { get; init; } = Colors.White;
     public int FontSize { get; init; } = 24;
     public Color TextColor { get; init; } = StsColors.cream;
-    public Color OutlineColor { get; init; } = new("900000");
+    public Color OutlineColor { get; init; } = new("1F1A15");
 }
 
 /// <summary>
-///     A row of icons and numbers in the style of the game's HP number. A layout places
-///     <see cref="Node"/> where it likes and calls <see cref="Show"/> as often as it likes, because
+///     A row of icons and numbers in the style of the game's HP number. The layout places
+///     <see cref="Node"/> and calls <see cref="Show"/> as often as it likes, because
 ///     the row keeps its nodes and redraws only when the cells change.
 /// </summary>
 internal sealed class IconRow
 {
+    private const int CELL_GAP = 8;
+    private const int ICON_GAP = 2;
+
     private readonly List<(HBoxContainer Box, TextureRect Icon, MegaLabel Text)> boxes = new();
     private readonly MegaLabel style;
     private IReadOnlyList<Cell> shown = [];
 
-    public HBoxContainer Node { get; } = NewBox(10);
+    public HBoxContainer Node { get; } = NewBox(CELL_GAP);
 
     /// <summary>
     ///     Creates an empty row whose numbers copy the font and shadow of <paramref name="style"/>.
@@ -73,9 +76,23 @@ internal sealed class IconRow
         }
     }
 
+    /// <summary>
+    ///     How wide the row is with <paramref name="cells"/> in it.
+    /// </summary>
+    public float WidthOf(IReadOnlyList<Cell> cells)
+    {
+        Font font = style.GetThemeFont(ThemeConstants.Label.Font);
+        return cells.Sum(
+                c => (c.Icon is null ? 0f : c.IconSize)
+                    + (c.Icon is null || c.Text.Length == 0 ? 0f : ICON_GAP)
+                    + (c.Text.Length == 0 ? 0f : font.GetStringSize(c.Text, fontSize: c.FontSize).X)
+            )
+            + (CELL_GAP * (cells.Count - 1));
+    }
+
     private (HBoxContainer Box, TextureRect Icon, MegaLabel Text) NewCell()
     {
-        HBoxContainer box = NewBox(4);
+        HBoxContainer box = NewBox(ICON_GAP);
         TextureRect icon = new()
         {
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,

@@ -18,8 +18,8 @@ using VanillaPlusUI.Forecast;
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     Draws the last finished forecast through the chosen layout. Without a layout the game looks as
-///     it does without the mod.
+///     Draws the last finished forecast through the layout. Without a layout the game looks as it does
+///     without the mod.
 /// </summary>
 internal static class ForecastDisplay
 {
@@ -32,7 +32,7 @@ internal static class ForecastDisplay
     /// <summary>
     ///     The layout in use, or <see langword="null"/> for the plain game.
     /// </summary>
-    public static Layout? Layout { get; private set; } = new BesideTheBarLayout();
+    public static Layout? Layout { get; private set; } = new();
 
     /// <summary>
     ///     Switches to <paramref name="layout"/>, or to the plain game when it is <see langword="null"/>.
@@ -166,7 +166,7 @@ internal static class ForecastDisplay
     private static void Draw(BarMarks marks)
     {
         marks.Draw(ForecastOf(marks.Creature));
-        Layout?.Place(marks);
+        Layout?.Place(marks, bars);
     }
 
     private static CreatureForecast? ForecastOf(Creature creature)

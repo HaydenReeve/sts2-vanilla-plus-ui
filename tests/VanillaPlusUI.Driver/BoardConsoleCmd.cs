@@ -28,7 +28,7 @@ using VanillaPlusUI.Forecast;
 namespace VanillaPlusUI.Driver;
 
 /// <summary>
-///     Sets the HP and block of one of the fixed boards the layouts are compared on, and shows its
+///     Sets the HP and block of one of the fixed boards that show how the display looks, and shows its
 ///     hand-written forecast in place of the real one for the rest of the fight. The script starts the
 ///     fight and adds the powers first. In co-op the host is the one the board calls you.
 /// </summary>

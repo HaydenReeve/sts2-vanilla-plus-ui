@@ -1,9 +1,12 @@
+using System.Linq;
+
 using Godot;
 
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
 
 namespace VanillaPlusUI.Display;
 
@@ -19,8 +22,15 @@ internal static class Art
     public static readonly Color Orange = new("FF7F00");
 
     public static readonly Texture2D Skull = Load("ui/emote/skull.png");
-    public static readonly Texture2D Attack = Load("atlases/intent_atlas.sprites/attack/intent_attack_3.tres");
+    public static readonly Texture2D Heart = Load("atlases/ui_atlas.sprites/top_bar/top_bar_heart.tres");
     public static readonly Texture2D Unknown = Load("atlases/intent_atlas.sprites/intent_unknown.tres");
+
+    /// <summary>
+    ///     The game's attack intents, from the smallest attack to the largest.
+    /// </summary>
+    private static readonly Texture2D[] attacks = Enumerable.Range(1, 5)
+        .Select(i => Load($"atlases/intent_atlas.sprites/attack/intent_attack_{i}.tres"))
+        .ToArray();
 
     /// <summary>
     ///     Diagonal stripes in the slice's own colour and a darker one, with soft edges.
@@ -42,14 +52,29 @@ internal static class Art
     };
 
     /// <summary>
-    ///     Returns the game's own symbol for what took the HP, or for an effect that isn't previewed, as
-    ///     <see cref="HpLoss.Source"/> names it. Returns <see langword="null"/> when it has none.
+    ///     Returns the symbol for what costs the creature HP, and the size to draw it at. An attack that
+    ///     is any part of the loss gives the game's attack intent for that much damage. Otherwise the
+    ///     largest cause gives its own symbol, or <see langword="null"/> when it has none.
     /// </summary>
-    public static Texture2D? IconOf(string? source)
+    public static (Texture2D? Icon, float Size) CauseOf(HpOutcome outcome)
     {
-        if (source == HpLoss.ATTACK)
-            return Attack;
+        // The attack art has a wide clear margin, so it needs more room to look as large as the rest.
+        if (outcome.HpLosses.Any(l => l is { Source: HpLoss.ATTACK, Amount: > 0 }))
+            return (attacks[outcome.Loss switch { < 5 => 0, < 10 => 1, < 20 => 2, < 40 => 3, _ => 4 }], 38f);
 
+        string? largest = outcome.HpLosses
+            .GroupBy(l => l.Source)
+            .MaxBy(g => g.Sum(l => l.Amount))
+            ?.Key;
+        return (IconOf(largest), 28f);
+    }
+
+    /// <summary>
+    ///     Returns the game's own symbol for the model that <see cref="HpLoss.Source"/> names, or
+    ///     <see langword="null"/> when it has none.
+    /// </summary>
+    private static Texture2D? IconOf(string? source)
+    {
         if (source?.Split('.') is not [{ } category, { } entry])
             return null;
 

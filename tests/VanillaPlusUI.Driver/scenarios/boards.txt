@@ -1,4 +1,4 @@
-# The solo boards the layouts are compared on, each in the plain game and in a layout. Boards 6 and 9 are co-op.
+# The solo boards that show how the display looks, each in the plain game and with the display on. Boards 6 and 9 are co-op.
 # The wait after each board lets the game's own orange trail fade.
 fight NIBBITS_WEAK 7
 wait combat-started

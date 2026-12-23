@@ -33,7 +33,7 @@ screenshot display-8-three-enemies
 layout vanilla
 wait 1
 screenshot display-9-layout-vanilla
-layout b
+layout a
 endturn
 wait 3
 screenshot display-10-lost-or-hurt

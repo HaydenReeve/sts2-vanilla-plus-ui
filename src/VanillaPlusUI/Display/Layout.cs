@@ -1,68 +1,170 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Godot;
 
+using MegaCrit.Sts2.addons.mega_text;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Nodes.Multiplayer;
+
+using VanillaPlusUI.Core.Odds;
 
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     Decides where the marks beside a health bar go and what they say. This base stands in for the
-///     layouts that aren't built yet: it places the skull, the odds of dying, the <c>?</c>, and the
-///     arriving block. In the co-op list the HP number hides most of the bar, so each layout must
-///     write a teammate's loss beside it.
+///     Sets each health bar out as a sum that reads from left to right: the HP now, the bar, the
+///     shield, the HP lost after block, and the HP that is left.
 /// </summary>
-internal abstract class Layout
+internal sealed class Layout
 {
+    /// <summary>How much smaller the co-op list is than the battlefield.</summary>
+    private const float LIST_SCALE = 0.75f;
+
+    /// <summary>How far the game's HP number moves up to sit on the bar's top edge.</summary>
+    private const float HP_LIFT = 14f;
+
+    private const float HP_INSET = 4f;
+
+    /// <summary>How far past the bar's end the middle of the shield sits.</summary>
+    private const float SHIELD_OUT = 10f;
+
+    private const float LINE_HEIGHT = 30f;
+    private const float FONT_SIZE = 24f;
+
     /// <summary>
-    ///     Places one bar's marks. It runs each time the game has set the bar out or a new forecast is
-    ///     ready, so it can move the game's own nodes too.
+    ///     Sets out one bar, where <paramref name="bars"/> holds every bar on screen. It runs each time
+    ///     the game has set the bar out or a new forecast is ready, and works from the game's own
+    ///     positions each time.
     /// </summary>
-    public virtual void Place(BarMarks marks)
+    public void Place(BarMarks marks, IReadOnlyList<BarMarks> bars)
     {
-        List<Cell> cells = new();
+        bool inList = marks.Bar.Owner is NMultiplayerPlayerState;
+        float scale = inList ? LIST_SCALE : 1f;
 
-        if (marks.Forecast?.Death is
-            { } death)
-            cells.Add(new Cell(Art.Skull, death.Certain ? "" : death.Odds) { IconColor = StsColors.red });
-
-        if (marks.Forecast?.NotPreviewed.Count > 0)
-            cells.Add(new Cell(Art.Unknown) { IconSize = 36f });
-
-        marks.Row.Show(cells);
-
-        // The row hangs from one point at the bar's right end and grows from there.
-        Control row = marks.Row.Node;
-        row.SetAnchorsPreset(Control.LayoutPreset.CenterRight);
-        row.GrowHorizontal = Control.GrowDirection.End;
-        row.GrowVertical = Control.GrowDirection.Both;
-        row.OffsetLeft = row.OffsetRight = 4f;
-        row.OffsetTop = row.OffsetBottom = 0f;
+        // The list has a name above each bar, so the HP number stays where the game puts it there.
+        if (!inList)
+            marks.MoveHpNumber(HP_INSET, HP_LIFT);
 
         Control bar = marks.Bar.HpBarContainer;
-        float beside = marks.Creature.Block > 0 ? marks.Arriving.Size.X * 0.6f : 0f;
-        marks.Arriving.Scale = Vector2.One * 0.75f;
-        marks.Arriving.Position = (bar.Position + new Vector2(beside, (bar.Size.Y / 2f) - 4f))
-            - ((marks.Arriving.Size * marks.Arriving.Scale) / 2f);
+        Vector2 shield = marks.MoveShield(bar.Position.X + bar.Size.X + (SHIELD_OUT * scale));
+
+        marks.Arriving.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, (int)(20f * scale));
+        marks.Arriving.Position = shield + (new Vector2(28f, -20f) * scale)
+            - (marks.Arriving.Size * new Vector2(1f, 0.5f));
+
+        bool pastShield = marks.Creature.Block > 0 || marks.Arriving.Visible;
+        Vector2 start = new(bar.Size.X + ((pastShield ? 40f : 4f) * scale), shield.Y - bar.Position.Y);
+        PlaceLine(marks, bars, start, scale);
     }
 
     /// <summary>
-    ///     Puts back every node of the game's that <see cref="Place"/> moved or changed.
+    ///     Puts back every node of the game's that <see cref="Place"/> moved.
     /// </summary>
-    public virtual void Restore(BarMarks marks) { }
+    public void Restore(BarMarks marks)
+    {
+        marks.PutBack();
+    }
+
+    /// <summary>
+    ///     Writes the line that starts at <paramref name="start"/>, measured from the bar's top left
+    ///     corner to the middle of the line's left end.
+    /// </summary>
+    private static void PlaceLine(BarMarks marks, IReadOnlyList<BarMarks> bars, Vector2 start, float scale)
+    {
+        List<Cell> loss = new();
+        List<Cell> end = new();
+        if (marks.Forecast is { } forecast && HasLine(marks))
+            Fill(forecast, loss, end, scale);
+
+        List<Cell> all = [.. loss, .. end];
+        bool fits = loss.Count == 0 || Fits(marks, bars, start, marks.Row.WidthOf(all));
+        marks.Row.Show(fits ? all : end);
+
+        Control row = marks.Row.Node;
+        row.GrowHorizontal = Control.GrowDirection.End;
+        row.GrowVertical = Control.GrowDirection.Both;
+        row.OffsetLeft = row.OffsetRight = start.X;
+        row.OffsetTop = row.OffsetBottom = start.Y;
+    }
+
+    /// <summary>
+    ///     Writes the likeliest result. <paramref name="loss"/> takes the part that can go when there
+    ///     is no room, and <paramref name="end"/> takes the rest.
+    /// </summary>
+    private static void Fill(CreatureForecast forecast, List<Cell> loss, List<Cell> end, float scale)
+    {
+        HpOutcome likeliest = forecast.Likeliest;
+        int fontSize = (int)(FONT_SIZE * scale);
+
+        if (likeliest.Loss > 0)
+        {
+            (Texture2D? icon, float iconSize) = Art.CauseOf(likeliest);
+            loss.Add(new Cell(icon, $"\u2212{likeliest.Loss}") { IconSize = iconSize * scale, FontSize = fontSize });
+            loss.Add(new Cell(null, "=") { FontSize = fontSize });
+
+            if (!likeliest.Dies)
+                end.Add(new Cell(Art.Heart, $"{likeliest.Hp}") { IconSize = 30f * scale, FontSize = fontSize });
+        }
+
+        if (forecast.Death is { } death)
+        {
+            end.Add(
+                new Cell(Art.Skull, death.Certain ? "" : death.Odds)
+                {
+                    IconSize = 28f * scale, IconColor = StsColors.red, FontSize = fontSize,
+                }
+            );
+        }
+
+        if (forecast.NotPreviewed.Count > 0)
+            end.Add(new Cell(Art.Unknown) { IconSize = 36f * scale });
+    }
+
+    /// <summary>
+    ///     Whether the bar gets a line. The other players stand close together on the battlefield, so
+    ///     their lines are in the co-op list, and yours is on the battlefield.
+    /// </summary>
+    private static bool HasLine(BarMarks marks)
+    {
+        Creature creature = marks.Creature;
+        if (marks.Bar.Owner is NMultiplayerPlayerState)
+            return !LocalContext.IsMe(creature);
+
+        return creature.Side == CombatSide.Enemy
+            || LocalContext.IsMe(creature)
+            || LocalContext.IsMe(creature.PetOwner);
+    }
+
+    /// <summary>
+    ///     Whether a line of <paramref name="width"/> stays on the screen and clear of the bars, HP
+    ///     numbers, and powers of the creatures that have lines too.
+    /// </summary>
+    private static bool Fits(BarMarks marks, IReadOnlyList<BarMarks> bars, Vector2 start, float width)
+    {
+        Control bar = marks.Bar.HpBarContainer;
+        Rect2 line = bar.GetGlobalTransformWithCanvas()
+            * new Rect2(start.X, start.Y - (LINE_HEIGHT / 2f), width, LINE_HEIGHT);
+
+        if (line.End.X > bar.GetViewportRect().Size.X)
+            return false;
+
+        return !bars.Any(
+            other => other != marks
+                && GodotObject.IsInstanceValid(other.Bar)
+                && other.Creature.IsAlive
+                && HasLine(other)
+                && AreaOf(other).Intersects(line)
+        );
+    }
+
+    private static Rect2 AreaOf(BarMarks marks)
+    {
+        Control bar = marks.Bar.HpBarContainer;
+        float powers = marks.Creature.Powers.Any(p => p.IsVisible) ? 45f : 0f;
+        return bar.GetGlobalTransformWithCanvas()
+            * new Rect2(0f, -HP_LIFT, bar.Size.X, bar.Size.Y + HP_LIFT + powers);
+    }
 }
-
-/// <summary>
-///     Layout A: a row on the end of each bar that faces the other side.
-/// </summary>
-internal sealed class BesideTheBarLayout : Layout;
-
-/// <summary>
-///     Layout B: the bar as a picture of the round, with one line of text on top of it.
-/// </summary>
-internal sealed class BarAndCaptionLayout : Layout;
-
-/// <summary>
-///     Layout C: your loss on the End Turn button, and everyone else's on their own bar.
-/// </summary>
-internal sealed class PriceOfEndTurnLayout : Layout;

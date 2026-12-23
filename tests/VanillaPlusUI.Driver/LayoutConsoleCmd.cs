@@ -7,7 +7,8 @@ using VanillaPlusUI.Display;
 namespace VanillaPlusUI.Driver;
 
 /// <summary>
-///     Switches the forecast's layout while the game runs, on every copy that has the display.
+///     Switches between the forecast's layout and the plain game during a fight, on every copy that has
+///     the display.
 /// </summary>
 public sealed class LayoutConsoleCmd : AbstractConsoleCmd
 {
@@ -15,10 +16,10 @@ public sealed class LayoutConsoleCmd : AbstractConsoleCmd
     public override string CmdName => "layout";
 
     /// <inheritdoc/>
-    public override string Args => "<a|b|c|vanilla>";
+    public override string Args => "<a|vanilla>";
 
     /// <inheritdoc/>
-    public override string Description => "Switches between the forecast's layouts and the plain game.";
+    public override string Description => "Switches between the forecast's layout and the plain game.";
 
     /// <inheritdoc/>
     public override bool IsNetworked => true;
@@ -26,7 +27,7 @@ public sealed class LayoutConsoleCmd : AbstractConsoleCmd
     /// <inheritdoc/>
     public override CmdResult Process(Player? issuingPlayer, string[] args)
     {
-        if (args is not ["a" or "b" or "c" or "vanilla"])
+        if (args is not ["a" or "vanilla"])
             return new CmdResult(false, $"Usage: {CmdName} {Args}");
 
         if (DriverEntry.HasDisplay)
@@ -37,14 +38,6 @@ public sealed class LayoutConsoleCmd : AbstractConsoleCmd
 
     private static void Use(string name)
     {
-        ForecastDisplay.Use(
-            name switch
-            {
-                "a" => new BesideTheBarLayout(),
-                "b" => new BarAndCaptionLayout(),
-                "c" => new PriceOfEndTurnLayout(),
-                _ => null,
-            }
-        );
+        ForecastDisplay.Use(name == "a" ? new Layout() : null);
     }
 }

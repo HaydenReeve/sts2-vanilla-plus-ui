@@ -20,9 +20,20 @@ internal sealed class BarMarks
     private const float ALIVE_WIDTH = 12f;
     private const float FILL_INSET = 10f;
 
+    /// <summary>
+    ///     The game's field for where the shield rests, which its animation for new block ends on.
+    /// </summary>
+    private static readonly StringName shieldRest = "_originalBlockPosition";
+
     private readonly NinePatchRect certain;
     private readonly NinePatchRect fill;
+    private readonly Vector2 gameHpOffsets;
+    private readonly MegaLabel hpNumber;
     private readonly NinePatchRect possible;
+    private readonly Control shield;
+
+    private float gameShieldX;
+    private float movedShieldX = float.NaN;
 
     private float FullWidth => Bar.HpBarContainer.Size.X - FILL_INSET;
 
@@ -38,10 +49,10 @@ internal sealed class BarMarks
     public CreatureForecast? Forecast { get; private set; }
 
     /// <summary>
-    ///     A small copy of the game's shield that reads <c>+N</c> for block that arrives before the
-    ///     enemies attack. The layout places it.
+    ///     Reads <c>+N</c>, in the style of the shield's number, for block that arrives before the enemies
+    ///     attack. The text ends at the node's right edge. The layout places it.
     /// </summary>
-    public Control Arriving { get; }
+    public MegaLabel Arriving { get; }
 
     /// <summary>
     ///     A row beside the bar for the layout to fill and place.
@@ -58,11 +69,19 @@ internal sealed class BarMarks
         possible = NewSlice();
         possible.Material = Art.Stripes;
 
-        Arriving = (Control)bar.GetNode("%BlockContainer").Duplicate();
+        hpNumber = bar.GetNode<MegaLabel>("%HpLabel");
+        gameHpOffsets = new Vector2(hpNumber.OffsetLeft, hpNumber.OffsetTop);
+        shield = bar.GetNode<Control>("%BlockContainer");
+
+        Arriving = (MegaLabel)bar.GetNode("%BlockLabel").Duplicate();
+        Arriving.AutoSizeEnabled = false;
+        Arriving.HorizontalAlignment = HorizontalAlignment.Right;
+        Arriving.SetAnchorsPreset(Control.LayoutPreset.TopLeft);
+        Arriving.Size = new Vector2(80f, 30f);
         Arriving.Visible = false;
         bar.AddChild(Arriving);
 
-        Row = new IconRow(bar.GetNode<MegaLabel>("%HpLabel"));
+        Row = new IconRow(hpNumber);
         bar.HpBarContainer.AddChild(Row.Node);
     }
 
@@ -82,7 +101,62 @@ internal sealed class BarMarks
         int arriving = Forecast?.Likeliest.BlockArriving ?? 0;
         Arriving.Visible = arriving > 0;
         if (arriving > 0)
-            Arriving.GetNode<MegaLabel>("BlockLabel").SetTextAutoSize($"+{arriving}");
+            Arriving.Text = $"+{arriving}";
+    }
+
+    /// <summary>
+    ///     Moves the game's HP number to the bar's left end, <paramref name="inset"/> from it, and
+    ///     <paramref name="lift"/> above where the game puts it.
+    /// </summary>
+    public void MoveHpNumber(float inset, float lift)
+    {
+        hpNumber.HorizontalAlignment = HorizontalAlignment.Left;
+        SetHpOffsets(gameHpOffsets + new Vector2(inset, -lift));
+    }
+
+    /// <summary>
+    ///     Moves the middle of the game's shield to <paramref name="middle"/>, at the height the game
+    ///     gives it. Returns where the middle rests, because the shield can still be dropping in.
+    /// </summary>
+    public Vector2 MoveShield(float middle)
+    {
+        Vector2 rest = Bar.Get(shieldRest).AsVector2();
+        // The game writes its own place back when it sets the creature's bounds.
+        // ReSharper disable once CompareOfFloatsByEqualityOperator
+        if (rest.X != movedShieldX)
+            gameShieldX = rest.X;
+
+        movedShieldX = middle - (shield.Size.X / 2f);
+        SetShieldX(movedShieldX);
+        return new Vector2(middle, rest.Y + (shield.Size.Y / 2f));
+    }
+
+    /// <summary>
+    ///     Puts the game's HP number and shield back where the game has them.
+    /// </summary>
+    public void PutBack()
+    {
+        hpNumber.HorizontalAlignment = HorizontalAlignment.Center;
+        SetHpOffsets(gameHpOffsets);
+
+        if (float.IsNaN(movedShieldX))
+            return;
+
+        SetShieldX(gameShieldX);
+        movedShieldX = float.NaN;
+    }
+
+    private void SetHpOffsets(Vector2 offsets)
+    {
+        hpNumber.OffsetBottom += offsets.Y - hpNumber.OffsetTop;
+        hpNumber.OffsetTop = offsets.Y;
+        hpNumber.OffsetLeft = offsets.X;
+    }
+
+    private void SetShieldX(float x)
+    {
+        Bar.Set(shieldRest, Bar.Get(shieldRest).AsVector2() with { X = x });
+        shield.Position = shield.Position with { X = x };
     }
 
     /// <summary>
