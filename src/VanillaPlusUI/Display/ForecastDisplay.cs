@@ -37,6 +37,11 @@ internal static class ForecastDisplay
     private static readonly List<TextureRect> badges = new();
     private static readonly List<BarMarks> bars = new();
 
+    /// <summary>
+    ///     The round without the hovered card, or <see langword="null"/> when none is hovered.
+    /// </summary>
+    private static IReadOnlyDictionary<CreatureId, CreatureForecast>? shownBefore;
+
     private static Layout? resting;
     private static IReadOnlyDictionary<CreatureId, CreatureForecast>? shown;
 
@@ -104,11 +109,18 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Shows <paramref name="forecasts"/>, or clears the marks when it is <see langword="null"/>.
+    ///     Shows <paramref name="forecasts"/>, or clears the marks when it is <see langword="null"/>. For
+    ///     a hovered card, <paramref name="forecasts"/> is the round after the card and
+    ///     <paramref name="withoutCard"/> is the round before it, and each bar lights up the HP that
+    ///     differs. The next call without it lets go of the card.
     /// </summary>
-    public static void Show(IReadOnlyDictionary<CreatureId, CreatureForecast>? forecasts)
+    public static void Show(
+        IReadOnlyDictionary<CreatureId, CreatureForecast>? forecasts,
+        IReadOnlyDictionary<CreatureId, CreatureForecast>? withoutCard = null
+    )
     {
         shown = forecasts;
+        shownBefore = withoutCard;
 
         foreach (TextureRect badge in badges.Where(GodotObject.IsInstanceValid))
             badge.QueueFree();
@@ -233,7 +245,7 @@ internal static class ForecastDisplay
 
     private static void Draw(BarMarks marks)
     {
-        marks.Draw(ForecastOf(marks.Creature));
+        marks.Draw(ForecastOf(marks.Creature), ForecastOf(marks.Creature, shownBefore));
         // The last fight's bars leave the scene before the game frees them, and have no screen to measure.
         if (!marks.Bar.IsInsideTree())
             return;
@@ -244,9 +256,17 @@ internal static class ForecastDisplay
 
     private static CreatureForecast? ForecastOf(Creature creature)
     {
+        return ForecastOf(creature, shown);
+    }
+
+    private static CreatureForecast? ForecastOf(
+        Creature creature,
+        IReadOnlyDictionary<CreatureId, CreatureForecast>? forecasts
+    )
+    {
         return CreatureMap.TryIdOf(creature) is
             { } id
-            ? shown?.GetValueOrDefault(id)
+            ? forecasts?.GetValueOrDefault(id)
             : null;
     }
 

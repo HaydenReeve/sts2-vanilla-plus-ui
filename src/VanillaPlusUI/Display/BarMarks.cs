@@ -31,6 +31,7 @@ internal sealed class BarMarks
     private static readonly StringName shieldTween = "_blockTween";
 
     private readonly NinePatchRect certain;
+    private readonly ChangeStrip change;
     private readonly NinePatchRect fill;
     private readonly Vector2 gameHpOffsets;
     private readonly MegaLabel hpNumber;
@@ -69,6 +70,7 @@ internal sealed class BarMarks
         Creature = creature;
 
         fill = bar.GetNode<NinePatchRect>("%HpForeground");
+        change = new ChangeStrip(bar, fill);
         certain = NewSlice();
         possible = NewSlice();
         possible.Material = Art.Stripes;
@@ -84,10 +86,11 @@ internal sealed class BarMarks
     }
 
     /// <summary>
-    ///     Draws <paramref name="forecast"/>, or nothing when it is <see langword="null"/>. The game sets
-    ///     the bar out again whenever anything changes, so this runs after it each time.
+    ///     Draws <paramref name="forecast"/>, or nothing when it is <see langword="null"/>. While a card
+    ///     is hovered, <paramref name="before"/> is the forecast without it. The game sets the bar out
+    ///     again whenever anything changes, so this runs after it each time.
     /// </summary>
-    public void Draw(CreatureForecast? forecast)
+    public void Draw(CreatureForecast? forecast, CreatureForecast? before)
     {
         Forecast = Creature.IsAlive && !Creature.HpDisplay.IsInfinite() ? forecast : null;
 
@@ -96,6 +99,7 @@ internal sealed class BarMarks
         Cover(possible, Forecast?.WorstHp, filled);
         Cover(certain, Forecast?.BestHp, filled);
 
+        LightChange(before?.Likeliest.Hp, Forecast?.Likeliest.Hp, filled);
         Shield.Refresh();
     }
 
@@ -127,10 +131,11 @@ internal sealed class BarMarks
     }
 
     /// <summary>
-    ///     Puts the game's own shield back at once, wherever a layout has them.
+    ///     Puts the game's own shield and bar back at once, wherever a layout has them.
     /// </summary>
     public void StopMotion()
     {
+        change.PutBack();
         Shield.PutBack();
     }
 
@@ -189,6 +194,22 @@ internal sealed class BarMarks
 
         slice.OffsetLeft = WidthOf(hp!.Value);
         slice.OffsetRight = fill.OffsetRight;
+    }
+
+    /// <summary>
+    ///     Lights up the part of the fill between the HP the creature would end on without the hovered
+    ///     card and with it.
+    /// </summary>
+    private void LightChange(int? from, int? to, int filled)
+    {
+        // The game's Poison mark covers what is above the fill.
+        int first = Math.Min(from ?? 0, filled);
+        int last = Math.Min(to ?? 0, filled);
+
+        if (fill.Visible && from is not null && to is not null && first != last)
+            change.Light((first, WidthOf(first)), (last, WidthOf(last)));
+        else
+            change.GoBack();
     }
 
     /// <summary>
