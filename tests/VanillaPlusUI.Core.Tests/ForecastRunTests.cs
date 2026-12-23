@@ -53,10 +53,13 @@ public class ForecastRunTests
         {
             CreatureForecast expected = whole.For(id);
             CreatureForecast actual = sliced.For(id);
-            Assert.Equal(expected.HpChances, actual.HpChances);
-            Assert.Equal(expected.HpLosses, actual.HpLosses);
-            Assert.Equal(expected.BlockArriving, actual.BlockArriving);
-            Assert.Equal(expected.Overkill, actual.Overkill);
+            Assert.Equal(
+                expected.Outcomes.Select(o => (o.Hp, o.Chance)),
+                actual.Outcomes.Select(o => (o.Hp, o.Chance))
+            );
+            Assert.Equal(expected.Likeliest.HpLosses, actual.Likeliest.HpLosses);
+            Assert.Equal(expected.Likeliest.BlockArriving, actual.Likeliest.BlockArriving);
+            Assert.Equal(expected.Likeliest.Overkill, actual.Likeliest.Overkill);
             Assert.Equal(expected.DeathBeforeActingChance, actual.DeathBeforeActingChance);
         }
     }
@@ -98,9 +101,9 @@ public class ForecastRunTests
 
         ForecastResult result = Run(start, [effects]);
 
-        Assert.Equal(4d / 9, result.For(enemyC).HpChances[9], 9);
-        Assert.Equal(4d / 9, result.For(enemyC).HpChances[6], 9);
-        Assert.Equal(1d / 9, result.For(enemyC).HpChances[3], 9);
+        Assert.Equal(4d / 9, result.For(enemyC).ChanceOf(9), 9);
+        Assert.Equal(4d / 9, result.For(enemyC).ChanceOf(6), 9);
+        Assert.Equal(1d / 9, result.For(enemyC).ChanceOf(3), 9);
     }
 
     [Fact]

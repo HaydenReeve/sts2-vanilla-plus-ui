@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -47,21 +48,24 @@ internal sealed class CreatureTally
 
     public CreatureForecast Summary()
     {
-        double most = hpChances.Values.Max() - CreatureForecast.ROUNDING;
-        int likeliest = hpChances.Where(p => p.Value >= most).Min(p => p.Key);
-        History breakdown = breakdowns[likeliest].MaxBy(h => h.Weight);
-        int overkill = likeliest > 0
-            ? 0
-            : deaths.Where(h => breakdown.HasBreakdownOf(h with { Overkill = 0 })).MaxBy(h => h.Weight).Overkill;
+        // Equal chances can differ by a rounding error, so every chance this close to the best ties with it.
+        double most = hpChances.Values.Max() - HpOutcome.ROUNDING;
         return new CreatureForecast(
-            id,
-            likeliest,
-            hpChances.GetValueOrDefault(0),
-            hpChances,
-            breakdown.HpLosses,
-            breakdown.BlockArriving,
-            overkill,
+            hpChances
+                .OrderByDescending(p => Math.Min(p.Value, most))
+                .ThenBy(p => p.Key)
+                .Select(p => Outcome(p.Key, p.Value))
+                .ToList(),
             deathBeforeActing
         );
+    }
+
+    private HpOutcome Outcome(int hp, double chance)
+    {
+        History breakdown = breakdowns[hp].MaxBy(h => h.Weight);
+        int overkill = hp > 0
+            ? 0
+            : deaths.Where(h => breakdown.HasBreakdownOf(h with { Overkill = 0 })).MaxBy(h => h.Weight).Overkill;
+        return new HpOutcome(hp, chance, breakdown.HpLosses, breakdown.BlockArriving, overkill);
     }
 }

@@ -39,8 +39,8 @@ public class BreakdownTests
         CreatureForecast yours = Run(start, [poison, Attack(enemyA, 9), burn, Attack(enemyB, 1)]).For(you);
 
         // The Burn takes 2 of the 5 block, so 3 block meets the first attack.
-        Assert.Equal([new HpLoss(HpLoss.ATTACK, 7), new HpLoss(POISON, 4)], yours.HpLosses);
-        Assert.Equal(40 - yours.LikeliestHp, yours.HpLosses.Sum(l => l.Amount));
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, 7), new HpLoss(POISON, 4)], yours.Likeliest.HpLosses);
+        Assert.Equal(40 - yours.Likeliest.Hp, yours.Likeliest.HpLosses.Sum(l => l.Amount));
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class BreakdownTests
 
         Assert.Equal(
             [new HpLoss(BURN, 5), new HpLoss(null, 2), new HpLoss("MYMOD.CURSE", 3)],
-            Run(start, [effects]).For(you).HpLosses
+            Run(start, [effects]).For(you).Likeliest.HpLosses
         );
     }
 
@@ -67,9 +67,9 @@ public class BreakdownTests
 
         Assert.Equal(
             [new HpLoss(POISON, 6), new HpLoss(DOOM, 14)],
-            Run(start, [Poison(enemyA, 6), doom]).For(enemyA).HpLosses
+            Run(start, [Poison(enemyA, 6), doom]).For(enemyA).Likeliest.HpLosses
         );
-        Assert.Equal(0, Run(start, [Poison(enemyA, 6), doom]).For(enemyA).Overkill);
+        Assert.Equal(0, Run(start, [Poison(enemyA, 6), doom]).For(enemyA).Likeliest.Overkill);
     }
 
     [Theory]
@@ -85,9 +85,9 @@ public class BreakdownTests
         CreatureForecast yours = Run(start, [Attack(enemyA, damage)]).For(you);
 
         int lost = Math.Min(9, damage - 3);
-        Assert.Equal(9 - lost, yours.LikeliestHp);
-        Assert.Equal([new HpLoss(HpLoss.ATTACK, lost)], yours.HpLosses);
-        Assert.Equal(overkill, yours.Overkill);
+        Assert.Equal(9 - lost, yours.Likeliest.Hp);
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, lost)], yours.Likeliest.HpLosses);
+        Assert.Equal(overkill, yours.Likeliest.Overkill);
     }
 
     [Fact]
@@ -105,9 +105,9 @@ public class BreakdownTests
         ForecastResult result = Run(start, [burn, Attack(enemyA, 6, 3), Attack(enemyB, 4)]);
 
         // Burn leaves 7 HP, and 22 damage follows.
-        Assert.Equal(0, result.For(you).LikeliestHp);
-        Assert.Equal([new HpLoss(BURN, 2), new HpLoss(HpLoss.ATTACK, 7)], result.For(you).HpLosses);
-        Assert.Equal(15, result.For(you).Overkill);
+        Assert.Equal(0, result.For(you).Likeliest.Hp);
+        Assert.Equal([new HpLoss(BURN, 2), new HpLoss(HpLoss.ATTACK, 7)], result.For(you).Likeliest.HpLosses);
+        Assert.Equal(15, result.For(you).Likeliest.Overkill);
         Assert.Single(result.Outcomes);
     }
 
@@ -126,9 +126,9 @@ public class BreakdownTests
         ForecastResult result = Run(start, [doom, Attack(enemyA, 10, 2)]);
 
         // Block takes 4 of the 20. The summon takes 6 of the first hit and 7 of the second.
-        Assert.Equal(7, result.For(pet).LikeliestHp);
-        Assert.Equal([new HpLoss(DOOM, 9)], result.For(you).HpLosses);
-        Assert.Equal(3, result.For(you).Overkill);
+        Assert.Equal(7, result.For(pet).Likeliest.Hp);
+        Assert.Equal([new HpLoss(DOOM, 9)], result.For(you).Likeliest.HpLosses);
+        Assert.Equal(3, result.For(you).Likeliest.Overkill);
     }
 
     [Fact]
@@ -144,8 +144,8 @@ public class BreakdownTests
 
         ForecastResult result = Run(start, [Attack(enemyA, 20)]);
 
-        Assert.Equal(0, result.For(pet).Overkill);
-        Assert.Equal(4, result.For(you).Overkill);
+        Assert.Equal(0, result.For(pet).Likeliest.Overkill);
+        Assert.Equal(4, result.For(you).Likeliest.Overkill);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public class BreakdownTests
         RandomChoice choice = Chances(5, c => [c < 3 ? Strike(enemyA, 6 + c, BURN) : Strike(enemyA, 9, POISON)]);
         StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [choice]);
 
-        Assert.Equal([new HpLoss(BURN, 5)], Run(start, [effect]).For(enemyA).HpLosses);
+        Assert.Equal([new HpLoss(BURN, 5)], Run(start, [effect]).For(enemyA).Likeliest.HpLosses);
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public class BreakdownTests
         ForecastResult result = Run(start, [effect]);
 
         Assert.Single(result.Outcomes);
-        Assert.Equal(3, result.For(enemyA).Overkill);
+        Assert.Equal(3, result.For(enemyA).Likeliest.Overkill);
     }
 
     [Fact]
@@ -186,8 +186,8 @@ public class BreakdownTests
 
         ForecastResult result = Run(start, [Attack(enemyA, 15)]);
 
-        Assert.Equal([new HpLoss(HpLoss.ATTACK, 7)], result.For(pet).HpLosses);
-        Assert.Equal([new HpLoss(HpLoss.ATTACK, 4)], result.For(you).HpLosses);
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, 7)], result.For(pet).Likeliest.HpLosses);
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, 4)], result.For(you).Likeliest.HpLosses);
     }
 
     [Fact]
@@ -202,9 +202,9 @@ public class BreakdownTests
 
         ForecastResult result = Run(start, [plating, frost, Attack(enemyA, 20), late]);
 
-        Assert.Equal(8, result.For(you).BlockArriving);
-        Assert.Equal(38, result.For(you).LikeliestHp);
-        Assert.Equal(0, result.For(enemyA).BlockArriving);
+        Assert.Equal(8, result.For(you).Likeliest.BlockArriving);
+        Assert.Equal(38, result.For(you).Likeliest.Hp);
+        Assert.Equal(0, result.For(enemyA).Likeliest.BlockArriving);
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public class BreakdownTests
         Assert.Equal(1d / 3, result.For(enemyA).DeathBeforeActingChance, 9);
         Assert.Equal(1d, result.For(enemyB).DeathBeforeActingChance, 9);
         Assert.Equal(0d, result.For(enemyC).DeathBeforeActingChance);
-        Assert.True(result.For(enemyC).CertainDeath);
+        Assert.True(result.For(enemyC).Death?.Certain);
     }
 
     [Fact]
@@ -241,8 +241,8 @@ public class BreakdownTests
         CreatureForecast yours = Run(start, [orb, Attack(enemyA, 5), Attack(enemyB, 6)]).For(you);
 
         // Two times in three the Lightning misses enemy A, and both attacks land.
-        Assert.Equal(29, yours.LikeliestHp);
-        Assert.Equal([new HpLoss(HpLoss.ATTACK, 11)], yours.HpLosses);
+        Assert.Equal(29, yours.Likeliest.Hp);
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, 11)], yours.Likeliest.HpLosses);
     }
 
     [Fact]
@@ -260,7 +260,7 @@ public class BreakdownTests
 
         Assert.Single(result.Outcomes);
         Assert.Equal(1d, result.Outcomes[0].Probability, 9);
-        Assert.Equal([new HpLoss(LIGHTNING, 3)], result.For(enemyA).HpLosses);
+        Assert.Equal([new HpLoss(LIGHTNING, 3)], result.For(enemyA).Likeliest.HpLosses);
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public class BreakdownTests
         Deferred second = new(ledger => ledger[enemyA].Hp == 20 ? [Strike(enemyA, 3, LIGHTNING)] : []);
         StepReader effects = new(RoundStep.PlayerTurnEnd, enemyA, _ => [first, second]);
 
-        Assert.Equal([new HpLoss(LIGHTNING, 3)], Run(start, [effects]).For(enemyA).HpLosses);
+        Assert.Equal([new HpLoss(LIGHTNING, 3)], Run(start, [effects]).For(enemyA).Likeliest.HpLosses);
     }
 
     [Fact]
@@ -295,8 +295,8 @@ public class BreakdownTests
         CreatureForecast forecast = Run(start, [orb, Poison(enemyA, 6)]).For(enemyA);
 
         // Poison alone kills enemy A four times in five, once for each other enemy the Lightning hits.
-        Assert.Equal(0, forecast.LikeliestHp);
-        Assert.Equal([new HpLoss(POISON, 6)], forecast.HpLosses);
+        Assert.Equal(0, forecast.Likeliest.Hp);
+        Assert.Equal([new HpLoss(POISON, 6)], forecast.Likeliest.HpLosses);
     }
 
     [Fact]
@@ -311,7 +311,10 @@ public class BreakdownTests
         );
         StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [choice]);
 
-        Assert.Equal([new HpLoss(BURN, 3), new HpLoss(LIGHTNING, 3)], Run(start, [effect]).For(enemyA).HpLosses);
+        Assert.Equal(
+            [new HpLoss(BURN, 3), new HpLoss(LIGHTNING, 3)],
+            Run(start, [effect]).For(enemyA).Likeliest.HpLosses
+        );
     }
 
     [Fact]
@@ -322,8 +325,8 @@ public class BreakdownTests
         StepReader clear = new(RoundStep.EnemyBlockClear, enemyA, _ => [new ClearBlock(enemyA)]);
         StepReader regain = new(RoundStep.EnemyTurnStart, enemyA, _ => [new GainBlock(enemyA, 2)]);
 
-        Assert.Equal(0, Run(start, [gain, clear]).For(enemyA).BlockArriving);
-        Assert.Equal(2, Run(start, [gain, clear, regain]).For(enemyA).BlockArriving);
+        Assert.Equal(0, Run(start, [gain, clear]).For(enemyA).Likeliest.BlockArriving);
+        Assert.Equal(2, Run(start, [gain, clear, regain]).For(enemyA).Likeliest.BlockArriving);
     }
 
     [Theory]
@@ -342,7 +345,7 @@ public class BreakdownTests
         );
 
         // Damage uses up the block the creature starts with first.
-        Assert.Equal(arriving, Run(start, [effects]).For(enemyA).BlockArriving);
+        Assert.Equal(arriving, Run(start, [effects]).For(enemyA).Likeliest.BlockArriving);
     }
 
     [Fact]
@@ -356,9 +359,9 @@ public class BreakdownTests
 
         ForecastResult result = Run(later, [Poison(enemyA, 5)]);
 
-        Assert.Equal([new HpLoss(POISON, 5)], result.For(enemyA).HpLosses);
-        Assert.Equal(0, result.For(enemyA).BlockArriving);
-        Assert.Empty(result.For(enemyB).HpLosses);
+        Assert.Equal([new HpLoss(POISON, 5)], result.For(enemyA).Likeliest.HpLosses);
+        Assert.Equal(0, result.For(enemyA).Likeliest.BlockArriving);
+        Assert.Empty(result.For(enemyB).Likeliest.HpLosses);
     }
 
     [Fact]
@@ -373,8 +376,8 @@ public class BreakdownTests
 
         CreatureForecast forecast = Run(start, [effects]).For(enemyA);
 
-        Assert.NotEqual(forecast.HpChances[18], forecast.HpChances[19]);
-        Assert.Equal(18, forecast.LikeliestHp);
+        Assert.NotEqual(forecast.ChanceOf(18), forecast.ChanceOf(19));
+        Assert.Equal(18, forecast.Likeliest.Hp);
     }
 
     [Fact]
@@ -401,10 +404,13 @@ public class BreakdownTests
         {
             CreatureForecast expected = one.For(enemy);
             CreatureForecast actual = many.For(enemy);
-            Assert.Equal(expected.HpChances, actual.HpChances);
+            Assert.Equal(
+                expected.Outcomes.Select(o => (o.Hp, o.Chance)),
+                actual.Outcomes.Select(o => (o.Hp, o.Chance))
+            );
             Assert.True(actual.DeathBeforeActingChance > 0d);
             Assert.Equal(expected.DeathBeforeActingChance, actual.DeathBeforeActingChance, 9);
-            Assert.Equal(9 - actual.LikeliestHp, actual.HpLosses.Sum(l => l.Amount));
+            Assert.Equal(9 - actual.Likeliest.Hp, actual.Likeliest.HpLosses.Sum(l => l.Amount));
         }
 
         // The fight reaches the limit and never passes it.
@@ -420,7 +426,7 @@ public class BreakdownTests
 
         ForecastResult result = Run(start, [effect]);
 
-        Assert.Equal([new HpLoss("MAIN", 3)], result.For(enemyA).HpLosses);
+        Assert.Equal([new HpLoss("MAIN", 3)], result.For(enemyA).Likeliest.HpLosses);
         Assert.Equal(History.MOST, result.Outcomes[0].Ledger[enemyA].Histories.Length);
     }
 
@@ -437,7 +443,7 @@ public class BreakdownTests
         Assert.True(result.Truncated);
         Assert.All(
             enemies.Select(result.For),
-            f => Assert.InRange(f.DeathBeforeActingChance, 0d, f.DeathChance + 1e-9)
+            f => Assert.InRange(f.DeathBeforeActingChance, 0d, f.ChanceOf(0) + 1e-9)
         );
         Assert.Contains(enemies.Select(result.For), f => f.DeathBeforeActingChance > 0d);
     }

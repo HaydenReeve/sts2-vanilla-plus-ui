@@ -133,7 +133,7 @@ public class ForecastBenchmarks
     public double Forecast()
     {
         ForecastResult result = runner.Run(start, round);
-        return start.Creatures.Sum(c => result.For(c.Id).DeathChance);
+        return start.Creatures.Sum(c => result.For(c.Id).ChanceOf(0));
     }
 }
 

@@ -1,71 +1,55 @@
 using System.Collections.Generic;
-
-using VanillaPlusUI.Core.Ledgers;
-using VanillaPlusUI.Core.Rounds;
+using System.Linq;
 
 namespace VanillaPlusUI.Core.Odds;
 
 /// <summary>
-///     One creature's HP after the round: its likeliest value, what leads to it, its chance of dying,
-///     and every possible value.
+///     What the round does to one creature, in the terms the display shows. It holds no game types, so
+///     the display draws a forecast and a description written by hand the same way.
 /// </summary>
-/// <param name="Creature">The creature.</param>
-/// <param name="LikeliestHp">
-///     Its likeliest HP after the round, the lower value on a tie.
-/// </param>
-/// <param name="DeathChance">The chance its HP reaches zero.</param>
-/// <param name="HpChances">
-///     Every possible HP after the round, with its chance.
-/// </param>
-/// <param name="HpLosses">
-///     The HP each source costs the creature, in an order the sources can hit in. The amounts sum to
-///     the HP lost. This and <paramref name="BlockArriving"/> are the likeliest pair among the
-///     outcomes that end at <paramref name="LikeliestHp"/>, so either can be likelier with another
-///     partner. The pair is approximate when many sources hit at random.
-/// </param>
-/// <param name="BlockArriving">
-///     The block the creature gains before the enemies act, paired with <paramref name="HpLosses"/>.
-///     It includes block that damage uses up first, and leaves out the block the creature starts with
-///     and any that clears before the enemies act. Damage uses up the block the creature starts with
-///     first.
-/// </param>
-/// <param name="Overkill">
-///     The likeliest damage past zero HP when <paramref name="HpLosses"/> and
-///     <paramref name="BlockArriving"/> are as given, including hits after the one that kills. The HP
-///     lost plus this is the loss to show for a creature that dies. A <see cref="Kill"/> adds none,
-///     and damage a summon passes on counts against its owner only.
+/// <param name="Outcomes">
+///     Every HP the creature can end on, likeliest first, the lower HP first on a tie for likeliest.
 /// </param>
 /// <param name="DeathBeforeActingChance">
 ///     The chance the creature is dead by the time an enemy in its place would act, after every enemy
 ///     ahead of it has acted.
 /// </param>
-// Creature is part of the result shape; a later change reads it.
-// ReSharper disable NotAccessedPositionalProperty.Global
-public sealed record CreatureForecast
-(
-    CreatureId Creature,
-    int LikeliestHp,
-    double DeathChance,
-    IReadOnlyDictionary<int, double> HpChances,
-    IReadOnlyList<HpLoss> HpLosses,
-    int BlockArriving,
-    int Overkill,
-    double DeathBeforeActingChance
-)
+public sealed record CreatureForecast(IReadOnlyList<HpOutcome> Outcomes, double DeathBeforeActingChance = 0d)
 {
     /// <summary>
-    ///     How far apart two equal chances can end up when each is a sum of many fractions.
+    ///     The source in <see cref="NotPreviewed"/> when the whole forecast failed.
     /// </summary>
-    internal const double ROUNDING = 1e-9;
+    public const string EVERYTHING = "EVERYTHING";
 
     /// <summary>
-    ///     Whether the creature dies in every outcome.
+    ///     The game's model identifiers of the powers and relics that do something this round that the
+    ///     forecast can't work out, or <see cref="EVERYTHING"/>.
     /// </summary>
-    public bool CertainDeath => DeathChance >= 1d - ROUNDING;
+    public IReadOnlyList<string> NotPreviewed { get; init; } = [];
 
     /// <summary>
-    ///     Whether the round can end with more than one HP value.
+    ///     The outcome to show when only one fits.
     /// </summary>
-    public bool Uncertain => HpChances.Count > 1;
+    public HpOutcome Likeliest => Outcomes[0];
+
+    /// <summary>
+    ///     The most HP the creature can end on. The HP above it is lost for certain.
+    /// </summary>
+    public int BestHp => Outcomes.Max(o => o.Hp);
+
+    /// <summary>
+    ///     The least HP the creature can end on. The HP between it and <see cref="BestHp"/> depends on
+    ///     chance.
+    /// </summary>
+    public int WorstHp => Outcomes.Min(o => o.Hp);
+
+    /// <summary>
+    ///     The outcome where the creature dies, or <see langword="null"/> when it always survives.
+    /// </summary>
+    public HpOutcome? Death => Outcomes.FirstOrDefault(o => o.Dies);
+
+    /// <summary>
+    ///     Whether the creature certainly dies before it can act, so its intent never happens.
+    /// </summary>
+    public bool NeverActs => HpOutcome.IsCertain(DeathBeforeActingChance);
 }
-// ReSharper restore NotAccessedPositionalProperty.Global

@@ -33,9 +33,9 @@ public class ForecastRunnerTests
 
         ForecastResult result = Run(start, [Attack(enemyA, 17)]);
 
-        Assert.Equal(60, result.For(you).LikeliestHp);
-        Assert.False(result.For(you).Uncertain);
-        Assert.Equal(60, result.For(ally).LikeliestHp);
+        Assert.Equal(60, result.For(you).Likeliest.Hp);
+        Assert.True(result.For(you).Likeliest.Certain);
+        Assert.Equal(60, result.For(ally).Likeliest.Hp);
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class ForecastRunnerTests
     {
         Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 22, 10)]);
 
-        Assert.Equal(14, Run(start, [Poison(enemyA, 6)]).For(enemyA).LikeliestHp);
+        Assert.Equal(14, Run(start, [Poison(enemyA, 6)]).For(enemyA).Likeliest.Hp);
     }
 
     [Fact]
@@ -53,8 +53,8 @@ public class ForecastRunnerTests
 
         ForecastResult result = Run(start, [Poison(enemyA, 6), Attack(enemyA, 5)]);
 
-        Assert.True(result.For(enemyA).CertainDeath);
-        Assert.Equal(39, result.For(you).LikeliestHp);
+        Assert.True(result.For(enemyA).Death?.Certain);
+        Assert.Equal(39, result.For(you).Likeliest.Hp);
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class ForecastRunnerTests
             ]
         );
 
-        Assert.Equal(36, Run(start, [Attack(enemyA, 5)]).For(you).LikeliestHp);
+        Assert.Equal(36, Run(start, [Attack(enemyA, 5)]).For(you).Likeliest.Hp);
     }
 
     [Fact]
@@ -83,9 +83,9 @@ public class ForecastRunnerTests
         ForecastResult result = Run(start, [Orbs(Lightning(3))]);
 
         CreatureForecast c = result.For(enemyC);
-        Assert.Equal(1d / 3, c.DeathChance, 9);
-        Assert.Equal(3, c.LikeliestHp);
-        Assert.Equal(1d / 3, result.For(enemyA).HpChances[30], 9);
+        Assert.Equal(1d / 3, c.ChanceOf(0), 9);
+        Assert.Equal(3, c.Likeliest.Hp);
+        Assert.Equal(1d / 3, result.For(enemyA).ChanceOf(30), 9);
     }
 
     [Fact]
@@ -97,8 +97,8 @@ public class ForecastRunnerTests
 
         ForecastResult result = Run(start, [Orbs(Lightning(3), Lightning(3))]);
 
-        Assert.Equal(0.75, result.For(enemyA).DeathChance, 9);
-        Assert.Equal(0.25, result.For(enemyB).HpChances[44], 9);
+        Assert.Equal(0.75, result.For(enemyA).ChanceOf(0), 9);
+        Assert.Equal(0.25, result.For(enemyB).ChanceOf(44), 9);
     }
 
     [Fact]
@@ -126,8 +126,8 @@ public class ForecastRunnerTests
 
         CreatureForecast yours = Run(start, [Orbs(Lightning(3)), Attack(enemyC, 5)]).For(you);
 
-        Assert.Equal(34, yours.LikeliestHp);
-        Assert.Equal(1d / 3, yours.HpChances[39], 9);
+        Assert.Equal(34, yours.Likeliest.Hp);
+        Assert.Equal(1d / 3, yours.ChanceOf(39), 9);
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public class ForecastRunnerTests
             [Player(), new CreatureState(enemyA, Side.Enemy, 50, 50), new CreatureState(enemyB, Side.Enemy, 50, 50)]
         );
 
-        Assert.Equal(47, Run(start, [Orbs(Lightning(3))]).For(enemyA).LikeliestHp);
+        Assert.Equal(47, Run(start, [Orbs(Lightning(3))]).For(enemyA).Likeliest.Hp);
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public class ForecastRunnerTests
             _ => [new Hit(new DamageRequest(enemyA, 10, you)), new Hit(new DamageRequest(enemyA, 10, you))]
         );
 
-        Assert.Equal(9, Run(start, [strikes], [SlipperyWearsOff]).For(enemyA).LikeliestHp);
+        Assert.Equal(9, Run(start, [strikes], [SlipperyWearsOff]).For(enemyA).Likeliest.Hp);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public class ForecastRunnerTests
                 : []
         );
 
-        Assert.Equal(34, Run(start, [strikes], [buffer]).For(enemyA).LikeliestHp);
+        Assert.Equal(34, Run(start, [strikes], [buffer]).For(enemyA).Likeliest.Hp);
     }
 
     [Fact]
@@ -199,8 +199,8 @@ public class ForecastRunnerTests
 
         ForecastResult result = Run(start, [frost, Attack(enemyA, 10)], [beacon]);
 
-        Assert.Equal(56, result.For(you).LikeliestHp);
-        Assert.Equal(33, result.For(ally).LikeliestHp);
+        Assert.Equal(56, result.For(you).Likeliest.Hp);
+        Assert.Equal(33, result.For(ally).Likeliest.Hp);
     }
 
     [Fact]
@@ -213,7 +213,7 @@ public class ForecastRunnerTests
 
         ForecastResult result = Run(start, [clear, Attack(enemyA, 10)]);
 
-        Assert.Equal(40, result.For(you).LikeliestHp);
+        Assert.Equal(40, result.For(you).Likeliest.Hp);
         Assert.Equal(0, result.Outcomes.Single().Ledger[you].Block);
     }
 
@@ -230,8 +230,8 @@ public class ForecastRunnerTests
 
         ForecastResult result = Run(start, [Attack(enemyA, 15)]);
 
-        Assert.True(result.For(pet).CertainDeath);
-        Assert.Equal(36, result.For(you).LikeliestHp);
+        Assert.True(result.For(pet).Death?.Certain);
+        Assert.Equal(36, result.For(you).Likeliest.Hp);
     }
 
     [Fact]
@@ -247,8 +247,8 @@ public class ForecastRunnerTests
 
         ForecastResult result = Run(start, [Attack(enemyA, 12)]);
 
-        Assert.True(result.For(pet).CertainDeath);
-        Assert.Equal(37, result.For(you).LikeliestHp);
+        Assert.True(result.For(pet).Death?.Certain);
+        Assert.Equal(37, result.For(you).Likeliest.Hp);
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public class ForecastRunnerTests
         Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 30)]);
         StepReader doom = new(RoundStep.EnemyTurnEnd, enemyA, _ => [new Kill(enemyA)]);
 
-        Assert.True(Run(start, [doom]).For(enemyA).CertainDeath);
+        Assert.True(Run(start, [doom]).For(enemyA).Death?.Certain);
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public class ForecastRunnerTests
         StepReader burn = new(RoundStep.PlayerTurnEndActions, you, _ => [new Hit(new DamageRequest(you, 2))]);
         StepReader sharedFrost = new(RoundStep.PlayerTurnEndActions, ally, _ => [new GainBlock(you, 2)]);
 
-        Assert.Equal(48, Run(start, [sharedFrost, burn]).For(you).LikeliestHp);
+        Assert.Equal(48, Run(start, [sharedFrost, burn]).For(you).Likeliest.Hp);
     }
 
     private static CreatureState Player()
