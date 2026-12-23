@@ -81,6 +81,28 @@ public class ForecastRunTests
     }
 
     [Fact]
+    public void AReaderMayReuseOneListForEveryCandidate()
+    {
+        List<ForecastEffect> shared = new();
+
+        IReadOnlyList<ForecastEffect> Reused(CreatureId target)
+        {
+            shared.Clear();
+            shared.Add(new Hit(new DamageRequest(target, 3)));
+            return shared;
+        }
+
+        RandomChoice orb = new(ledger => ledger.Alive(Side.Enemy).Select(e => e.Id).ToList(), Reused);
+        StepReader effects = new(RoundStep.PlayerTurnEnd, you, _ => [new Deferred(_ => [orb]), orb]);
+
+        ForecastResult result = Run(start, [effects]);
+
+        Assert.Equal(4d / 9, result.For(enemyC).HpChances[9], 9);
+        Assert.Equal(4d / 9, result.For(enemyC).HpChances[6], 9);
+        Assert.Equal(1d / 9, result.For(enemyC).HpChances[3], 9);
+    }
+
+    [Fact]
     public void AnAbandonedRunLeavesTheNextRunAlone()
     {
         ForecastRunner runner = BranchingRound();

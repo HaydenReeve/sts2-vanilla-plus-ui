@@ -59,8 +59,8 @@ public sealed class Ledger : IEquatable<Ledger>
     }
 
     /// <summary>
-    ///     Returns this ledger with the histories of <paramref name="other"/>, an equal ledger, merged
-    ///     into its own. <paramref name="share"/> is the part of the merged chance that comes from
+    ///     Returns this ledger with the past of <paramref name="other"/>, an equal ledger, merged into its
+    ///     own. <paramref name="share"/> is the part of the merged chance that comes from
     ///     <paramref name="other"/>.
     /// </summary>
     internal Ledger MergedWith(Ledger other, double share)
@@ -69,10 +69,9 @@ public sealed class Ledger : IEquatable<Ledger>
 
         for (int i = 0; i < Creatures.Length; i++)
         {
-            ImmutableArray<History> own = Creatures[i].Histories;
-            ImmutableArray<History> histories = History.Merge(own, other.Creatures[i].Histories, share);
-            if (histories != own)
-                merged = merged.SetItem(i, Creatures[i] with { Histories = histories });
+            CreatureState creature = Creatures[i].MergedWith(other.Creatures[i], share);
+            if (!ReferenceEquals(creature, Creatures[i]))
+                merged = merged.SetItem(i, creature);
         }
 
         return merged == Creatures ? this : new Ledger(merged);

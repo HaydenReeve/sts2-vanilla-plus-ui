@@ -224,6 +224,91 @@ public class BreakdownTests
         Assert.Equal(2, Run(start, [gain, clear, regain]).For(enemyA).BlockArriving);
     }
 
+    [Theory]
+    [InlineData(5, 0, 5)]
+    [InlineData(4, 0, 4)]
+    [InlineData(2, 0, 2)]
+    [InlineData(2, 3, 0)]
+    [InlineData(4, 3, 1)]
+    public void BlockUsedBeforeTheRestClearsStillArrived(int damage, int blockNow, int arriving)
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20, blockNow)]);
+        StepReader effects = new(
+            RoundStep.PlayerTurnEnd,
+            enemyA,
+            _ => [new GainBlock(enemyA, 5), Strike(enemyA, damage, BURN), new ClearBlock(enemyA)]
+        );
+
+        // Damage uses up the block the creature starts with first.
+        Assert.Equal(arriving, Run(start, [effects]).For(enemyA).BlockArriving);
+    }
+
+    [Fact]
+    public void ARunFromAnEarlierOutcomeForgetsHowItCameAbout()
+    {
+        Ledger start = new(
+            [new CreatureState(enemyA, Side.Enemy, 20, 20), new CreatureState(enemyB, Side.Enemy, 3, 20)]
+        );
+        StepReader block = new(RoundStep.EnemyTurnStart, enemyA, _ => [new GainBlock(enemyA, 4)]);
+        Ledger later = Run(start, [Poison(enemyA, 6), Poison(enemyB, 3), block]).Outcomes[0].Ledger;
+
+        ForecastResult result = Run(later, [Poison(enemyA, 5)]);
+
+        Assert.Equal([new HpLoss(POISON, 5)], result.For(enemyA).HpLosses);
+        Assert.Equal(0, result.For(enemyA).BlockArriving);
+        Assert.Empty(result.For(enemyB).HpLosses);
+    }
+
+    [Fact]
+    public void AnEvenChanceShowsTheLowerHpDespiteRounding()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20)]);
+
+        // Six chances of a twelfth sum to a little less than one chance of a half.
+        RandomChoice sixths = Chances(6, c => [Strike(enemyA, 2, BURN), new ChangePower(enemyA, "Path", c + 1)]);
+        RandomChoice either = Chances(2, c => c == 0 ? [sixths] : [Strike(enemyA, 1, BURN)]);
+        StepReader effects = new(RoundStep.PlayerTurnEnd, enemyA, _ => [either]);
+
+        CreatureForecast forecast = Run(start, [effects]).For(enemyA);
+
+        Assert.NotEqual(forecast.HpChances[18], forecast.HpChances[19]);
+        Assert.Equal(18, forecast.LikeliestHp);
+    }
+
+    [Fact]
+    public void ManySourcesKeepEveryChanceExactWithinTheHistoryLimit()
+    {
+        CreatureId[] enemies = [enemyA, enemyB, enemyC, new(13), new(14)];
+        Ledger start = new(enemies.Select(e => new CreatureState(e, Side.Enemy, 9, 20)));
+
+        ForecastResult WithSources(int sources)
+        {
+            StepReader orbs = new(
+                RoundStep.PlayerTurnEndActions,
+                enemyA,
+                _ => Enumerable.Range(0, 8).Select(hit => Lightning(3, $"SOURCE.{hit % sources}"))
+            );
+            return Run(start, [orbs]);
+        }
+
+        ForecastResult one = WithSources(1);
+        ForecastResult many = WithSources(8);
+
+        // The number of sources changes no chance, only how many breakdowns lead to it.
+        foreach (CreatureId enemy in enemies)
+        {
+            CreatureForecast expected = one.For(enemy);
+            CreatureForecast actual = many.For(enemy);
+            Assert.Equal(expected.HpChances, actual.HpChances);
+            Assert.True(actual.DeathBeforeActingChance > 0d);
+            Assert.Equal(expected.DeathBeforeActingChance, actual.DeathBeforeActingChance, 9);
+            Assert.Equal(9 - actual.LikeliestHp, actual.HpLosses.Sum(l => l.Amount));
+        }
+
+        // The fight reaches the limit and never passes it.
+        Assert.Equal(History.MOST, many.Outcomes.Max(o => o.Ledger.Creatures.Max(c => c.Histories.Length)));
+    }
+
     [Fact]
     public void DyingBeforeActingIsNeverLikelierThanDyingInATruncatedForecast()
     {

@@ -25,27 +25,19 @@ internal sealed class CreatureTally
     {
         CreatureState state = outcome.Ledger[id];
         hpChances[state.Hp] = hpChances.GetValueOrDefault(state.Hp) + outcome.Probability;
+        deathBeforeActing += state.DeathBeforeActingChance * outcome.Probability;
 
         if (!breakdowns.TryGetValue(state.Hp, out List<History>? seen))
             breakdowns[state.Hp] = seen = new List<History>();
 
         foreach (History history in state.Histories)
-        {
-            double chance = history.Weight * outcome.Probability;
-            if (history.DiedBeforeActing)
-                deathBeforeActing += chance;
-
-            int same = seen.FindIndex(history.HasBreakdownOf);
-            if (same < 0)
-                seen.Add(history with { Weight = chance });
-            else
-                seen[same] = seen[same] with { Weight = seen[same].Weight + chance };
-        }
+            History.Add(seen, history, outcome.Probability);
     }
 
     public CreatureForecast Summary()
     {
-        int likeliest = hpChances.OrderByDescending(p => p.Value).ThenBy(p => p.Key).First().Key;
+        double most = hpChances.Values.Max() - CreatureForecast.ROUNDING;
+        int likeliest = hpChances.Where(p => p.Value >= most).Min(p => p.Key);
         History breakdown = breakdowns[likeliest].MaxBy(h => h.Weight);
         return new CreatureForecast(
             id,

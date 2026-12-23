@@ -19,12 +19,13 @@ namespace VanillaPlusUI.Core.Odds;
 /// <param name="HpLosses">
 ///     The likeliest split by source of the HP the creature loses when it ends at
 ///     <paramref name="LikeliestHp"/>, in an order the sources can hit in. The amounts sum to the HP
-///     lost.
+///     lost. The split is approximate when many sources hit at random.
 /// </param>
 /// <param name="BlockArriving">
 ///     The block the creature gains before the enemies act, alongside <paramref name="HpLosses"/>. It
 ///     includes block that damage uses up first, and leaves out the block the creature starts with and
-///     any that clears before the enemies act.
+///     any that clears before the enemies act. Damage uses up the block the creature starts with
+///     first.
 /// </param>
 /// <param name="DeathBeforeActingChance">
 ///     The chance the creature is dead by the time an enemy in its place would act, after every enemy
@@ -44,9 +45,14 @@ public sealed record CreatureForecast
 )
 {
     /// <summary>
+    ///     How far apart two equal chances can end up when each is a sum of many fractions.
+    /// </summary>
+    internal const double ROUNDING = 1e-9;
+
+    /// <summary>
     ///     Whether the creature dies in every outcome.
     /// </summary>
-    public bool CertainDeath => DeathChance >= 1d - 1e-9;
+    public bool CertainDeath => DeathChance >= 1d - ROUNDING;
 
     /// <summary>
     ///     Whether the round can end with more than one HP value.

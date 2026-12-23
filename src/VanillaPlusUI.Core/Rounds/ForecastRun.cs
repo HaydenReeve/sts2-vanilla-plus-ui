@@ -60,8 +60,9 @@ public sealed class ForecastRun
     /// <summary>
     ///     Works until the run finishes or <paramref name="budget"/> is spent, and returns whether it
     ///     finished. It always makes progress, and looks at the time after each effect on a branch, and
-    ///     after at most <see cref="PACE"/> branches it only reads, copies, or summarises. Drop the run if
-    ///     this throws.
+    ///     after at most <see cref="PACE"/> branches it only reads, copies, or summarises. Marking the
+    ///     dead and picking the likeliest branches are cheap enough to run whole. Drop the run if this
+    ///     throws.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     ///     A reader's effects nest deeper than <see cref="ForecastRunner.MAX_DEPTH"/>.
@@ -84,7 +85,8 @@ public sealed class ForecastRun
 
     private IEnumerator Replay(Ledger start, IEnumerable<RoundStep> steps)
     {
-        List<Branch> branches = [new(start, 1d)];
+        // An earlier forecast's outcome can start this one, and its past isn't part of this round.
+        List<Branch> branches = [new(new Ledger(start.Creatures.Select(c => c.WithoutPast())), 1d)];
 
         foreach (RoundStep step in steps)
         {
@@ -92,10 +94,7 @@ public sealed class ForecastRun
             foreach (CreatureId actor in start.Creatures.Select(c => c.Id))
             {
                 if (step == RoundStep.EnemyActions)
-                {
-                    work.Push(MarkDead(branches, actor));
-                    yield return null;
-                }
+                    MarkDead(branches, actor);
 
                 foreach (IEffectReader reader in readers)
                 {
@@ -177,25 +176,12 @@ public sealed class ForecastRun
 
     /// <summary>
     ///     Drops the least likely branches from <paramref name="set"/> to bring it down to the branch
-    ///     limit, and keeps the rest in their order.
+    ///     limit.
     /// </summary>
     private IEnumerator KeepLikeliest(BranchSet set)
     {
         truncated = true;
-        List<Branch> branches = set.Branches;
-        PriorityQueue<int, (double Probability, int Earliness)> likeliest = new(maxBranches + 1);
-
-        for (int i = 0; i < branches.Count; i++)
-        {
-            if (PauseAt(i))
-                yield return null;
-
-            likeliest.Enqueue(i, (branches[i].Probability, -i));
-            if (likeliest.Count > maxBranches)
-                likeliest.Dequeue();
-        }
-
-        List<Branch> kept = likeliest.UnorderedItems.Select(e => e.Element).Order().Select(i => branches[i]).ToList();
+        List<Branch> kept = set.Branches.OrderByDescending(b => b.Probability).Take(maxBranches).ToList();
         set.Clear();
         work.Push(Copy(kept, kept.Count, set));
         yield return null;
@@ -204,18 +190,15 @@ public sealed class ForecastRun
     /// <summary>
     ///     Records in each branch where <paramref name="actor"/> is dead that it died before it could act.
     /// </summary>
-    private static IEnumerator MarkDead(List<Branch> branches, CreatureId actor)
+    private static void MarkDead(List<Branch> branches, CreatureId actor)
     {
         for (int i = 0; i < branches.Count; i++)
         {
-            if (PauseAt(i))
-                yield return null;
-
             CreatureState state = branches[i].Ledger[actor];
             if (state.IsAlive)
                 continue;
 
-            state = state.WithHistories(h => h with { DiedBeforeActing = true });
+            state = state with { DeathBeforeActingChance = 1d };
             branches[i] = branches[i] with { Ledger = branches[i].Ledger.With(state) };
         }
     }
@@ -243,8 +226,8 @@ public sealed class ForecastRun
     }
 
     /// <summary>
-    ///     Copies a reader's effects, so the reader does its work now. Most reads return an empty
-    ///     collection, which needs no copy.
+    ///     Copies a reader's effects, so the reader does its work now and can reuse its list. Most reads
+    ///     return an empty collection, which needs no copy.
     /// </summary>
     private static IReadOnlyList<ForecastEffect> Listed(IEnumerable<ForecastEffect> effects)
     {
@@ -319,15 +302,16 @@ public sealed class ForecastRun
                 }
 
                 Branch share = branch with { Probability = branch.Probability / candidates.Count };
+                List<IReadOnlyList<ForecastEffect>> results = candidates.Select(c => Listed(choice.Then(c))).ToList();
 
                 // The last item pushed runs first, so the candidates go on in reverse.
-                for (int i = candidates.Count - 1; i >= 0; i--)
-                    work.Push(ApplyAll(share, choice.Then(candidates[i]), step, depth + 1, output));
+                for (int i = results.Count - 1; i >= 0; i--)
+                    work.Push(ApplyAll(share, results[i], step, depth + 1, output));
 
                 return;
 
             case Deferred deferred:
-                work.Push(ApplyAll(branch, deferred.Resolve(ledger), step, depth + 1, output));
+                work.Push(ApplyAll(branch, Listed(deferred.Resolve(ledger)), step, depth + 1, output));
                 return;
 
             case Hit hit:
@@ -351,9 +335,10 @@ public sealed class ForecastRun
                 if (ledger[clear.Target].Block > 0)
                 {
                     CreatureState target = ledger[clear.Target];
-                    events.Add(new BlockLost(clear.Target, target.Block));
+                    int cleared = target.Block;
+                    events.Add(new BlockLost(clear.Target, cleared));
                     if (step < RoundStep.EnemyActions)
-                        target = target.WithHistories(h => h with { BlockArriving = 0 });
+                        target = target.WithHistories(h => h.WithBlockCleared(cleared));
 
                     ledger = ledger.With(target with { Block = 0 });
                 }

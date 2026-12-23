@@ -9,7 +9,7 @@ namespace VanillaPlusUI.Core.Ledgers;
 /// </summary>
 /// <remarks>
 ///     Two states are equal when the round can only go on the same way from both, so
-///     <see cref="Histories"/> don't count towards equality.
+///     <see cref="Histories"/> and <see cref="DeathBeforeActingChance"/> don't count towards equality.
 /// </remarks>
 /// <param name="Id">The creature's identifier.</param>
 /// <param name="Side">The side the creature fights on.</param>
@@ -24,7 +24,7 @@ namespace VanillaPlusUI.Core.Ledgers;
 public sealed record CreatureState
     (CreatureId Id, Side Side, int Hp, int MaxHp, int Block = 0, CreatureId? OwnerId = null)
 {
-    private static readonly ImmutableArray<History> untouched = [new([], 0, false, 1d)];
+    private static readonly ImmutableArray<History> untouched = [new([], 0, 1d)];
 
     /// <summary>
     ///     Power amounts keyed by the adapter's power identifier, in ordinal order.
@@ -33,9 +33,15 @@ public sealed record CreatureState
         = ImmutableSortedDictionary<string, int>.Empty.WithComparers(StringComparer.Ordinal);
 
     /// <summary>
-    ///     Every way the creature can have come to this state.
+    ///     The likeliest ways the creature can have come to this state.
     /// </summary>
     internal ImmutableArray<History> Histories { get; init; } = untouched;
+
+    /// <summary>
+    ///     The chance, within this branch, that the creature was dead when its turn came in the enemies'
+    ///     actions.
+    /// </summary>
+    internal double DeathBeforeActingChance { get; init; }
 
     /// <summary>Whether the creature has HP left.</summary>
     public bool IsAlive => Hp > 0;
@@ -95,6 +101,30 @@ public sealed record CreatureState
     internal CreatureState WithHistories(Func<History, History> change)
     {
         return this with { Histories = ImmutableArray.CreateRange(Histories, change) };
+    }
+
+    /// <summary>
+    ///     Returns this creature with nothing recorded of how it came to its state.
+    /// </summary>
+    internal CreatureState WithoutPast()
+    {
+        return this with { Histories = untouched, DeathBeforeActingChance = 0d };
+    }
+
+    /// <summary>
+    ///     Returns this creature with the past of <paramref name="other"/>, an equal state, merged into
+    ///     its own. <paramref name="share"/> is the part of the merged chance that comes from
+    ///     <paramref name="other"/>.
+    /// </summary>
+    internal CreatureState MergedWith(CreatureState other, double share)
+    {
+        ImmutableArray<History> histories = History.Merge(Histories, other.Histories, share);
+        double death = DeathBeforeActingChance + ((other.DeathBeforeActingChance - DeathBeforeActingChance) * share);
+
+        // Most merged branches differ in other creatures only, and leave this one as it is.
+        return histories == Histories && death.Equals(DeathBeforeActingChance)
+            ? this
+            : this with { Histories = histories, DeathBeforeActingChance = death };
     }
 
     // Merging compares powers often, so this avoids the allocations LINQ would make.
