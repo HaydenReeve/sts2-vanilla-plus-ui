@@ -22,6 +22,7 @@ wait turn-started
 wait 2
 
 fault on
+wait 1
 card DEFEND_IRONCLAD
 play DEFEND_IRONCLAD
 wait 1.5
