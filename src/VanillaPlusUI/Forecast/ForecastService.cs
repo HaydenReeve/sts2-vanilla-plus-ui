@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
@@ -69,13 +70,14 @@ internal static class ForecastService
     private static ForecastRun Start(IRunState run, ICombatState combat, IEffectReader[] extra)
     {
         (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
+        IReadOnlyList<TurnLossCounter> counters = TurnLossCaps.Counters(map);
         ForecastRunner runner = new(
             new DamageResolver(new GameDamageStages(map, new LedgerListeners(run, combat, ledger))),
             [
                 new BlockClearReader(map), new PoisonReader(), new IntentReader(map), new DoomReader(),
-                new DurationReader(map), .. extra,
+                new DurationReader(map), .. counters, .. extra,
             ],
-            [new SlipperyReader(), new BufferReader()]
+            [new SlipperyReader(), new BufferReader(), .. counters]
         );
         return runner.Start(ledger, round);
     }

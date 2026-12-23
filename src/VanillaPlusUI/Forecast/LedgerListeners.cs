@@ -74,6 +74,24 @@ internal sealed class LedgerListeners
         return ownerRef(power);
     }
 
+    /// <summary>Reads a power's internal data.</summary>
+    public static object? DataOf(PowerModel power)
+    {
+        return internalDataRef(power);
+    }
+
+    /// <summary>
+    ///     Returns a clone of <paramref name="power"/> that never joins <paramref name="owner"/>.
+    /// </summary>
+    public static PowerModel CloneOf(PowerModel power, Creature owner, int amount, object? data)
+    {
+        PowerModel clone = (PowerModel)power.MutableClone();
+        ownerRef(clone) = owner;
+        internalDataRef(clone) = data;
+        amountRef(clone) = amount;
+        return clone;
+    }
+
     /// <summary>
     ///     Whether <paramref name="listener"/> is one of the game's own. The game's previews never call
     ///     the methods outside the damage calculation, so another mod's version of one may do more than
@@ -148,7 +166,7 @@ internal sealed class LedgerListeners
                 if (amount == startAmount)
                     continue;
 
-                if (startAmount == 0)
+                if (startAmount == 0 && !TurnLossCaps.IsCount(key))
                 {
                     // A power gained mid-round has no live model to clone, so the forecast shows as not previewed.
                     throw new NotSupportedException($"The forecast can't yet add {key} to a creature mid-round.");
@@ -205,20 +223,11 @@ internal sealed class LedgerListeners
                 continue;
             }
 
-            PowerModel clone = CloneOf(power, owner, amount);
+            PowerModel clone = CloneOf(power, owner, amount, DataOf(power));
             if (!clone.ShouldRemoveDueToAmount())
                 listeners.Add(clone);
         }
 
-        return listeners;
-    }
-
-    private static PowerModel CloneOf(PowerModel power, Creature owner, int amount)
-    {
-        PowerModel clone = (PowerModel)power.MutableClone();
-        ownerRef(clone) = owner;
-        internalDataRef(clone) = internalDataRef(power);
-        amountRef(clone) = amount;
-        return clone;
+        return listeners.ConvertAll(l => TurnLossCaps.WithCount(l, ledger));
     }
 }

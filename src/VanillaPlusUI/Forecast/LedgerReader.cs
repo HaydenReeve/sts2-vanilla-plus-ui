@@ -11,7 +11,7 @@ namespace VanillaPlusUI.Forecast;
 
 /// <summary>
 ///     Copies the live combat into a ledger: every creature's HP, block, owner, and power amounts, in
-///     hook order. It only reads the game.
+///     hook order, and the counts of <see cref="TurnLossCaps"/>. It only reads the game.
 /// </summary>
 internal static class LedgerReader
 {
@@ -38,6 +38,6 @@ internal static class LedgerReader
         foreach (PowerModel power in creature.Powers)
             state = state.WithPowerDelta(PowerKeys.Of(power), power.Amount);
 
-        return state;
+        return TurnLossCaps.WithLiveCounts(state, creature);
     }
 }
