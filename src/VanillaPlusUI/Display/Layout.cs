@@ -63,9 +63,13 @@ internal sealed class Layout
         Control bar = marks.Bar.HpBarContainer;
         Vector2 shield = marks.MoveShield(bar.Position.X + bar.Size.X + (SHIELD_OUT * scale));
 
-        marks.Arriving.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, (int)(20f * scale));
-        marks.Arriving.Position = (shield + (new Vector2(28f, -20f) * scale))
-            - (marks.Arriving.Size * new Vector2(1f, 0.5f));
+        // The game refreshes bars often, and a font override makes a label lay itself out again.
+        if (marks.Arriving.Visible)
+        {
+            marks.Arriving.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, (int)(20f * scale));
+            marks.Arriving.Position = (shield + (new Vector2(28f, -20f) * scale))
+                - (marks.Arriving.Size * new Vector2(1f, 0.5f));
+        }
 
         bool pastShield = marks.Creature.Block > 0 || marks.Arriving.Visible;
         Vector2 start = new(bar.Size.X + ((pastShield ? 40f : 4f) * scale), shield.Y - bar.Position.Y);

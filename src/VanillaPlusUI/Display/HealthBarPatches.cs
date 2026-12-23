@@ -13,6 +13,11 @@ namespace VanillaPlusUI.Display;
 [HarmonyPatch(typeof(NHealthBar))]
 internal static class HealthBarPatches
 {
+    /// <summary>
+    ///     Below the lowest priority Harmony names. Other mods put the shield back at that one.
+    /// </summary>
+    private const int AFTER_OTHER_MODS = int.MinValue;
+
     [HarmonyPostfix]
     [HarmonyPatch(nameof(NHealthBar.SetCreature))]
     private static void AfterSetCreature(NHealthBar __instance, Creature creature)
@@ -21,12 +26,21 @@ internal static class HealthBarPatches
     }
 
     /// <summary>
-    ///     The game writes its own positions back in both methods, so the marks go on after each.
+    ///     The game writes its own positions back here, and in the resize below, so the marks go on after
+    ///     each. Harmony takes one target from a patch method, so each has its own.
     /// </summary>
     [HarmonyPostfix]
     [HarmonyPatch(nameof(NHealthBar.RefreshValues))]
+    [HarmonyPriority(AFTER_OTHER_MODS)]
+    private static void AfterRefreshValues(NHealthBar __instance)
+    {
+        ModEntry.Failsafe.Run(() => ForecastDisplay.Refresh(__instance));
+    }
+
+    [HarmonyPostfix]
     [HarmonyPatch("SetHpBarContainerSizeWithOffsetsImmediately")]
-    private static void AfterSetOut(NHealthBar __instance)
+    [HarmonyPriority(AFTER_OTHER_MODS)]
+    private static void AfterResize(NHealthBar __instance)
     {
         ModEntry.Failsafe.Run(() => ForecastDisplay.Refresh(__instance));
     }

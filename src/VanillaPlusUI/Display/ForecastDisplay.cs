@@ -141,6 +141,9 @@ internal static class ForecastDisplay
     /// </summary>
     public static void Refresh(NHealthBar bar)
     {
+        if (Layout is null)
+            return;
+
         foreach (BarMarks marks in bars)
         {
             if (marks.Bar == bar)
