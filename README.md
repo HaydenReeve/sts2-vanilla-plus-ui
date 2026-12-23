@@ -12,13 +12,14 @@ It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no 
 - `src/VanillaPlusUI/` holds the mod's entry point, project file, manifest, and its adapter to the game.
 - `src/VanillaPlusUI.Core/` holds the forecast engine, which has no game references.
 - `tests/VanillaPlusUI.Core.Tests/` holds the engine's unit tests.
+- `tests/VanillaPlusUI.Core.Benchmarks/` holds the engine's speed and allocation benchmarks.
 - `artifacts/` holds build output and is git-ignored.
 - `.config/` holds the local .NET tool manifest.
 - `.githooks/` holds the leak guard that checks commits and pushes.
 
 ## Building
 
-Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder. Run the engine's tests with `dotnet test`.
+Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder. Run the engine's tests with `dotnet test`, and its benchmarks with `dotnet run -c Release --project tests/VanillaPlusUI.Core.Benchmarks -- --filter '*' --artifacts artifacts/benchmarks`.
 
 ## Code quality
 

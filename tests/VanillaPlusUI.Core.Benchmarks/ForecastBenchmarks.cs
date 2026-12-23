@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Running;
+
+using VanillaPlusUI.Core.Damage;
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Tests;
+
+using static VanillaPlusUI.Core.Tests.FakeEffects;
+
+namespace VanillaPlusUI.Core.Benchmarks;
+
+/// <summary>
+///     Times one whole forecast, as the display uses it: the round, then every creature's summary.
+/// </summary>
+[MemoryDiagnoser]
+public class ForecastBenchmarks
+{
+    private static readonly RoundStep[] round = Enum.GetValues<RoundStep>();
+
+    private ForecastRunner runner = null!;
+    private Ledger start = null!;
+
+    /// <summary>The fight to forecast.</summary>
+    [Params(Fight.Small, Fight.Large, Fight.Branching)]
+    // BenchmarkDotNet sets it by reflection.
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global
+    public Fight Fight { get; set; }
+
+    /// <summary>Runs the benchmarks.</summary>
+    public static void Main(string[] args)
+    {
+        BenchmarkSwitcher.FromTypes([typeof(ForecastBenchmarks)]).Run(args);
+    }
+
+    /// <summary>Builds the fight.</summary>
+    [GlobalSetup]
+    public void Setup()
+    {
+        (int players, int enemies, int hits) = Fight switch
+        {
+            Fight.Small => (1, 1, 1),
+            Fight.Large => (3, 5, 3),
+            _ => (1, 5, 1),
+        };
+        List<CreatureState> creatures = new();
+        List<IEffectReader> readers = new();
+
+        for (int player = 1; player <= players; player++)
+        {
+            CreatureId id = new(player);
+            creatures.Add(
+                new CreatureState(id, Side.Player, 70, 75, 12)
+                    .WithPowerDelta("POWER.STRENGTH_POWER", 2)
+                    .WithPowerDelta("POWER.DEXTERITY_POWER", 1)
+            );
+            readers.Add(new StepReader(RoundStep.PlayerTurnEndActions, id, _ => [new GainBlock(id, 4)]));
+            readers.Add(new StepReader(RoundStep.PlayerBlockClear, id, _ => [new ClearBlock(id)]));
+
+            if (Fight == Fight.Large)
+            {
+                creatures.Add(
+                    new CreatureState(new CreatureId(100 + player), Side.Player, 9, 9, OwnerId: id).WithPowerDelta(
+                        FakeStages.GUARD,
+                        1
+                    )
+                );
+            }
+        }
+
+        if (Fight == Fight.Branching)
+        {
+            RandomChoice lightning = Lightning(3);
+            readers.Add(
+                new StepReader(
+                    RoundStep.PlayerTurnEndActions,
+                    new CreatureId(1),
+                    _ => [lightning, lightning, lightning, lightning]
+                )
+            );
+        }
+
+        for (int enemy = 11; enemy <= 10 + enemies; enemy++)
+        {
+            CreatureId id = new(enemy);
+            creatures.Add(
+                new CreatureState(id, Side.Enemy, 30 + enemy, 60)
+                    .WithPowerDelta("POWER.STRENGTH_POWER", 3)
+                    .WithPowerDelta("POWER.VULNERABLE_POWER", 2)
+                    .WithPowerDelta(FakeStages.SLIPPERY, 2)
+            );
+            readers.Add(Poison(id, 5));
+            readers.Add(Attack(id, 7, hits));
+        }
+
+        LambdaReactor slippery = new((change, ledger) =>
+            change is HpLost lost && ledger[lost.Creature].PowerAmount(FakeStages.SLIPPERY) > 0
+                ? [new ChangePower(lost.Creature, FakeStages.SLIPPERY, -1)]
+                : []
+        );
+        start = new Ledger(creatures);
+        runner = new ForecastRunner(new DamageResolver(new FakeStages()), readers, [slippery]);
+    }
+
+    /// <summary>
+    ///     Forecasts the round and summarises every creature.
+    /// </summary>
+    [Benchmark]
+    public double Forecast()
+    {
+        ForecastResult result = runner.Run(start, round);
+        return start.Creatures.Sum(c => result.For(c.Id).DeathChance);
+    }
+}
+
+/// <summary>The fights the benchmarks forecast.</summary>
+public enum Fight
+{
+    /// <summary>One player and one enemy.</summary>
+    Small,
+
+    /// <summary>
+    ///     Three players with a summon each, and five enemies that each attack three times.
+    /// </summary>
+    Large,
+
+    /// <summary>
+    ///     One player and five enemies, with four hits on random enemies.
+    /// </summary>
+    Branching,
+}

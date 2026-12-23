@@ -103,3 +103,42 @@ internal sealed class LambdaReactor : IReactiveReader
         return react(change, ledger);
     }
 }
+
+/// <summary>
+///     The effects the tests and the benchmarks share: an enemy's attack, Poison, and Lightning.
+/// </summary>
+internal static class FakeEffects
+{
+    /// <summary>
+    ///     An enemy attack that hits every living player, read from the enemy's state at each hit.
+    /// </summary>
+    public static StepReader Attack(CreatureId enemy, int damage, int hits = 1)
+    {
+        Deferred hit = new(ledger => ledger[enemy].IsAlive
+            ? ledger
+                .Alive(Side.Player)
+                .Where(p => p.OwnerId is null)
+                .Select(p => new Hit(new DamageRequest(p.Id, damage, enemy)))
+                .ToList()
+            : []
+        );
+        return new StepReader(RoundStep.EnemyActions, enemy, _ => Enumerable.Repeat(hit, hits));
+    }
+
+    public static StepReader Poison(CreatureId target, int amount)
+    {
+        return new StepReader(
+            RoundStep.EnemyTurnStart,
+            target,
+            _ => [new Hit(new DamageRequest(target, amount, Flags: DamageFlags.Unblockable | DamageFlags.Unpowered))]
+        );
+    }
+
+    public static RandomChoice Lightning(int damage)
+    {
+        return new RandomChoice(
+            ledger => ledger.Alive(Side.Enemy).Select(e => e.Id).ToList(),
+            target => [new Hit(new DamageRequest(target, damage, Flags: DamageFlags.Unpowered))]
+        );
+    }
+}
