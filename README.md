@@ -4,6 +4,8 @@ A Slay the Spire 2 mod that forecasts the round before you end your turn: the da
 
 It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no game content, and sends nothing over the network, so that it works when you are the only player in the party who has it. A co-op test confirms this before the first release.
 
+Press F9 to switch the forecast off or on during play. If the mod runs into an error, it switches itself off for the rest of the session and writes the reason to the game's log.
+
 > [!NOTE]
 > Vanilla+ UI is in early development and has no release yet.
 
@@ -20,7 +22,7 @@ It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no 
 
 ## Building
 
-Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder. Run the engine's tests with `dotnet test`, and its benchmarks with `dotnet run -c Release --project tests/VanillaPlusUI.Core.Benchmarks -- --filter '*' --artifacts artifacts/benchmarks`.
+Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder. For a play test, `dotnet build src/VanillaPlusUI -c Release -p:Uat=true` keeps the log of each forecast against its result. Run the engine's tests with `dotnet test`, and its benchmarks with `dotnet run -c Release --project tests/VanillaPlusUI.Core.Benchmarks -- --filter '*' --artifacts artifacts/benchmarks`.
 
 ## Testing in the game
 

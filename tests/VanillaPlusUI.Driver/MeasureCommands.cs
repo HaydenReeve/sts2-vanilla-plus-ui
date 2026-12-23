@@ -136,7 +136,7 @@ public sealed class ForecastConsoleCmd : MeasureConsoleCmd
             await NGame.Instance!.AwaitProcessFrame();
             long allocated = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
-            bool forecast = ForecastService.TryForecast() is not null;
+            bool forecast = ForecastService.TryForecast(TimeSpan.MaxValue) is not null;
             times[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             bytes[i] = GC.GetAllocatedBytesForCurrentThread() - allocated;
             if (!forecast)

@@ -2,6 +2,7 @@
   <PropertyGroup>
     <AssemblyName>VanillaPlusUI</AssemblyName>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <DefineConstants Condition="'$(Uat)' == 'true'">$(DefineConstants);UAT</DefineConstants>
     <Sts2GameDir Condition="'$(Sts2GameDir)' == ''">$(STS2_GAME_DIR)</Sts2GameDir>
     <Sts2ModDeployDir>$(Sts2GameDir)\mods\VanillaPlusUI</Sts2ModDeployDir>
   </PropertyGroup>

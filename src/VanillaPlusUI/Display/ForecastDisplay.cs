@@ -5,6 +5,7 @@ using Godot;
 
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
@@ -25,8 +26,14 @@ internal static class ForecastDisplay
 {
     private static readonly Color dimmed = new(1f, 1f, 1f, 0.4f);
 
+    /// <summary>
+    ///     Every node <see cref="Add"/> put on a bar.
+    /// </summary>
+    private static readonly List<Node> added = new();
+
     private static readonly List<TextureRect> badges = new();
     private static readonly List<BarMarks> bars = new();
+    private static Layout? resting;
     private static IReadOnlyDictionary<CreatureId, CreatureForecast>? shown;
 
     /// <summary>
@@ -40,18 +47,41 @@ internal static class ForecastDisplay
     public static void Use(Layout? layout)
     {
         Show(null);
-        foreach (BarMarks marks in bars)
-            Layout?.Restore(marks);
-
+        Layout? last = Layout;
         Layout = layout;
-
         foreach (BarMarks marks in bars)
-        {
-            if (marks.Bar.Owner is NMultiplayerPlayerState)
-                marks.Bar.FadeOutHpLabel(0f, 0f);
-        }
+            PutBack(marks, last);
 
         ForecastFeed.Restart();
+    }
+
+    /// <summary>
+    ///     Switches between the plain game and the layout last in use.
+    /// </summary>
+    public static void Toggle()
+    {
+        Layout? next = Layout is null ? resting : null;
+        resting = Layout;
+        Use(next);
+        Log.Info($"[VanillaPlusUI] Switched {(next is null ? "off" : "on")} by key.");
+    }
+
+    /// <summary>
+    ///     Takes the mod off every bar for good. A step that fails doesn't stop the rest.
+    /// </summary>
+    public static void Remove()
+    {
+        Layout? last = Layout;
+        Layout = null;
+        ModEntry.Failsafe.Attempt(() => Show(null));
+        foreach (BarMarks marks in bars.Where(b => GodotObject.IsInstanceValid(b.Bar)))
+            ModEntry.Failsafe.Attempt(() => PutBack(marks, last));
+
+        foreach (Node node in added.Where(GodotObject.IsInstanceValid))
+            node.QueueFree();
+
+        bars.Clear();
+        added.Clear();
     }
 
     /// <summary>
@@ -60,9 +90,6 @@ internal static class ForecastDisplay
     public static void Show(IReadOnlyDictionary<CreatureId, CreatureForecast>? forecasts)
     {
         shown = forecasts;
-        bars.RemoveAll(b => !GodotObject.IsInstanceValid(b.Bar));
-        foreach (BarMarks marks in bars)
-            Draw(marks);
 
         foreach (TextureRect badge in badges.Where(GodotObject.IsInstanceValid))
             badge.QueueFree();
@@ -79,22 +106,11 @@ internal static class ForecastDisplay
             if (forecast?.NotPreviewed.Count > 0)
                 MarkSources(creature, forecast.NotPreviewed);
         }
-    }
 
-    /// <summary>
-    ///     Marks every creature as not previewed, for when the forecast failed.
-    /// </summary>
-    public static void ShowNotPreviewed()
-    {
-        Show(
-            (NCombatRoom.Instance?.CreatureNodes ?? []).ToDictionary(
-                c => CreatureMap.IdOf(c.Entity),
-                c => new CreatureForecast([new HpOutcome(c.Entity.CurrentHp, 1d, [])])
-                {
-                    NotPreviewed = [CreatureForecast.EVERYTHING],
-                }
-            )
-        );
+        added.RemoveAll(n => !GodotObject.IsInstanceValid(n));
+        bars.RemoveAll(b => !GodotObject.IsInstanceValid(b.Bar));
+        foreach (BarMarks marks in bars)
+            Draw(marks);
     }
 
     /// <summary>
@@ -103,7 +119,21 @@ internal static class ForecastDisplay
     /// </summary>
     public static void Add(NHealthBar bar, Creature creature)
     {
-        bars.Add(new BarMarks(bar, creature));
+        HashSet<Node> before = [.. Children()];
+
+        try
+        {
+            bars.Add(new BarMarks(bar, creature));
+        }
+        finally
+        {
+            added.AddRange(Children().Where(n => !before.Contains(n)));
+        }
+
+        IEnumerable<Node> Children()
+        {
+            return bar.FindChildren("*", owned: false);
+        }
     }
 
     /// <summary>
@@ -147,6 +177,17 @@ internal static class ForecastDisplay
             if (sources.Contains(holder.Relic.Model.Id.ToString()))
                 AddBadge(holder);
         }
+    }
+
+    /// <summary>
+    ///     Puts back what <paramref name="layout"/> moved on a bar. The game hides the HP number in the
+    ///     co-op list, unless the layout now in use keeps it.
+    /// </summary>
+    private static void PutBack(BarMarks marks, Layout? layout)
+    {
+        layout?.Restore(marks);
+        if (marks.Bar.Owner is NMultiplayerPlayerState)
+            marks.Bar.FadeOutHpLabel(0f, 0f);
     }
 
     private static void AddBadge(Control icon)

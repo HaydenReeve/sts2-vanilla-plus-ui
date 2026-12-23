@@ -17,13 +17,8 @@ namespace VanillaPlusUI.Core.Odds;
 public sealed record CreatureForecast(IReadOnlyList<HpOutcome> Outcomes, double DeathBeforeActingChance = 0d)
 {
     /// <summary>
-    ///     The source in <see cref="NotPreviewed"/> when the whole forecast failed.
-    /// </summary>
-    public const string EVERYTHING = "EVERYTHING";
-
-    /// <summary>
     ///     The game's model identifiers of the powers and relics that do something this round that the
-    ///     forecast can't work out, or <see cref="EVERYTHING"/>.
+    ///     forecast can't work out.
     /// </summary>
     public IReadOnlyList<string> NotPreviewed { get; init; } = [];
 

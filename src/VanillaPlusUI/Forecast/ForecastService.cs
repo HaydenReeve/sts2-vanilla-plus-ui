@@ -25,27 +25,18 @@ internal static class ForecastService
 {
     private static readonly RoundStep[] round = Enum.GetValues<RoundStep>();
 
-    private static CombatId? lastFailedCombat;
-
     /// <summary>
     ///     Returns the whole forecast at once, or <see langword="null"/> when <see cref="Start"/> does or
-    ///     when a reader fails. It adds the effects of <paramref name="extra"/> to the round.
+    ///     when it doesn't finish within <paramref name="budget"/>. It adds the effects of
+    ///     <paramref name="extra"/> to the round, and throws when a reader fails.
     /// </summary>
-    public static ForecastResult? TryForecast(params IEffectReader[] extra)
+    public static ForecastResult? TryForecast(TimeSpan budget, params IEffectReader[] extra)
     {
-        try
-        {
-            ForecastRun? run = Start(extra);
-            if (run is not null)
-                Advance(run, TimeSpan.MaxValue);
+        ForecastRun? run = Start(extra);
+        if (run is not null)
+            Advance(run, budget);
 
-            return run?.Result;
-        }
-        catch (Exception ex)
-        {
-            LogFailure(ex);
-            return null;
-        }
+        return run?.Result;
     }
 
     /// <summary>
@@ -73,19 +64,6 @@ internal static class ForecastService
     public static bool Advance(ForecastRun run, TimeSpan budget)
     {
         return WithPurityCheck(() => run.Advance(budget));
-    }
-
-    /// <summary>
-    ///     Logs a failed forecast once per combat, because a failing reader fails on every forecast.
-    /// </summary>
-    public static void LogFailure(Exception ex)
-    {
-        CombatId? combatId = CombatManager.Instance.CurrentCombatId;
-        if (combatId == lastFailedCombat)
-            return;
-
-        lastFailedCombat = combatId;
-        Log.Warn($"[VanillaPlusUI] The forecast failed and shows as not previewed: {ex}");
     }
 
     private static ForecastRun Start(IRunState run, ICombatState combat, IEffectReader[] extra)

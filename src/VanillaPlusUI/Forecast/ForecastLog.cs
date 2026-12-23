@@ -12,45 +12,40 @@ using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Display;
 
 namespace VanillaPlusUI.Forecast;
 
 /// <summary>
-///     Debug builds only: logs the forecast as the players' turn ends, then whether the game did what
-///     it said. Also checks dispatch parity at the start of each player turn.
+///     Debug and play-test builds only: logs the forecast as the players' turn ends, then whether the
+///     game did what it said. A debug build also checks dispatch parity at the start of each player
+///     turn.
 /// </summary>
 internal static class ForecastLog
 {
+    /// <summary>
+    ///     The longest a forecast may hold up the end of a turn, which is one frame at 120 fps.
+    /// </summary>
+    private static readonly TimeSpan budget = TimeSpan.FromMilliseconds(8);
+
     private static PendingForecast? pending;
 
     [Conditional("DEBUG")]
+    [Conditional("UAT")]
     public static void Attach()
     {
-        try
-        {
-            CombatManager.Instance.PlayerEndedTurn += (player, _) => Guard(() => OnPlayerEndedTurn(player));
-            CombatManager.Instance.TurnStarted += combat => Guard(() => OnTurnStarted(combat));
-            CombatManager.Instance.PlayerActionsDisabledChanged
-                += combat => Guard(() => OnPlayerActionsChanged(combat));
-            CombatManager.Instance.CombatEnded += room => Guard(() => OnCombatEnded(room));
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"[VanillaPlusUI] Couldn't attach the debug forecast log: {ex.Message}");
-        }
+        CombatManager.Instance.PlayerEndedTurn += (player, _) => Guard(() => OnPlayerEndedTurn(player));
+        CombatManager.Instance.TurnStarted += combat => Guard(() => OnTurnStarted(combat));
+        CombatManager.Instance.PlayerActionsDisabledChanged += combat => Guard(() => OnPlayerActionsChanged(combat));
+        CombatManager.Instance.CombatEnded += room => Guard(() => OnCombatEnded(room));
     }
 
     private static void Guard(Action handler)
     {
-        // The game raises these events inside its turn loop, so nothing may escape a handler.
-        try
-        {
-            handler();
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"[VanillaPlusUI] The debug forecast log failed: {ex}");
-        }
+        // The game raises these events inside its turn loop, so nothing may escape a handler. A lost log
+        // line doesn't switch the display off.
+        if (!ModEntry.Failsafe.Tripped)
+            ModEntry.Failsafe.Attempt(handler);
     }
 
     private static void OnPlayerEndedTurn(Player player)
@@ -66,7 +61,10 @@ internal static class ForecastLog
 
         pending = null;
 
-        if (ForecastService.TryForecast() is not
+        if (ForecastDisplay.Layout is null)
+            return;
+
+        if (ForecastService.TryForecast(budget) is not
             { } forecast)
         {
             Log.Warn($"[VanillaPlusUI] No forecast for round {combat.RoundNumber}.");
@@ -87,9 +85,11 @@ internal static class ForecastLog
             return;
 
         LogResult(combat, _ => true);
+#if DEBUG
         if (RunManager.Instance.DebugOnlyGetState() is
             { } run)
             DispatchParity.Check(run, combat);
+#endif
     }
 
     private static void OnPlayerActionsChanged(CombatState combat)

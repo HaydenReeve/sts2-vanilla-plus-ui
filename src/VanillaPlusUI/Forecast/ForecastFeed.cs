@@ -6,6 +6,7 @@ using Godot;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core.Rounds;
@@ -24,14 +25,27 @@ internal static class ForecastFeed
 {
     private static readonly TimeSpan slice = TimeSpan.FromMilliseconds(0.25);
 
+    /// <summary>
+    ///     The longest the warm-up may hold up the loading of a room.
+    /// </summary>
+    private static readonly TimeSpan warmUp = TimeSpan.FromMilliseconds(250);
+
     private static bool listening;
     private static ForecastRun? run;
 
     public static void Attach()
     {
-        CombatManager.Instance.StateTracker.CombatStateChanged += _ => Restart();
-        CombatManager.Instance.CombatSetUp += _ => WarmUp();
-        CombatManager.Instance.CombatEnded += _ => Restart();
+        CombatManager.Instance.StateTracker.CombatStateChanged += OnStateChanged;
+        CombatManager.Instance.CombatSetUp += OnSetUp;
+        CombatManager.Instance.CombatEnded += OnEnded;
+    }
+
+    public static void Detach()
+    {
+        CombatManager.Instance.StateTracker.CombatStateChanged -= OnStateChanged;
+        CombatManager.Instance.CombatSetUp -= OnSetUp;
+        CombatManager.Instance.CombatEnded -= OnEnded;
+        StopWork();
     }
 
     /// <summary>
@@ -44,7 +58,28 @@ internal static class ForecastFeed
             return;
 
         listening = true;
-        ((SceneTree)Engine.GetMainLoop()).ProcessFrame += OnFrame;
+        ((SceneTree)Engine.GetMainLoop()).ProcessFrame += Tick;
+    }
+
+    // The game raises these inside its own set-up and turn loop, so nothing may escape them.
+    private static void OnStateChanged(CombatState combat)
+    {
+        ModEntry.Failsafe.Run(Restart);
+    }
+
+    private static void OnSetUp(CombatState combat)
+    {
+        ModEntry.Failsafe.Run(WarmUp);
+    }
+
+    private static void OnEnded(CombatRoom room)
+    {
+        ModEntry.Failsafe.Run(Restart);
+    }
+
+    private static void Tick()
+    {
+        ModEntry.Failsafe.Run(OnFrame);
     }
 
     /// <summary>
@@ -53,29 +88,31 @@ internal static class ForecastFeed
     /// </summary>
     private static void WarmUp()
     {
-        ForecastDisplay.Show(ForecastService.TryForecast(new WarmUpReader())?.Creatures);
+        if (ForecastDisplay.Layout is null)
+            return;
+
+        ForecastDisplay.Show(ForecastService.TryForecast(warmUp, new WarmUpReader())?.Creatures);
         ForecastDisplay.Show(null);
     }
 
     private static void OnFrame()
     {
-        try
-        {
-            run ??= ForecastDisplay.Layout is not null && PlayersCanAct() ? ForecastService.Start() : null;
-            if (run is not null && !ForecastService.Advance(run, slice))
-                return;
+        run ??= ForecastDisplay.Layout is not null && PlayersCanAct() ? ForecastService.Start() : null;
+        if (run is not null && !ForecastService.Advance(run, slice))
+            return;
 
-            ForecastDisplay.Show(run?.Result?.Creatures);
-        }
-        catch (Exception ex)
-        {
-            ForecastService.LogFailure(ex);
-            ForecastDisplay.ShowNotPreviewed();
-        }
+        ForecastDisplay.Show(run?.Result?.Creatures);
+        StopWork();
+    }
 
+    private static void StopWork()
+    {
         run = null;
+        if (!listening)
+            return;
+
         listening = false;
-        ((SceneTree)Engine.GetMainLoop()).ProcessFrame -= OnFrame;
+        ((SceneTree)Engine.GetMainLoop()).ProcessFrame -= Tick;
     }
 
     /// <summary>

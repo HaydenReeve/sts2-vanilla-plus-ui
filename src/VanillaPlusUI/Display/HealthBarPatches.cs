@@ -17,7 +17,7 @@ internal static class HealthBarPatches
     [HarmonyPatch(nameof(NHealthBar.SetCreature))]
     private static void AfterSetCreature(NHealthBar __instance, Creature creature)
     {
-        ForecastDisplay.Add(__instance, creature);
+        ModEntry.Failsafe.Run(() => ForecastDisplay.Add(__instance, creature));
     }
 
     /// <summary>
@@ -28,14 +28,14 @@ internal static class HealthBarPatches
     [HarmonyPatch("SetHpBarContainerSizeWithOffsetsImmediately")]
     private static void AfterSetOut(NHealthBar __instance)
     {
-        ForecastDisplay.Refresh(__instance);
+        ModEntry.Failsafe.Run(() => ForecastDisplay.Refresh(__instance));
     }
 
     [HarmonyPrefix]
     [HarmonyPatch(nameof(NHealthBar.FadeOutHpLabel))]
     private static void BeforeFadeOutHpLabel(NHealthBar __instance, ref float finalAlpha)
     {
-        if (ForecastDisplay.KeepsHpNumber(__instance))
+        if (ModEntry.Failsafe.Ask(() => ForecastDisplay.KeepsHpNumber(__instance)))
             finalAlpha = 1f;
     }
 }
