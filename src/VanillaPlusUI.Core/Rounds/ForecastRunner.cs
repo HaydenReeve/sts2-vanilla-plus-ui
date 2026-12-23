@@ -74,8 +74,8 @@ public sealed class ForecastRunner
 
     /// <summary>
     ///     Starts a forecast of <paramref name="steps"/> from <paramref name="start"/> for the caller to
-    ///     advance. The result carries <paramref name="notPreviewed"/>. See
-    ///     <see cref="ForecastResult.NotPreviewed"/>.
+    ///     advance. <paramref name="notPreviewed"/> holds each creature's
+    ///     <see cref="CreatureForecast.NotPreviewed"/>, with no entry for a creature that has none.
     /// </summary>
     public ForecastRun Start(
         Ledger start,

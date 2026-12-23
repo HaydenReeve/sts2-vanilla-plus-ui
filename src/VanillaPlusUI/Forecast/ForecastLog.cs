@@ -72,12 +72,9 @@ internal static class ForecastLog
             $"[VanillaPlusUI] Forecast as round {combat.RoundNumber} ends (truncated {forecast.Truncated}):\n{Lines(creatures, c => $"{State(c)} -> {Describe(forecast, c)}")}"
         );
 
-        if (forecast.NotPreviewed.Count > 0)
-        {
-            Log.Info(
-                $"[VanillaPlusUI] Not previewed: {string.Join(", ", forecast.NotPreviewed.Values.SelectMany(s => s))}"
-            );
-        }
+        List<string> notPreviewed = forecast.Creatures.Values.SelectMany(c => c.NotPreviewed).ToList();
+        if (notPreviewed.Count > 0)
+            Log.Info($"[VanillaPlusUI] Not previewed: {string.Join(", ", notPreviewed)}");
     }
 
     private static void OnTurnStarted(CombatState combat)

@@ -1,8 +1,10 @@
-# Effects no reader covers: Emotion Chip and Stampede act on chance or on last turn's damage. The forecast names them,
-# and draws nothing for them.
+# Effects no reader covers: Emotion Chip and Stampede act on chance or on last turn's damage. The forecast names them in
+# the log, and marks their icons and your line with a question mark.
 fight MAWLER_NORMAL 7
 wait combat-started
 relic add EMOTION_CHIP
 power STAMPEDE_POWER 1 0
+wait 2
+screenshot not-previewed
 endturn
 wait turn-started

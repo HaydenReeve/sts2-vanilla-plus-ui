@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Linq;
 
@@ -162,14 +161,11 @@ public sealed class ForecastRun
 
         foreach (CreatureId id in start.Creatures.Select(c => c.Id))
         {
-            work.Push(Summarise(id, branches, creatures));
+            work.Push(Summarise(id, branches, notPreviewed?.GetValueOrDefault(id) ?? [], creatures));
             yield return null;
         }
 
-        Result = new ForecastResult(branches, truncated, creatures)
-        {
-            NotPreviewed = notPreviewed ?? ImmutableDictionary<CreatureId, IReadOnlyList<string>>.Empty,
-        };
+        Result = new ForecastResult(branches, truncated, creatures);
     }
 
     /// <summary>
@@ -245,6 +241,7 @@ public sealed class ForecastRun
     private static IEnumerator Summarise(
         CreatureId id,
         List<Branch> outcomes,
+        IReadOnlyList<string> notPreviewed,
         Dictionary<CreatureId, CreatureForecast> summaries
     )
     {
@@ -258,7 +255,7 @@ public sealed class ForecastRun
             tally.Add(outcomes[i]);
         }
 
-        summaries[id] = tally.Summary();
+        summaries[id] = tally.Summary() with { NotPreviewed = notPreviewed };
     }
 
     /// <summary>
