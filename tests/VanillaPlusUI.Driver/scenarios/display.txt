@@ -1,0 +1,39 @@
+# The marks follow real forecasts: after each card, through the enemies' turn, and when the fight ends.
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 6
+screenshot display-1-turn-starts
+play DEFEND_IRONCLAD
+wait 1
+screenshot display-2-blocked-5
+card NEUTRALIZE
+play NEUTRALIZE 1
+wait 1
+screenshot display-3-weakened-the-enemy
+card DEADLY_POISON
+play DEADLY_POISON 1
+wait 1
+screenshot display-4-poisoned-the-enemy
+endturn
+wait 1
+screenshot display-5-enemies-act
+wait turn-started
+wait 5
+screenshot display-6-next-turn
+damage 200 1
+wait 0.5
+screenshot display-7-fight-won
+fight EXOSKELETONS_WEAK 7
+wait combat-started
+power POISON_POWER 200 1
+power DOOM_POWER 200 2
+damage 60 0
+wait 6
+screenshot display-8-three-enemies
+layout vanilla
+wait 1
+screenshot display-9-layout-vanilla
+layout b
+endturn
+wait 3
+screenshot display-10-lost-or-hurt

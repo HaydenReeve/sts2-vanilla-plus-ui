@@ -1,18 +1,22 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 
 using Godot;
+
+using HarmonyLib;
 
 using MegaCrit.Sts2.Core.DevConsole;
 using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
-using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 
+using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast;
 
 namespace VanillaPlusUI.Driver;
@@ -53,7 +57,7 @@ public abstract class MeasureConsoleCmd : AbstractConsoleCmd
             await NGame.Instance!.AwaitProcessFrame();
     }
 
-    private protected static void Report(string label, double[] samples, string unit)
+    internal static void Report(string label, double[] samples, string unit)
     {
         Array.Sort(samples);
         Log.Info(
@@ -115,7 +119,7 @@ public sealed class ForecastConsoleCmd : MeasureConsoleCmd
     public override CmdResult Process(Player? issuingPlayer, string[] args)
     {
         // The same script measures the plain game's frame times, where there is no forecast.
-        return ModManager.GetLoadedMods().Any(m => m.manifest?.id == nameof(VanillaPlusUI))
+        return LayoutConsoleCmd.HasDisplay
             ? base.Process(issuingPlayer, args)
             : new CmdResult(true, "Vanilla+ UI is off, so there is no forecast to measure.");
     }
@@ -142,5 +146,98 @@ public sealed class ForecastConsoleCmd : MeasureConsoleCmd
         Log.Info($"[Driver] first forecast: {times[0]:0.###} ms, {bytes[0]:0} bytes");
         Report("forecast time", times, "ms");
         Report("forecast memory", bytes, "bytes");
+    }
+}
+
+/// <summary>
+///     Logs what the display cost the main thread in each frame since the last call, which can cover a
+///     load, cards being played, or a wait. The first call starts the count.
+/// </summary>
+public sealed class CostConsoleCmd : AbstractConsoleCmd
+{
+    private static readonly List<(double Milliseconds, long Bytes)> frames = new(200_000);
+
+    private static long bytesBefore;
+    private static (double Milliseconds, long Bytes) frame;
+    private static long startedAt;
+
+    /// <inheritdoc/>
+    public override string CmdName => "cost";
+
+    /// <inheritdoc/>
+    public override string Args => "<label:string>";
+
+    /// <inheritdoc/>
+    public override string Description => "Logs what the display cost each frame since the last call.";
+
+    /// <inheritdoc/>
+    public override bool IsNetworked => false;
+
+    /// <inheritdoc/>
+    public override CmdResult Process(Player? issuingPlayer, string[] args)
+    {
+        if (args.Length != 1)
+            return new CmdResult(false, $"Usage: {CmdName} {Args}");
+
+        if (startedAt == 0)
+            Attach();
+        else if (frames.Count > 0)
+            Report(args[0]);
+
+        frames.Clear();
+        return new CmdResult(true, $"Counting from {args[0]}.");
+    }
+
+    private static void Attach()
+    {
+        Harmony harmony = new("VanillaPlusUI.Driver.Cost");
+
+        // Everything the mod does while the game runs starts in one of these, and none of them calls another.
+        foreach (MethodInfo entry in new[]
+                 {
+                     AccessTools.Method(typeof(ForecastFeed), nameof(ForecastFeed.Restart)),
+                     AccessTools.Method(typeof(ForecastFeed), "OnFrame"),
+                     AccessTools.Method(typeof(ForecastFeed), "WarmUp"),
+                     AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Add)),
+                     AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Refresh)),
+                 })
+        {
+            harmony.Patch(
+                entry,
+                new HarmonyMethod(typeof(CostConsoleCmd), nameof(Before)),
+                new HarmonyMethod(typeof(CostConsoleCmd), nameof(After))
+            );
+        }
+
+        startedAt = Stopwatch.GetTimestamp();
+        ((SceneTree)Engine.GetMainLoop()).ProcessFrame += () =>
+        {
+            frames.Add(frame);
+            frame = default((double Milliseconds, long Bytes));
+        };
+    }
+
+    private static void Before()
+    {
+        bytesBefore = GC.GetAllocatedBytesForCurrentThread();
+        startedAt = Stopwatch.GetTimestamp();
+    }
+
+    private static void After()
+    {
+        frame.Milliseconds += Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+        frame.Bytes += GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
+    }
+
+    private static void Report(string label)
+    {
+        List<(double Milliseconds, long Bytes)> busy = frames.Where(f => f.Milliseconds > 0d).ToList();
+        Log.Info($"[Driver] {label}: the display worked in {busy.Count} of {frames.Count} frames");
+        MeasureConsoleCmd.Report($"{label}, every frame", frames.Select(f => f.Milliseconds).ToArray(), "ms");
+        if (busy.Count == 0)
+            return;
+
+        MeasureConsoleCmd.Report($"{label}, working frames", busy.Select(f => f.Milliseconds).ToArray(), "ms");
+        MeasureConsoleCmd.Report($"{label}, working frames", busy.Select(f => (double)f.Bytes).ToArray(), "bytes");
     }
 }

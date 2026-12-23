@@ -1,0 +1,41 @@
+# Board 9 on the host's screen: a late run with 23 relics, power rows, a summon, and two other players.
+players NECROBINDER IRONCLAD SILENT
+host: relic add BLACK_BLOOD
+host: relic add BOWLER_HAT
+host: relic add CHEMICAL_X
+host: relic add DARKSTONE_PERIAPT
+host: relic add DINGY_RUG
+host: relic add DREAM_CATCHER
+host: relic add FRESNEL_LENS
+host: relic add FROZEN_EGG
+host: relic add HAND_DRILL
+host: relic add JEWELED_MASK
+host: relic add JUZU_BRACELET
+host: relic add KUNAI
+host: relic add LUCKY_FYSH
+host: relic add MEMBERSHIP_CARD
+host: relic add MOLTEN_EGG
+host: relic add NUNCHAKU
+host: relic add OCARINA
+host: relic add PEN_NIB
+host: relic add PRAYER_WHEEL
+host: relic add SHURIKEN
+host: relic add THE_BOOT
+host: relic add TOXIC_EGG
+host: fight MAWLER_NORMAL 7
+all: wait combat-started
+host: power THORNS_POWER 7 0
+host: power PLATING_POWER 6 0
+host: power STRENGTH_POWER 1 0
+host: power DEXTERITY_POWER 1 0
+host: power VIGOR_POWER 7 0
+host: power REGEN_POWER 4 0
+host: board 9
+host: wait 6
+host: layout vanilla
+host: wait 1
+host: screenshot board-9-vanilla
+host: layout a
+host: wait 1
+host: screenshot board-9-a
+all: expect in-sync

@@ -1,0 +1,127 @@
+# The solo boards the layouts are compared on, each in the plain game and in a layout. Boards 6 and 9 are co-op.
+# The wait after each board lets the game's own orange trail fade.
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 6
+board 0
+wait 3
+layout vanilla
+wait 1
+screenshot board-0-vanilla
+layout a
+wait 1
+screenshot board-0-a
+
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 6
+board 1
+wait 3
+layout vanilla
+wait 1
+screenshot board-1-vanilla
+layout a
+wait 1
+screenshot board-1-a
+
+card STRIKE_IRONCLAD
+wait 1
+board 8
+wait 3
+layout vanilla
+wait 1
+screenshot board-8-vanilla
+layout a
+wait 1
+screenshot board-8-a
+
+fight NIBBITS_WEAK 7
+wait combat-started
+power STRENGTH_POWER 6 1
+wait 6
+board 5
+wait 3
+layout vanilla
+wait 1
+screenshot board-5-vanilla
+layout a
+wait 1
+screenshot board-5-a
+
+fight MAWLER_NORMAL 7
+wait combat-started
+power STRENGTH_POWER 3 0
+power DEXTERITY_POWER 2 0
+power VULNERABLE_POWER 2 0
+power WEAK_POWER 1 0
+power FRAIL_POWER 2 0
+power BUFFER_POWER 1 0
+power PLATING_POWER 6 0
+power REGEN_POWER 4 0
+power THORNS_POWER 3 0
+power INTANGIBLE_POWER 1 0
+power POISON_POWER 3 0
+power VIGOR_POWER 5 0
+power ARTIFACT_POWER 1 0
+power POISON_POWER 9 1
+wait 6
+board 2
+wait 3
+layout vanilla
+wait 1
+screenshot board-2-vanilla
+layout a
+wait 1
+screenshot board-2-a
+
+# As in screenshots.txt, only the second fight reaches five enemies.
+fight FABRICATOR_NORMAL 1
+wait combat-started
+block 99
+endturn
+wait turn-started
+block 99
+endturn
+wait turn-started
+
+fight FABRICATOR_NORMAL 2
+wait combat-started
+block 99
+endturn
+wait turn-started
+block 99
+endturn
+wait turn-started
+power POISON_POWER 7 2
+power DOOM_POWER 17 4
+wait 6
+board 3
+wait 3
+layout vanilla
+wait 1
+screenshot board-3-vanilla
+layout a
+wait 1
+screenshot board-3-a
+board 4
+wait 3
+layout vanilla
+wait 1
+screenshot board-4-vanilla
+layout a
+wait 1
+screenshot board-4-a
+
+fight NIBBITS_WEAK 7
+wait combat-started
+relic add SCREAMING_FLAGON
+power RITUAL_POWER 3 1
+wait 6
+board 7
+wait 3
+layout vanilla
+wait 1
+screenshot board-7-vanilla
+layout a
+wait 1
+screenshot board-7-a

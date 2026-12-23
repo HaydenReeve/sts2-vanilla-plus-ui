@@ -1,0 +1,35 @@
+# What the display costs each frame in a busy fight: four enemies, and powers that change during the round.
+cost start
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+cost loading
+wait 3
+cost first-turn
+block 6
+power BUFFER_POWER 2 0
+power VULNERABLE_POWER 2 0
+power STRENGTH_POWER 3 0
+power POISON_POWER 5 1
+power POISON_POWER 5 2
+power POISON_POWER 5 3
+power POISON_POWER 5 4
+power WEAK_POWER 2 1
+power DOOM_POWER 20 3
+wait 1
+cost powers
+play DEFEND_IRONCLAD
+wait 0.5
+play STRIKE_IRONCLAD 1
+wait 0.5
+play STRIKE_IRONCLAD 2
+wait 1
+cost playing
+wait 5
+cost idle
+endturn
+wait turn-started
+play STRIKE_IRONCLAD 1
+wait 0.5
+play DEFEND_IRONCLAD
+wait 1
+cost second-turn
