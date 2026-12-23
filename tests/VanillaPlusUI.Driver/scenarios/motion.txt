@@ -73,9 +73,9 @@ screenshot motion-6-hit-end
 hover off
 wait 2
 
-pace fast
+pace instant
 hover block 5
-screenshot motion-7-fast-mode
+screenshot motion-7-instant
 hover off
 pace normal
 
