@@ -1,34 +1,27 @@
-# The play-test build in co-op on the host only: three rounds with Poison, block, powers, and the off switch.
+# The play-test build in co-op on the host only: two rounds in which the other player doesn't block, and the key.
 players IRONCLAD SILENT
 host: fight EXOSKELETONS_WEAK 7
 all: wait combat-started
 host: power POISON_POWER 5 3
 host: card DEFEND_IRONCLAD
 host: play DEFEND_IRONCLAD
-client1: play DEFEND_SILENT
-host: wait 5
-host: screenshot uat-coop-1-host-first-round
-all: endturn
-all: wait turn-started
-
-host: power VULNERABLE_POWER 2 1
-host: card BASH
-host: play BASH 3
-client1: play STRIKE_SILENT 3
-host: wait 4
-host: screenshot uat-coop-2-host-second-round
-client1: screenshot uat-coop-2-client-second-round
+host: wait 3
+host: screenshot uat-coop-1-host-the-list-shows-a-teammate-losing-hp
 client1: endturn
 host: wait 1
-host: screenshot uat-coop-3-host-other-player-ready
+host: screenshot uat-coop-2-host-teammate-is-ready
 host: endturn
 all: wait turn-started
 
+client1: play STRIKE_SILENT 3
+host: wait 2
+host: screenshot uat-coop-3-host-second-round
+client1: screenshot uat-coop-3-teammate-second-round
 host: switch
 host: wait 1
 host: screenshot uat-coop-4-host-switched-off
 host: switch
-host: wait 1
+host: wait 1.5
 host: screenshot uat-coop-5-host-switched-on-again
 all: endturn
 all: wait turn-started

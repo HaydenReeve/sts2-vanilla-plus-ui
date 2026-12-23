@@ -11,8 +11,8 @@ using VanillaPlusUI.Display;
 namespace VanillaPlusUI.Driver;
 
 /// <summary>
-///     Makes the display throw the next time the game sets a health bar out, to prove that the fight
-///     carries on without the mod.
+///     Makes the display throw each time the game sets a health bar out, to prove that the fight
+///     carries on without the mod, or stops it from throwing.
 /// </summary>
 public sealed class FaultConsoleCmd : AbstractConsoleCmd
 {
@@ -20,10 +20,10 @@ public sealed class FaultConsoleCmd : AbstractConsoleCmd
     public override string CmdName => "fault";
 
     /// <inheritdoc/>
-    public override string Args => "";
+    public override string Args => "<on|off>";
 
     /// <inheritdoc/>
-    public override string Description => "Makes the forecast's display throw.";
+    public override string Description => "Makes the forecast's display throw, or stops it.";
 
     /// <inheritdoc/>
     public override bool IsNetworked => true;
@@ -31,15 +31,23 @@ public sealed class FaultConsoleCmd : AbstractConsoleCmd
     /// <inheritdoc/>
     public override CmdResult Process(Player? issuingPlayer, string[] args)
     {
-        if (DriverEntry.HasDisplay)
-            Break();
+        if (args is not ["on" or "off"])
+            return new CmdResult(false, $"Usage: {CmdName} {Args}");
 
-        return new CmdResult(true, "The display throws from now on.");
+        if (DriverEntry.HasDisplay)
+            Break(args[0] == "on");
+
+        return new CmdResult(true, $"Fault {args[0]}.");
     }
 
-    private static void Break()
+    private static void Break(bool on)
     {
-        new Harmony("VanillaPlusUI.Driver.Fault").Patch(
+        Harmony harmony = new("VanillaPlusUI.Driver.Fault");
+        harmony.UnpatchAll(harmony.Id);
+        if (!on)
+            return;
+
+        harmony.Patch(
             AccessTools.Method(typeof(Layout), nameof(Layout.Place)),
             new HarmonyMethod(typeof(FaultConsoleCmd), nameof(BeforePlace))
         );

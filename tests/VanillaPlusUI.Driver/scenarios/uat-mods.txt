@@ -1,0 +1,32 @@
+# The play-test build beside other mods, HextechRunes among them: a round with four enemies and block, the next fight, and
+# a win.
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+power POISON_POWER 9 2
+wait 3
+screenshot uat-mods-1-four-enemies-as-the-turn-starts
+card DEFEND_IRONCLAD
+play DEFEND_IRONCLAD
+wait 1.5
+screenshot uat-mods-2-after-a-block-card
+endturn
+wait 1
+screenshot uat-mods-3-enemies-act
+wait turn-started
+wait 2
+screenshot uat-mods-4-next-turn
+
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 2
+screenshot uat-mods-5-next-fight
+# HextechRunes: every enemy hits 20% harder, which the forecast has to follow.
+enemyhex set BigStrength
+wait 2
+screenshot uat-mods-6-enemy-hex
+endturn
+wait turn-started
+wait 1
+kill all
+wait 3
+screenshot uat-mods-7-fight-won

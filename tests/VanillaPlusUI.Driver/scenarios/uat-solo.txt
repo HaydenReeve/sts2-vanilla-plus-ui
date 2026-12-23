@@ -1,42 +1,51 @@
-# The play-test build in one fight: the display through a round, the off switch, then a fault that must leave the fight going.
+# The play-test build alone: a round with four enemies close together, the key off and on, a fault that must leave the
+# fight going, the key bringing the mod back, then the next fight and a win. It logs two faults on purpose.
 fight EXOSKELETONS_NORMAL 7
 wait combat-started
 power POISON_POWER 9 2
-wait 6
-screenshot uat-solo-1-turn-starts
+wait 3
+screenshot uat-solo-1-four-enemies-as-the-turn-starts
 card DEFEND_IRONCLAD
 play DEFEND_IRONCLAD
 wait 1.5
 screenshot uat-solo-2-after-a-block-card
+switch
+wait 1
+screenshot uat-solo-3-switched-off
+switch
+wait 1.5
+screenshot uat-solo-4-switched-on-again
 endturn
 wait 1
-screenshot uat-solo-3-enemies-act
+screenshot uat-solo-5-enemies-act
 wait turn-started
-wait 4
-card DEFEND_IRONCLAD
-play DEFEND_IRONCLAD
-wait 1.5
-screenshot uat-solo-4-next-turn-with-block
-switch
-wait 1
-screenshot uat-solo-5-switched-off
-switch
-wait 1
-screenshot uat-solo-6-switched-on-again
+wait 2
 
-fault
+fault on
 card DEFEND_IRONCLAD
 play DEFEND_IRONCLAD
 wait 1.5
-screenshot uat-solo-7-after-a-fault
+screenshot uat-solo-6-plain-game-after-a-fault
 endturn
 wait turn-started
-wait 3
-screenshot uat-solo-8-round-after-the-fault
-kill all
-wait 4
-screenshot uat-solo-9-fight-won-after-the-fault
+wait 1
+# The key brings the mod back, and the same fault switches it off again when the block sets the bar out.
+switch
+wait 1
+block 1
+wait 1
+fault off
+switch
+wait 2
+screenshot uat-solo-7-switched-on-after-the-fault
+
 fight NIBBITS_WEAK 7
 wait combat-started
-wait 4
-screenshot uat-solo-10-next-fight-after-the-fault
+wait 2
+screenshot uat-solo-8-next-fight
+endturn
+wait turn-started
+wait 1
+kill all
+wait 3
+screenshot uat-solo-9-fight-won

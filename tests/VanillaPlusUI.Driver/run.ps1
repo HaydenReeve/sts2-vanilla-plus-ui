@@ -16,6 +16,11 @@ param(
     [Parameter(Mandatory)] [string] $Scenario,
     # A co-op scenario names its characters itself.
     [string] $Character = 'IRONCLAD',
+    # Defaults to Sts2GameDir in Directory.Build.user.props.
+    [string] $GameDir,
+    # The ids of other mods in the game folder to load before Vanilla+ UI, with commas between them. A mod that isn't
+    # named here still loads, after it.
+    [string] $LoadFirst,
     # Defaults to solo or coop. Pass different names to run two scenarios at the same time.
     [string] $ProfileName,
     # Leaves Vanilla+ UI switched off, for screenshots and frame times of the plain game.
@@ -26,8 +31,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$props = [xml](Get-Content "$PSScriptRoot/../../Directory.Build.user.props")
-$game = $props.Project.PropertyGroup.Sts2GameDir
+$game = $GameDir
+if (-not $game) {
+    $props = [xml](Get-Content "$PSScriptRoot/../../Directory.Build.user.props")
+    $game = $props.Project.PropertyGroup.Sts2GameDir
+}
 $scenarioPath = Resolve-Path "$PSScriptRoot/scenarios/$Scenario.txt"
 $players = Select-String -Path $scenarioPath -Pattern '^players\s+(.+)$'
 
@@ -46,7 +54,12 @@ function Start-Game([string] $AppData, [int] $NetId, [bool] $WithMod, [string[]]
         seen_ea_disclaimer      = $true
         mod_settings            = @{
             mods_enabled = $true
-            mod_list     = @(@{ id = 'VanillaPlusUI'; source = 'mods_directory'; is_enabled = $WithMod })
+            mod_list     = @(
+                $LoadFirst -split ',' -ne '' | ForEach-Object {
+                    @{ id = $_; source = 'mods_directory'; is_enabled = $true }
+                }
+                @{ id = 'VanillaPlusUI'; source = 'mods_directory'; is_enabled = $WithMod }
+            )
         }
     } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $account 'settings.save')
 
