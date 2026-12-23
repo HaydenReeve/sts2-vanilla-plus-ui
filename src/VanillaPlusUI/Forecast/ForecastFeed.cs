@@ -5,6 +5,8 @@ using System.Linq;
 using Godot;
 
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Actions;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -19,6 +21,7 @@ namespace VanillaPlusUI.Forecast;
 ///     Decides when to forecast. The game raises one event a frame at most when the combat state
 ///     changes, which starts a new forecast and drops the one in progress. The forecast then takes a
 ///     slice of each frame until it is done, and the display keeps the last finished one until then.
+///     It waits while the game runs cards and other effects, and forecasts what they left behind.
 ///     Between forecasts this listens to nothing that runs every frame.
 /// </summary>
 internal static class ForecastFeed
@@ -97,9 +100,17 @@ internal static class ForecastFeed
 
     private static void OnFrame()
     {
-        run ??= ForecastDisplay.Layout is not null && PlayersCanAct() ? ForecastService.Start() : null;
-        if (run is not null && !ForecastService.Advance(run, slice))
-            return;
+        if (ForecastDisplay.Layout is null || !PlayersCanAct())
+            run = null;
+        else
+        {
+            if (EffectsAreRunning())
+                return;
+
+            run ??= ForecastService.Start();
+            if (run is not null && !ForecastService.Advance(run, slice))
+                return;
+        }
 
         ForecastDisplay.Show(run?.Result?.Creatures);
         StopWork();
@@ -121,7 +132,25 @@ internal static class ForecastFeed
     /// </summary>
     private static bool PlayersCanAct()
     {
+        return AnyPlayerIn(PlayerTurnPhase.Play) || AnyPlayerIn(PlayerTurnPhase.AutoPostPlay);
+    }
+
+    /// <summary>
+    ///     Whether the game is partway through a card, or through what happens as the players' turn starts
+    ///     or ends. Some effects keep notes for the hit in progress, and a forecast between two of its
+    ///     steps would spoil them.
+    /// </summary>
+    private static bool EffectsAreRunning()
+    {
+        RunManager game = RunManager.Instance;
+        return game.ActionQueueSynchronizer.CombatState != ActionSynchronizerCombatState.PlayPhase
+            || game.ActionExecutor.CurrentlyRunningAction?.State == GameActionState.Executing
+            || AnyPlayerIn(PlayerTurnPhase.AutoPostPlay);
+    }
+
+    private static bool AnyPlayerIn(PlayerTurnPhase phase)
+    {
         IEnumerable<Player> players = RunManager.Instance.DebugOnlyGetState()?.Players ?? [];
-        return players.Any(p => p.PlayerCombatState?.Phase is PlayerTurnPhase.Play or PlayerTurnPhase.AutoPostPlay);
+        return players.Any(p => p.PlayerCombatState?.Phase == phase);
     }
 }
