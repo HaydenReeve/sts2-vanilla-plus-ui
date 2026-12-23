@@ -1,0 +1,42 @@
+# The play-test build in one fight: the display through a round, the off switch, then a fault that must leave the fight going.
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+power POISON_POWER 9 2
+wait 6
+screenshot uat-solo-1-turn-starts
+card DEFEND_IRONCLAD
+play DEFEND_IRONCLAD
+wait 1.5
+screenshot uat-solo-2-after-a-block-card
+endturn
+wait 1
+screenshot uat-solo-3-enemies-act
+wait turn-started
+wait 4
+card DEFEND_IRONCLAD
+play DEFEND_IRONCLAD
+wait 1.5
+screenshot uat-solo-4-next-turn-with-block
+switch
+wait 1
+screenshot uat-solo-5-switched-off
+switch
+wait 1
+screenshot uat-solo-6-switched-on-again
+
+fault
+card DEFEND_IRONCLAD
+play DEFEND_IRONCLAD
+wait 1.5
+screenshot uat-solo-7-after-a-fault
+endturn
+wait turn-started
+wait 3
+screenshot uat-solo-8-round-after-the-fault
+kill all
+wait 4
+screenshot uat-solo-9-fight-won-after-the-fault
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 4
+screenshot uat-solo-10-next-fight-after-the-fault

@@ -20,6 +20,8 @@ param(
     [string] $ProfileName,
     # Leaves Vanilla+ UI switched off, for screenshots and frame times of the plain game.
     [switch] $Vanilla,
+    # Off by default for the measuring scenarios. 30 keeps a copy light while the PC is in use.
+    [int] $FpsLimit = 0,
     [int] $TimeoutSeconds = 300
 )
 
@@ -37,7 +39,7 @@ function Start-Game([string] $AppData, [int] $NetId, [bool] $WithMod, [string[]]
         fullscreen              = $false
         window_size             = @{ X = 1920; Y = 1080 }
         vsync                   = 'off'
-        fps_limit               = 0
+        fps_limit               = $FpsLimit
         limit_fps_in_background = $false
         volume_master           = 0
         skip_intro_logo         = $true
