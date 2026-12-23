@@ -11,17 +11,16 @@ using VanillaPlusUI.Core.Turns;
 namespace VanillaPlusUI.Forecast;
 
 /// <summary>
-///     Answers what turn effects ask from the live combat. The block modifiers are the ones the game's
-///     own card previews run, so they only read. They run over the listeners
-///     <see cref="LedgerListeners"/> has for the ledger, so they see the forecast's power amounts.
+///     Answers what turn effects ask through the game's own dispatchers, over the listeners
+///     <see cref="LedgerListeners"/> has for the ledger, so they see the forecast's power amounts. The
+///     block modifiers are the ones the game's own card previews run, so they only read.
 /// </summary>
 internal sealed class GameTurnStages : ITurnStages
 {
-    private readonly ICombatState combat;
-
     /// <summary>
     ///     Whether something holds the fight open after its last enemy dies, such as a monster that
-    ///     splits.
+    ///     splits. It goes by the start of the round, because the game asks while the dead enemy still has
+    ///     its powers, and <see cref="LedgerListeners"/> leaves those out.
     /// </summary>
     private readonly Lazy<bool> heldOpen;
 
@@ -30,7 +29,6 @@ internal sealed class GameTurnStages : ITurnStages
 
     public GameTurnStages(ICombatState combat, CreatureMap map, LedgerListeners listeners)
     {
-        this.combat = combat;
         this.map = map;
         this.listeners = listeners;
         heldOpen = new Lazy<bool>(() => combat
@@ -52,9 +50,9 @@ internal sealed class GameTurnStages : ITurnStages
         );
     }
 
-    public bool CanBeHit(CreatureId target)
+    public bool CanBeHit(CreatureId target, Ledger ledger)
     {
-        return Hook.ShouldAllowHitting(combat, map[target]);
+        return Hook.ShouldAllowHitting(listeners.For(ledger).Combat, map[target]);
     }
 
     public bool FightContinues(Ledger ledger)

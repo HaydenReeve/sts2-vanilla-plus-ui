@@ -102,6 +102,6 @@ public sealed class TurnEffects
     private List<CreatureId> Opponents(CreatureId owner, Ledger ledger)
     {
         Side side = ledger[owner].Side == Side.Enemy ? Side.Player : Side.Enemy;
-        return ledger.Alive(side).Select(c => c.Id).Where(stages.CanBeHit).ToList();
+        return ledger.Alive(side).Select(c => c.Id).Where(t => stages.CanBeHit(t, ledger)).ToList();
     }
 }

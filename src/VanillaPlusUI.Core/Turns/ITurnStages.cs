@@ -16,7 +16,7 @@ public interface ITurnStages
     /// <summary>
     ///     Whether an effect that picks its own targets can hit <paramref name="target"/> while it lives.
     /// </summary>
-    bool CanBeHit(CreatureId target);
+    bool CanBeHit(CreatureId target, Ledger ledger);
 
     /// <summary>
     ///     Whether the fight continues. Once it doesn't, no effect applies.

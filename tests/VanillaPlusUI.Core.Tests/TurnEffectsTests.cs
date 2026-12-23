@@ -28,6 +28,7 @@ public class TurnEffectsTests
     private const string GLASS = "Glass";
     private const string BURN = "Burn";
     private const string SHADOWMELD = "Shadowmeld";
+    private const string HIDDEN = "Hidden";
     private const string POWER = "Power";
 
     private static readonly CreatureId you = new(1);
@@ -261,6 +262,24 @@ public class TurnEffectsTests
         Assert.Equal((10, 0), (all[enemyA].Hp, all[enemyB].Hp));
         Assert.Equal(0.5, one.For(enemyB).ChanceOf(0), 9);
         Assert.Equal(0.5, one.For(enemyA).ChanceOf(10), 9);
+    }
+
+    [Fact]
+    public void ARelicHitsAnEnemyOnceItStopsHiding()
+    {
+        // The enemy is hidden at the end of your turn and not at the start of your next: 30 - 4.
+        Ledger start = new([Player(you, 50), Enemy(enemyA, 30, (HIDDEN, 1))]);
+        StepReader reveal = new(RoundStep.EnemyActions, enemyA, _ => [new ChangePower(enemyA, HIDDEN, -1)]);
+
+        Ledger end = End(
+            start,
+            [
+                Reader(owned.HitAll(RoundStep.PlayerTurnEnd, you, 7m, POWER)), reveal,
+                Reader(owned.HitAll(RoundStep.PlayerSetUp, you, 4m, POWER)),
+            ]
+        );
+
+        Assert.Equal(26, end[enemyA].Hp);
     }
 
     [Fact]
@@ -648,8 +667,8 @@ public class TurnEffectsTests
     }
 
     /// <summary>
-    ///     Shadowmeld doubles block for each of its stacks, everything can be hit, and the fight continues
-    ///     while an enemy lives.
+    ///     Shadowmeld doubles block for each of its stacks, nothing can hit a creature that is hidden, and
+    ///     the fight continues while an enemy lives.
     /// </summary>
     private sealed class FakeTurnStages : ITurnStages
     {
@@ -658,9 +677,9 @@ public class TurnEffectsTests
             return amount * (decimal)Math.Pow(2d, ledger[target].PowerAmount(SHADOWMELD));
         }
 
-        public bool CanBeHit(CreatureId target)
+        public bool CanBeHit(CreatureId target, Ledger ledger)
         {
-            return true;
+            return ledger[target].PowerAmount(HIDDEN) == 0;
         }
 
         public bool FightContinues(Ledger ledger)
