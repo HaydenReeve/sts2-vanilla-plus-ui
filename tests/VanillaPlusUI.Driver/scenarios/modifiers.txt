@@ -1,0 +1,13 @@
+# Strength and Weak on the enemy with Vulnerable on the player, for as long as the debuffs last.
+fight MAWLER_NORMAL 7
+wait combat-started
+power STRENGTH_POWER 3 1
+power WEAK_POWER 2 1
+power VULNERABLE_POWER 2 0
+block 4
+endturn
+wait turn-started
+endturn
+wait turn-started
+endturn
+wait turn-started

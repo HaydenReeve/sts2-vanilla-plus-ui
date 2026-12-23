@@ -1,0 +1,8 @@
+# Frame times and the forecast's cost in a fight with one enemy.
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 3
+frames 3000
+# The first pass includes compiling the forecast code; the second shows what it costs once warm.
+forecast 600
+forecast 600

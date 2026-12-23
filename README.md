@@ -13,6 +13,7 @@ It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no 
 - `src/VanillaPlusUI.Core/` holds the forecast engine, which has no game references.
 - `tests/VanillaPlusUI.Core.Tests/` holds the engine's unit tests.
 - `tests/VanillaPlusUI.Core.Benchmarks/` holds the engine's speed and allocation benchmarks.
+- `tests/VanillaPlusUI.Driver/` holds a second mod that plays scripted fights, for testing in the game.
 - `artifacts/` holds build output and is git-ignored.
 - `.config/` holds the local .NET tool manifest.
 - `.githooks/` holds the leak guard that checks commits and pushes.
@@ -20,6 +21,16 @@ It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no 
 ## Building
 
 Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder. Run the engine's tests with `dotnet test`, and its benchmarks with `dotnet run -c Release --project tests/VanillaPlusUI.Core.Benchmarks -- --filter '*' --artifacts artifacts/benchmarks`.
+
+## Testing in the game
+
+The test driver plays a scripted fight in a copy of the game, so your own saves stay untouched. It needs PowerShell 7.
+
+1. Copy the game folder, leave only an empty `mods` folder in the copy, and set `Sts2GameDir` to the copy.
+2. Run `dotnet build -p:DeployDriver=true` to put both mods in the copy. Add `-c Release` before you measure anything.
+3. Run `pwsh tests/VanillaPlusUI.Driver/run.ps1 attack`, where `attack` is a file in the driver's `scenarios/` folder.
+
+A debug build logs the forecast when the turn ends, then `MATCH` or `MISMATCH` once the game has played the round. Each `-ProfileName` keeps its own saves and log in the copy's `profiles/` folder, and `-Vanilla` switches Vanilla+ UI off. A scenario is a list of the game's console commands plus `endturn`, `wait <seconds>`, `wait combat-started`, and `wait turn-started`. The driver adds two commands: `frames <count>` logs frame times, and `forecast <count>` logs what a forecast costs.
 
 ## Code quality
 

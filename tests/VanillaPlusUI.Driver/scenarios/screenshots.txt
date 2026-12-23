@@ -1,0 +1,62 @@
+# The plain game at 1920x1080. Run it with -Vanilla.
+
+# The Fabricator builds one or two robots a turn at random. With the run seed in run.ps1, only the second fight reaches
+# five enemies.
+fight FABRICATOR_NORMAL 1
+wait combat-started
+block 99
+endturn
+wait turn-started
+block 99
+endturn
+wait turn-started
+
+fight FABRICATOR_NORMAL 2
+wait combat-started
+block 99
+endturn
+wait turn-started
+block 99
+endturn
+wait turn-started
+wait 6
+screenshot five-enemies
+
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 6
+screenshot one-enemy
+
+fight EXOSKELETONS_WEAK 7
+wait combat-started
+wait 6
+screenshot three-enemies
+
+fight MAWLER_NORMAL 7
+wait combat-started
+block 14
+power STRENGTH_POWER 3 0
+power DEXTERITY_POWER 2 0
+power VULNERABLE_POWER 2 0
+power WEAK_POWER 1 0
+power FRAIL_POWER 2 0
+power BUFFER_POWER 1 0
+power PLATING_POWER 6 0
+power REGEN_POWER 4 0
+power THORNS_POWER 3 0
+power INTANGIBLE_POWER 1 0
+power POISON_POWER 3 0
+power VIGOR_POWER 5 0
+power ARTIFACT_POWER 1 0
+wait 6
+screenshot block-and-two-power-rows
+
+fight VANTOM_BOSS 7
+wait combat-started
+wait 6
+screenshot boss
+
+fight THE_KIN_BOSS 7
+wait combat-started
+wait 6
+screenshot boss-with-followers

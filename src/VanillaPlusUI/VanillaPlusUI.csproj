@@ -15,6 +15,11 @@
     <ProjectReference Include="..\VanillaPlusUI.Core\VanillaPlusUI.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The test driver measures the forecast from inside the game. -->
+    <InternalsVisibleTo Include="VanillaPlusUI.Driver" />
+  </ItemGroup>
+
   <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(Sts2GameDir)' != '' And Exists('$(Sts2GameDir)')">
     <MakeDir Directories="$(Sts2ModDeployDir)" />
     <Copy SourceFiles="$(TargetPath);$(TargetDir)VanillaPlusUI.Core.dll;$(MSBuildProjectDirectory)\VanillaPlusUI.json" DestinationFolder="$(Sts2ModDeployDir)" SkipUnchangedFiles="true" />

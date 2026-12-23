@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net9.0": {
+      "lamali.StS2.RefLib": {
+        "type": "Direct",
+        "requested": "[0.115.0, 0.115.0]",
+        "resolved": "0.115.0",
+        "contentHash": "AW5/+Hjz9xKtLIWoENfRVJS+p/T4jFE+xAQRZuHXebxp9rWo9KBr4psM76KGg29TQIuR7q+Vei+Pi09jBRLucg=="
+      },
+      "vanillaplusui": {
+        "type": "Project",
+        "dependencies": {
+          "VanillaPlusUI.Core": "[1.0.0, )"
+        }
+      },
+      "vanillaplusui.core": {
+        "type": "Project"
+      }
+    }
+  }
+}

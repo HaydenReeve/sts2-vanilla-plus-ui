@@ -1,0 +1,12 @@
+{
+  "id": "VanillaPlusUI.Driver",
+  "name": "Vanilla+ UI test driver",
+  "author": "HaydenReeve",
+  "description": "Plays a scripted fight for testing Vanilla+ UI, then quits. Does nothing without --scenario on the command line.",
+  "version": "0.1.0",
+  "min_game_version": "0.115.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": false
+}

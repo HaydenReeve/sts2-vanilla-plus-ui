@@ -1,0 +1,14 @@
+# Poison kills one enemy before it acts while the others live, then ends a fight on its own.
+fight SLIMES_NORMAL 7
+wait combat-started
+power POISON_POWER 60 1
+power POISON_POWER 5 2
+endturn
+wait turn-started
+endturn
+wait turn-started
+fight NIBBITS_WEAK 7
+wait combat-started
+power POISON_POWER 60 1
+endturn
+wait 4

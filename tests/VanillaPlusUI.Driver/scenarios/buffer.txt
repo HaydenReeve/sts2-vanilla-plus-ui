@@ -1,0 +1,7 @@
+# Two Buffer stacks against five hits, with block that covers the first hit and part of the second.
+fight TURRET_OPERATOR_WEAK 7
+wait combat-started
+power BUFFER_POWER 2 0
+block 4
+endturn
+wait turn-started
