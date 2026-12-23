@@ -20,9 +20,20 @@ namespace VanillaPlusUI.Core.Odds;
 ///     chances of the kept outcomes then sum to less than one, and the shortfall is the chance the
 ///     forecast can't show.
 /// </param>
+/// <param name="DeathBeforeActingChances">
+///     Each creature's chance of being dead when its turn comes in
+///     <see cref="RoundStep.EnemyActions"/>.
+/// </param>
 // Start is part of the result shape; a later change reads it.
-// ReSharper disable once NotAccessedPositionalProperty.Global
-public sealed record ForecastResult(Ledger Start, IReadOnlyList<Branch> Outcomes, bool Truncated)
+// ReSharper disable NotAccessedPositionalProperty.Global
+public sealed record ForecastResult
+(
+    Ledger Start,
+    IReadOnlyList<Branch> Outcomes,
+    bool Truncated,
+    IReadOnlyDictionary<CreatureId, double> DeathBeforeActingChances
+)
+// ReSharper restore NotAccessedPositionalProperty.Global
 {
     /// <summary>Summarises the round for one creature.</summary>
     public CreatureForecast For(CreatureId id)
@@ -31,6 +42,15 @@ public sealed record ForecastResult(Ledger Start, IReadOnlyList<Branch> Outcomes
             .GroupBy(b => b.Ledger[id].Hp)
             .ToDictionary(g => g.Key, g => g.Sum(b => b.Probability));
         int likeliest = hp.OrderByDescending(p => p.Value).ThenBy(p => p.Key).First().Key;
-        return new CreatureForecast(id, likeliest, hp.GetValueOrDefault(0), hp);
+        CreatureState end = Outcomes.Where(b => b.Ledger[id].Hp == likeliest).MaxBy(b => b.Probability)!.Ledger[id];
+        return new CreatureForecast(
+            id,
+            likeliest,
+            hp.GetValueOrDefault(0),
+            hp,
+            end.HpLosses,
+            end.BlockArriving,
+            DeathBeforeActingChances.GetValueOrDefault(id)
+        );
     }
 }

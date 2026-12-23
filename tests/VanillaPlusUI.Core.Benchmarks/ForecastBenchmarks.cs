@@ -11,7 +11,7 @@ using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Tests;
 
-using static VanillaPlusUI.Core.Tests.FakeEffects;
+using static VanillaPlusUI.Core.Tests.FakeRound;
 
 namespace VanillaPlusUI.Core.Benchmarks;
 

@@ -40,7 +40,10 @@ internal sealed class IntentReader : IEffectReader
                     ? state
                         .Alive(Side.Player)
                         .Where(p => p.OwnerId is null)
-                        .Select(p => (ForecastEffect)new Hit(new DamageRequest(p.Id, damage, actor, DamageFlags.Move)))
+                        .Select(p => (ForecastEffect)new Hit(
+                                new DamageRequest(p.Id, damage, actor, DamageFlags.Move, HpLoss.ATTACK)
+                            )
+                        )
                         .ToList()
                     : []
                 );

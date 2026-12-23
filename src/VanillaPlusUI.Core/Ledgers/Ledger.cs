@@ -58,6 +58,21 @@ public sealed class Ledger : IEquatable<Ledger>
         return new Ledger(creatures.Select(c => c.Id == state.Id ? state : c));
     }
 
+    /// <summary>
+    ///     Whether every creature in this ledger has the same breakdown as in <paramref name="other"/>,
+    ///     which holds the same creatures.
+    /// </summary>
+    internal bool HasBreakdownOf(Ledger other)
+    {
+        for (int i = 0; i < creatures.Length; i++)
+        {
+            if (!creatures[i].HasBreakdownOf(other.creatures[i]))
+                return false;
+        }
+
+        return true;
+    }
+
     /// <inheritdoc/>
     public override bool Equals(object? obj)
     {

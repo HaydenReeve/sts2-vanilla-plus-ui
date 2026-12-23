@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
@@ -9,7 +8,7 @@ using VanillaPlusUI.Core.Rounds;
 
 using Xunit;
 
-using static VanillaPlusUI.Core.Tests.FakeEffects;
+using static VanillaPlusUI.Core.Tests.FakeRound;
 
 namespace VanillaPlusUI.Core.Tests;
 
@@ -21,8 +20,6 @@ public class ForecastRunnerTests
     private static readonly CreatureId enemyA = new(10);
     private static readonly CreatureId enemyB = new(11);
     private static readonly CreatureId enemyC = new(12);
-
-    private static readonly RoundStep[] round = Enum.GetValues<RoundStep>();
 
     [Fact]
     public void EveryPlayerTakesTheAttackAfterTheirBlock()
@@ -323,22 +320,6 @@ public class ForecastRunnerTests
     private static CreatureState Player()
     {
         return new CreatureState(you, Side.Player, 70, 70);
-    }
-
-    private static ForecastResult Run(
-        Ledger start,
-        IEnumerable<IEffectReader> readers,
-        IEnumerable<IReactiveReader>? reactors = null,
-        int maxBranches = 4096
-    )
-    {
-        ForecastRunner runner = new(
-            new DamageResolver(new FakeStages()),
-            readers.ToList(),
-            (reactors ?? []).ToList(),
-            maxBranches
-        );
-        return runner.Run(start, round);
     }
 
     private static StepReader Orbs(params ForecastEffect[] effects)

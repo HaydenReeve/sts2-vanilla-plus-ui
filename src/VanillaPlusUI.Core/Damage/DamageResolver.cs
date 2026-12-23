@@ -48,7 +48,7 @@ public sealed class DamageResolver
                 before,
                 out _
             );
-            (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, events);
+            (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, request.Source, events);
         }
 
         CreatureId blockHolder = target.OwnerId ?? target.Id;
@@ -79,7 +79,7 @@ public sealed class DamageResolver
             before,
             out IReadOnlyList<PowerRef> modifiers
         );
-        (ledger, decimal overkill) = LoseHp(ledger, receiver, unblocked, request.Dealer, events);
+        (ledger, decimal overkill) = LoseHp(ledger, receiver, unblocked, request.Dealer, request.Source, events);
 
         if (receiver != request.Target)
         {
@@ -91,7 +91,7 @@ public sealed class DamageResolver
                 before,
                 out IReadOnlyList<PowerRef> spillModifiers
             );
-            (ledger, _) = LoseHp(ledger, request.Target, spill, request.Dealer, events);
+            (ledger, _) = LoseHp(ledger, request.Target, spill, request.Dealer, request.Source, events);
             modifiers = [.. modifiers, .. spillModifiers];
         }
 
@@ -108,6 +108,7 @@ public sealed class DamageResolver
         CreatureId id,
         decimal amount,
         CreatureId? dealer,
+        string? source,
         List<LedgerEvent> events
     )
     {
@@ -116,7 +117,7 @@ public sealed class DamageResolver
 
         if (lost > 0)
         {
-            ledger = ledger.With(creature with { Hp = creature.Hp - lost });
+            ledger = ledger.With(creature.WithHpLost(lost, source));
             events.Add(new HpLost(id, lost, dealer));
         }
 

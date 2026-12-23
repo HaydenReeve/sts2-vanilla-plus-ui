@@ -34,8 +34,11 @@ public sealed record ClearBlock(CreatureId Target) : ForecastEffect;
 /// </summary>
 public sealed record ChangePower(CreatureId Target, string PowerId, int Delta) : ForecastEffect;
 
-/// <summary>The target dies outright, as with Doom.</summary>
-public sealed record Kill(CreatureId Target) : ForecastEffect;
+/// <summary>
+///     The target dies outright, as with Doom, and loses all its HP to <see cref="Source"/>. See
+///     <see cref="HpLoss.Source"/>.
+/// </summary>
+public sealed record Kill(CreatureId Target, string? Source = null) : ForecastEffect;
 
 /// <summary>
 ///     An effect that reads the branch's state when it applies, such as the second hit of an attack

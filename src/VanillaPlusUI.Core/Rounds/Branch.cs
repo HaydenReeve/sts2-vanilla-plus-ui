@@ -9,4 +9,13 @@ namespace VanillaPlusUI.Core.Rounds;
 /// <param name="Probability">
 ///     The chance of this branch, between 0 and 1.
 /// </param>
-public sealed record Branch(Ledger Ledger, double Probability);
+public sealed record Branch(Ledger Ledger, double Probability)
+{
+    /// <summary>
+    ///     Returns this branch with the chance of <paramref name="other"/> added to its own.
+    /// </summary>
+    internal Branch Plus(Branch other)
+    {
+        return this with { Probability = Probability + other.Probability };
+    }
+}

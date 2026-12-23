@@ -51,15 +51,21 @@ public sealed class ForecastRunner
     public ForecastResult Run(Ledger start, IEnumerable<RoundStep> steps)
     {
         List<Branch> branches = [new(start, 1d)];
+        Dictionary<CreatureId, double> deathsBeforeActing = new();
         bool truncated = false;
 
         foreach (RoundStep step in steps)
         {
             // The game visits creatures in combat order, and each reader reads the state the ones before it left.
-            IEnumerable<ForecastEffect> reads = start.Creatures.SelectMany(actor =>
-                readers.Select(r => new Deferred(ledger => r.Read(step, actor.Id, ledger).ToList()))
-            );
-            branches = ApplyAll(branches, reads, step, 0);
+            foreach (CreatureId actor in start.Creatures.Select(c => c.Id))
+            {
+                if (step == RoundStep.EnemyActions)
+                    deathsBeforeActing[actor] = branches.Where(b => !b.Ledger[actor].IsAlive).Sum(b => b.Probability);
+
+                IEnumerable<ForecastEffect> reads
+                    = readers.Select(r => new Deferred(ledger => r.Read(step, actor, ledger).ToList()));
+                branches = ApplyAll(branches, reads, step, 0);
+            }
 
             if (branches.Count > maxBranches)
             {
@@ -68,7 +74,7 @@ public sealed class ForecastRunner
             }
         }
 
-        return new ForecastResult(start, branches, truncated);
+        return new ForecastResult(start, branches, truncated, deathsBeforeActing);
     }
 
     private List<Branch> ApplyAll(List<Branch> branches, IEnumerable<ForecastEffect> effects, RoundStep step, int depth)
@@ -116,7 +122,15 @@ public sealed class ForecastRunner
             case GainBlock gain:
                 if (gain.Amount > 0 && ledger[gain.Target].IsAlive)
                 {
-                    ledger = ledger.With(ledger[gain.Target] with { Block = ledger[gain.Target].Block + gain.Amount });
+                    CreatureState target = ledger[gain.Target];
+                    ledger = ledger.With(
+                        target with
+                        {
+                            Block = target.Block + gain.Amount,
+                            BlockArriving
+                            = target.BlockArriving + (step < RoundStep.EnemyActions ? gain.Amount : 0),
+                        }
+                    );
                     events.Add(new BlockGained(gain.Target, gain.Amount));
                 }
 
@@ -142,7 +156,16 @@ public sealed class ForecastRunner
 
             case Kill kill:
                 if (ledger[kill.Target].IsAlive)
-                    (ledger, _) = DamageResolver.LoseHp(ledger, kill.Target, ledger[kill.Target].Hp, null, events);
+                {
+                    (ledger, _) = DamageResolver.LoseHp(
+                        ledger,
+                        kill.Target,
+                        ledger[kill.Target].Hp,
+                        null,
+                        kill.Source,
+                        events
+                    );
+                }
 
                 break;
 
@@ -163,6 +186,10 @@ public sealed class ForecastRunner
 
     private static List<Branch> Merge(IEnumerable<Branch> branches)
     {
-        return branches.GroupBy(b => b.Ledger).Select(g => new Branch(g.Key, g.Sum(b => b.Probability))).ToList();
+        BranchSet merged = new();
+        foreach (Branch branch in branches)
+            merged.Add(branch);
+
+        return merged.Merged();
     }
 }

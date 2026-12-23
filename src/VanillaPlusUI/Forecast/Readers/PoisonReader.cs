@@ -41,7 +41,14 @@ internal sealed class PoisonReader : IEffectReader
         return owner.IsAlive && amount > 0
             ?
             [
-                new Hit(new DamageRequest(owner.Id, amount, Flags: DamageFlags.Unblockable | DamageFlags.Unpowered)),
+                new Hit(
+                    new DamageRequest(
+                        owner.Id,
+                        amount,
+                        Flags: DamageFlags.Unblockable | DamageFlags.Unpowered,
+                        Source: poison
+                    )
+                ),
                 new ChangePower(owner.Id, poison, -1),
             ]
             : [];

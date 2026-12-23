@@ -4,6 +4,7 @@ using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Core.Tests;
@@ -105,10 +106,16 @@ internal sealed class LambdaReactor : IReactiveReader
 }
 
 /// <summary>
-///     The effects the tests and the benchmarks share: an enemy's attack, Poison, and Lightning.
+///     The round the tests and the benchmarks share: an enemy's attack, Poison, Lightning, and a run
+///     over the fakes.
 /// </summary>
-internal static class FakeEffects
+internal static class FakeRound
 {
+    public const string POISON = "Poison";
+    public const string LIGHTNING = "Lightning";
+
+    private static readonly RoundStep[] steps = Enum.GetValues<RoundStep>();
+
     /// <summary>
     ///     An enemy attack that hits every living player, read from the enemy's state at each hit.
     /// </summary>
@@ -118,7 +125,7 @@ internal static class FakeEffects
             ? ledger
                 .Alive(Side.Player)
                 .Where(p => p.OwnerId is null)
-                .Select(p => new Hit(new DamageRequest(p.Id, damage, enemy)))
+                .Select(p => new Hit(new DamageRequest(p.Id, damage, enemy, Source: HpLoss.ATTACK)))
                 .ToList()
             : []
         );
@@ -130,7 +137,17 @@ internal static class FakeEffects
         return new StepReader(
             RoundStep.EnemyTurnStart,
             target,
-            _ => [new Hit(new DamageRequest(target, amount, Flags: DamageFlags.Unblockable | DamageFlags.Unpowered))]
+            _ =>
+            [
+                new Hit(
+                    new DamageRequest(
+                        target,
+                        amount,
+                        Flags: DamageFlags.Unblockable | DamageFlags.Unpowered,
+                        Source: POISON
+                    )
+                ),
+            ]
         );
     }
 
@@ -138,7 +155,23 @@ internal static class FakeEffects
     {
         return new RandomChoice(
             ledger => ledger.Alive(Side.Enemy).Select(e => e.Id).ToList(),
-            target => [new Hit(new DamageRequest(target, damage, Flags: DamageFlags.Unpowered))]
+            target => [new Hit(new DamageRequest(target, damage, Flags: DamageFlags.Unpowered, Source: LIGHTNING))]
         );
+    }
+
+    public static ForecastResult Run(
+        Ledger start,
+        IEnumerable<IEffectReader> readers,
+        IEnumerable<IReactiveReader>? reactors = null,
+        int maxBranches = 4096
+    )
+    {
+        ForecastRunner runner = new(
+            new DamageResolver(new FakeStages()),
+            readers.ToList(),
+            (reactors ?? []).ToList(),
+            maxBranches
+        );
+        return runner.Run(start, steps);
     }
 }
