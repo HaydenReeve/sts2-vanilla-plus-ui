@@ -25,6 +25,11 @@ internal sealed class BarMarks
     /// </summary>
     private static readonly StringName shieldRest = "_originalBlockPosition";
 
+    /// <summary>
+    ///     The game's field for its animation for new block.
+    /// </summary>
+    private static readonly StringName shieldTween = "_blockTween";
+
     private readonly NinePatchRect certain;
     private readonly NinePatchRect fill;
     private readonly Vector2 gameHpOffsets;
@@ -153,10 +158,24 @@ internal sealed class BarMarks
         hpNumber.OffsetLeft = offsets.X;
     }
 
+    /// <summary>
+    ///     Rests the shield at <paramref name="x"/>. The game's animation for new block carries it to
+    ///     where it rested when the animation began, so a new place ends the animation there at once.
+    /// </summary>
     private void SetShieldX(float x)
     {
-        Bar.Set(shieldRest, Bar.Get(shieldRest).AsVector2() with { X = x });
+        Vector2 last = Bar.Get(shieldRest).AsVector2();
+        Vector2 rest = last with { X = x };
+        Bar.Set(shieldRest, rest);
         shield.Position = shield.Position with { X = x };
+
+        Tween? tween = Bar.Get(shieldTween).As<Tween?>();
+        if (rest == last || tween?.IsValid() != true)
+            return;
+
+        tween.Kill();
+        shield.Position = rest;
+        shield.Modulate = shield.Modulate with { A = 1f };
     }
 
     /// <summary>

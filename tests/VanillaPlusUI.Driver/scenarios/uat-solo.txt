@@ -43,9 +43,15 @@ fight NIBBITS_WEAK 7
 wait combat-started
 wait 2
 screenshot uat-solo-8-next-fight
+# The key while the game still moves its shield in for new block.
+switch
+block 3
+switch
+wait 1.5
+screenshot uat-solo-9-switched-on-as-block-arrives
 endturn
 wait turn-started
 wait 1
 kill all
 wait 3
-screenshot uat-solo-9-fight-won
+screenshot uat-solo-10-fight-won
