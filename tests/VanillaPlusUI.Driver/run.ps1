@@ -112,10 +112,11 @@ foreach ($copy in $copies) {
         $diverged = @(Select-String -Path $log -Pattern '^\[ERROR\] State divergence').Count
         Write-Output "State divergence reports: $diverged"
     }
-    $modErrors = @(Select-String -Path $log -Pattern '^\[ERROR\] \[VanillaPlusUI\]').Count
-    if ($modErrors) { Write-Output "FAILED: Vanilla+ UI logged $modErrors errors." }
+    # A forecast that throws logs a warning and leaves its round without a result.
+    $modFaults = @(Select-String -Path $log -Pattern '^\[(ERROR|WARN)\] \[VanillaPlusUI\]').Count
+    if ($modFaults) { Write-Output "FAILED: Vanilla+ UI logged $modFaults errors or warnings." }
     Write-Output "Exit code $($copy.Process.ExitCode). Full log: $log"
     # A crashed or stopped copy can have a negative exit code.
-    if ($modErrors -or $copy.Process.ExitCode) { $failed = $true }
+    if ($modFaults -or $copy.Process.ExitCode) { $failed = $true }
 }
 exit [int]$failed

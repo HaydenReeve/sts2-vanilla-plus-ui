@@ -225,7 +225,7 @@ internal sealed class LedgerListeners
 
             if (patchedBy.Length > 0)
             {
-                Log.Warn(
+                Log.Info(
                     $"[VanillaPlusUI] {string.Join(", ", patchedBy)} patch the game's damage dispatchers, so the forecast reads live power amounts."
                 );
             }

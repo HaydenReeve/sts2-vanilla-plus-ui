@@ -30,6 +30,8 @@ internal static class ForecastLog
         {
             CombatManager.Instance.PlayerEndedTurn += (player, _) => Guard(() => OnPlayerEndedTurn(player));
             CombatManager.Instance.TurnStarted += combat => Guard(() => OnTurnStarted(combat));
+            CombatManager.Instance.PlayerActionsDisabledChanged
+                += combat => Guard(() => OnPlayerActionsChanged(combat));
             CombatManager.Instance.CombatEnded += room => Guard(() => OnCombatEnded(room));
         }
         catch (Exception ex)
@@ -90,9 +92,17 @@ internal static class ForecastLog
             DispatchParity.Check(run, combat);
     }
 
+    private static void OnPlayerActionsChanged(CombatState combat)
+    {
+        // The game raises this as a won fight ends, before it revives dead players and relics heal the living ones.
+        if (!CombatManager.Instance.IsInProgress)
+            LogResult(combat, _ => true);
+    }
+
     private static void OnCombatEnded(CombatRoom room)
     {
-        // Relics such as Burning Blood have healed the living players by now, so their HP no longer shows the round.
+        // Still pending here after a loss, or a win while the local player could act. After a win, revives and relics
+        // such as Burning Blood have already changed the players' HP.
         LogResult(room.CombatState, c => c.Side == CombatSide.Enemy || c.IsDead);
     }
 
@@ -111,21 +121,25 @@ internal static class ForecastLog
         }
 
         List<Creature> creatures = round.Creatures.Where(comparable).ToList();
+        List<Creature> skipped = round.Creatures.Except(creatures).ToList();
         List<Creature> joined = combat.Creatures.Except(round.Creatures).ToList();
         double chance = Chance(round.Forecast, creatures);
-        string verdict = (chance > 0d, joined.Count > 0) switch
+        string verdict = (chance > 0d, joined.Count + skipped.Count > 0) switch
         {
             (false, _) => "MISMATCH, no forecast outcome fits every creature",
-            (true, true) => $"PARTIAL, the forecast creatures fit at {chance:0.##%} but others joined",
+            (true, true) =>
+                $"PARTIAL, the compared creatures fit at {chance:0.##%} but others joined or weren't compared",
             (true, false) => $"MATCH at {chance:0.##%}",
         };
+        string scope = CombatManager.Instance.IsInProgress ? "" : " (HP only, because the fight ended)";
         IEnumerable<string> lines =
         [
             Lines(creatures, c => Compare(round.Forecast, c)),
+            Lines(skipped, c => $"forecast {Describe(round.Forecast, c)}, not compared because the fight ended"),
             Lines(joined, c => $"{State(c)}, joined, not forecast"),
         ];
         Log.Info(
-            $"[VanillaPlusUI] Result of round {round.Number}: {verdict}\n{string.Join("\n", lines.Where(l => l.Length > 0))}"
+            $"[VanillaPlusUI] Result of round {round.Number}: {verdict}{scope}\n{string.Join("\n", lines.Where(l => l.Length > 0))}"
         );
     }
 
@@ -139,7 +153,8 @@ internal static class ForecastLog
 
     /// <summary>
     ///     Returns the chance the forecast gave all the creatures' present HP and block together, in one
-    ///     outcome. A dead creature's block doesn't count.
+    ///     outcome. A dead creature's block doesn't count, nor does any block once the fight has ended,
+    ///     because the forecast runs on to the next turn, where block clears.
     /// </summary>
     private static double Chance(ForecastResult forecast, IReadOnlyList<Creature> creatures)
     {
@@ -149,7 +164,8 @@ internal static class ForecastLog
     private static bool Fits(Ledger ledger, Creature creature)
     {
         CreatureState state = ledger[CreatureMap.IdOf(creature)];
-        return state.Hp == creature.CurrentHp && (creature.IsDead || state.Block == creature.Block);
+        bool blockCounts = creature.IsAlive && CombatManager.Instance.IsInProgress;
+        return state.Hp == creature.CurrentHp && (!blockCounts || state.Block == creature.Block);
     }
 
     private static string Describe(ForecastResult forecast, Creature creature)
