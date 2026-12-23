@@ -114,7 +114,7 @@ internal static class FakeRound
     public const string POISON = "Poison";
     public const string LIGHTNING = "Lightning";
 
-    private static readonly RoundStep[] steps = Enum.GetValues<RoundStep>();
+    public static IReadOnlyList<RoundStep> Steps { get; } = Enum.GetValues<RoundStep>();
 
     /// <summary>
     ///     An enemy attack that hits every living player, read from the enemy's state at each hit.
@@ -166,12 +166,20 @@ internal static class FakeRound
         int maxBranches = 4096
     )
     {
-        ForecastRunner runner = new(
+        return Runner(readers, reactors, maxBranches).Run(start, Steps);
+    }
+
+    public static ForecastRunner Runner(
+        IEnumerable<IEffectReader> readers,
+        IEnumerable<IReactiveReader>? reactors = null,
+        int maxBranches = 4096
+    )
+    {
+        return new ForecastRunner(
             new DamageResolver(new FakeStages()),
             readers.ToList(),
             (reactors ?? []).ToList(),
             maxBranches
         );
-        return runner.Run(start, steps);
     }
 }

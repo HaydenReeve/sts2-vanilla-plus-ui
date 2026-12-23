@@ -24,14 +24,14 @@ public sealed class DamageResolver
     }
 
     /// <summary>
-    ///     Applies the hit and returns the new ledger with the events it caused, in order.
+    ///     Applies the hit, adds the events it caused to <paramref name="events"/> in order, and returns
+    ///     the new ledger.
     /// </summary>
-    public (Ledger Ledger, IReadOnlyList<LedgerEvent> Events) Resolve(Ledger ledger, DamageRequest request)
+    public Ledger Resolve(Ledger ledger, DamageRequest request, List<LedgerEvent> events)
     {
-        List<LedgerEvent> events = new();
         CreatureState target = ledger[request.Target];
         if (!target.IsAlive)
-            return (ledger, events);
+            return ledger;
 
         // The game reads every stage against the state before the hit, then applies the results.
         Ledger before = ledger;
@@ -97,7 +97,7 @@ public sealed class DamageResolver
 
         // The game tells these powers they changed the hit once its damage has applied.
         events.AddRange(modifiers.Select(m => new HpLossModified(m.Owner, m.PowerId)));
-        return (ledger, events);
+        return ledger;
     }
 
     /// <summary>
