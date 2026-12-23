@@ -227,7 +227,9 @@ internal static class ForecastDisplay
     private static void Draw(BarMarks marks)
     {
         marks.Draw(ForecastOf(marks.Creature));
-        Layout?.Place(marks, bars);
+        // The last fight's bars leave the scene before the game frees them, and have no screen to measure.
+        if (marks.Bar.IsInsideTree())
+            Layout?.Place(marks, bars);
     }
 
     private static CreatureForecast? ForecastOf(Creature creature)
