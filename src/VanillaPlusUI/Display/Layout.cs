@@ -7,8 +7,10 @@ using MegaCrit.Sts2.Core.Helpers;
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     Decides where the marks beside a health bar go and what they say. This base places the marks
-///     every layout shares: the skull, the odds of dying, the <c>?</c>, and the arriving block.
+///     Decides where the marks beside a health bar go and what they say. This base stands in for the
+///     layouts that aren't built yet: it places the skull, the odds of dying, the <c>?</c>, and the
+///     arriving block. In the co-op list the HP number hides most of the bar, so each layout must
+///     write a teammate's loss beside it.
 /// </summary>
 internal abstract class Layout
 {

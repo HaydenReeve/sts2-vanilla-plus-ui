@@ -4,6 +4,7 @@ using Godot;
 
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 
 using VanillaPlusUI.Core.Odds;
@@ -32,7 +33,7 @@ internal sealed class BarMarks
     public Creature Creature { get; }
 
     /// <summary>
-    ///     What the round does to the creature, or <see langword="null"/> while there is no forecast.
+    ///     What the round does to the creature, or <see langword="null"/> when there is nothing to draw.
     /// </summary>
     public CreatureForecast? Forecast { get; private set; }
 
@@ -72,8 +73,11 @@ internal sealed class BarMarks
     public void Draw(CreatureForecast? forecast)
     {
         Forecast = Creature.IsAlive && !Creature.HpDisplay.IsInfinite() ? forecast : null;
-        Cover(possible, Forecast?.WorstHp);
-        Cover(certain, Forecast?.BestHp);
+
+        // The game takes its Poison mark off the fill, and hides the fill when Poison or Doom kills.
+        int filled = Creature.CurrentHp - (Creature.GetPower<PoisonPower>()?.CalculateTotalDamageNextTurn() ?? 0);
+        Cover(possible, Forecast?.WorstHp, filled);
+        Cover(certain, Forecast?.BestHp, filled);
 
         int arriving = Forecast?.Likeliest.BlockArriving ?? 0;
         Arriving.Visible = arriving > 0;
@@ -82,12 +86,13 @@ internal sealed class BarMarks
     }
 
     /// <summary>
-    ///     Covers the part of the fill above <paramref name="hp"/>. What the game marks for Poison or a
-    ///     Doom death isn't part of the fill, so it stays as it is.
+    ///     Covers the part of the fill above <paramref name="hp"/>, where the fill stands for
+    ///     <paramref name="filled"/> HP. It compares HP and not widths, which round differently from the
+    ///     game's and are all the same at the lowest HP.
     /// </summary>
-    private void Cover(Control slice, int? hp)
+    private void Cover(Control slice, int? hp, int filled)
     {
-        slice.Visible = hp is not null && fill.Visible && WidthOf(hp.Value) < FullWidth + fill.OffsetRight;
+        slice.Visible = fill.Visible && hp < filled;
         if (!slice.Visible)
             return;
 

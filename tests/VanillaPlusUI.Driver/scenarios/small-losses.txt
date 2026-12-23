@@ -1,0 +1,29 @@
+# The orange mark shows for a loss of 1 HP and never for no loss, whatever the bar's width rounds to.
+fight NIBBITS_WEAK 7
+wait combat-started
+damage 2 0
+block 99
+damage 12 1
+power POISON_POWER 9 1
+wait 4
+screenshot you-78-lose-0-enemy-32-loses-9-to-poison
+
+fight NIBBITS_WEAK 7
+wait combat-started
+damage 5 0
+block 99
+wait 4
+screenshot you-73-lose-0
+
+fight NIBBITS_WEAK 7
+wait combat-started
+block 11
+wait 4
+screenshot you-73-lose-1
+
+fight NIBBITS_WEAK 7
+wait combat-started
+damage 69 0
+power STRENGTH_POWER -10 1
+wait 4
+screenshot you-4-lose-2

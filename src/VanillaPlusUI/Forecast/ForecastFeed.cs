@@ -76,14 +76,11 @@ internal static class ForecastFeed
     }
 
     /// <summary>
-    ///     Forecasts and draws once while the room loads. The first forecast of a session waits for its
-    ///     code to compile, which would show as a hitch during a turn.
+    ///     Forecasts and draws once while each fight's room loads. The first forecast of a session waits
+    ///     for its code to compile, which would show as a hitch during a turn.
     /// </summary>
     private static void WarmUp()
     {
-        if (ForecastDisplay.Layout is null)
-            return;
-
         ForecastDisplay.Show(ForecastService.TryForecast(new WarmUpReader())?.Creatures);
         ForecastDisplay.Show(null);
     }
@@ -115,17 +112,7 @@ internal static class ForecastFeed
     /// </summary>
     private static bool PlayersCanAct()
     {
-        if (!CombatManager.Instance.IsInProgress
-            || RunManager.Instance.DebugOnlyGetState() is not
-                { } state)
-            return false;
-
-        foreach (Player player in state.Players)
-        {
-            if (player.PlayerCombatState?.Phase is PlayerTurnPhase.Play or PlayerTurnPhase.AutoPostPlay)
-                return true;
-        }
-
-        return false;
+        IEnumerable<Player> players = RunManager.Instance.DebugOnlyGetState()?.Players ?? [];
+        return players.Any(p => p.PlayerCombatState?.Phase is PlayerTurnPhase.Play or PlayerTurnPhase.AutoPostPlay);
     }
 }

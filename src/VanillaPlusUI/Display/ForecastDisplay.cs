@@ -64,14 +64,21 @@ internal static class ForecastDisplay
         foreach (BarMarks marks in bars)
             Draw(marks);
 
+        foreach (TextureRect badge in badges.Where(GodotObject.IsInstanceValid))
+            badge.QueueFree();
+
+        badges.Clear();
+
         foreach (NCreature creature in NCombatRoom.Instance?.CreatureNodes ?? [])
         {
-            Color color = ForecastOf(creature.Entity)?.NeverActs == true ? dimmed : Colors.White;
+            CreatureForecast? forecast = ForecastOf(creature.Entity);
+            Color color = forecast?.NeverActs == true ? dimmed : Colors.White;
             foreach (NIntent intent in creature.IntentContainer.GetChildren().OfType<NIntent>())
                 intent.Modulate = color;
-        }
 
-        MarkSources();
+            if (forecast?.NotPreviewed.Count > 0)
+                MarkSources(creature, forecast.NotPreviewed);
+        }
     }
 
     /// <summary>
@@ -121,37 +128,24 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Puts a <c>?</c> on the icon of each power and relic that isn't previewed.
+    ///     Puts a <c>?</c> on the icon of each of the creature's powers, and of your relics, that
+    ///     <paramref name="sources"/> names.
     /// </summary>
-    private static void MarkSources()
+    private static void MarkSources(NCreature creature, IReadOnlyList<string> sources)
     {
-        foreach (TextureRect badge in badges.Where(GodotObject.IsInstanceValid))
-            badge.QueueFree();
-
-        badges.Clear();
-
-        foreach (NCreature creature in NCombatRoom.Instance?.CreatureNodes ?? [])
+        foreach (NPower power in creature.GetNode("%HealthBar/%PowerContainer").GetChildren().OfType<NPower>())
         {
-            if (ForecastOf(creature.Entity)?.NotPreviewed is not
-                {
-                    Count: > 0,
-                } sources)
-                continue;
+            if (sources.Contains(power.Model.Id.ToString()))
+                AddBadge(power);
+        }
 
-            foreach (NPower power in creature.GetNode("%HealthBar/%PowerContainer").GetChildren().OfType<NPower>())
-            {
-                if (sources.Contains(power.Model.Id.ToString()))
-                    AddBadge(power);
-            }
+        if (!LocalContext.IsMe(creature.Entity))
+            return;
 
-            if (!LocalContext.IsMe(creature.Entity))
-                continue;
-
-            foreach (NRelicInventoryHolder holder in NRun.Instance!.GlobalUi.RelicInventory.RelicNodes)
-            {
-                if (sources.Contains(holder.Relic.Model.Id.ToString()))
-                    AddBadge(holder);
-            }
+        foreach (NRelicInventoryHolder holder in NRun.Instance!.GlobalUi.RelicInventory.RelicNodes)
+        {
+            if (sources.Contains(holder.Relic.Model.Id.ToString()))
+                AddBadge(holder);
         }
     }
 
