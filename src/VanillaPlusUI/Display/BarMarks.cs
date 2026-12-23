@@ -23,7 +23,7 @@ internal sealed class BarMarks
     /// <summary>
     ///     The game's field for where the shield rests, which its animation for new block ends on.
     /// </summary>
-    private static readonly StringName shieldRest = "_originalBlockPosition";
+    public static readonly StringName ShieldRest = "_originalBlockPosition";
 
     /// <summary>
     ///     The game's field for its animation for new block.
@@ -54,10 +54,9 @@ internal sealed class BarMarks
     public CreatureForecast? Forecast { get; private set; }
 
     /// <summary>
-    ///     Reads <c>+N</c>, in the style of the shield's number, for block that arrives before the enemies
-    ///     attack. The text ends at the node's right edge. The layout places it.
+    ///     The fill of the game's shield, and the block still to come above it.
     /// </summary>
-    public MegaLabel Arriving { get; }
+    public ShieldFill Shield { get; }
 
     /// <summary>
     ///     A row beside the bar for the layout to fill and place.
@@ -78,13 +77,7 @@ internal sealed class BarMarks
         gameHpOffsets = new Vector2(hpNumber.OffsetLeft, hpNumber.OffsetTop);
         shield = bar.GetNode<Control>("%BlockContainer");
 
-        Arriving = (MegaLabel)bar.GetNode("%BlockLabel").Duplicate();
-        Arriving.AutoSizeEnabled = false;
-        Arriving.HorizontalAlignment = HorizontalAlignment.Right;
-        Arriving.SetAnchorsPreset(Control.LayoutPreset.TopLeft);
-        Arriving.Size = new Vector2(80f, 30f);
-        Arriving.Visible = false;
-        bar.AddChild(Arriving);
+        Shield = new ShieldFill(bar, creature);
 
         Row = new IconRow(hpNumber);
         bar.HpBarContainer.AddChild(Row.Node);
@@ -103,10 +96,7 @@ internal sealed class BarMarks
         Cover(possible, Forecast?.WorstHp, filled);
         Cover(certain, Forecast?.BestHp, filled);
 
-        int arriving = Forecast?.Likeliest.BlockArriving ?? 0;
-        Arriving.Visible = arriving > 0;
-        if (arriving > 0)
-            Arriving.Text = $"+{arriving}";
+        Shield.Refresh();
     }
 
     /// <summary>
@@ -125,7 +115,7 @@ internal sealed class BarMarks
     /// </summary>
     public Vector2 MoveShield(float middle)
     {
-        Vector2 rest = Bar.Get(shieldRest).AsVector2();
+        Vector2 rest = Bar.Get(ShieldRest).AsVector2();
         // The game writes its own place back when it sets the creature's bounds.
         // ReSharper disable once CompareOfFloatsByEqualityOperator
         if (rest.X != movedShieldX)
@@ -134,6 +124,14 @@ internal sealed class BarMarks
         movedShieldX = middle - (shield.Size.X / 2f);
         SetShieldX(movedShieldX);
         return new Vector2(middle, rest.Y + (shield.Size.Y / 2f));
+    }
+
+    /// <summary>
+    ///     Puts the game's own shield back at once, wherever a layout has them.
+    /// </summary>
+    public void StopMotion()
+    {
+        Shield.PutBack();
     }
 
     /// <summary>
@@ -164,9 +162,9 @@ internal sealed class BarMarks
     /// </summary>
     private void SetShieldX(float x)
     {
-        Vector2 last = Bar.Get(shieldRest).AsVector2();
+        Vector2 last = Bar.Get(ShieldRest).AsVector2();
         Vector2 rest = last with { X = x };
-        Bar.Set(shieldRest, rest);
+        Bar.Set(ShieldRest, rest);
         shield.Position = shield.Position with { X = x };
 
         Tween? tween = Bar.Get(shieldTween).As<Tween?>();

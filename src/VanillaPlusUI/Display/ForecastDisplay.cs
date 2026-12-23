@@ -5,6 +5,7 @@ using Godot;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Logging;
@@ -35,6 +36,7 @@ internal static class ForecastDisplay
 
     private static readonly List<TextureRect> badges = new();
     private static readonly List<BarMarks> bars = new();
+
     private static Layout? resting;
     private static IReadOnlyDictionary<CreatureId, CreatureForecast>? shown;
 
@@ -126,8 +128,12 @@ internal static class ForecastDisplay
 
         added.RemoveAll(n => !GodotObject.IsInstanceValid(n));
         bars.RemoveAll(b => !GodotObject.IsInstanceValid(b.Bar));
+
         foreach (BarMarks marks in bars)
+        {
+            marks.Shield.Show(CoverOf(marks.Creature));
             Draw(marks);
+        }
     }
 
     /// <summary>
@@ -205,6 +211,7 @@ internal static class ForecastDisplay
     /// </summary>
     private static void PutBack(BarMarks marks, Layout? layout)
     {
+        marks.StopMotion();
         layout?.Restore(marks);
         if (marks.Bar.Owner is NMultiplayerPlayerState)
             marks.Bar.FadeOutHpLabel(0f, 0f);
@@ -228,8 +235,11 @@ internal static class ForecastDisplay
     {
         marks.Draw(ForecastOf(marks.Creature));
         // The last fight's bars leave the scene before the game frees them, and have no screen to measure.
-        if (marks.Bar.IsInsideTree())
-            Layout?.Place(marks, bars);
+        if (!marks.Bar.IsInsideTree())
+            return;
+
+        Layout?.Place(marks, bars);
+        marks.Shield.Place();
     }
 
     private static CreatureForecast? ForecastOf(Creature creature)
@@ -238,5 +248,21 @@ internal static class ForecastDisplay
             { } id
             ? shown?.GetValueOrDefault(id)
             : null;
+    }
+
+    /// <summary>
+    ///     Measures the creature's block against the enemies' attacks. An enemy's block faces none, so its
+    ///     shield stays whole.
+    /// </summary>
+    private static BlockCover? CoverOf(Creature creature)
+    {
+        if (ForecastOf(creature) is not
+            { } own)
+            return null;
+
+        IEnumerable<CreatureForecast> behind = creature.Side == CombatSide.Player
+            ? creature.Pets.Select(ForecastOf).OfType<CreatureForecast>().Prepend(own)
+            : [];
+        return BlockCover.Of(creature.Block, own.Likeliest.BlockArriving, behind);
     }
 }
