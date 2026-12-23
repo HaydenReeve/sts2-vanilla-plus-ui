@@ -23,11 +23,6 @@ namespace VanillaPlusUI.Forecast;
 /// </summary>
 internal static class ForecastLog
 {
-    /// <summary>
-    ///     The longest a forecast may hold up the end of a turn, which is one frame at 120 fps.
-    /// </summary>
-    private static readonly TimeSpan budget = TimeSpan.FromMilliseconds(8);
-
     private static PendingForecast? pending;
 
     [Conditional("DEBUG")]
@@ -64,7 +59,8 @@ internal static class ForecastLog
         if (ForecastDisplay.Layout is null)
             return;
 
-        if (ForecastService.TryForecast(budget) is not
+        // The game is partway through an action here, so this takes what the feed has and starts nothing.
+        if (ForecastFeed.Last is not
             { } forecast)
         {
             Log.Warn($"[VanillaPlusUI] No forecast for round {combat.RoundNumber}.");

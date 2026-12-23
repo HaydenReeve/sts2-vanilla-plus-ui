@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
+using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast.Readers;
@@ -36,6 +37,11 @@ internal static class ForecastFeed
     private static bool listening;
     private static ForecastRun? run;
 
+    /// <summary>
+    ///     The last finished forecast, or <see langword="null"/> once the combat has changed since.
+    /// </summary>
+    public static ForecastResult? Last { get; private set; }
+
     public static void Attach()
     {
         CombatManager.Instance.StateTracker.CombatStateChanged += OnStateChanged;
@@ -56,6 +62,7 @@ internal static class ForecastFeed
     /// </summary>
     public static void Restart()
     {
+        Last = null;
         run = null;
         if (listening)
             return;
@@ -112,7 +119,8 @@ internal static class ForecastFeed
                 return;
         }
 
-        ForecastDisplay.Show(run?.Result?.Creatures);
+        Last = run?.Result;
+        ForecastDisplay.Show(Last?.Creatures);
         StopWork();
     }
 
