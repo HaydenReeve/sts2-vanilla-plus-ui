@@ -1,15 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 
 using Godot;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Players;
-using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core.Rounds;
@@ -33,7 +29,6 @@ internal static class ForecastFeed
 
     public static void Attach()
     {
-        TaskHelper.RunSafely(Task.Run(CompileAhead));
         CombatManager.Instance.StateTracker.CombatStateChanged += _ => Restart();
         CombatManager.Instance.CombatSetUp += _ => WarmUp();
         CombatManager.Instance.CombatEnded += _ => Restart();
@@ -50,29 +45,6 @@ internal static class ForecastFeed
 
         listening = true;
         ((SceneTree)Engine.GetMainLoop()).ProcessFrame += OnFrame;
-    }
-
-    /// <summary>
-    ///     Compiles the mod's code away from the main thread.
-    /// </summary>
-    private static void CompileAhead()
-    {
-        const BindingFlags all = BindingFlags.DeclaredOnly
-            | BindingFlags.Instance
-            | BindingFlags.Static
-            | BindingFlags.Public
-            | BindingFlags.NonPublic;
-        IEnumerable<MethodBase> methods = new[] { typeof(ForecastFeed).Assembly, typeof(ForecastRun).Assembly }
-            .SelectMany(a => a.GetTypes())
-            .Where(t => !t.ContainsGenericParameters)
-            .SelectMany(t => t.GetMethods(all).Concat<MethodBase>(t.GetConstructors(all)))
-            .Where(m => m is
-                {
-                    IsAbstract: false, ContainsGenericParameters: false,
-                }
-            );
-        foreach (MethodBase method in methods)
-            RuntimeHelpers.PrepareMethod(method.MethodHandle);
     }
 
     /// <summary>
