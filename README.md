@@ -4,7 +4,7 @@ A Slay the Spire 2 mod that forecasts the round before you end your turn: the da
 
 It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no game content, and sends nothing over the network, so that it works when you are the only player in the party who has it. A co-op test confirms this before the first release.
 
-Press F9 to switch the forecast off or on during play. If the mod runs into an error, it switches itself off for the rest of the session and writes the reason to the game's log.
+Press F9 to switch the forecast off or on during play. If the mod runs into an error, it switches itself off and writes the reason to the game's log. F9 switches it on again.
 
 > [!NOTE]
 > Vanilla+ UI is in early development and has no release yet.

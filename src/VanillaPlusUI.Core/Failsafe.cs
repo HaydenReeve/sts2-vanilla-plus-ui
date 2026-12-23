@@ -3,14 +3,16 @@ using System;
 namespace VanillaPlusUI.Core;
 
 /// <summary>
-///     Runs the mod's code so that no exception reaches the game. The first one trips it for good:
-///     nothing it is given runs after that, and whatever the mod changed goes back once.
+///     Runs the mod's code so that no exception reaches the game. One exception trips it: whatever the
+///     mod changed goes back, and nothing it is given runs until <see cref="Arm"/>.
 /// </summary>
 public sealed class Failsafe
 {
     private readonly Action<Action> later;
     private readonly Action putBack;
     private readonly Action<string> warn;
+
+    private bool puttingBack;
 
     /// <summary>
     ///     Whether an exception has switched the mod off.
@@ -75,7 +77,7 @@ public sealed class Failsafe
     }
 
     /// <summary>
-    ///     Switches the mod off for the rest of the session because of <paramref name="cause"/>.
+    ///     Switches the mod off because of <paramref name="cause"/>, until <see cref="Arm"/>.
     /// </summary>
     public void Trip(Exception cause)
     {
@@ -83,8 +85,28 @@ public sealed class Failsafe
             return;
 
         Tripped = true;
-        Warn($"Switched off for the rest of the session: {cause}");
-        Attempt(() => later(() => Attempt(putBack)));
+        puttingBack = true;
+        Warn($"Switched off by an error: {cause}");
+        Attempt(() => later(FinishTrip));
+    }
+
+    /// <summary>
+    ///     Switches the mod on again with <paramref name="start"/>, which can trip it again. It does
+    ///     nothing unless the failsafe has tripped and whatever the mod changed has gone back.
+    /// </summary>
+    public void Arm(Action start)
+    {
+        if (!Tripped || puttingBack)
+            return;
+
+        Tripped = false;
+        Run(start);
+    }
+
+    private void FinishTrip()
+    {
+        Attempt(putBack);
+        puttingBack = false;
     }
 
     private void Warn(string message)

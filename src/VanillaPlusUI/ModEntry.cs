@@ -15,7 +15,8 @@ namespace VanillaPlusUI;
 
 /// <summary>
 ///     Entry point the game calls when it loads the mod. It also holds the two ways out of the mod
-///     during play: the failsafe, and a key that switches the forecast off and on.
+///     during play: the failsafe, and a key that switches the forecast off and on. The key also brings
+///     the mod back after the failsafe has switched it off.
 /// </summary>
 [ModInitializer(nameof(Initialize))]
 public static class ModEntry
@@ -44,9 +45,10 @@ public static class ModEntry
         try
         {
             harmony.PatchAll(typeof(ModEntry).Assembly);
-            ((SceneTree)Engine.GetMainLoop()).Root.WindowInput += OnInput;
             ForecastFeed.Attach();
             ForecastLog.Attach();
+            // Last, so the key can't bring back a mod that never finished loading.
+            ((SceneTree)Engine.GetMainLoop()).Root.WindowInput += OnInput;
             Log.Info("[VanillaPlusUI] Initialized.");
         }
         catch (Exception ex)
@@ -54,6 +56,15 @@ public static class ModEntry
             Failsafe.Trip(ex);
             Failsafe.Attempt(() => harmony.UnpatchAll(harmony.Id));
         }
+    }
+
+    /// <summary>Does what the key does.</summary>
+    internal static void Switch()
+    {
+        if (Failsafe.Tripped)
+            Failsafe.Arm(PutOn);
+        else
+            Failsafe.Run(ForecastDisplay.Toggle);
     }
 
     /// <summary>
@@ -65,13 +76,19 @@ public static class ModEntry
             {
                 Pressed: true, Echo: false, Keycode: SWITCH,
             })
-            Failsafe.Run(ForecastDisplay.Toggle);
+            Switch();
+    }
+
+    private static void PutOn()
+    {
+        ForecastFeed.Attach();
+        ForecastDisplay.AddAll();
+        Log.Info("[VanillaPlusUI] Switched on by key after an error.");
     }
 
     private static void PutBack()
     {
         Failsafe.Attempt(ForecastFeed.Detach);
         Failsafe.Attempt(ForecastDisplay.Remove);
-        ((SceneTree)Engine.GetMainLoop()).Root.WindowInput -= OnInput;
     }
 }

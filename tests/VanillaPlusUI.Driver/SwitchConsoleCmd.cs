@@ -2,8 +2,6 @@ using MegaCrit.Sts2.Core.DevConsole;
 using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
 using MegaCrit.Sts2.Core.Entities.Players;
 
-using VanillaPlusUI.Display;
-
 namespace VanillaPlusUI.Driver;
 
 /// <summary>
@@ -34,6 +32,6 @@ public sealed class SwitchConsoleCmd : AbstractConsoleCmd
 
     private static void Switch()
     {
-        ModEntry.Failsafe.Run(ForecastDisplay.Toggle);
+        ModEntry.Switch();
     }
 }

@@ -3,6 +3,8 @@ using System.Linq;
 
 using Godot;
 
+using HarmonyLib;
+
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Logging;
@@ -67,7 +69,22 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Takes the mod off every bar for good. A step that fails doesn't stop the rest.
+    ///     Puts the mod on every bar on screen, after <see cref="Remove"/> took it off.
+    /// </summary>
+    public static void AddAll()
+    {
+        foreach (NHealthBar bar in NRun.Instance?.FindChildren("*", owned: false).OfType<NHealthBar>() ?? [])
+        {
+            if (Traverse.Create(bar).Field<Creature?>("_creature").Value is
+                { } creature)
+                Add(bar, creature);
+        }
+
+        Use(new Layout());
+    }
+
+    /// <summary>
+    ///     Takes the mod off every bar. A step that fails doesn't stop the rest.
     /// </summary>
     public static void Remove()
     {
