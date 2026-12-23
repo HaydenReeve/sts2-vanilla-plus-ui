@@ -22,6 +22,12 @@ namespace VanillaPlusUI.Driver;
 public static class DriverEntry
 {
     /// <summary>
+    ///     Whether this copy of the game has Vanilla+ UI. In co-op only the host does, and a method that
+    ///     names one of its types throws on the others.
+    /// </summary>
+    internal static bool HasDisplay => ModManager.GetLoadedMods().Any(m => m.manifest?.id == "VanillaPlusUI");
+
+    /// <summary>
     ///     Runs once during Slay the Spire 2 mod initialization.
     /// </summary>
     public static void Initialize()

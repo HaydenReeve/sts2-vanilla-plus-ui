@@ -48,8 +48,10 @@ layout a
 wait 1
 screenshot board-5-a
 
+# Strength on the enemy makes its attack read 12x2 against your Vulnerable. Blur does nothing this round.
 fight MAWLER_NORMAL 7
 wait combat-started
+power STRENGTH_POWER 4 1
 power STRENGTH_POWER 3 0
 power DEXTERITY_POWER 2 0
 power VULNERABLE_POWER 2 0
@@ -59,7 +61,7 @@ power BUFFER_POWER 1 0
 power PLATING_POWER 6 0
 power REGEN_POWER 4 0
 power THORNS_POWER 3 0
-power INTANGIBLE_POWER 1 0
+power BLUR_POWER 1 0
 power POISON_POWER 3 0
 power VIGOR_POWER 5 0
 power ARTIFACT_POWER 1 0

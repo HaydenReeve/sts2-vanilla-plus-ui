@@ -69,7 +69,7 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
             creature.GainBlockInternal(block);
         }
 
-        if (LayoutConsoleCmd.HasDisplay)
+        if (DriverEntry.HasDisplay)
             ShowForecasts(combat, creatures, board);
 
         return new CmdResult(

@@ -119,7 +119,7 @@ public sealed class ForecastConsoleCmd : MeasureConsoleCmd
     public override CmdResult Process(Player? issuingPlayer, string[] args)
     {
         // The same script measures the plain game's frame times, where there is no forecast.
-        return LayoutConsoleCmd.HasDisplay
+        return DriverEntry.HasDisplay
             ? base.Process(issuingPlayer, args)
             : new CmdResult(true, "Vanilla+ UI is off, so there is no forecast to measure.");
     }
@@ -143,7 +143,6 @@ public sealed class ForecastConsoleCmd : MeasureConsoleCmd
                 throw new InvalidOperationException("There is no forecast to measure.");
         }
 
-        Log.Info($"[Driver] first forecast: {times[0]:0.###} ms, {bytes[0]:0} bytes");
         Report("forecast time", times, "ms");
         Report("forecast memory", bytes, "bytes");
     }

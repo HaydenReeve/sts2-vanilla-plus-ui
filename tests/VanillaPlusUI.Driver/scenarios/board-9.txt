@@ -22,7 +22,7 @@ host: relic add PRAYER_WHEEL
 host: relic add SHURIKEN
 host: relic add THE_BOOT
 host: relic add TOXIC_EGG
-host: fight MAWLER_NORMAL 7
+host: fight BYRDONIS_ELITE 7
 all: wait combat-started
 host: power THORNS_POWER 7 0
 host: power PLATING_POWER 6 0

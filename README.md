@@ -9,7 +9,7 @@ It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no 
 
 ## Layout
 
-- `src/VanillaPlusUI/` holds the mod's entry point, project file, manifest, and its adapter to the game.
+- `src/VanillaPlusUI/` holds the mod's entry point, project file, manifest, adapter to the game, and display.
 - `src/VanillaPlusUI.Core/` holds the forecast engine, which has no game references.
 - `tests/VanillaPlusUI.Core.Tests/` holds the engine's unit tests.
 - `tests/VanillaPlusUI.Core.Benchmarks/` holds the engine's speed and allocation benchmarks.

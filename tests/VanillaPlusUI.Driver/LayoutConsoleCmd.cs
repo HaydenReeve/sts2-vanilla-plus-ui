@@ -1,9 +1,6 @@
-using System.Linq;
-
 using MegaCrit.Sts2.Core.DevConsole;
 using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
 using MegaCrit.Sts2.Core.Entities.Players;
-using MegaCrit.Sts2.Core.Modding;
 
 using VanillaPlusUI.Display;
 
@@ -14,12 +11,6 @@ namespace VanillaPlusUI.Driver;
 /// </summary>
 public sealed class LayoutConsoleCmd : AbstractConsoleCmd
 {
-    /// <summary>
-    ///     Whether this copy of the game has Vanilla+ UI. In co-op only the host does, and a method that
-    ///     names one of its types throws on the others.
-    /// </summary>
-    internal static bool HasDisplay => ModManager.GetLoadedMods().Any(m => m.manifest?.id == "VanillaPlusUI");
-
     /// <inheritdoc/>
     public override string CmdName => "layout";
 
@@ -38,7 +29,7 @@ public sealed class LayoutConsoleCmd : AbstractConsoleCmd
         if (args is not ["a" or "b" or "c" or "vanilla"])
             return new CmdResult(false, $"Usage: {CmdName} {Args}");
 
-        if (HasDisplay)
+        if (DriverEntry.HasDisplay)
             Use(args[0]);
 
         return new CmdResult(true, $"Layout {args[0]}.");
