@@ -70,7 +70,7 @@ internal static class ForecastService
     {
         (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
         ForecastRunner runner = new(
-            new DamageResolver(new GameDamageStages(run, combat, map, new LedgerListeners(run, combat, ledger))),
+            new DamageResolver(new GameDamageStages(map, new LedgerListeners(run, combat, ledger))),
             [
                 new BlockClearReader(map), new PoisonReader(), new IntentReader(map), new DoomReader(),
                 new DurationReader(map), .. extra,

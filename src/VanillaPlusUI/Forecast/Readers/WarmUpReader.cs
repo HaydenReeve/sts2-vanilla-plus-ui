@@ -9,8 +9,8 @@ namespace VanillaPlusUI.Forecast.Readers;
 
 /// <summary>
 ///     Makes every enemy hit every player before and after it dies, which reaches the damage code both
-///     through the game's dispatchers and through <see cref="ListenerDispatch"/>. The enemies have no
-///     intents yet while a room loads, so a forecast has no hits of its own to warm up with.
+///     with the live hook listeners and with the forecast's own. The enemies have no intents yet while
+///     a room loads, so a forecast has no hits of its own to warm up with.
 /// </summary>
 internal sealed class WarmUpReader : IEffectReader
 {

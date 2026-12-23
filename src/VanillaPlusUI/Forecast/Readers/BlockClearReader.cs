@@ -34,7 +34,7 @@ internal sealed class BlockClearReader : IEffectReader
         Creature owner = map[actor];
         bool clears = combat
             .IterateHookListeners()
-            .Where(ListenerDispatch.IsFromGame)
+            .Where(LedgerListeners.IsFromGame)
             .All(l => l.ShouldClearBlock(owner));
         return clears ? [new ClearBlock(actor)] : [];
     }

@@ -8,7 +8,6 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Rooms;
-using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
@@ -18,8 +17,7 @@ namespace VanillaPlusUI.Forecast;
 
 /// <summary>
 ///     Debug and play-test builds only: logs the forecast as the players' turn ends, then whether the
-///     game did what it said. A debug build also checks dispatch parity at the start of each player
-///     turn.
+///     game did what it said.
 /// </summary>
 internal static class ForecastLog
 {
@@ -77,15 +75,8 @@ internal static class ForecastLog
 
     private static void OnTurnStarted(CombatState combat)
     {
-        if (combat.CurrentSide != CombatSide.Player)
-            return;
-
-        LogResult(combat, _ => true);
-#if DEBUG
-        if (RunManager.Instance.DebugOnlyGetState() is
-            { } run)
-            DispatchParity.Check(run, combat);
-#endif
+        if (combat.CurrentSide == CombatSide.Player)
+            LogResult(combat, _ => true);
     }
 
     private static void OnPlayerActionsChanged(CombatState combat)

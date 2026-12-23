@@ -1,12 +1,10 @@
 using System.Collections.Generic;
 using System.Linq;
 
-using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Damage;
@@ -17,10 +15,8 @@ using CoreHpLossPhase = VanillaPlusUI.Core.Damage.HpLossPhase;
 namespace VanillaPlusUI.Forecast;
 
 /// <summary>
-///     Supplies the game's own damage modifiers and redirects. While every creature's powers and life
-///     match the start of the round, it calls the game's dispatchers. Once the forecast has changed a
-///     power, such as spending a Buffer stack, or killed a creature, it runs the forecast's listener
-///     lists through <see cref="ListenerDispatch"/>.
+///     Supplies the game's own damage modifiers and redirects, by calling the game's dispatchers with
+///     the hook listeners <see cref="LedgerListeners"/> has for the ledger.
 /// </summary>
 /// <remarks>
 ///     Every damage, HP-loss, and redirect listener in the base game only reads. Listeners from other
@@ -31,60 +27,54 @@ namespace VanillaPlusUI.Forecast;
 /// </remarks>
 internal sealed class GameDamageStages : IDamageStages
 {
-    private readonly ICombatState combat;
     private readonly LedgerListeners ledgerListeners;
     private readonly CreatureMap map;
-    private readonly IRunState run;
 
-    public GameDamageStages(IRunState run, ICombatState combat, CreatureMap map, LedgerListeners listeners)
+    public GameDamageStages(CreatureMap map, LedgerListeners listeners)
     {
-        this.run = run;
-        this.combat = combat;
         this.map = map;
         ledgerListeners = listeners;
     }
 
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
-        Creature target = map[request.Target];
-        ValueProp props = Props(request.Flags);
-        return ledgerListeners.For(ledger) is
-            { } listeners
-            ? ListenerDispatch.ModifyDamage(listeners.Run, target, Dealer(request), request.Amount, props)
-            : Hook.ModifyDamage(
-                run,
-                combat,
-                target,
-                Dealer(request),
-                request.Amount,
-                props,
-                null,
-                null,
-                ModifyDamageHookType.All,
-                CardPreviewMode.None,
-                out _
-            );
+        HookStates states = ledgerListeners.For(ledger);
+        return Hook.ModifyDamage(
+            states.Run,
+            states.Combat,
+            map[request.Target],
+            Dealer(request),
+            request.Amount,
+            Props(request.Flags),
+            null,
+            null,
+            ModifyDamageHookType.All,
+            CardPreviewMode.None,
+            out _
+        );
     }
 
     public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger)
     {
-        Creature target = map[request.Target];
-        ValueProp props = Props(request.Flags);
-        Creature? shield = ledgerListeners.For(ledger) is
-            { } listeners
-            ? ListenerDispatch.RedirectBeforeBlock(listeners.Combat, target, amount, props, Dealer(request))
-            : Hook.ModifyPreBlockDamageTarget(combat, target, amount, props, Dealer(request));
+        Creature? shield = Hook.ModifyPreBlockDamageTarget(
+            ledgerListeners.For(ledger).Combat,
+            map[request.Target],
+            amount,
+            Props(request.Flags),
+            Dealer(request)
+        );
         return Known(shield, ledger);
     }
 
     public CreatureId RedirectUnblocked(DamageRequest request, decimal amount, Ledger ledger)
     {
-        Creature target = map[request.Target];
-        ValueProp props = Props(request.Flags);
-        Creature receiver = ledgerListeners.For(ledger) is
-            { } listeners
-            ? ListenerDispatch.RedirectUnblocked(listeners.Combat, target, amount, props, Dealer(request))
-            : Hook.ModifyUnblockedDamageTarget(combat, target, amount, props, Dealer(request));
+        Creature receiver = Hook.ModifyUnblockedDamageTarget(
+            ledgerListeners.For(ledger).Combat,
+            map[request.Target],
+            amount,
+            Props(request.Flags),
+            Dealer(request)
+        );
         return Known(receiver, ledger) ?? request.Target;
     }
 
@@ -97,41 +87,19 @@ internal sealed class GameDamageStages : IDamageStages
         out IReadOnlyList<PowerRef> modifiers
     )
     {
-        Creature target = map[receiver];
-        ValueProp props = Props(request.Flags);
-        List<AbstractModel> changed = new();
-        decimal result;
-
-        if (ledgerListeners.For(ledger) is
-            { } listeners)
-        {
-            result = ListenerDispatch.ModifyHpLost(
-                listeners.Run,
-                target,
-                amount,
-                props,
-                Dealer(request),
-                DamagePreviewTiming.Immediate,
-                Phase(phase),
-                changed
-            );
-        }
-        else
-        {
-            result = Hook.ModifyHpLost(
-                run,
-                combat,
-                target,
-                amount,
-                props,
-                Dealer(request),
-                null,
-                DamagePreviewTiming.Immediate,
-                Phase(phase),
-                out IEnumerable<AbstractModel> gameChanged
-            );
-            changed.AddRange(gameChanged);
-        }
+        HookStates states = ledgerListeners.For(ledger);
+        decimal result = Hook.ModifyHpLost(
+            states.Run,
+            states.Combat,
+            map[receiver],
+            amount,
+            Props(request.Flags),
+            Dealer(request),
+            null,
+            DamagePreviewTiming.Immediate,
+            Phase(phase),
+            out IEnumerable<AbstractModel> changed
+        );
 
         List<PowerRef> spenders = new();
 
