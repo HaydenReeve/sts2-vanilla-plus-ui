@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
@@ -20,6 +21,13 @@ namespace VanillaPlusUI.Core.Odds;
 public sealed record ForecastResult
     (IReadOnlyList<Branch> Outcomes, bool Truncated, IReadOnlyDictionary<CreatureId, CreatureForecast> Creatures)
 {
+    /// <summary>
+    ///     The game's model identifiers of what each creature holds that can change HP or block this round
+    ///     in a way the forecast can't work out. A creature with nothing of the kind has no entry.
+    /// </summary>
+    public IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> NotPreviewed { get; init; }
+        = ImmutableDictionary<CreatureId, IReadOnlyList<string>>.Empty;
+
     /// <summary>
     ///     Returns the summary of the round for one creature.
     /// </summary>

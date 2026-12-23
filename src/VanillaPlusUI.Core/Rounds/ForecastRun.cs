@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Linq;
 
@@ -49,14 +50,15 @@ public sealed class ForecastRun
         IReactiveReader[] reactors,
         int maxBranches,
         Ledger start,
-        IEnumerable<RoundStep> steps
+        IEnumerable<RoundStep> steps,
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed
     )
     {
         this.resolver = resolver;
         this.readers = readers;
         this.reactors = reactors;
         this.maxBranches = maxBranches;
-        work.Push(Replay(start, steps));
+        work.Push(Replay(start, steps, notPreviewed));
     }
 
     /// <summary>
@@ -90,7 +92,11 @@ public sealed class ForecastRun
         return work.Count == 0;
     }
 
-    private IEnumerator Replay(Ledger start, IEnumerable<RoundStep> steps)
+    private IEnumerator Replay(
+        Ledger start,
+        IEnumerable<RoundStep> steps,
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed
+    )
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
         List<Branch> branches = [new(new Ledger(start.Creatures.Select(c => c.WithoutPast())), 1d)];
@@ -160,7 +166,10 @@ public sealed class ForecastRun
             yield return null;
         }
 
-        Result = new ForecastResult(branches, truncated, creatures);
+        Result = new ForecastResult(branches, truncated, creatures)
+        {
+            NotPreviewed = notPreviewed ?? ImmutableDictionary<CreatureId, IReadOnlyList<string>>.Empty,
+        };
     }
 
     /// <summary>
