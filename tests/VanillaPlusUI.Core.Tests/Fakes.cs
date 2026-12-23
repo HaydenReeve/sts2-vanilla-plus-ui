@@ -126,14 +126,13 @@ internal static class FakeRound
     );
 
     /// <summary>
-    ///     An enemy attack that hits every living player, read from the enemy's state at each hit.
+    ///     An enemy attack that hits every player, dead or alive, read from the enemy's state at each hit.
     /// </summary>
     public static StepReader Attack(CreatureId enemy, int damage, int hits = 1)
     {
         Deferred hit = new(ledger => ledger[enemy].IsAlive
             ? ledger
-                .Alive(Side.Player)
-                .Where(p => p.OwnerId is null)
+                .Creatures.Where(p => p.Side == Side.Player && p.OwnerId is null)
                 .Select(p => new Hit(new DamageRequest(p.Id, damage, enemy, Source: HpLoss.ATTACK)))
                 .ToList()
             : []

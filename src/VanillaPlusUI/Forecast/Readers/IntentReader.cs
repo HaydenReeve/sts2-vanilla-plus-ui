@@ -11,8 +11,9 @@ namespace VanillaPlusUI.Forecast.Readers;
 
 /// <summary>
 ///     Forecasts each monster's attack intents. A monster attack hits every living player, never a
-///     summon, once per repeat. A monster that died earlier in the round takes no move, and one that
-///     dies partway through its attack lands no further hits.
+///     summon, once per repeat. A player who dies in the forecast still takes the attacks that follow,
+///     so their overkill counts every attack they had to survive. A monster that died earlier in the
+///     round takes no move, and one that dies partway through its attack lands no further hits.
 /// </summary>
 internal sealed class IntentReader : IEffectReader
 {
@@ -42,8 +43,7 @@ internal sealed class IntentReader : IEffectReader
             {
                 yield return new Deferred(state => state[actor].IsAlive
                     ? state
-                        .Alive(Side.Player)
-                        .Where(p => p.OwnerId is null)
+                        .Creatures.Where(p => p.Side == Side.Player && p.OwnerId is null && map[p.Id].IsAlive)
                         .Select(p => (ForecastEffect)new Hit(
                                 new DamageRequest(p.Id, damage, actor, DamageFlags.Move, HpLoss.ATTACK)
                             )

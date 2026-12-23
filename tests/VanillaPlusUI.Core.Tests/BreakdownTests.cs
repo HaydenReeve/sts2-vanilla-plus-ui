@@ -91,6 +91,47 @@ public class BreakdownTests
     }
 
     [Fact]
+    public void HitsAfterTheOneThatKillsAddToTheOverkillOnly()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(you, Side.Player, 9, 80, 3),
+                new CreatureState(pet, Side.Player, 7, 7, OwnerId: you).WithPowerDelta(FakeStages.GUARD, 1),
+                new CreatureState(enemyA, Side.Enemy, 44, 44), new CreatureState(enemyB, Side.Enemy, 44, 44),
+            ]
+        );
+        StepReader burn = new(RoundStep.PlayerTurnEnd, you, _ => [new Kill(pet), Strike(you, 5, BURN)]);
+
+        ForecastResult result = Run(start, [burn, Attack(enemyA, 6, 3), Attack(enemyB, 4)]);
+
+        // Burn leaves 7 HP, and 22 damage follows.
+        Assert.Equal(0, result.For(you).LikeliestHp);
+        Assert.Equal([new HpLoss(BURN, 2), new HpLoss(HpLoss.ATTACK, 7)], result.For(you).HpLosses);
+        Assert.Equal(15, result.For(you).Overkill);
+        Assert.Single(result.Outcomes);
+    }
+
+    [Fact]
+    public void AHitOnADeadOwnerLeavesItsSummonAlone()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(you, Side.Player, 9, 80, 4),
+                new CreatureState(pet, Side.Player, 7, 7, OwnerId: you).WithPowerDelta(FakeStages.GUARD, 1),
+                new CreatureState(enemyA, Side.Enemy, 44, 44),
+            ]
+        );
+        StepReader doom = new(RoundStep.PlayerAfterTurnEnd, you, _ => [new Kill(you, DOOM)]);
+
+        ForecastResult result = Run(start, [doom, Attack(enemyA, 10, 2)]);
+
+        // Block takes 4 of the 20. The summon takes 6 of the first hit and 7 of the second.
+        Assert.Equal(7, result.For(pet).LikeliestHp);
+        Assert.Equal([new HpLoss(DOOM, 9)], result.For(you).HpLosses);
+        Assert.Equal(3, result.For(you).Overkill);
+    }
+
+    [Fact]
     public void DamageASummonPassesOnCountsAgainstItsOwnerOnly()
     {
         Ledger start = new(

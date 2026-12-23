@@ -25,13 +25,20 @@ public sealed class DamageResolver
 
     /// <summary>
     ///     Applies the hit, adds the events it caused to <paramref name="events"/> in order, and returns
-    ///     the new ledger.
+    ///     the new ledger. A hit on a dead creature causes no events, and changes only its block and its
+    ///     overkill, so the forecast shows all the damage the creature had to survive.
     /// </summary>
     public Ledger Resolve(Ledger ledger, DamageRequest request, List<LedgerEvent> events)
     {
         CreatureState target = ledger[request.Target];
+
         if (!target.IsAlive)
-            return ledger;
+        {
+            // The hit lands as if the target still stood, and only its block and overkill come back.
+            CreatureState standing = target with { Hp = int.MaxValue };
+            CreatureState after = Resolve(ledger.With(standing), request, [])[target.Id];
+            return ledger.With((target with { Block = after.Block }).WithOverkill(standing.Hp - after.Hp));
+        }
 
         // The game reads every stage against the state before the hit, then applies the results.
         Ledger before = ledger;

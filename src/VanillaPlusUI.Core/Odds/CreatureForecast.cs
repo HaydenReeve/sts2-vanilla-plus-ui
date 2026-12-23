@@ -30,9 +30,10 @@ namespace VanillaPlusUI.Core.Odds;
 ///     block the creature starts with first.
 /// </param>
 /// <param name="Overkill">
-///     The damage past zero HP, in the same combination as <paramref name="HpLosses"/>, so the HP lost
-///     plus this is the loss to show for a creature that dies. A <see cref="Kill"/> adds none, and
-///     damage a summon passes on counts against its owner only.
+///     The damage past zero HP, including hits after the one that kills, in the same combination as
+///     <paramref name="HpLosses"/>, so the HP lost plus this is the loss to show for a creature that
+///     dies. A <see cref="Kill"/> adds none, and damage a summon passes on counts against its owner
+///     only.
 /// </param>
 /// <param name="DeathBeforeActingChance">
 ///     The chance the creature is dead by the time an enemy in its place would act, after every enemy
