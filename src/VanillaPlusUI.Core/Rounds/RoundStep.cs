@@ -31,6 +31,11 @@ public enum RoundStep
     /// </summary>
     PlayerAfterTurnEnd,
 
+    /// <summary>
+    ///     The players' after-turn-end hook, late pass, such as Disintegration.
+    /// </summary>
+    PlayerAfterTurnEndLate,
+
     /// <summary>The enemies' turn-start hook.</summary>
     EnemyTurnStartBefore,
 
@@ -76,6 +81,11 @@ public enum RoundStep
     ///     The players' block clears, unless something retains it.
     /// </summary>
     PlayerBlockClear,
+
+    /// <summary>
+    ///     Each player's own turn-start hook, as they draw their hand, such as Inferno.
+    /// </summary>
+    PlayerSetUp,
 
     /// <summary>
     ///     The players' after-turn-start hook, after the draw, where player Poison ticks.

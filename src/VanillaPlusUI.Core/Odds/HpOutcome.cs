@@ -14,9 +14,10 @@ namespace VanillaPlusUI.Core.Odds;
 /// <param name="Chance">The chance of ending on it.</param>
 /// <param name="HpLosses">
 ///     The HP each source costs the creature, in an order the sources can hit in. The amounts sum to
-///     the HP lost. This and <paramref name="BlockArriving"/> are the likeliest pair among the ways to
-///     end on <paramref name="Hp"/>, so either can be likelier with another partner. The pair is
-///     approximate when many sources hit at random.
+///     the HP lost, and a source that heals has an amount below zero. This and
+///     <paramref name="BlockArriving"/> are the likeliest pair among the ways to end on
+///     <paramref name="Hp"/>, so either can be likelier with another partner. The pair is approximate
+///     when many sources hit at random.
 /// </param>
 /// <param name="BlockArriving">
 ///     The block the creature gains before the enemies act, paired with <paramref name="HpLosses"/>.

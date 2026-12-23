@@ -107,6 +107,8 @@ public sealed class DamageResolver
 
         // The game tells these powers they changed the hit once its damage has applied.
         events.AddRange(modifiers.Select(m => new HpLossModified(m.Owner, m.PowerId)));
+        int lost = target.Hp - ledger[target.Id].Hp;
+        events.Add(new HitLanded(target.Id, request.Dealer, request.Flags, (int)blocked, lost));
         return ledger;
     }
 

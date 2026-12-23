@@ -23,11 +23,21 @@ public sealed record Hit(DamageRequest Request) : ForecastEffect;
 
 /// <summary>
 ///     The target gains block. The reader has already applied the game's block modifiers.
+///     <paramref name="Shared"/> marks block that Beacon of Hope passes on, which sets off no Beacon
+///     of its own.
 /// </summary>
-public sealed record GainBlock(CreatureId Target, int Amount) : ForecastEffect;
+public sealed record GainBlock(CreatureId Target, int Amount, bool Shared = false) : ForecastEffect;
 
-/// <summary>The target's block clears.</summary>
-public sealed record ClearBlock(CreatureId Target) : ForecastEffect;
+/// <summary>
+///     The target regains HP, up to its maximum. The breakdown counts it as a loss below zero, so the
+///     amounts still sum to the HP lost.
+/// </summary>
+public sealed record Heal(CreatureId Target, int Amount, string? Source = null) : ForecastEffect;
+
+/// <summary>
+///     The target's block clears, down to <paramref name="Keep"/>.
+/// </summary>
+public sealed record ClearBlock(CreatureId Target, int Keep = 0) : ForecastEffect;
 
 /// <summary>
 ///     The amount of one of the target's powers changes.

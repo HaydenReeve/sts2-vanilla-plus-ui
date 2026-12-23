@@ -361,21 +361,29 @@ public sealed class ForecastRun
                         target = target.WithHistories(h => h with { BlockArriving = h.BlockArriving + gain.Amount });
 
                     ledger = ledger.With(target with { Block = target.Block + gain.Amount });
-                    events.Add(new BlockGained(gain.Target, gain.Amount));
+                    events.Add(new BlockGained(gain.Target, gain.Amount, gain.Shared));
                 }
 
                 break;
 
+            case Heal heal:
+                CreatureState healed = ledger[heal.Target];
+                int regained = Math.Min(heal.Amount, healed.MaxHp - healed.Hp);
+                if (healed.IsAlive && regained > 0)
+                    ledger = ledger.With(healed.WithHpLost(-regained, heal.Source));
+
+                break;
+
             case ClearBlock clear:
-                if (ledger[clear.Target].Block > 0)
+                if (ledger[clear.Target].Block > clear.Keep)
                 {
                     CreatureState target = ledger[clear.Target];
-                    int cleared = target.Block;
+                    int cleared = target.Block - clear.Keep;
                     events.Add(new BlockLost(clear.Target, cleared));
                     if (step < RoundStep.EnemyActions)
                         target = target.WithHistories(h => h.WithBlockCleared(cleared));
 
-                    ledger = ledger.With(target with { Block = 0 });
+                    ledger = ledger.With(target with { Block = clear.Keep });
                 }
 
                 break;

@@ -1,3 +1,5 @@
+using VanillaPlusUI.Core.Damage;
+
 namespace VanillaPlusUI.Core.Ledgers;
 
 /// <summary>
@@ -13,8 +15,23 @@ public sealed record HpLost(CreatureId Creature, int Amount, CreatureId? Dealer)
 /// <summary>The creature's HP reached zero.</summary>
 public sealed record Died(CreatureId Creature) : LedgerEvent(Creature);
 
-/// <summary>The creature gained block.</summary>
-public sealed record BlockGained(CreatureId Creature, int Amount) : LedgerEvent(Creature);
+/// <summary>
+///     The creature gained block. <paramref name="Shared"/> marks block that Beacon of Hope passed on.
+/// </summary>
+public sealed record BlockGained(CreatureId Creature, int Amount, bool Shared = false) : LedgerEvent(Creature);
+
+/// <summary>
+///     A hit aimed at the creature landed, whether or not it cost any HP. <paramref name="Blocked"/>
+///     is the damage block took, and <paramref name="HpLost"/> is what the creature itself lost.
+/// </summary>
+public sealed record HitLanded(CreatureId Creature, CreatureId? Dealer, DamageFlags Flags, int Blocked, int HpLost)
+    : LedgerEvent(Creature)
+{
+    /// <summary>
+    ///     Whether the game counts the hit as an attack, which Strength raises and Thorns answers.
+    /// </summary>
+    public bool IsPoweredAttack => Flags.HasFlag(DamageFlags.Move) && !Flags.HasFlag(DamageFlags.Unpowered);
+}
 
 /// <summary>
 ///     The creature lost block to damage or to clearing.
