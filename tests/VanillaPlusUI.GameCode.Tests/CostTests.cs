@@ -76,13 +76,13 @@ public class CostTests
     }
 
     /// <summary>
-    ///     A move's code is read once a forecast, unless it asks for something that differs from one branch
-    ///     to the next. Who its targets are never does.
+    ///     A move's code is read once for all the branches that answer what it asks the same way. Noisebot
+    ///     asks only who the players are, and Guardbot which of its side are alive.
     /// </summary>
     [GameTheory]
-    [InlineData(typeof(Noisebot), false)]
-    [InlineData(typeof(Guardbot), true)]
-    public void AMoveIsReadForOneBranchOnlyWhereItAsksAboutTheRound(Type type, bool asks)
+    [InlineData(typeof(Noisebot), true)]
+    [InlineData(typeof(Guardbot), false)]
+    public void AMoveIsReadAgainOnlyWhereARoundChangesItsAnswers(Type type, bool holdsAfterADeath)
     {
         using Fight fight = new();
         CombatState combat = (CombatState)fight.You.CombatState!;
@@ -103,7 +103,9 @@ public class CostTests
             )
             .ShouldNotBeNull();
 
-        vocabulary.Asked.ShouldBe(asks);
+        CreatureId other = CreatureMap.IdOf(fight.Enemies[0]);
+        vocabulary.Holds(ledger.With(ledger[other] with { Block = 7 })).ShouldBeTrue();
+        vocabulary.Holds(ledger.With(ledger[other] with { Hp = 0 })).ShouldBe(holdsAfterADeath);
     }
 
     /// <summary>

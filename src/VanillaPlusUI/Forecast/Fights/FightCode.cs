@@ -35,9 +35,10 @@ internal sealed class FightCode
     private readonly CreatureMap map;
 
     /// <summary>
-    ///     The moves that do the same whatever state the round is in.
+    ///     What each move has been read to do, with what it asked about the round. Most branches give a
+    ///     move the same answers.
     /// </summary>
-    private readonly Dictionary<Lambda, Trace?> moves = new();
+    private readonly Dictionary<Lambda, List<(FightVocabulary Asked, Trace? Trace)>> moves = new();
 
     private readonly ITurnStages stages;
 
@@ -71,13 +72,22 @@ internal sealed class FightCode
     {
         ImmutableDictionary<(object, object), object?> notes = Notes(ledger);
 
-        if (notes.Count > 0 || !moves.TryGetValue(move, out Trace? trace))
+        if (!moves.TryGetValue(move, out List<(FightVocabulary Asked, Trace? Trace)>? known))
+            moves[move] = known = [];
+
+        int same = notes.Count > 0 ? -1 : known.FindIndex(k => k.Asked.Holds(ledger));
+        Trace? trace;
+
+        if (same >= 0)
+            trace = known[same].Trace;
+        else
         {
             object?[] targets = combat.PlayerCreatures.ToArray<object?>();
             object?[] values = move.Method.IsStatic ? [targets] : [move.Target, targets];
-            trace = Follow(move.Method, values, monster.Monster!, CombatSide.Enemy, ledger, notes, out bool asked);
-            if (!asked && notes.Count == 0)
-                moves[move] = trace;
+            FightVocabulary asked = new(combat, ledger, listeners, CombatSide.Enemy, monster.Monster!);
+            trace = Follow(asked, move.Method, values, notes);
+            if (notes.Count == 0)
+                known.Add((asked, trace));
         }
 
         return trace is null ? null : Effects(trace, monster.Monster!, monster, attack, ledger);
@@ -102,7 +112,8 @@ internal sealed class FightCode
         IEnumerable<object?> values = method
             .GetParameters()
             .Select(p => arguments.GetValueOrDefault(p.Name!, CodeTracer.Unknown));
-        return Follow(method, [listener, .. values], listener, side, ledger, Notes(ledger), out _) is
+        FightVocabulary vocabulary = new(combat, ledger, listeners, side, listener);
+        return Follow(vocabulary, method, [listener, .. values], Notes(ledger)) is
             { } trace
             ? Effects(trace, listener, holder, _ => [], ledger)
             : null;
@@ -116,7 +127,8 @@ internal sealed class FightCode
     public bool? Ask(AbstractModel listener, string hook, Creature creature, CombatSide side, Ledger ledger)
     {
         MethodInfo method = ModelCode.HookOf(listener.GetType(), hook);
-        return Follow(method, [listener, creature], listener, side, ledger, Notes(ledger), out _)?.Result switch
+        FightVocabulary vocabulary = new(combat, ledger, listeners, side, listener);
+        return Follow(vocabulary, method, [listener, creature], Notes(ledger))?.Result switch
         {
             0 => false,
             1 => true,
@@ -124,25 +136,14 @@ internal sealed class FightCode
         };
     }
 
-    private Trace? Follow(
+    private static Trace? Follow(
+        FightVocabulary vocabulary,
         MethodBase method,
         IReadOnlyList<object?> values,
-        AbstractModel model,
-        CombatSide side,
-        Ledger ledger,
-        ImmutableDictionary<(object, object), object?> notes,
-        out bool asked
+        ImmutableDictionary<(object, object), object?> notes
     )
     {
-        FightVocabulary vocabulary = new(combat, ledger, listeners, side, model);
-        Trace? trace = ModelCode.Follow(
-            new CodeTracer(vocabulary),
-            method,
-            values,
-            Trace.Empty with { Memory = notes }
-        );
-        asked = vocabulary.Asked;
-        return trace;
+        return ModelCode.Follow(new CodeTracer(vocabulary), method, values, Trace.Empty with { Memory = notes });
     }
 
     private IReadOnlyList<ForecastEffect> Effects(

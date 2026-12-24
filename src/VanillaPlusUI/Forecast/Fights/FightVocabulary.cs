@@ -53,14 +53,22 @@ internal sealed class FightVocabulary
     /// </summary>
     public const string UNKNOWN_BLOCK = "unknown block";
 
+    /// <summary>
+    ///     Each question the code asked of the ledger, as whether another ledger answers it the same.
+    /// </summary>
+    private readonly List<Func<Ledger, bool>> answers = [];
+
     private readonly Dictionary<CreatureId, List<PowerModel>> gained = new();
     private readonly string source = model.Id.ToString();
 
     /// <summary>
-    ///     Whether the code asked for something a round can change, so its steps hold for this ledger
-    ///     only.
+    ///     Whether the code that was read takes the same steps in <paramref name="other"/>, because
+    ///     everything it asked has the same answer there.
     /// </summary>
-    public bool Asked { get; private set; }
+    public bool Holds(Ledger other)
+    {
+        return answers.TrueForAll(a => a(other));
+    }
 
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
@@ -138,14 +146,9 @@ internal sealed class FightVocabulary
         if (type == typeof(Creature)
             && arguments.Count > 0
             && arguments[0] is Creature creature
-            && StateOf(creature) is
+            && IdOf(creature) is
                 { } found)
-        {
-            // The rest, such as whose pet it is, no round changes.
-            Call? answer = ReadCreature(method, creature, found, at);
-            Asked |= answer is not null;
-            return answer;
-        }
+            return ReadCreature(method, creature, found, at);
 
         if (type.IsAssignableTo(typeof(ICombatState)) && method.Name == "get_CurrentSide")
             return new Call((int)side);
@@ -158,14 +161,13 @@ internal sealed class FightVocabulary
             && returned.IsAssignableTo(typeof(IEnumerable<Creature>))
             && arguments.All(a => a is ICombatState or Creature))
         {
-            Asked = true;
             IEnumerable<Creature> creatures = (IEnumerable<Creature>)method.Invoke(
                 arguments[0],
                 arguments.Skip(1).ToArray()
             )!;
             // A dead player stays in the combat, as does an enemy that was dead already.
             return new Call(
-                creatures.Where(c => c.IsPlayer || c.IsDead || StateOf(c)?.IsAlive != false).ToArray<object?>()
+                creatures.Where(c => c.IsPlayer || c.IsDead || IsAlive(c) != false).ToArray<object?>()
             );
         }
 
@@ -294,26 +296,49 @@ internal sealed class FightVocabulary
                 Monster:
                 { } monster,
             }
-            || StateOf(creature) is not
-                { } state
+            || IdOf(creature) is not
+                { } id
             || move is null)
             return Call.Unreadable;
 
-        return force || (state.NewMove is null && monster.NextMove.CanTransitionAway)
-            ? new Call(null, [new ReplaceMove(state.Id, move)]) { KeepsMethods = true }
+        return force || (monster.NextMove.CanTransitionAway && Ask(l => l[id].NewMove is null))
+            ? new Call(null, [new ReplaceMove(id, move)]) { KeepsMethods = true }
             : new Call(null) { KeepsMethods = true };
     }
 
-    private CreatureState? StateOf(Creature? creature)
+    /// <summary>
+    ///     Answers <paramref name="question"/> from the ledger, and remembers it for <see cref="Holds"/>.
+    ///     Everything the code learns about the round goes through here.
+    /// </summary>
+    private T Ask<T>(Func<Ledger, T> question)
+    {
+        T answer = question(ledger);
+        answers.Add(other => EqualityComparer<T>.Default.Equals(question(other), answer));
+        return answer;
+    }
+
+    /// <summary>
+    ///     Returns the identifier of <paramref name="creature"/>, or <see langword="null"/> when the
+    ///     ledger doesn't have it.
+    /// </summary>
+    private CreatureId? IdOf(Creature? creature)
     {
         return CreatureMap.TryIdOf(creature) is
                 { } id
-            && ledger.Contains(id)
-                ? ledger[id]
+            && Ask(l => l.Contains(id))
+                ? id
                 : null;
     }
 
-    private Call? ReadCreature(MethodBase method, Creature creature, CreatureState state, ITracePoint at)
+    private bool? IsAlive(Creature? creature)
+    {
+        return IdOf(creature) is
+            { } id
+            ? Ask(l => l[id].IsAlive)
+            : null;
+    }
+
+    private Call? ReadCreature(MethodBase method, Creature creature, CreatureId id, ITracePoint at)
     {
         bool isHurt = at.Steps.Any(s => s is MoveAttack or Hit or Kill or Heal or LeaveOut);
         bool isBlocked = isHurt || at.Steps.Any(s => s is CardBlock or ClearBlock);
@@ -326,31 +351,31 @@ internal sealed class FightVocabulary
                 return new Call(CodeTracer.Unknown);
 
             case "get_CurrentHp":
-                return new Call(state.Hp);
+                return new Call(Ask(l => l[id].Hp));
 
             case "get_IsAlive":
-                return new Call(state.IsAlive ? 1 : 0);
+                return new Call(Ask(l => l[id].IsAlive) ? 1 : 0);
 
             case "get_IsDead":
-                return new Call(state.IsAlive ? 0 : 1);
+                return new Call(Ask(l => l[id].IsAlive) ? 0 : 1);
 
             case "get_MaxHp":
-                return new Call(state.MaxHp);
+                return new Call(Ask(l => l[id].MaxHp));
 
             case "get_Block":
-                return new Call(state.Block);
+                return new Call(Ask(l => l[id].Block));
 
             case "get_CanReceivePowers":
                 return new Call(
-                    (state.IsAlive && creature.IsDead) || Hook.ShouldAllowHitting(combat, creature) ? 1 : 0
+                    (creature.IsDead && Ask(l => l[id].IsAlive)) || Hook.ShouldAllowHitting(combat, creature) ? 1 : 0
                 );
 
             case "get_Powers":
-                return new Call(Held(creature, state, at).ToArray<object?>());
+                return new Call(Held(creature, id, at).ToArray<object?>());
 
             case nameof(Creature.HasPower) or nameof(Creature.GetPower) or nameof(Creature.GetPowerInstances)
                 or nameof(Creature.GetPowerAmount) when method.IsGenericMethod:
-                PowerModel[] held = Held(creature, state, at)
+                PowerModel[] held = Held(creature, id, at)
                     .Where(method.GetGenericArguments()[0].IsInstanceOfType)
                     .ToArray();
                 return new Call(
@@ -371,10 +396,13 @@ internal sealed class FightVocabulary
     /// <summary>
     ///     Returns the powers <paramref name="creature"/> has by now.
     /// </summary>
-    private IEnumerable<PowerModel> Held(Creature creature, CreatureState state, ITracePoint at)
+    private IEnumerable<PowerModel> Held(Creature creature, CreatureId id, ITracePoint at)
     {
-        if (!gained.TryGetValue(state.Id, out List<PowerModel>? added))
-            gained[state.Id] = added = listeners.Gained(state).ToList();
+        if (!gained.TryGetValue(id, out List<PowerModel>? added))
+        {
+            Ask(l => l[id].Powers);
+            gained[id] = added = listeners.Gained(ledger[id]).ToList();
+        }
 
         return creature.Powers.Concat(added).Where(p => AmountOf(p, at) is not 0);
     }
@@ -386,20 +414,19 @@ internal sealed class FightVocabulary
     {
         if (LedgerListeners.OwnerOf(power) is not
                 { } owner
-            || StateOf(owner) is not
-                { } state)
+            || IdOf(owner) is not
+                { } id)
             return CodeTracer.Unknown;
 
         // The ledger holds only the sum of several separate copies.
         if (owner.Powers.Count(p => p.Id == power.Id) > 1)
             return power.Amount;
 
-        Asked = true;
         string key = PowerKeys.Of(power);
         return at.Steps.Any(s => s is CardPower given && given.PowerId == key)
             ? CodeTracer.Unknown
-            : state.PowerAmount(key)
-            + at.Steps.OfType<ChangePower>().Where(c => c.Target == state.Id && c.PowerId == key).Sum(c => c.Delta);
+            : Ask(l => l[id].PowerAmount(key))
+            + at.Steps.OfType<ChangePower>().Where(c => c.Target == id && c.PowerId == key).Sum(c => c.Delta);
     }
 
     private Call? ReadCommand(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
@@ -425,25 +452,25 @@ internal sealed class FightVocabulary
             case (nameof(CreatureCmd), nameof(CreatureCmd.LoseMaxHp)) when command.Amount is
                     { } less
                 && command.Targets is [CardTarget.One loser]:
-                CreatureState shrunk = ledger[loser.Id];
-                int most = shrunk.MaxHp - (int)less;
+                (CreatureId shrunk, int hp) = (loser.Id, Ask(l => l[loser.Id].Hp));
+                int most = Ask(l => l[shrunk].MaxHp) - (int)less;
                 return new Call(
                     CodeTracer.Unknown,
-                    most < shrunk.Hp
+                    most < hp
                         ?
                         [
                             new Hit(
                                 new DamageRequest(
-                                    shrunk.Id,
-                                    shrunk.Hp - most,
+                                    shrunk,
+                                    hp - most,
                                     null,
                                     DamageFlags.Unblockable | DamageFlags.Unpowered,
                                     source
                                 )
                             ),
-                            new SetMaxHp(shrunk.Id, Math.Max(1, most)),
+                            new SetMaxHp(shrunk, Math.Max(1, most)),
                         ]
-                        : [new SetMaxHp(shrunk.Id, Math.Max(1, most))]
+                        : [new SetMaxHp(shrunk, Math.Max(1, most))]
                 );
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.Stun)):
@@ -451,7 +478,7 @@ internal sealed class FightVocabulary
                 return !command.Has("stunMove")
                     ? null
                     :
-                    StateOf(command["creature"] as Creature)?.IsAlive == false
+                    IsAlive(command["creature"] as Creature) == false
                         ?
                         new Call(null) { KeepsMethods = true }
                         : ReplaceMoveOf(command["creature"] as Creature, command["stunMove"] as Lambda, false);
@@ -471,7 +498,7 @@ internal sealed class FightVocabulary
             case (nameof(CreatureCmd), nameof(CreatureCmd.LoseBlock)) when command.Amount is
                     { } lost
                 && !at.Steps.Any(s => s is CardBlock or MoveAttack or Hit):
-                return Each(t => new ClearBlock(t, Math.Max(0, ledger[t].Block - (int)lost)));
+                return Each(t => new ClearBlock(t, Math.Max(0, Ask(l => l[t].Block) - (int)lost)));
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when command is
                 {
@@ -511,10 +538,10 @@ internal sealed class FightVocabulary
 
             case (nameof(PowerCmd), nameof(PowerCmd.Remove)) when method.IsGenericMethod:
                 return arguments[0] is Creature holder
-                    && StateOf(holder) is
-                        { } state
+                    && IdOf(holder) is
+                        { } id
                         ? Change(
-                            Held(holder, state, at).FirstOrDefault(method.GetGenericArguments()[0].IsInstanceOfType),
+                            Held(holder, id, at).FirstOrDefault(method.GetGenericArguments()[0].IsInstanceOfType),
                             null,
                             at
                         )
