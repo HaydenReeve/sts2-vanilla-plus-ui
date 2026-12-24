@@ -178,7 +178,7 @@ public class LineTests
         TermWidth[] terms = [new(34f, 20f, 0f)];
         LineLayout line = LineLayout.Of(terms, new ResultWidth(26f, 0f), false, 20f, LineSize.Beside);
 
-        Assert.Equal((42f, 42f), (line.TermsUp, line.ResultUp));
+        Assert.Equal((56f, 56f), (line.TermsUp, line.ResultUp));
         Assert.Equal(20f, line.Slot + line.SlotWidth, 3);
         Assert.Equal(line.TermsEnd, line.Terms[0].Number + 20f, 3);
         Assert.InRange(line.EqualsSign, line.TermsEnd, line.Slot);

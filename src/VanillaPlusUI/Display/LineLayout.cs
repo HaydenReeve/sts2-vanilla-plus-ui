@@ -118,6 +118,11 @@ internal sealed record LineLayout
     private const float RISE = 42f;
 
     /// <summary>
+    ///     How far above the middle line all of it goes, which clears the HP number over the bar.
+    /// </summary>
+    private const float RISE_OVER_BAR = 56f;
+
+    /// <summary>
     ///     The heart's height on a line at full size.
     /// </summary>
     private const float HEART = 38f;
@@ -195,7 +200,7 @@ internal sealed record LineLayout
             places[i] = new TermPlace(places[i].Icon + back, places[i].Number + back, places[i].Mark + back);
 
         x += back;
-        return End(x, RISE, RISE);
+        return End(x, RISE_OVER_BAR, RISE_OVER_BAR);
 
         float EndOf(LineLayout set)
         {
