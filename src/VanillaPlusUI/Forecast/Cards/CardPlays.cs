@@ -276,7 +276,7 @@ internal sealed class CardPlays
         if (from is null)
             return null;
 
-        HashSet<string> hooks = [.. always, .. vocabulary.Moves.Raised];
+        HashSet<string> hooks = [.. always];
         if (from.Steps.Any(s => s is CardDamage or CardMaxHp))
             hooks.UnionWith(damaging);
 
@@ -296,14 +296,19 @@ internal sealed class CardPlays
             hooks.Add(nameof(AbstractModel.AfterHandEmptied));
 
         // What a listener wrote down can make it act the next time, as an arrow that falls after three
-        // hits does, so it goes on until the listeners write nothing new.
+        // hits does, and one that draws a card raises more hooks. So it goes on until the listeners do
+        // neither.
         Trace? last;
+        int raised;
 
         do
         {
             last = from;
+            raised = vocabulary.Moves.Raised.Count;
+            hooks.UnionWith(vocabulary.Moves.Raised);
             from = NotesOnce(from, hooks);
-        } while (from is not null && !RunsOnce(from) && Unsure(from) > Unsure(last));
+        } while (from is not null
+                 && (vocabulary.Moves.Raised.Count > raised || (!RunsOnce(from) && Unsure(from) > Unsure(last))));
 
         return from;
 

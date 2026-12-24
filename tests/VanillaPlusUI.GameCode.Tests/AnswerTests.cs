@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Orbs;
+using MegaCrit.Sts2.Core.Models.Powers;
 
 using Xunit;
 using Xunit.Abstractions;
@@ -74,6 +75,20 @@ public class AnswerTests
             card,
             before
         );
+    }
+
+    /// <summary>
+    ///     Bash makes an enemy Vulnerable, Vicious draws a card for that, and Corrosive Wave poisons every
+    ///     enemy for the draw.
+    /// </summary>
+    [GameFact]
+    public void AnAnswerToAnAnswerIsNotMissed()
+    {
+        using Fight fight = new(2);
+        fight.Give<ViciousPower>(fight.You, 1).Give<CorrosiveWavePower>(fight.You, 2);
+        fight.Add(PileType.Draw, typeof(DefendIronclad));
+
+        Assert.Equal("CARD.BASH", fight.TryPlay(fight.Add(PileType.Hand, typeof(Bash)))!.Refused);
     }
 
     private void Check(IEnumerable<Type> held, Action<Fight, Type> give, string card, int before)
