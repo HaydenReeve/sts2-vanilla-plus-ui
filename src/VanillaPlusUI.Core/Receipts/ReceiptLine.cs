@@ -129,7 +129,8 @@ public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, strin
     public int BlockChange { get; init; }
 
     /// <summary>
-    ///     The creature's HP after this line. At zero the creature is dead, and only hits follow.
+    ///     The creature's HP after this line. At zero the creature is dead, and what follows shows what it still
+    ///     needed.
     /// </summary>
     public int HpAfter { get; init; }
 
@@ -143,8 +144,8 @@ public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, strin
     public int Times { get; init; } = 1;
 
     /// <summary>
-    ///     The damage past zero HP, from the hit that kills and every hit after it. Over all lines it adds
-    ///     up to <see cref="HpOutcome.Overkill"/>.
+    ///     How much more HP this adds to what the creature needs. Over all lines it adds up to
+    ///     <see cref="HpOutcome.Overkill"/>, so it is below zero on a line that brings the creature back.
     /// </summary>
     public int Overkill { get; init; }
 

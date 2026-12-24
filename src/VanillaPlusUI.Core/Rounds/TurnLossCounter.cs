@@ -39,8 +39,17 @@ public sealed class TurnLossCounter : IEffectReader, IReactiveReader
     /// <inheritdoc/>
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
-        return change is HpLost lost && counts(ledger[lost.Creature])
-            ? [new ChangePower(lost.Creature, key, lost.Amount)]
-            : [];
+        // The game leaves out the hit that kills, which matters to one who comes back.
+        return change is HitLanded
+            {
+                HpLost: > 0,
+            } hit
+            && ledger[hit.Creature] is
+            {
+                IsAlive: true,
+            } target
+            && counts(target)
+                ? [new ChangePower(hit.Creature, key, hit.HpLost)]
+                : [];
     }
 }

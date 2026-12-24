@@ -336,9 +336,36 @@ public class ForecastRunnerTests
             [
                 "HpLost 1, ally on 7", "HitLanded 1, ally on 7", "HpLost 2, ally on 7", "HitLanded 2, ally on 7",
                 "Died 1, ally on 7",
+                // Once everything is answered, the hit counts towards what would have saved you.
+                "HitLanded 1, ally on 7",
             ],
             seen
         );
+    }
+
+    /// <summary>
+    ///     Each hit gives its target 5 block, had they stood, so the second hit of 10 leaves both 5 short.
+    /// </summary>
+    [Fact]
+    public void AHitThatKillsTwoPlayersIsAnsweredForBoth()
+    {
+        Ledger start = new([new CreatureState(you, Side.Player, 10, 10), new CreatureState(ally, Side.Player, 10, 10)]);
+        StepReader hits = new(
+            RoundStep.EnemyActions,
+            you,
+            _ =>
+            [
+                new Hit([new DamageRequest(you, 10), new DamageRequest(ally, 10)]),
+                new Hit([new DamageRequest(you, 10), new DamageRequest(ally, 10)]),
+            ]
+        );
+        LambdaReactor clay = new((change, ledger) =>
+            change is HitLanded && ledger[change.Creature].IsAlive ? [new GainBlock(change.Creature, 5)] : []
+        );
+
+        ForecastResult result = Run(start, [hits], [clay]);
+
+        Assert.Equal((5, 5), (result.For(you).Likeliest.Overkill, result.For(ally).Likeliest.Overkill));
     }
 
     [Fact]

@@ -108,7 +108,7 @@ public sealed class PowerRules
         IReadOnlyList<ForecastEffect> On(Side side, CreatureState owner)
         {
             return owner.Side == side && owner.OwnerId is null
-                ? [effects.While(owner.Id, ledger => Kills(owner.Id, Doomed(side, ledger)))]
+                ? [effects.While(owner.Id, ledger => Kills(owner.Id, Doomed(side, ledger), ledger))]
                 : [];
         }
 
@@ -121,10 +121,14 @@ public sealed class PowerRules
                 .ToList();
         }
 
-        IReadOnlyList<ForecastEffect> Kills(CreatureId owner, List<CreatureId> doomed)
+        IReadOnlyList<ForecastEffect> Kills(CreatureId owner, List<CreatureId> doomed, Ledger ledger)
         {
             return doomed.FirstOrDefault() == owner
-                ? [.. doomed.Select(d => new Kill(d, doom)), .. doomed.SelectMany(answer)]
+                ?
+                [
+                    .. doomed.Select(d => new Kill(d, doom, Above: ledger[d].PowerAmount(doom))),
+                    .. doomed.SelectMany(answer),
+                ]
                 : [];
         }
     }

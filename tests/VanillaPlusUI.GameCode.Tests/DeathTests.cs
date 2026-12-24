@@ -46,6 +46,20 @@ public class DeathTests
         Assert.Contains("POWER.STEAM_ERUPTION_POWER", fight.Play().Unread);
     }
 
+    /// <summary>
+    ///     Beating Remnant caps what you lose in a turn at 20 HP, and the game doesn't count the hit that
+    ///     kills. So after the Fairy brings you back with 24, the next hit still costs its 15.
+    /// </summary>
+    [GameFact]
+    public void ALossCapForgetsTheHitThatKills()
+    {
+        using Fight fight = new(2, 15);
+        Fight.SetHp(fight.You, 10, 80);
+        fight.GiveRelic(typeof(BeatingRemnant)).GivePotion(typeof(FairyInABottle));
+
+        AssertRight(fight, 24 - 15);
+    }
+
     [GameFact]
     public void YourDoomWaitsNoLongerOnceTheFightIsWon()
     {

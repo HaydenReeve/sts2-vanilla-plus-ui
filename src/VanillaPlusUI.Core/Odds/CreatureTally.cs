@@ -15,7 +15,7 @@ internal sealed class CreatureTally
     private readonly Dictionary<int, List<History>> breakdowns = new();
 
     /// <summary>
-    ///     The breakdowns that lead to death, kept apart by their overkill.
+    ///     The breakdowns that lead to death, kept apart by their aftermath.
     /// </summary>
     private readonly List<History> deaths = new();
 
@@ -39,8 +39,8 @@ internal sealed class CreatureTally
 
         foreach (History history in state.Histories)
         {
-            // Breakdowns that differ only in overkill count as one, so overkill doesn't decide the likeliest.
-            History.Add(seen, history with { Overkill = 0 }, outcome.Probability);
+            // Breakdowns that differ only in what follows a death count as one, so that doesn't decide the likeliest.
+            History.Add(seen, history with { Aftermath = default }, outcome.Probability);
             if (state.Hp == 0)
                 History.Add(deaths, history, outcome.Probability);
         }
@@ -63,9 +63,15 @@ internal sealed class CreatureTally
     private HpOutcome Outcome(int hp, double chance)
     {
         History breakdown = breakdowns[hp].MaxBy(h => h.Weight);
-        int overkill = hp > 0
-            ? 0
-            : deaths.Where(h => breakdown.HasBreakdownOf(h with { Overkill = 0 })).MaxBy(h => h.Weight).Overkill;
-        return new HpOutcome(hp, chance, breakdown.HpLosses, breakdown.BlockArriving, overkill);
+        Aftermath aftermath = hp > 0
+            ? default
+            : deaths
+                .Where(h => breakdown.HasBreakdownOf(h with { Aftermath = default }))
+                .MaxBy(h => h.Weight)
+                .Aftermath;
+        return new HpOutcome(hp, chance, breakdown.HpLosses, breakdown.BlockArriving, aftermath.Overkill)
+        {
+            AttackOverkill = aftermath.Attacks,
+        };
     }
 }

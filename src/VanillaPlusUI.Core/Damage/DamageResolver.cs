@@ -25,8 +25,8 @@ public sealed class DamageResolver
 
     /// <summary>
     ///     Applies the hit, adds the events it caused to <paramref name="events"/> in order, and returns
-    ///     the new ledger. A hit on a dead creature causes no events, and changes only its block and its
-    ///     overkill, so the forecast shows all the damage the creature had to survive.
+    ///     the new ledger. A dead creature takes the hit as if it still stood, and the hit changes only its
+    ///     block and its aftermath.
     /// </summary>
     public Ledger Resolve(Ledger ledger, DamageRequest request, List<LedgerEvent> events)
     {
@@ -34,10 +34,20 @@ public sealed class DamageResolver
 
         if (!target.IsAlive)
         {
-            // The hit lands as if the target still stood, and only its block and overkill come back.
-            CreatureState standing = target with { Hp = int.MaxValue };
-            CreatureState after = Resolve(ledger.With(standing), request, [])[target.Id];
-            return ledger.With((target with { Block = after.Block }).WithOverkill(standing.Hp - after.Hp));
+            Ledger standing = ledger.WithStanding(target.Id, int.MaxValue);
+            Ledger after = Resolve(standing, request, events);
+
+            foreach (CreatureState struck in after.Creatures.Where(c => !ledger[c.Id].IsAlive))
+            {
+                ledger = ledger.With(
+                    (ledger[struck.Id] with { Block = struck.Block }).WithAftermath(
+                        standing[struck.Id].Hp - struck.Hp,
+                        request.Source
+                    )
+                );
+            }
+
+            return ledger;
         }
 
         // The game reads every stage against the state before the hit, then applies the results. It answers for
@@ -112,7 +122,7 @@ public sealed class DamageResolver
         }
 
         if (overkill > 0m)
-            ledger = ledger.With(ledger[request.Target].WithOverkill((int)overkill));
+            ledger = ledger.With(ledger[request.Target].WithAftermath((int)overkill, request.Source));
 
         // The game tells these powers they changed the hit once its damage has applied.
         events.AddRange(modifiers.Select(m => new HpLossModified(m.Owner, m.PowerId)));

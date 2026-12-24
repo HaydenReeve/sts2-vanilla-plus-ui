@@ -3,13 +3,18 @@ using System.Collections.Generic;
 using System.Linq;
 
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 
+using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Forecast;
+
 using Xunit;
+using Xunit.Abstractions;
 
 namespace VanillaPlusUI.GameCode.Tests;
 
@@ -19,6 +24,23 @@ namespace VanillaPlusUI.GameCode.Tests;
 /// </summary>
 public class ReceiptTests
 {
+    private readonly ITestOutputHelper output;
+
+    /// <summary>
+    ///     What can hurt you in a round, or save you.
+    /// </summary>
+    private static Type[] lethal =>
+    [
+        typeof(PoisonPower), typeof(ConstrictPower), typeof(DemisePower), typeof(DisintegrationPower),
+        typeof(DoomPower), typeof(CrimsonMantlePower), typeof(InfernoPower), typeof(VulnerablePower),
+        typeof(PlatingPower), typeof(RegenPower), typeof(BufferPower), typeof(BlockNextTurnPower),
+    ];
+
+    public ReceiptTests(ITestOutputHelper output)
+    {
+        this.output = output;
+    }
+
     [GameFact]
     public void YourReceiptReadsAsTheGameRunsTheRound()
     {
@@ -26,9 +48,8 @@ public class ReceiptTests
         {
             using Fight fight = new(2);
             setUp(fight);
-            IEnumerable<string> read = fight.Forecast(fight.You)!.Receipt!.Lines.Select(RealRound.Text);
 
-            Assert.Equal((name, string.Join("\n", lines)), (name, string.Join("\n", read)));
+            Assert.Equal((name, string.Join("\n", lines)), (name, string.Join("\n", Read(fight))));
             Assert.Empty(fight.Play().Differences);
         }
     }
@@ -70,6 +91,92 @@ public class ReceiptTests
         }
     }
 
+    /// <summary>
+    ///     A death shows how much more you need: with that much more HP the real round still kills you, and
+    ///     with one more you live.
+    /// </summary>
+    [GameTheory]
+    [InlineData(1, 440)]
+    [InlineData(2, 440)]
+    public void WhatADeathIsShortOfIsWhatWouldHaveSavedYou(int playerCount, int minimum)
+    {
+        Sweep.Check(output, minimum, Enumerable.Range(0, 1000), Play);
+
+        Comparison? Play(int seed)
+        {
+            HpOutcome end;
+            string read;
+
+            // The game holds one fight at a time.
+            using (Fight fight = SetUp(seed, 0))
+            {
+                end = fight.Forecast(fight.You)!.For(CreatureMap.IdOf(fight.You)).Likeliest;
+                read = string.Join("; ", Read(fight));
+            }
+
+            if (!end.Dies || !end.Certain)
+                return null;
+
+            return new Comparison(
+                null,
+                new[] { 0, 1 }
+                    .Where(more => Survives(seed, end.Overkill + more) != (more == 1))
+                    .Select(more => $"with {end.Overkill} + {more} more HP, you {(more == 1 ? "die" : "live")}: {read}")
+                    .ToList()
+            );
+        }
+
+        bool Survives(int seed, int more)
+        {
+            using Fight fight = SetUp(seed, more);
+            fight.EndTurn();
+            return fight.You.IsAlive;
+        }
+
+        Fight SetUp(int seed, int more)
+        {
+            Random random = new(seed);
+            Fight fight = new(2, random.Next(1, 15), playerCount);
+            Fight.SetHp(fight.You, random.Next(1, 30) + more, 500);
+            fight.You.GainBlockInternal(random.Next(0, 10));
+            fight.Attack(fight.Enemies[0], random.Next(1, 8), random.Next(2, 5));
+
+            foreach (Type power in lethal.Where(_ => random.Next(0, 4) == 0))
+                fight.Give(fight.You, power, random.Next(1, 9));
+
+            foreach (Type card in new[] { typeof(Burn), typeof(Decay) }.Where(_ => random.Next(0, 4) == 0))
+                fight.Add(PileType.Hand, card);
+
+            foreach (Type relic in new[] { typeof(BeatingRemnant), typeof(TungstenRod), typeof(Orichalcum) }.Where(_ =>
+                         random.Next(0, 5) == 0
+                     ))
+                fight.GiveRelic(relic);
+
+            return random.Next(0, 4) == 0 ? fight.SummonOsty(random.Next(2, 9)) : fight;
+        }
+    }
+
+    /// <summary>
+    ///     A known gap. Your Thorns would kill the attacker before its second hit, had you stood. The
+    ///     forecast counts both hits, and asks for more than you need.
+    /// </summary>
+    [GameFact]
+    public void WhatYouWouldHaveHitBackWithIsNotCounted()
+    {
+        using Fight fight = new(1, 0);
+        Creature enemy = fight.Enemies[0];
+        Fight.SetHp(fight.You, 5, 80);
+        Fight.SetHp(enemy, 5, 40);
+        fight.Give<ThornsPower>(fight.You, 3).Attack(enemy, 10, 3);
+
+        Assert.Equal(["Hit ATTACK 10 x3 = 0/0, 25 past the death"], Read(fight));
+    }
+
+    private static IEnumerable<string> Read(Fight fight)
+    {
+        return fight.Forecast(fight.You)!.Receipt!.Lines.Select(RealRound.Text);
+    }
+
     private static IEnumerable<(string Name, Action<Fight> SetUp, string[] Lines)> Rounds()
     {
         yield return ("everything at the end of your turn", f =>
@@ -83,9 +190,9 @@ public class ReceiptTests
             "BlockGained RELIC.ORICHALCUM 6 = 23/10",
             "Hit POWER.CONSTRICT_POWER 12 = 21/0",
             "Hit POWER.DEMISE_POWER 2 = 19/0",
-            "Killed POWER.DOOM_POWER 0 = 0/0",
-            "Hit ATTACK 10 = 0/0, 10 past the death",
-            "Hit ATTACK 10 = 0/0, 10 past the death",
+            "Killed POWER.DOOM_POWER 0 = 0/0, 1 past the death",
+            "Hit ATTACK 10 = 0/0",
+            "Hit ATTACK 10 = 0/0",
         ]);
         yield return ("Plating, Vulnerable, and Poison", f =>
         {
@@ -180,10 +287,11 @@ public class ReceiptTests
         {
             Fight.SetHp(f.You, 10, 80);
             f.You.GainBlockInternal(4);
-            f.Give<VulnerablePower>(f.You, 2).Attack(f.Enemies[0], 8, 3);
+            f.Give<VulnerablePower>(f.You, 2).Give<PoisonPower>(f.You, 3).Attack(f.Enemies[0], 8, 3);
         }, [
             "Hit ATTACK 8 +4 POWER.VULNERABLE_POWER x3 = 0/0, 22 past the death",
             "Hit ATTACK 10 +5 POWER.VULNERABLE_POWER = 0/0, 15 past the death",
+            "Hit POWER.POISON_POWER 3 = 0/0, 3 past the death",
         ]);
         yield return ("Strength below zero and Leadership", f => f
             .Give<StrengthPower>(f.Enemies[0], -14).Give<LeadershipPower>(f.Enemies[1], 5), [

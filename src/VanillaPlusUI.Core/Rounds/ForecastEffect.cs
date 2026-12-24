@@ -79,9 +79,12 @@ public sealed record GainMaxHp(CreatureId Target, int Amount, string? Source = n
 
 /// <summary>
 ///     The target dies outright, as with Doom, and loses all its HP to <see cref="Source"/>. See
-///     <see cref="HpLoss.Source"/>. Nothing can prevent a <paramref name="Forced"/> death.
+///     <see cref="HpLoss.Source"/>. Nothing can prevent a <paramref name="Forced"/> death. The target
+///     would have lived on more HP than <paramref name="Above"/>, or on none when that is
+///     <see langword="null"/>.
 /// </summary>
-public sealed record Kill(CreatureId Target, string? Source = null, bool Forced = false) : ForecastEffect;
+public sealed record Kill(CreatureId Target, string? Source = null, bool Forced = false, int? Above = null)
+    : ForecastEffect;
 
 /// <summary>
 ///     The target does something else in place of the move it planned, as when it is stunned.
@@ -131,6 +134,12 @@ public sealed record Deferred(Func<Ledger, IReadOnlyList<ForecastEffect>> Resolv
 public sealed record RandomChoice
     (Func<Ledger, IReadOnlyList<CreatureId>> Candidates, Func<CreatureId, IReadOnlyList<ForecastEffect>> Then)
     : ForecastEffect;
+
+/// <summary>
+///     A hit that killed a player is answered as if they had stood, with all of its damage, for what
+///     keeps count of the damage they take.
+/// </summary>
+internal sealed record Outlived(HitLanded Hit) : ForecastEffect;
 
 /// <summary>
 ///     Something happens here that the forecast can't work out, so the run ends with no result.

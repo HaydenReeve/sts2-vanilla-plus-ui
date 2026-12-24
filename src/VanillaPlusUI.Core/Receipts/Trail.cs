@@ -41,7 +41,7 @@ internal sealed class SameThing : IEqualityComparer<ReceiptLine>
 /// </summary>
 internal sealed class Trail : IEquatable<Trail>
 {
-    public static readonly Trail Empty = new([], 0);
+    public static readonly Trail Empty = new([], new History([], 0, default, 1d), 0);
 
     private readonly int hash;
 
@@ -50,9 +50,15 @@ internal sealed class Trail : IEquatable<Trail>
     /// </summary>
     public ImmutableArray<ReceiptLine> Lines { get; }
 
-    private Trail(ImmutableArray<ReceiptLine> lines, int hash)
+    /// <summary>
+    ///     What the bar shows of this trail, added up as the forecast adds up its histories.
+    /// </summary>
+    public History Past { get; }
+
+    private Trail(ImmutableArray<ReceiptLine> lines, History past, int hash)
     {
         Lines = lines;
+        Past = past;
         this.hash = hash;
     }
 
@@ -60,6 +66,7 @@ internal sealed class Trail : IEquatable<Trail>
     {
         return other is not null
             && hash == other.hash
+            && Past.Aftermath == other.Past.Aftermath
             && Lines.Length == other.Lines.Length
             && Lines
                 .Zip(other.Lines)
@@ -72,41 +79,35 @@ internal sealed class Trail : IEquatable<Trail>
     }
 
     /// <summary>
-    ///     Returns this trail with <paramref name="line"/> at its end.
+    ///     Returns this trail with <paramref name="line"/> at its end, unless the line is for a kill after
+    ///     the death that asks for no more HP. <paramref name="change"/> says what became of the aftermath.
     /// </summary>
-    public Trail With(ReceiptLine line)
+    public Trail With(ReceiptLine? line, Func<Aftermath, Aftermath> change)
     {
-        return new Trail(
-            Lines.Add(line),
-            HashCode.Combine(hash, SameThing.Rule.GetHashCode(line), line.HpChange, line.BlockChange, line.Overkill)
-        );
-    }
+        Aftermath aftermath = change(Past.Aftermath);
+        int overkill = aftermath.Overkill - Past.Aftermath.Overkill;
+        if (line is null || (line.Event == ReceiptEvent.Killed && line.HpChange == 0 && overkill == 0))
+            return new Trail(Lines, Past with { Aftermath = aftermath }, HashCode.Combine(hash, aftermath));
 
-    /// <summary>
-    ///     Returns what the bar shows of this trail, added up as the forecast adds up its histories.
-    /// </summary>
-    public History Breakdown()
-    {
-        History past = new([], 0, 0, 1d);
+        History past = Past with { Aftermath = aftermath };
+        if (line.HpChange != 0)
+            past = past.WithHpLost(-line.HpChange, line.Source);
 
-        foreach (ReceiptLine line in Lines)
+        if (line.Moment < ReceiptMoment.EnemyActions)
         {
-            past = past with { Overkill = past.Overkill + line.Overkill };
-            if (line.HpChange != 0)
-                past = past.WithHpLost(-line.HpChange, line.Source);
-
-            if (line.Moment < ReceiptMoment.EnemyActions)
+            past = line.Event switch
             {
-                past = line.Event switch
-                {
-                    ReceiptEvent.BlockGained => past with { BlockArriving = past.BlockArriving + line.BlockChange },
-                    ReceiptEvent.BlockCleared => past.WithBlockCleared(-line.BlockChange),
-                    _ => past,
-                };
-            }
+                ReceiptEvent.BlockGained => past with { BlockArriving = past.BlockArriving + line.BlockChange },
+                ReceiptEvent.BlockCleared => past.WithBlockCleared(-line.BlockChange),
+                _ => past,
+            };
         }
 
-        return past;
+        return new Trail(
+            Lines.Add(line with { Overkill = overkill }),
+            past,
+            HashCode.Combine(hash, SameThing.Rule.GetHashCode(line), line.HpChange, line.BlockChange, aftermath)
+        );
     }
 
     public override bool Equals(object? obj)
@@ -142,11 +143,11 @@ internal sealed class Trails
     }
 
     /// <summary>
-    ///     Returns these trails, each with <paramref name="line"/> at its end.
+    ///     Returns these trails, each after the same effect. See <see cref="Receipts.Trail.With"/>.
     /// </summary>
-    public Trails With(ReceiptLine line)
+    public Trails With(ReceiptLine? line, Func<Aftermath, Aftermath> change)
     {
-        return new Trails(All.Select(t => (t.Trail.With(line), t.Weight)).ToList());
+        return new Trails(All.Select(t => (t.Trail.With(line, change), t.Weight)).ToList());
     }
 
     /// <summary>

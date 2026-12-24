@@ -225,7 +225,8 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
 
     private static HpOutcome Attacked(int hp, int damage, double chance = 1d)
     {
-        return Lose(hp, chance, (HpLoss.ATTACK, int.Min(hp, damage))) with { Overkill = int.Max(0, damage - hp) };
+        int past = int.Max(0, damage - hp);
+        return Lose(hp, chance, (HpLoss.ATTACK, int.Min(hp, damage))) with { Overkill = past, AttackOverkill = past };
     }
 
     private static HpOutcome Lose(int hp, double chance = 1d, params (string Source, int Amount)[] losses)

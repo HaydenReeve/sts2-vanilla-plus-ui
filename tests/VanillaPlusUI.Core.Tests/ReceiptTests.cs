@@ -718,7 +718,9 @@ public class ReceiptTests
         int cost = line.Overkill - line.HpChange - line.BlockChange;
         // The summon and its owner can each bear part of a hit on the other.
         bool shared = creature.Id == you || creature.OwnerId == you;
-        Assert.InRange(cost, shared ? 0 : dealt, dealt);
+        // After a kill, a hit first takes the HP the creature would still have had.
+        bool stood = line.HpAfter == 0 && line.HpChange == 0;
+        Assert.InRange(cost, shared || stood ? 0 : dealt, dealt);
     }
 
     /// <summary>

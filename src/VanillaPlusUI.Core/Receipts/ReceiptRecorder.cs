@@ -99,7 +99,8 @@ public sealed class ReceiptRecorder : IDamageStages
                 HpModifiers = Modifier.Totals(
                     hpLosses.SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, read!))
                 ),
-            }
+            },
+            Aftermath(was, now)
         );
     }
 
@@ -111,6 +112,17 @@ public sealed class ReceiptRecorder : IDamageStages
     {
         CreatureState was = before[Creature];
         CreatureState now = after[Creature];
+
+        if (!was.IsAlive && !now.IsAlive)
+        {
+            return effect is Kill again && again.Target == Creature
+                ? trails.With(
+                    Line(ReceiptEvent.Killed, again.Source, 0m, step, was, now),
+                    Aftermath(was, now, again.Above ?? 0)
+                )
+                : trails.With(null, Aftermath(was, now));
+        }
+
         if (!HasChanged(was, now)
             && !(effect is Heal
                 {
@@ -138,7 +150,8 @@ public sealed class ReceiptRecorder : IDamageStages
                 Kill kill => Line(ReceiptEvent.Killed, kill.Source, 0m, step, was, now),
                 ClearBlock => Line(ReceiptEvent.BlockCleared, null, 0m, step, was, now),
                 _ => throw new ArgumentOutOfRangeException(nameof(effect), effect, "The receipt has no line for this."),
-            }
+            },
+            Aftermath(was, now)
         );
     }
 
@@ -189,6 +202,17 @@ public sealed class ReceiptRecorder : IDamageStages
         return was.Hp != now.Hp || was.Block != now.Block;
     }
 
+    /// <summary>
+    ///     Returns how the effect changed the creature's aftermath. Every history of a creature that was
+    ///     alive has the same one, and the dead lose the same HP in each of theirs.
+    /// </summary>
+    private static Func<Aftermath, Aftermath> Aftermath(CreatureState was, CreatureState now, int above = 0)
+    {
+        return was.IsAlive || now.IsAlive
+            ? _ => now.Histories[0].Aftermath
+            : past => past.After(was.HpHadItStood - now.HpHadItStood, null, above);
+    }
+
     private static ReceiptLine Line(
         ReceiptEvent happened,
         string? source,
@@ -204,8 +228,6 @@ public sealed class ReceiptRecorder : IDamageStages
             BlockChange = now.Block - was.Block,
             HpAfter = now.Hp,
             BlockAfter = now.Block,
-            // The effect adds the same to every history the creature has.
-            Overkill = now.Histories[0].Overkill - was.Histories[0].Overkill,
         };
     }
 }

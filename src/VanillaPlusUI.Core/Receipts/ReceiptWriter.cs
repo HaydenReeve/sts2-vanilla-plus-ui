@@ -93,8 +93,11 @@ internal sealed class ReceiptWriter
             .OrderByDescending(w => w.Value)
             .Select(w => w.Key)
             .ToList();
-        History bar = new([.. shown.HpLosses], shown.BlockArriving, shown.Overkill, 1d);
-        return likeliest.Find(w => w.Breakdown().HasBreakdownOf(bar)) ?? likeliest[0];
+        History bar = new([.. shown.HpLosses], shown.BlockArriving, default, 1d);
+        return likeliest.Find(w => w.Past.Aftermath.Overkill == shown.Overkill
+                && bar.HasBreakdownOf(w.Past with { Aftermath = default })
+            )
+            ?? likeliest[0];
     }
 
     /// <summary>

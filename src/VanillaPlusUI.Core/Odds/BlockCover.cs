@@ -65,8 +65,7 @@ public readonly record struct BlockCover(int Now, int Coming, int Through)
 
     private static int ThroughIn(HpOutcome outcome)
     {
-        int attack = outcome.HpLosses.Where(l => l.Source == HpLoss.ATTACK).Sum(l => l.Amount);
-        return attack > 0 ? attack + outcome.Overkill : 0;
+        return outcome.HpLosses.Where(l => l.Source == HpLoss.ATTACK).Sum(l => l.Amount) + outcome.AttackOverkill;
     }
 
     private float HeightOf(int block)
