@@ -34,12 +34,24 @@ public sealed class CodeTracer(ICallReader reader)
 
     private readonly ICallReader calls = reader;
     private readonly Dictionary<MethodBase, bool> harmless = new();
+
+    /// <summary>
+    ///     The field that each of .NET's own live objects was read from, such as a list, where the code can
+    ///     keep a write to the field aside.
+    /// </summary>
+    private readonly Dictionary<object, (object, object)> keepers = new(ReferenceEqualityComparer.Instance);
+
     private int spent;
 
     /// <summary>
     ///     Stands for every value the trace can't follow.
     /// </summary>
     public static object Unknown { get; } = new();
+
+    /// <summary>
+    ///     Stands for every object that has a field, where a trace has lost track of what the field holds.
+    /// </summary>
+    public static Stub Anything { get; } = new((Type?)null);
 
     /// <summary>
     ///     Returns what <paramref name="method"/> does after <paramref name="before"/>, or
@@ -56,12 +68,12 @@ public sealed class CodeTracer(ICallReader reader)
 
     /// <summary>
     ///     Whether more than the code of <paramref name="method"/> runs when it is called with
-    ///     <paramref name="values"/>, before anything else has happened.
+    ///     <paramref name="values"/> after <paramref name="before"/>.
     /// </summary>
-    public bool IsChanged(MethodBase method, IReadOnlyList<object?> values)
+    public bool IsChanged(MethodBase method, IReadOnlyList<object?> values, Trace before)
     {
         spent = 0;
-        return calls.IsChanged(method, values, new Point(this, new Path(), 0));
+        return calls.IsChanged(method, values, new Point(this, new Path { Memory = before.Memory, Steps = before.Steps }, 0));
     }
 
     private Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Path from, int depth)
@@ -86,17 +98,21 @@ public sealed class CodeTracer(ICallReader reader)
     }
 
     /// <summary>
-    ///     Returns what lasts once the methods have returned, which leaves out the objects they made.
+    ///     Returns what lasts once the methods have returned, which leaves out the objects they made but
+    ///     for those they hand back in a <see cref="Variable"/>.
     /// </summary>
     private static ImmutableDictionary<(object, object), object?> Kept(
         ImmutableDictionary<(object Holder, object Name), object?> memory
     )
     {
+        HashSet<object?> handed = memory.Where(m => m.Key.Holder is Variable).Select(m => m.Value).ToHashSet();
         return memory
-            .RemoveRange(memory.Keys.Where(k => k.Holder is Allocation or Cursor))
+            .RemoveRange(memory.Keys.Where(k => k.Holder is Allocation or Cursor && !handed.Contains(k.Holder)))
             .SetItems(
                 memory
-                    .Where(m => m.Key.Holder is not (Allocation or Cursor) && m.Value is Allocation or Cursor)
+                    .Where(m => m.Key.Holder is not (Allocation or Cursor or Variable)
+                        && m.Value is Allocation or Cursor
+                    )
                     .Select(m => KeyValuePair.Create(m.Key, (object?)Unknown))
             );
     }
@@ -107,7 +123,9 @@ public sealed class CodeTracer(ICallReader reader)
     /// </summary>
     private IReadOnlyList<Path>? Run(MethodBase method, IReadOnlyList<object?> values, Path from, int depth)
     {
+        // A method made at run time belongs to no class, and .NET won't show its code.
         return depth < MAX_DEPTH
+            && method.DeclaringType is not null
             && bodies.GetOrAdd(method, Body.Read) is
             {
                 Code.Count: > 0,
@@ -305,12 +323,17 @@ public sealed class CodeTracer(ICallReader reader)
     /// <summary>Where a call reader is asked from.</summary>
     private sealed class Point(CodeTracer tracer, Path path, int depth) : ITracePoint
     {
-        public IReadOnlyDictionary<(object Holder, object Name), object?> Memory => path.Memory;
-        public IReadOnlyList<object> Steps => path.Steps;
+        public ImmutableDictionary<(object Holder, object Name), object?> Memory => path.Memory;
+        public ImmutableList<object> Steps => path.Steps;
 
-        public Trace? Follow(MethodBase method, IReadOnlyList<object?> values)
+        public Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Trace? after = null)
         {
-            return tracer.Follow(method, values, path, depth + 1);
+            Path from = after is null ? path : new Path { Memory = after.Memory, Steps = after.Steps };
+            int spent = tracer.spent;
+            Trace? trace = tracer.Follow(method, values, from, depth + 1);
+            // A side question that goes nowhere mustn't use up what the trace has left.
+            tracer.spent = spent;
+            return trace;
         }
     }
 
@@ -540,6 +563,22 @@ public sealed class CodeTracer(ICallReader reader)
                 case "cpobj" or "cpblk" or "initblk" or "calli" or "jmp":
                     return false;
 
+                case "ldlen":
+                    next = next.Pop(1, out ImmutableList<object?> measured);
+                    open.Push(next.Push(measured[0] is object?[] whole ? whole.Length : Unknown));
+                    return true;
+
+                case "ldelem":
+                    next = next.Pop(2, out ImmutableList<object?> indexed);
+
+                    // Reading past the end throws.
+                    if (indexed is not [object?[] items, int place])
+                        open.Push(next.Push(Unknown));
+                    else if (place >= 0 && place < items.Length)
+                        open.Push(next.Push(SystemCalls.Plain(items[place])));
+
+                    return true;
+
                 case "stelem":
                     open.Push(next.Pop(3, out ImmutableList<object?> element));
                     return element[0] is Allocation;
@@ -563,7 +602,7 @@ public sealed class CodeTracer(ICallReader reader)
 
                 case "neg" or "not":
                     next = next.Pop(1, out ImmutableList<object?> turned);
-                    open.Push(next.Push(turned[0] is not int whole ? Unknown : name[0] == "neg" ? -whole : ~whole));
+                    open.Push(next.Push(turned[0] is not int number ? Unknown : name[0] == "neg" ? -number : ~number));
                     return true;
 
                 case "add" or "sub" or "mul" or "div" or "rem" or "and" or "or" or "xor":
@@ -735,6 +774,14 @@ public sealed class CodeTracer(ICallReader reader)
                         return result;
                     }
                 );
+                if (call is null && self == 1 && tracer.keepers.TryGetValue(values[0]!, out (object, object) keeper))
+                {
+                    // Nobody can say what a list holds once the code has changed it.
+                    Stub changed = new(values[0]!.GetType());
+                    next = next.Replace(values[0]!, changed).Store(keeper, changed);
+                    call = new Call(Unknown);
+                }
+
                 if (call is null || !(reads ?? AreHarmless(values)))
                     return false;
             }
@@ -769,8 +816,14 @@ public sealed class CodeTracer(ICallReader reader)
                 else if (Enter(next, method, Passed(self), method))
                     return true;
                 else
+                {
                     // A getter changes nothing, even when nobody can tell what it returns.
-                    call = isGetter ? new Call(Unknown) : Call.Unreadable;
+                    IReadOnlyCollection<FieldInfo>? notes = isGetter ? [] : tracer.calls.NotesOf(method);
+                    if (notes is not null)
+                        next = next with { Memory = Code.Trace.Forget(next.Memory, notes) };
+
+                    call = notes is not null ? new Call(Unknown) : Call.Unreadable;
+                }
             }
 
             if (ReferenceEquals(call, Call.Unreadable))
@@ -957,15 +1010,23 @@ public sealed class CodeTracer(ICallReader reader)
             if (path.Memory.TryGetValue((holder, name), out object? value))
                 return value;
 
+            if (path.Memory.TryGetValue((Anything, name), out value))
+                return value;
+
             if (holder is Stub
                 || name is not FieldInfo field
                 || (!field.IsStatic && !field.DeclaringType!.IsInstanceOfType(holder)))
                 return Unknown;
 
             object? live = field.IsStatic ? null : holder;
-            return tracer.calls.IsCurrent(field, live, new Point(tracer, path, depth))
-                ? SystemCalls.Plain(field.GetValue(live))
-                : Unknown;
+            if (!tracer.calls.IsCurrent(field, live, new Point(tracer, path, depth)))
+                return Unknown;
+
+            value = SystemCalls.Plain(field.GetValue(live));
+            if (value is not null && SystemCalls.Holds(value.GetType()) && tracer.calls.CanWrite(field))
+                tracer.keepers[value] = (holder, name);
+
+            return value;
         }
 
         /// <summary>

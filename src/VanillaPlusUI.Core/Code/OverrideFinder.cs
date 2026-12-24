@@ -24,28 +24,19 @@ public sealed class OverrideFinder
     private const BindingFlags INSTANCE = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     private readonly Assembly home;
-    private readonly Func<MethodBase, bool> isChanged;
     private readonly Func<MethodBase, bool> isOfInterest;
     private readonly HashSet<string> overrides;
     private readonly Dictionary<Type, bool> seen = new();
 
     /// <summary>
     ///     Creates a finder for types that override any of the methods named in
-    ///     <paramref name="overrides"/>, which <paramref name="home"/> declares. A method that
-    ///     <paramref name="isChanged"/> holds for counts as reaching a call, because more than its own
-    ///     code runs.
+    ///     <paramref name="overrides"/>, which <paramref name="home"/> declares.
     /// </summary>
-    public OverrideFinder(
-        Assembly home,
-        IEnumerable<string> overrides,
-        Func<MethodBase, bool> isOfInterest,
-        Func<MethodBase, bool> isChanged
-    )
+    public OverrideFinder(Assembly home, IEnumerable<string> overrides, Func<MethodBase, bool> isOfInterest)
     {
         this.home = home;
         this.overrides = [.. overrides];
         this.isOfInterest = isOfInterest;
-        this.isChanged = isChanged;
     }
 
     /// <summary>
@@ -59,8 +50,7 @@ public sealed class OverrideFinder
                 .Any(m => CodeSearch.Reaches(
                         m,
                         MAX_METHODS,
-                        (method, code) => isChanged(method)
-                            || code.Select(i => i.Operand).OfType<MethodBase>().Any(isOfInterest),
+                        (_, code) => code.Select(i => i.Operand).OfType<MethodBase>().Any(isOfInterest),
                         called => IsOwnCode(called, type) ? [VersionIn(type, called)] : []
                     )
                 );

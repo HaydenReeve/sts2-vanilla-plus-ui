@@ -73,15 +73,15 @@ public sealed class PatchTests : IDisposable
     }
 
     [GameTheory]
-    [InlineData("attack", "Execute")]
-    [InlineData("damage", "Execute")]
-    [InlineData("turn", "TakeTurn")]
-    public void EveryNumberIsInDoubtWhenAPatchChangesTheEnemiesTurn(string changes, string step)
+    [InlineData("attack", "MONSTER.MOCK_ATTACK_MONSTER")]
+    [InlineData("damage", "Damage")]
+    [InlineData("turn", "MONSTER.MOCK_ATTACK_MONSTER")]
+    public void ANumberIsInDoubtWhenAPatchChangesTheEnemiesTurn(string changes, string source)
     {
         using Fight fight = new();
         OtherMod.Changes = changes;
 
-        Assert.Equal([step], fight.Play().Unread);
+        Assert.Equal([source], fight.Play().Unread);
     }
 
     [GameFact]

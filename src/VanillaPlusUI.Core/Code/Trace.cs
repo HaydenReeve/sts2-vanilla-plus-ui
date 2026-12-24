@@ -70,6 +70,34 @@ public sealed record Trace
     }
 
     /// <summary>
+    ///     Returns this trace with nothing known of what <paramref name="fields"/> hold, whatever the
+    ///     object.
+    /// </summary>
+    public Trace Forget(IEnumerable<FieldInfo> fields)
+    {
+        return this with { Memory = Forget(Memory, fields) };
+    }
+
+    internal static ImmutableDictionary<(object, object), object?> Forget(
+        ImmutableDictionary<(object Holder, object Name), object?> memory,
+        IEnumerable<FieldInfo> fields
+    )
+    {
+        // A list that nothing can replace is still a list, whatever is in it.
+        Dictionary<object, object> lost = fields.ToDictionary(
+            f => (object)f,
+            f => f.IsInitOnly && SystemCalls.Holds(f.FieldType) ? new Stub(f.FieldType) : CodeTracer.Unknown
+        );
+        return memory.SetItems(
+            memory
+                .Keys.Where(k => lost.ContainsKey(k.Name))
+                .Concat(lost.Keys.Select(f => (Holder: (object)CodeTracer.Anything, Name: f)))
+                .ToList()
+                .Select(k => KeyValuePair.Create(k, (object?)lost[k.Name]))
+        );
+    }
+
+    /// <summary>
     ///     Tells live objects apart by identity, because the game counts some that only look alike as
     ///     equal.
     /// </summary>

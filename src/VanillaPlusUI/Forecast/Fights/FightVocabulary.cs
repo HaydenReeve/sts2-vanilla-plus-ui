@@ -178,18 +178,17 @@ internal sealed class FightVocabulary
 
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
     {
-        return holder switch
-        {
-            Creature => field.Name is not ("_currentHp" or "_maxHp" or "_block" or "_powers"),
-            PowerModel => field.Name != "_amount",
-            CombatState => field.Name is not ("_enemies" or "_allies"),
-            _ => true,
-        };
+        return AnyMoment.IsFixed(field, holder);
     }
 
     public bool CanWrite(FieldInfo field)
     {
         return CardVocabulary.CanKeep(field);
+    }
+
+    public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
+    {
+        return OtherMods.NotesOf(method);
     }
 
     /// <summary>
@@ -244,7 +243,7 @@ internal sealed class FightVocabulary
                      .IterateHookListeners()
                      .Where(l => ModelCode.Answers(l.GetType(), nameof(AbstractModel.AfterArrowDislodged))))
         {
-            MethodInfo hook = listener.GetType().GetMethod(nameof(AbstractModel.AfterArrowDislodged))!;
+            MethodInfo hook = ModelCode.HookOf(listener.GetType(), nameof(AbstractModel.AfterArrowDislodged));
 
             foreach (ArrowSlot arrow in impaled.Arrows)
             {

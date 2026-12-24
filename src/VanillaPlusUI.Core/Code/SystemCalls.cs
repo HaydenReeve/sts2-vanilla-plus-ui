@@ -12,7 +12,7 @@ namespace VanillaPlusUI.Core.Code;
 ///     What the calls to .NET itself do in a traced method. None of them touches the fight, unless it
 ///     runs code it was given or changes one of the game's own collections.
 /// </summary>
-internal static class SystemCalls
+public static class SystemCalls
 {
     /// <summary>
     ///     The types whose methods depend on their arguments alone.
@@ -24,6 +24,13 @@ internal static class SystemCalls
         "Contains", "ContainsKey", "ContainsValue", "Equals", "Exists", "Find", "FindAll", "FindIndex",
         "GetEnumerator", "GetHashCode", "GetValueOrDefault", "IndexOf", "ToString", "TryGetValue",
     ];
+
+    /// <summary>
+    ///     What only says whether a table has a key.
+    /// </summary>
+    private static readonly HashSet<string> looking = ["TryGetValue", "ContainsKey"];
+
+    private static readonly HashSet<string> removing = ["Remove", "TryRemove", "RemoveAll", "RemoveWhere", "Clear"];
 
     /// <summary>
     ///     Whether <paramref name="method"/> belongs to .NET. Reflection can reach anything, so it doesn't
@@ -55,6 +62,8 @@ internal static class SystemCalls
             arguments = arguments.TakeLast(method.GetParameters().Length).ToList();
 
         object? first = arguments.FirstOrDefault();
+        // A step changes which things there are, but not a set of kinds, such as the rules that apply.
+        acted &= first?.GetType().GetGenericArguments() is not [{ IsEnum: true }];
         object?[]? items = acted && first is not object?[] ? null : Items(first);
 
         if (type == typeof(Enumerable) && items is not null)
@@ -95,12 +104,17 @@ internal static class SystemCalls
             );
         }
 
+        // Nothing is in an empty collection, and nothing comes out of it.
+        if (items is { Length: 0 } && looking.Concat(removing).Contains(method.Name))
+            return new Call(0);
+
+        // What the code has yet to make is in none of the fight's tables.
+        if (looking.Contains(method.Name) && IsKnown(first) && arguments[1] is Stub { Type: not null })
+            return new Call(0);
+
         // What a dictionary keeps by type is no part of the fight.
-        if (method.Name is "TryGetValue" or "ContainsKey"
-            && first is IDictionary kept
-            && IsKnown(arguments[1])
-            && (!acted || arguments[1] is Type))
-            return new Call(kept.Contains(arguments[1]!) ? 1 : 0);
+        if (looking.Contains(method.Name) && IsKnown(first) && (!acted || arguments[1] is Type))
+            return new Call(Run(method, arguments.Take(2).ToList()));
 
         // A type that hides how it implements an interface puts the interface before the name.
         string name = method.Name[(method.Name.LastIndexOf('.') + 1)..];
@@ -143,6 +157,15 @@ internal static class SystemCalls
     }
 
     /// <summary>
+    ///     Whether an object of <paramref name="type"/> only holds what code puts in it, such as a list.
+    /// </summary>
+    internal static bool Holds(Type type)
+    {
+        return type is { IsValueType: false, Namespace: "System.Collections.Generic" or "System.Collections.Concurrent"
+                or "System.Runtime.CompilerServices" or "System.Threading" };
+    }
+
+    /// <summary>
     ///     Returns a value the way IL sees it, where a truth value or an enum is a number.
     /// </summary>
     public static object? Plain(object? value)
@@ -155,7 +178,7 @@ internal static class SystemCalls
         };
     }
 
-    public static bool IsKnown(object? value)
+    internal static bool IsKnown(object? value)
     {
         return value != CodeTracer.Unknown && value is not Stub;
     }
@@ -217,7 +240,8 @@ internal static class SystemCalls
 
             case nameof(Enumerable.Sum):
                 object?[] terms = lambda is null ? items : results;
-                return terms.All(t => t is int) ? terms.Sum(t => (int)t!) :
+                return terms.Length == 0 ? Plain(Activator.CreateInstance(((MethodInfo)method).ReturnType)) :
+                    terms.All(t => t is int) ? terms.Sum(t => (int)t!) :
                     terms.All(t => t is decimal) ? terms.Sum(t => (decimal)t!) : CodeTracer.Unknown;
 
             case nameof(Enumerable.OfType):
@@ -245,7 +269,8 @@ internal static class SystemCalls
     }
 
     /// <summary>
-    ///     Runs a method that depends on its arguments alone.
+    ///     Runs a method that depends on its <paramref name="arguments"/> alone, which end before any that
+    ///     it only writes to.
     /// </summary>
     private static object? Run(MethodBase method, IReadOnlyList<object?> arguments)
     {
@@ -253,15 +278,18 @@ internal static class SystemCalls
             return CodeTracer.Unknown;
 
         ParameterInfo[] parameters = method.GetParameters();
-        int self = arguments.Count - parameters.Length;
-        if (parameters.Any(p => p.ParameterType.IsByRef
-                || (arguments[p.Position + self] is
-                        { } a
-                    && !Fits(a, p.ParameterType))
+        int self = method.IsStatic || method.IsConstructor ? 0 : 1;
+        if (parameters.Any(p => !p.IsOut
+                && (p.ParameterType.IsByRef
+                    || (arguments[p.Position + self] is
+                            { } a
+                        && !Fits(a, p.ParameterType)))
             ))
             return CodeTracer.Unknown;
 
-        object?[] typed = parameters.Select(p => Typed(arguments[p.Position + self], p.ParameterType)).ToArray();
+        object?[] typed = parameters
+            .Select(p => p.IsOut ? null : Typed(arguments[p.Position + self], p.ParameterType))
+            .ToArray();
 
         try
         {

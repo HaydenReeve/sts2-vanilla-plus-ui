@@ -174,6 +174,11 @@ public class CodeTracerTests
         {
             return !field.IsStatic;
         }
+
+        public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
+        {
+            return null;
+        }
     }
 
     /// <summary>

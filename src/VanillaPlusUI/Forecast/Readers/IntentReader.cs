@@ -82,8 +82,17 @@ internal sealed class IntentReader : IEffectReader
             ? FightCode.Of(planned)
             : null;
         // Another mod's patch on the move can do anything, and no intent says so.
-        if (next is not null && OtherMods.MayChange(next.Method))
+        if (next is not null && PatchReader.ChangesMove(monster, next))
             return [.. hits, .. ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)))];
+
+        if (hits.Count > 0 && PatchReader.ChangesAttack(monster))
+        {
+            hits.AddRange(
+                ledger
+                    .Creatures.Where(c => c.Side == Side.Player || c.Id == actor)
+                    .Select(c => new LeaveOut(c.Id, SourceOf(monster)))
+            );
+        }
 
         // A move that does more than attack shows an intent for that too, so its code has nothing to add.
         if (Planned(monster).All(i => i is AttackIntent and not DeathBlowIntent))

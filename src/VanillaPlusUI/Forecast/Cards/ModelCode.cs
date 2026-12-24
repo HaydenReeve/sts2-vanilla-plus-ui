@@ -102,7 +102,7 @@ internal static class ModelCode
         typeof(FocusPower), typeof(HibernatePower), typeof(FeelNoPainPower),
     ];
 
-    private static readonly ConcurrentDictionary<Type, bool> changed = new();
+    private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> acting = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> hooks = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<object>> lookups = new();
@@ -119,16 +119,37 @@ internal static class ModelCode
     /// </summary>
     public static bool IsForecast(Type type)
     {
-        return (forecast.Contains(type) && !IsChanged(type)) || TurnReaders.Reads(type);
+        return forecast.Contains(type) || TurnReaders.Reads(type);
     }
 
     /// <summary>
-    ///     Whether another mod's patch may change what a model of <paramref name="type"/> does in a hook
-    ///     that the forecast doesn't run.
+    ///     Returns the methods with which a model of <paramref name="type"/> may act before the round is
+    ///     over, apart from those the forecast runs itself. Only what a power, a relic, or an orb has of
+    ///     its own can belong to nothing else, as a move or a card's own play does.
     /// </summary>
-    public static bool IsChanged(Type type)
+    public static IReadOnlyList<MethodInfo> ActingMethods(Type type)
     {
-        return changed.GetOrAdd(type, static t => Hooks(t).Any(h => !IsStage(h) && OtherMods.MayChange(h)));
+        return acting.GetOrAdd(
+            type,
+            static t => t
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(m => m is { IsSpecialName: false, DeclaringType.IsAbstract: false }
+                    && (t.IsAssignableTo(typeof(PowerModel))
+                        || t.IsAssignableTo(typeof(RelicModel))
+                        || t.IsAssignableTo(typeof(OrbModel)))
+                )
+                .Union(Hooks(t))
+                .Where(m => !IsStage(m) && !idle.Contains(m.Name) && m.DeclaringType != typeof(object))
+                .ToList()
+        );
+    }
+
+    /// <summary>
+    ///     Forgets what was read together with other mods' patches.
+    /// </summary>
+    public static void Forget()
+    {
+        reactions.Clear();
     }
 
     /// <summary>
@@ -306,6 +327,15 @@ internal static class ModelCode
     public static bool Answers(Type type, string hook)
     {
         return Hooks(type).Any(h => h.Name == hook);
+    }
+
+    /// <summary>
+    ///     Returns the code that a model of <paramref name="type"/>, which <see cref="Answers"/> it, has
+    ///     for <paramref name="hook"/>. A mod can have methods of its own by the same name.
+    /// </summary>
+    public static MethodInfo HookOf(Type type, string hook)
+    {
+        return Hooks(type).First(h => h.Name == hook);
     }
 
     /// <summary>

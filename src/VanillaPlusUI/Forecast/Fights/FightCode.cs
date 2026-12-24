@@ -32,18 +32,6 @@ internal sealed class FightCode
     private static readonly AccessTools.FieldRef<MoveState, Func<IReadOnlyList<Creature>, Task>> onPerform
         = AccessTools.FieldRefAccess<MoveState, Func<IReadOnlyList<Creature>, Task>>("_onPerform");
 
-    /// <summary>
-    ///     What the game runs for every attack and move, and for every hit and gain of block in them.
-    /// </summary>
-    private static readonly IReadOnlyList<MethodBase> steps =
-    [
-        AccessTools.Method(typeof(Creature), nameof(Creature.TakeTurn)),
-        AccessTools.Method(typeof(MonsterModel), nameof(MonsterModel.PerformMove)),
-        AccessTools.Method(typeof(MoveState), nameof(MoveState.PerformMove)),
-        AccessTools.Method(typeof(AttackCommand), nameof(AttackCommand.Execute)),
-        .. AccessTools.GetDeclaredMethods(typeof(CreatureCmd)).Where(m => m.Name == nameof(CreatureCmd.GainBlock)),
-    ];
-
     private readonly ICombatState combat;
     private readonly LedgerListeners listeners;
     private readonly CreatureMap map;
@@ -112,7 +100,7 @@ internal sealed class FightCode
         Ledger ledger
     )
     {
-        MethodInfo method = listener.GetType().GetMethod(hook)!;
+        MethodInfo method = ModelCode.HookOf(listener.GetType(), hook);
         IEnumerable<object?> values = method
             .GetParameters()
             .Select(p => arguments.GetValueOrDefault(p.Name!, CodeTracer.Unknown));
@@ -129,34 +117,13 @@ internal sealed class FightCode
     /// </summary>
     public bool? Ask(AbstractModel listener, string hook, Creature creature, CombatSide side, Ledger ledger)
     {
-        MethodInfo method = listener.GetType().GetMethod(hook)!;
+        MethodInfo method = ModelCode.HookOf(listener.GetType(), hook);
         return Follow(method, [listener, creature], listener, side, ledger, Notes(ledger), out _)?.Result switch
         {
             0 => false,
             1 => true,
             _ => null,
         };
-    }
-
-    /// <summary>
-    ///     Returns the names of the game's own steps through a hit, a gain of block, or a move that
-    ///     another mod's patch may change in this fight. No reader sees those steps, so every number is in
-    ///     doubt.
-    /// </summary>
-    public IReadOnlyList<string> ChangedSteps(Ledger ledger)
-    {
-        return steps.Where(s => OtherMods.MayChange(s) && IsChanged(s)).Select(s => s.Name).Distinct().ToList();
-
-        bool IsChanged(MethodBase step)
-        {
-            FightVocabulary vocabulary = new(combat, ledger, listeners, CombatSide.Enemy, step.Name);
-            // An attack starts with its command, and everything else is unknown.
-            IEnumerable<object?> values = step.GetParameters().Select(_ => CodeTracer.Unknown);
-            if (!step.IsStatic)
-                values = values.Prepend(new Stub(step.DeclaringType));
-
-            return new CodeTracer(vocabulary).IsChanged(step, values.ToList());
-        }
     }
 
     private Trace? Follow(
