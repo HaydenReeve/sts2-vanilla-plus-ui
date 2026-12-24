@@ -38,7 +38,7 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
 {
     private const string BOARDS = "mixed|defend|weak|might|coop|strike|dies|saved|lost";
 
-    private static (ICombatState Combat, ForecastResult Forecast, ForecastResult? WithoutCard, string? Card)? board;
+    private static ShownBoard? board;
 
     /// <summary>
     ///     The teammates of the co-op board, who are in its list and nowhere else.
@@ -89,7 +89,7 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
             );
         }
 
-        board = (combat, Result(rounds), withoutCard is null ? null : Result(withoutCard), card);
+        board = new ShownBoard(combat, Result(rounds), withoutCard is null ? null : Result(withoutCard), card);
 
         foreach ((Creature creature, BoardRound round) in creatures.Zip(rounds))
         {
@@ -255,6 +255,13 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
     {
         return ModelDb.GetId<T>().ToString();
     }
+
+    /// <summary>
+    ///     The board on show. It is a class, because a field with a tuple of the mod's types would stop
+    ///     the driver from loading in a copy of the game without the mod.
+    /// </summary>
+    private sealed record ShownBoard
+        (ICombatState Combat, ForecastResult Forecast, ForecastResult? WithoutCard, string? Card);
 }
 
 /// <summary>
