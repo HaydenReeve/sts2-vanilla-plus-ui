@@ -16,6 +16,12 @@ public interface ICallReader
     Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at);
 
     /// <summary>
+    ///     Whether more than the code of <paramref name="method"/> runs when it is called with these
+    ///     <paramref name="arguments"/>, so that nobody can say what the call does.
+    /// </summary>
+    bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at);
+
+    /// <summary>
     ///     Whether <paramref name="field"/> of <paramref name="holder"/> holds now what the code would
     ///     find in it, after the steps already taken. The holder of a static field is
     ///     <see langword="null"/>.
@@ -32,6 +38,11 @@ public interface ICallReader
 /// <summary>Where a trace is when it meets a call.</summary>
 public interface ITracePoint
 {
+    /// <summary>
+    ///     What the code has written so far. See <see cref="Trace.Memory"/>.
+    /// </summary>
+    IReadOnlyDictionary<(object Holder, object Name), object?> Memory { get; }
+
     /// <summary>The steps taken so far, in order.</summary>
     IReadOnlyList<object> Steps { get; }
 

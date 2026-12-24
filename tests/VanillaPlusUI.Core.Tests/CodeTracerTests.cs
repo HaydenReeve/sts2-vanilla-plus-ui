@@ -160,6 +160,11 @@ public class CodeTracerTests
             return method.Name == nameof(Cards.Hit) ? new Call(null, [$"Hit {arguments[0]}"]) : null;
         }
 
+        public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+        {
+            return false;
+        }
+
         public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
         {
             return true;

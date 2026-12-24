@@ -77,15 +77,20 @@ internal sealed class IntentReader : IEffectReader
             .Hits(actor, Attacks(Shown(monster)), Attacks(Planned(monster)), CanBeHit)
             .ToList();
 
+        Lambda? next = monster.Monster?.NextMove is
+            { } planned
+            ? FightCode.Of(planned)
+            : null;
+        // Another mod's patch on the move can do anything, and no intent says so.
+        if (next is not null && OtherMods.MayChange(next.Method))
+            return [.. hits, .. ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)))];
+
         // A move that does more than attack shows an intent for that too, so its code has nothing to add.
         if (Planned(monster).All(i => i is AttackIntent and not DeathBlowIntent))
             return hits;
 
         bool attacked = false;
-        IReadOnlyList<ForecastEffect>? move = monster.Monster?.NextMove is
-            { } next
-            ? code.Perform(monster, FightCode.Of(next), _ => Attack(), ledger)
-            : null;
+        IReadOnlyList<ForecastEffect>? move = next is null ? null : code.Perform(monster, next, _ => Attack(), ledger);
 
         return move is null ? [.. hits, .. Unread(monster, actor)] : attacked ? move : [.. hits, .. move];
 

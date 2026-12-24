@@ -17,6 +17,7 @@ using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Forecast.Cards;
+using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
 
 namespace VanillaPlusUI.Forecast;
@@ -59,7 +60,12 @@ internal static class UnreadEffects
         nameof(CreatureCmd.LoseMaxHp),
     ];
 
-    private static readonly OverrideFinder finder = new(typeof(AbstractModel).Assembly, hooks, ChangesHpOrBlock);
+    private static readonly OverrideFinder finder = new(
+        typeof(AbstractModel).Assembly,
+        hooks,
+        ChangesHpOrBlock,
+        OtherMods.MayChange
+    );
 
     private static readonly (OverrideFinder Starts, OverrideFinder Answers) discards = Chain(
         typeof(CardCmd),
@@ -200,8 +206,9 @@ internal static class UnreadEffects
             new OverrideFinder(
                 game,
                 hooks,
-                m => m.DeclaringType == commands && m.Name.StartsWith(start, StringComparison.Ordinal)
-            ), new OverrideFinder(game, [answer], ChangesHpOrBlock));
+                m => m.DeclaringType == commands && m.Name.StartsWith(start, StringComparison.Ordinal),
+                OtherMods.MayChange
+            ), new OverrideFinder(game, [answer], ChangesHpOrBlock, OtherMods.MayChange));
     }
 
     private static IEnumerable<AbstractModel> HeldBy(Player player)

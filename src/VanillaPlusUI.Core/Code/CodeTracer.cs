@@ -54,6 +54,16 @@ public sealed class CodeTracer(ICallReader reader)
         return Follow(method, values, new Path { Memory = before.Memory, Steps = before.Steps }, 0);
     }
 
+    /// <summary>
+    ///     Whether more than the code of <paramref name="method"/> runs when it is called with
+    ///     <paramref name="values"/>, before anything else has happened.
+    /// </summary>
+    public bool IsChanged(MethodBase method, IReadOnlyList<object?> values)
+    {
+        spent = 0;
+        return calls.IsChanged(method, values, new Point(this, new Path(), 0));
+    }
+
     private Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Path from, int depth)
     {
         foreach (Variable variable in values.OfType<Variable>())
@@ -62,7 +72,8 @@ public sealed class CodeTracer(ICallReader reader)
         object?[] passed = values
             .Select(v => v is Variable variable ? new Address((variable, nameof(Variable))) : v)
             .ToArray();
-        if (Run(method, passed, from, depth) is not
+        if (calls.IsChanged(method, values, new Point(this, from, depth))
+            || Run(method, passed, from, depth) is not
             {
                 Count: > 0,
             } ends
@@ -294,6 +305,7 @@ public sealed class CodeTracer(ICallReader reader)
     /// <summary>Where a call reader is asked from.</summary>
     private sealed class Point(CodeTracer tracer, Path path, int depth) : ITracePoint
     {
+        public IReadOnlyDictionary<(object Holder, object Name), object?> Memory => path.Memory;
         public IReadOnlyList<object> Steps => path.Steps;
 
         public Trace? Follow(MethodBase method, IReadOnlyList<object?> values)
@@ -703,8 +715,10 @@ public sealed class CodeTracer(ICallReader reader)
                 return true;
             }
 
-            Call? call = tracer.calls.Read(method, values, new Point(tracer, path, depth));
+            Point here = new(tracer, path, depth);
             bool isGetter = method.IsSpecialName && method.Name.StartsWith("get_", StringComparison.Ordinal);
+            Call? call = !tracer.calls.IsChanged(method, values, here) ? tracer.calls.Read(method, values, here) :
+                isGetter ? new Call(Unknown) : Call.Unreadable;
 
             if (call is null && SystemCalls.Owns(method))
             {

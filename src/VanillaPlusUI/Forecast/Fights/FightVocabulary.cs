@@ -169,6 +169,11 @@ internal sealed class FightVocabulary
             : null;
     }
 
+    public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        return CardVocabulary.IsChanged(method, arguments, null, at);
+    }
+
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
     {
         return holder switch
@@ -227,6 +232,10 @@ internal sealed class FightVocabulary
 
     private static Call ReadAttack(MethodBase method, IReadOnlyList<object?> arguments)
     {
+        // Every attack here is a monster's.
+        if (method.Name == "get_ModelSource")
+            return new Call(new Stub(typeof(MonsterModel)));
+
         if (arguments[0] is not MoveAttack attack)
             return method.IsSpecialName ? new Call(CodeTracer.Unknown) : Call.Unreadable;
 

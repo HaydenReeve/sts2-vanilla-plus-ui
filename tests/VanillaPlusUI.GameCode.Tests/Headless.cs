@@ -104,6 +104,7 @@ internal static class Headless
         AssemblyInfo.Init();
         ModelIdSerializationCache.Init();
         ModelDb.InitIds();
+        OtherMod.Load(harmony);
     }
 
     /// <summary>

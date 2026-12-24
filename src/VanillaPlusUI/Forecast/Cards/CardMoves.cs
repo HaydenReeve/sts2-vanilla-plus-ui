@@ -54,8 +54,6 @@ internal sealed class CardMoves(CardModel? card)
         [nameof(CardCmd.ApplyKeyword)] = [nameof(AbstractModel.AfterCardExhausted)],
         [nameof(CardCmd.RemoveKeyword)] = [],
         [nameof(CardCmd.ApplySingleTurnRetain)] = [],
-        [nameof(CardCmd.Preview)] = [],
-        [nameof(CardCmd.PreviewCardPileAdd)] = [],
     };
 
     /// <summary>

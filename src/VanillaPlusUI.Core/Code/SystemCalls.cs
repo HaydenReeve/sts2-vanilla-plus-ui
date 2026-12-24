@@ -88,6 +88,20 @@ internal static class SystemCalls
         if (method.IsStatic || method.IsConstructor)
             return new Call(CodeTracer.Unknown);
 
+        if (method.Name == nameof(GetType) && type == typeof(object))
+        {
+            return new Call(
+                (first is Stub stub ? stub.Type : IsKnown(first) ? first!.GetType() : null) ?? CodeTracer.Unknown
+            );
+        }
+
+        // What a dictionary keeps by type is no part of the fight.
+        if (method.Name is "TryGetValue" or "ContainsKey"
+            && first is IDictionary kept
+            && IsKnown(arguments[1])
+            && (!acted || arguments[1] is Type))
+            return new Call(kept.Contains(arguments[1]!) ? 1 : 0);
+
         // A type that hides how it implements an interface puts the interface before the name.
         string name = method.Name[(method.Name.LastIndexOf('.') + 1)..];
 

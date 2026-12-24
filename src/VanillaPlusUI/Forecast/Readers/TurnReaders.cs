@@ -129,7 +129,7 @@ internal sealed class TurnReaders
     /// <inheritdoc cref="Reads(AbstractModel)"/>
     public static bool Reads(Type listener)
     {
-        return read.Contains(listener);
+        return read.Contains(listener) && !ModelCode.IsChanged(listener);
     }
 
     /// <summary>
@@ -138,7 +138,7 @@ internal sealed class TurnReaders
     /// </summary>
     public static bool ReadsGained(Type type)
     {
-        return read.Contains(type)
+        return Reads(type)
             && !type.IsAssignableTo(typeof(TheBombPower))
             && !type.IsAssignableTo(typeof(InsatiableDominionPower))
             && !type.IsAssignableTo(typeof(MagicBombPower))

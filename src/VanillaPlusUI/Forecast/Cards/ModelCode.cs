@@ -18,6 +18,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 
 using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
 
 namespace VanillaPlusUI.Forecast.Cards;
@@ -101,6 +102,7 @@ internal static class ModelCode
         typeof(FocusPower), typeof(HibernatePower), typeof(FeelNoPainPower),
     ];
 
+    private static readonly ConcurrentDictionary<Type, bool> changed = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<object>> lookups = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<FieldInfo>> written = new();
@@ -116,7 +118,16 @@ internal static class ModelCode
     /// </summary>
     public static bool IsForecast(Type type)
     {
-        return forecast.Contains(type) || TurnReaders.Reads(type);
+        return (forecast.Contains(type) && !IsChanged(type)) || TurnReaders.Reads(type);
+    }
+
+    /// <summary>
+    ///     Whether another mod's patch may change what a model of <paramref name="type"/> does in a hook
+    ///     that the forecast doesn't run.
+    /// </summary>
+    public static bool IsChanged(Type type)
+    {
+        return changed.GetOrAdd(type, static t => Hooks(t).Any(h => !IsStage(h) && OtherMods.MayChange(h)));
     }
 
     /// <summary>

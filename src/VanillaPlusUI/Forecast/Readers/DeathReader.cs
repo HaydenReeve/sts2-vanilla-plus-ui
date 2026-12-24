@@ -36,7 +36,8 @@ internal sealed class DeathReader : IReactiveReader
     private static readonly OverrideFinder potionAnswers = new(
         typeof(AbstractModel).Assembly,
         [nameof(AbstractModel.BeforePotionUsed), nameof(AbstractModel.AfterPotionUsed)],
-        UnreadEffects.ChangesHpOrBlock
+        UnreadEffects.ChangesHpOrBlock,
+        OtherMods.MayChange
     );
 
     private readonly string? card;

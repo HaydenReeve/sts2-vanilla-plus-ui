@@ -24,19 +24,28 @@ public sealed class OverrideFinder
     private const BindingFlags INSTANCE = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     private readonly Assembly home;
+    private readonly Func<MethodBase, bool> isChanged;
     private readonly Func<MethodBase, bool> isOfInterest;
     private readonly HashSet<string> overrides;
     private readonly Dictionary<Type, bool> seen = new();
 
     /// <summary>
     ///     Creates a finder for types that override any of the methods named in
-    ///     <paramref name="overrides"/>, which <paramref name="home"/> declares.
+    ///     <paramref name="overrides"/>, which <paramref name="home"/> declares. A method that
+    ///     <paramref name="isChanged"/> holds for counts as reaching a call, because more than its own
+    ///     code runs.
     /// </summary>
-    public OverrideFinder(Assembly home, IEnumerable<string> overrides, Func<MethodBase, bool> isOfInterest)
+    public OverrideFinder(
+        Assembly home,
+        IEnumerable<string> overrides,
+        Func<MethodBase, bool> isOfInterest,
+        Func<MethodBase, bool> isChanged
+    )
     {
         this.home = home;
         this.overrides = [.. overrides];
         this.isOfInterest = isOfInterest;
+        this.isChanged = isChanged;
     }
 
     /// <summary>
@@ -45,7 +54,17 @@ public sealed class OverrideFinder
     public bool Matches(Type type)
     {
         if (!seen.TryGetValue(type, out bool matches))
-            seen[type] = matches = Overrides(type).Any(m => Reaches(m, type));
+        {
+            seen[type] = matches = Overrides(type)
+                .Any(m => CodeSearch.Reaches(
+                        m,
+                        MAX_METHODS,
+                        (method, code) => isChanged(method)
+                            || code.Select(i => i.Operand).OfType<MethodBase>().Any(isOfInterest),
+                        called => IsOwnCode(called, type) ? [VersionIn(type, called)] : []
+                    )
+                );
+        }
 
         return matches;
     }
@@ -59,41 +78,6 @@ public sealed class OverrideFinder
                 && declared.DeclaringType != m.DeclaringType
                 && declared.DeclaringType?.Assembly == home
             );
-    }
-
-    private bool Reaches(MethodBase start, Type type)
-    {
-        HashSet<MethodBase> found = [start];
-        Queue<MethodBase> unread = new(found);
-
-        while (unread.TryDequeue(out MethodBase? method))
-        {
-            IReadOnlyList<Instruction> code;
-
-            try
-            {
-                code = Instruction.Read(Instruction.BodyOf(method));
-            }
-            catch (Exception)
-            {
-                // A mod built for another version of the game can name members this one lacks.
-                return true;
-            }
-
-            foreach (MethodBase called in code.Select(i => i.Operand).OfType<MethodBase>())
-            {
-                if (isOfInterest(called))
-                    return true;
-
-                if (IsOwnCode(called, type) && VersionIn(type, called) is var actual && found.Add(actual))
-                    unread.Enqueue(actual);
-            }
-
-            if (found.Count > MAX_METHODS)
-                return true;
-        }
-
-        return false;
     }
 
     /// <summary>

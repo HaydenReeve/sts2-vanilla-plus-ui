@@ -133,10 +133,21 @@ internal static class ForecastService
         return runner.Start(
             ledger,
             playerTurns.Steps,
-            UnreadEffects.Find(combat, played),
+            Unread(code.ChangedSteps(ledger)),
             !stages.HeldOpen,
             (step, id) => playerTurns.TakesPart(step, map[id])
         );
+
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Unread(IReadOnlyList<string> changed)
+        {
+            IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> held = UnreadEffects.Find(combat, played);
+            return changed.Count == 0
+                ? held
+                : ledger.Creatures.ToDictionary(
+                    c => c.Id,
+                    c => (IReadOnlyList<string>)[.. held.GetValueOrDefault(c.Id, []), .. changed]
+                );
+        }
     }
 
     /// <summary>
