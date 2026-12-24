@@ -40,12 +40,19 @@ public class LineTests
         Hit(POISON, 3, 0, 3),
     ];
 
+    /// <summary>
+    ///     A round with block, an attack, a modifier, and Poison has a term for each, and they give
+    ///     the loss.
+    /// </summary>
     [Fact]
     public void EveryCauseIsATermAndTheyAddUp()
     {
         Assert.Equal("14 +4 Plating -16 ATTACK -8 Vulnerable -3 Poison = -9", Text(14, mixed));
     }
 
+    /// <summary>
+    ///     A hovered card's block joins the block that the creature has, and has no term.
+    /// </summary>
     [Fact]
     public void TheBlockOfAHoveredCardIsInTheShield()
     {
@@ -58,6 +65,9 @@ public class LineTests
         Assert.Equal("19 +4 Plating -16 ATTACK -8 Vulnerable -3 Poison = -4", Text(14, lines, DEFEND));
     }
 
+    /// <summary>
+    ///     Poison goes past block, so an attack that block stops says nothing about the loss.
+    /// </summary>
     [Fact]
     public void AnAttackThatBlockStopsHasNoTermAndNeitherHasTheBlock()
     {
@@ -67,6 +77,7 @@ public class LineTests
         Assert.Equal("(30) -3 Poison = -3", Text(30, lines));
     }
 
+    /// <summary>A hit that costs only block still made a later one cost HP.</summary>
     [Fact]
     public void AStoppedHitThatUsedUpTheBlockIsATerm()
     {
@@ -76,6 +87,9 @@ public class LineTests
         Assert.Equal("14 -20 ATTACK -2 Burn = -8", Text(14, lines));
     }
 
+    /// <summary>
+    ///     Weak has a term of its own, and the enemy's Strength is part of its attack.
+    /// </summary>
     [Fact]
     public void OnlyDebuffsStandApartFromTheirAttack()
     {
@@ -84,6 +98,7 @@ public class LineTests
         Assert.Equal("5 -16 ATTACK +4 Weak = -7", Text(5, lines));
     }
 
+    /// <summary>An attack that may not land stays apart from the one that is sure to.</summary>
     [Fact]
     public void AnAttackInDoubtIsATermOfItsOwn()
     {
@@ -95,6 +110,7 @@ public class LineTests
         Assert.Equal("(0) -11 ATTACK -16? ATTACK = -27", Text(0, lines));
     }
 
+    /// <summary>A loss that the parts of a hit can't explain is shown whole.</summary>
     [Fact]
     public void WhatPiecesDoNotAddUpToIsShownAsWhatItCost()
     {
@@ -104,6 +120,7 @@ public class LineTests
         Assert.Equal("5 -15 ATTACK = -10", Text(5, lines));
     }
 
+    /// <summary>HP regained is a term above zero.</summary>
     [Fact]
     public void HealingIsATerm()
     {
@@ -116,6 +133,7 @@ public class LineTests
         Assert.Equal("(0) -10 ATTACK +4 Regen = -6", Text(0, lines));
     }
 
+    /// <summary>Two lines with the same terms are equal, so nothing is drawn again.</summary>
     [Fact]
     public void ALineThatSaysTheSameIsTheSame()
     {
@@ -137,6 +155,9 @@ public class LineTests
         }
     }
 
+    /// <summary>
+    ///     With room beside the bar, the terms, the equals sign, and the heart share a row.
+    /// </summary>
     [Fact]
     public void ALineWithRoomIsOneRow()
     {
@@ -155,6 +176,9 @@ public class LineTests
         Assert.Equal((46.8f, 38f), (MathF.Round(line.SlotWidth, 1), line.SlotHeight));
     }
 
+    /// <summary>
+    ///     Too little room sends the terms above, and the result takes their place.
+    /// </summary>
     [Fact]
     public void ALineWithNoRoomPutsItsTermsAbove()
     {
@@ -184,6 +208,7 @@ public class LineTests
         Assert.InRange(line.EqualsSign, line.TermsEnd, line.Slot);
     }
 
+    /// <summary>The heart grows until a number of three digits fits in it.</summary>
     [Fact]
     public void ALossOfThreeDigitsWidensTheHeart()
     {

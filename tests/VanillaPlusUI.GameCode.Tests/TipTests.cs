@@ -29,6 +29,9 @@ public class TipTests
             BlockChange = 4, HpAfter = 80, BlockAfter = 18,
         };
 
+    /// <summary>
+    ///     Each moment has its effects in order, and then the block and the HP after it.
+    /// </summary>
     [Fact]
     public void ARoundIsToldInOrderWithWhatIsLeftAfterEachMoment()
     {
@@ -48,6 +51,9 @@ public class TipTests
         );
     }
 
+    /// <summary>
+    ///     Block that drops off is told before the Poison that follows it, with the HP between.
+    /// </summary>
     [Fact]
     public void BlockThatClearsHasARowOfItsOwn()
     {
@@ -60,6 +66,7 @@ public class TipTests
         Assert.Equal(["80 > 77", "Your turn starts: (cleared) \u22126 | 80 HP", ": Poison \u22123 | 77 HP"], told);
     }
 
+    /// <summary>Past 0 HP, each moment says how much more HP the creature needed.</summary>
     [Fact]
     public void ADeathShowsWhatWasMissing()
     {
@@ -78,6 +85,9 @@ public class TipTests
         );
     }
 
+    /// <summary>
+    ///     A hit that may not land is named by its chance, and the heading has every other HP.
+    /// </summary>
     [Fact]
     public void SomethingInDoubtGoesUnderItsOdds()
     {
@@ -98,6 +108,7 @@ public class TipTests
         );
     }
 
+    /// <summary>What a hovered card does comes first, under the name of the card.</summary>
     [Fact]
     public void ACardsOwnEffectsGoUnderItsName()
     {
@@ -136,6 +147,7 @@ public class TipTests
         );
     }
 
+    /// <summary>An effect that kills takes all the HP there is.</summary>
     [Fact]
     public void AKillTakesWhateverIsLeft()
     {
@@ -144,6 +156,9 @@ public class TipTests
         Assert.Equal(["17 > 0", "Enemies\u2019 turn ends: Doom \u221217 | dead"], Told(17, kill));
     }
 
+    /// <summary>
+    ///     No effect means no tooltip, unless there is something that the forecast leaves out.
+    /// </summary>
     [Fact]
     public void ACreatureThatNothingHappensToHasNoTooltip()
     {
@@ -159,6 +174,7 @@ public class TipTests
     // The figures need the end of the last row, so the last effect goes down to them.
     [InlineData(new[] { 150f, 100f }, 60f, new[] { 0, 1 })]
     // An effect too wide to share a row with them leaves them one of their own.
+    /// <summary>The rows break where an effect or the figures would not fit.</summary>
     [InlineData(new[] { 280f }, 60f, new[] { 0, 1 })]
     [InlineData(new[] { 200f, 200f, 60f }, 60f, new[] { 0, 1, 2 })]
     [InlineData(new float[0], 60f, new[] { 0 })]

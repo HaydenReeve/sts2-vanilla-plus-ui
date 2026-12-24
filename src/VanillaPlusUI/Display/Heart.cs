@@ -43,6 +43,7 @@ internal sealed class Heart
 
     private HeartState? shown;
 
+    /// <summary>Adds a hidden heart to <paramref name="parent"/>.</summary>
     public Heart(Node parent)
     {
         node.Material = material;

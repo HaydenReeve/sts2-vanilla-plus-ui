@@ -168,7 +168,7 @@ internal static class Art
         return name?.GetFormattedText() ?? source?.Split('.')[^1].Capitalize() ?? "?";
     }
 
-    public static Texture2D Load(string path)
+    private static Texture2D Load(string path)
     {
         return ResourceLoader.Load<Texture2D>(ImageHelper.GetImagePath(path));
     }

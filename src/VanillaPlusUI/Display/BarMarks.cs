@@ -79,6 +79,10 @@ internal sealed class BarMarks
     /// </summary>
     public bool Listed => Bar.Owner is NMultiplayerPlayerState;
 
+    /// <summary>
+    ///     Adds the marks to <paramref name="bar"/>, which the game has given to <paramref
+    ///     name="creature"/>. They <see cref="Fit"/> it.
+    /// </summary>
     public BarMarks(NHealthBar bar, Creature creature)
     {
         Bar = bar;

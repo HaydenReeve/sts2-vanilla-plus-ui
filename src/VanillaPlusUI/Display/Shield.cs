@@ -92,6 +92,10 @@ internal sealed class Shield
     private Vector2? movedRest;
     private Tween? popTween;
 
+    /// <summary>
+    ///     Takes over the shield of <paramref name="bar"/>, which belongs to <paramref
+    ///     name="creature"/>.
+    /// </summary>
     public Shield(NHealthBar bar, Creature creature)
     {
         this.bar = bar;

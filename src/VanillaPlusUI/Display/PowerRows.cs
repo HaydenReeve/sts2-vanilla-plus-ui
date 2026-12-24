@@ -60,6 +60,10 @@ internal sealed class PowerRows
     /// <summary>The game's container of the icons.</summary>
     public NPowerContainer Container { get; }
 
+    /// <summary>
+    ///     Follows the icons in <paramref name="container"/>, which go under <paramref
+    ///     name="bar"/>.
+    /// </summary>
     public PowerRows(NHealthBar bar, NPowerContainer container)
     {
         this.bar = bar;

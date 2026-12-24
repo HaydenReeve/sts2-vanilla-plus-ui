@@ -369,6 +369,10 @@ public class ReceiptTests
         Assert.Equal(0.25, second.Chance, 9);
     }
 
+    /// <summary>
+    ///     A hit that lands one time in three is in the worst receipt with that chance, and the
+    ///     Poison after it kills.
+    /// </summary>
     [Fact]
     public void TheWorstReceiptTellsWhatMayNotHappen()
     {

@@ -15,6 +15,9 @@ internal sealed class HitArea
     private readonly Rect2 gameArea;
     private readonly Control hitbox;
 
+    /// <summary>
+    ///     Finds the area that the game has for <paramref name="bar"/>, and moves nothing yet.
+    /// </summary>
     public HitArea(NHealthBar bar)
     {
         this.bar = bar;

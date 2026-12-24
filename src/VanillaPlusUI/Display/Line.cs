@@ -15,8 +15,11 @@ namespace VanillaPlusUI.Display;
 /// </summary>
 internal enum Change
 {
+    /// <summary>It stays, or no card is hovered.</summary>
     None,
+    /// <summary>It moves in the player's favour.</summary>
     Better,
+    /// <summary>It moves against the player.</summary>
     Worse,
 }
 
@@ -43,6 +46,7 @@ internal sealed record LineText
             && Terms.SequenceEqual(other.Terms);
     }
 
+    /// <inheritdoc/>
     public override int GetHashCode()
     {
         return HashCode.Combine(Terms.Count, Loss, LossChange, InDoubt, Heart);
@@ -275,15 +279,21 @@ internal sealed class Line
         private MegaLabel? mark;
         private (Term, Color)? shown;
 
+        /// <summary>The term's icon.</summary>
         public TextureRect Icon { get; } = new()
         {
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore,
         };
 
+        /// <summary>What holds every node of the term.</summary>
         public Control Root { get; } = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
 
+        /// <summary>How wide the parts are with what they show now.</summary>
         public TermWidth Width { get; private set; }
 
+        /// <summary>
+        ///     Adds the nodes to <paramref name="parent"/>, in the font of <paramref name="like"/>.
+        /// </summary>
         public TermNodes(Node parent, MegaLabel like, LineSize size)
         {
             this.like = like;
@@ -293,6 +303,9 @@ internal sealed class Line
             number = Digits.Add(Root, like, size.TermFont);
         }
 
+        /// <summary>
+        ///     Shows <paramref name="term"/>, with its number in <paramref name="color"/>.
+        /// </summary>
         public void Show(Term term, Color color)
         {
             if (shown == (term, color))
@@ -359,6 +372,10 @@ internal sealed class Line
             fade.TweenProperty(Icon, "self_modulate", Colors.Transparent, BACK);
         }
 
+        /// <summary>
+        ///     Puts the parts at <paramref name="place"/>, with the middle of the icon at <paramref
+        ///     name="middle"/>.
+        /// </summary>
         public void Place(TermPlace place, float middle)
         {
             Icon.Position = Display.Icon.PlaceOf(ink, place.Icon, middle);

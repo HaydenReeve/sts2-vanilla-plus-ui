@@ -7,8 +7,11 @@ namespace VanillaPlusUI.Display;
 /// </summary>
 internal enum Lethal
 {
+    /// <summary>Neither kills it.</summary>
     None,
+    /// <summary>Poison does, and the whole bar is green.</summary>
     Poison,
+    /// <summary>Doom does, and the bar is purple.</summary>
     Doom,
 }
 

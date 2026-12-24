@@ -36,6 +36,7 @@ internal sealed record LineSize
     /// </summary>
     public int ResultFont { get; private init; } = 24;
 
+    /// <summary>The size of the number under each icon.</summary>
     public int TermFont { get; private init; } = 18;
 
     /// <summary>
@@ -70,11 +71,18 @@ internal readonly record struct TermWidth(float Icon, float Number, float Mark);
 /// <summary>
 ///     Where the parts of one term start, from the bar's right end.
 /// </summary>
+/// <param name="Icon">Where its icon starts.</param>
+/// <param name="Number">Where its number starts.</param>
+/// <param name="Mark">Where its question mark starts.</param>
 internal readonly record struct TermPlace(float Icon, float Number, float Mark);
 
 /// <summary>
-///     How wide the number that a line ends in is, and its question mark, or 0 when it has none.
+///     How wide the parts of the result that a line ends in are.
 /// </summary>
+/// <param name="Number">The width of the number.</param>
+/// <param name="Mark">
+///     The width of its question mark, or 0 when it has none.
+/// </param>
 internal readonly record struct ResultWidth(float Number, float Mark);
 
 /// <summary>
