@@ -133,13 +133,13 @@ public sealed class ReceiptRecorder : IDamageStages
         }
 
         double total = trails.Values.Sum();
-        Trail told = trails
+        List<Trail> ways = trails
             .Where(t => (t.Key.Lines.LastOrDefault()?.HpAfter ?? start.Hp) == shown.Hp)
-            .OrderByDescending(t => Costs(t.Key, shown.HpLosses))
-            .ThenByDescending(t => t.Value)
-            .First()
-            .Key;
-
+            .OrderByDescending(t => t.Value)
+            .Select(t => t.Key)
+            .ToList();
+        History bar = new([.. shown.HpLosses], shown.BlockArriving, shown.Overkill, 1d);
+        Trail told = ways.Find(w => w.Breakdown().HasBreakdownOf(bar)) ?? ways[0];
         ILookup<ReceiptLine, ReceiptLine> toldThings = told.Lines.ToLookup(l => l, SameThing.Rule);
         List<ReceiptLine> lines = Joined(told.Lines);
         // How many times the same thing must happen for the round to have each line.
@@ -228,15 +228,6 @@ public sealed class ReceiptRecorder : IDamageStages
                 .ToList(),
             SharedWith = first.SharedWith ?? next.SharedWith,
         };
-    }
-
-    /// <summary>
-    ///     Whether each source costs as much HP over <paramref name="trail"/> as it does in
-    ///     <paramref name="losses"/>.
-    /// </summary>
-    private static bool Costs(Trail trail, IReadOnlyList<HpLoss> losses)
-    {
-        return losses.All(loss => trail.Lines.Where(l => l.Source == loss.Source).Sum(l => -l.HpChange) == loss.Amount);
     }
 
     private static ReceiptMoment MomentOf(RoundStep step)

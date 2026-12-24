@@ -4,6 +4,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.InteropServices;
 
+using VanillaPlusUI.Core.Ledgers;
+
 namespace VanillaPlusUI.Core.Receipts;
 
 /// <summary>
@@ -79,6 +81,33 @@ internal sealed class Trail : IEquatable<Trail>
             Lines.Add(line),
             HashCode.Combine(hash, SameThing.Rule.GetHashCode(line), line.HpChange, line.BlockChange, line.Overkill)
         );
+    }
+
+    /// <summary>
+    ///     Returns what the bar shows of this trail, added up as the forecast adds up its histories.
+    /// </summary>
+    public History Breakdown()
+    {
+        History past = new([], 0, 0, 1d);
+
+        foreach (ReceiptLine line in Lines)
+        {
+            past = past with { Overkill = past.Overkill + line.Overkill };
+            if (line.HpChange != 0)
+                past = past.WithHpLost(-line.HpChange, line.Source);
+
+            if (line.Moment < ReceiptMoment.EnemyActions)
+            {
+                past = line.Event switch
+                {
+                    ReceiptEvent.BlockGained => past with { BlockArriving = past.BlockArriving + line.BlockChange },
+                    ReceiptEvent.BlockCleared => past.WithBlockCleared(-line.BlockChange),
+                    _ => past,
+                };
+            }
+        }
+
+        return past;
     }
 
     public override bool Equals(object? obj)

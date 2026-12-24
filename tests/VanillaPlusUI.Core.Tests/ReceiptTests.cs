@@ -559,6 +559,27 @@ public class ReceiptTests
         Assert.Equal((DOOM, 0.4), (receipt.Possible[0].Source, receipt.Possible[0].Chance));
     }
 
+    [Theory]
+    // Three orbs each give 5 block one time in five, which is likelier than the 8 block of a fourth. The attack
+    // costs nothing past either, or kills you past either.
+    [InlineData(3)]
+    [InlineData(90)]
+    public void TheReceiptGivesTheBlockTheBarShows(int attack)
+    {
+        Ledger start = new([Player(80), Enemy(enemyA, 40)]);
+        RandomChoice orb = new(
+            _ => [new CreatureId(0), new CreatureId(1), new CreatureId(2), new CreatureId(3), new CreatureId(4)],
+            way => [new GainBlock(you, way.Value < 3 ? 5 : 8, Source: way.Value < 3 ? $"Frost {way.Value}" : "Glass")]
+        );
+        IEffectReader[] readers = [Orbs(orb), Attack(enemyA, attack), Clear(you)];
+
+        HpOutcome shown = Run(start, readers).For(you).Likeliest;
+        Receipt receipt = game.Receipt(you, start, readers);
+
+        Assert.Equal(5, shown.BlockArriving);
+        Assert.Equal(5, receipt.Lines[0].BlockChange);
+    }
+
     [Fact]
     public void ACertainLineStaysCertainWhenBranchesAreDropped()
     {

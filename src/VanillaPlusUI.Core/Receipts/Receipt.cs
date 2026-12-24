@@ -10,14 +10,15 @@ namespace VanillaPlusUI.Core.Receipts;
 /// </summary>
 /// <remarks>
 ///     A round that turns on chance has many receipts. This is one that can happen from start to end,
-///     so its lines always add up: the likeliest among those that cost the HP the outcome's
-///     <see cref="HpOutcome.HpLosses"/> shows.
+///     so its lines always add up: the likeliest that costs the HP, brings the block, and deals the
+///     damage past the death that the outcome shows. When the forecast dropped every such way, it is the
+///     likeliest that ends on the same HP.
 /// </remarks>
 /// <param name="Hp">The creature's HP now.</param>
 /// <param name="Block">Its block now.</param>
 /// <param name="Lines">
-///     What happens to it. After its death, only the hits it would still have taken are here, so the
-///     damage adds up to <see cref="HpOutcome.Loss"/>.
+///     What happens to it. After its death, only the hits it would still have taken are here, so the HP
+///     lost and the damage past the death add up to <see cref="HpOutcome.Loss"/>.
 /// </param>
 /// <param name="Possible">
 ///     What can happen beyond <paramref name="Lines"/> when chance goes another way, likeliest first,
