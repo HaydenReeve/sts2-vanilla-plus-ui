@@ -391,6 +391,18 @@ public class ForecastRunnerTests
         Assert.Equal(67, result.For(you).Likeliest.Hp);
     }
 
+    [Fact]
+    public void ANewEnemyLeavesARandomHitInDoubt()
+    {
+        Ledger start = new([Player(), new CreatureState(enemyA, Side.Enemy, 20, 30)]);
+        StepReader summon = new(RoundStep.PlayerTurnEnd, you, _ => [new Join("A")]);
+        RandomChoice hit = new(_ => [enemyA], t => [new Hit(new DamageRequest(t, 1))]);
+
+        Assert.Equal(["A"], Run(start, [summon, Orbs(hit)]).For(enemyA).NotPreviewed);
+        Assert.Empty(Run(start, [summon]).For(enemyA).NotPreviewed);
+        Assert.Empty(Run(start, [Orbs(hit)]).For(enemyA).NotPreviewed);
+    }
+
     private static CreatureState Player()
     {
         return new CreatureState(you, Side.Player, 70, 70);

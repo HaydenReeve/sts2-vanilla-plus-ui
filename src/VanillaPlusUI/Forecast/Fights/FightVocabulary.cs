@@ -302,9 +302,8 @@ internal sealed class FightVocabulary(
 
         switch (method.DeclaringType!.Name, method.Name)
         {
-            // A creature that joins now takes no turn before the forecast ends.
             case (nameof(CreatureCmd), nameof(CreatureCmd.Add)):
-                return new Call(new Stub(typeof(Creature)));
+                return new Call(new Stub(typeof(Creature)), [new Join(source)]);
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.TriggerAnim)):
                 return new Call(CodeTracer.Unknown);

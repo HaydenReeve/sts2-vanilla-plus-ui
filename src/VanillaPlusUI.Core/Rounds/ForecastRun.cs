@@ -232,6 +232,11 @@ public sealed class ForecastRun
         }
     }
 
+    private void MarkLeftOut(CreatureId creature, string source)
+    {
+        leftOut[creature] = (leftOut.GetValueOrDefault(creature) ?? []).Append(source).Distinct().ToList();
+    }
+
     /// <summary>
     ///     Records in each branch where <paramref name="actor"/> is dead that it died before it could act.
     /// </summary>
@@ -355,6 +360,13 @@ public sealed class ForecastRun
                     return;
                 }
 
+                if (ledger.JoinedBy is
+                    { } newcomer)
+                {
+                    foreach (CreatureId candidate in candidates)
+                        MarkLeftOut(candidate, newcomer);
+                }
+
                 Branch share = branch with { Probability = branch.Probability / candidates.Count };
                 List<IReadOnlyList<ForecastEffect>> results = candidates.Select(c => Listed(choice.Then(c))).ToList();
 
@@ -446,10 +458,11 @@ public sealed class ForecastRun
                 break;
 
             case LeaveOut missed:
-                leftOut[missed.Target] = (leftOut.GetValueOrDefault(missed.Target) ?? [])
-                    .Append(missed.Source)
-                    .Distinct()
-                    .ToList();
+                MarkLeftOut(missed.Target, missed.Source);
+                break;
+
+            case Join joined:
+                ledger = ledger.WithJoined(joined.Source);
                 break;
 
             case GainMaxHp more:
