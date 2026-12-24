@@ -1,0 +1,47 @@
+using System.Linq;
+
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
+
+using Xunit;
+
+namespace VanillaPlusUI.GameCode.Tests;
+
+/// <summary>
+///     Fights where what happens to one player decides what happens to another.
+/// </summary>
+public class CoopTests
+{
+    [GameFact]
+    public void TheFightGoesOnForTheOthersOnceAPlayerIsDead()
+    {
+        using Fight fight = new(1, 10, 2);
+        Fight.SetHp(fight.You, 5, 80);
+        fight.GiveRelic(typeof(MercuryHourglass), fight.Others.Single());
+
+        AssertRight(fight);
+        Assert.True(fight.You.IsDead);
+        Assert.Equal(70, fight.Others.Single().CurrentHp);
+        Assert.Equal(37, fight.Enemies[0].CurrentHp);
+    }
+
+    [GameFact]
+    public void OrichalcumChecksEveryPlayerBeforeItGivesBlock()
+    {
+        using Fight fight = new(1, 10, 2);
+        Creature other = fight.Others.Single();
+        fight.Give<BeaconOfHopePower>(fight.You, 1);
+        fight.GiveRelic(typeof(Orichalcum)).GiveRelic(typeof(Orichalcum), other);
+
+        AssertRight(fight);
+        Assert.Equal(79, other.CurrentHp);
+    }
+
+    private static void AssertRight(Fight fight)
+    {
+        Comparison comparison = fight.Play();
+        Assert.Empty(comparison.Differences);
+        Assert.Empty(comparison.Unread);
+    }
+}

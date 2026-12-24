@@ -19,6 +19,7 @@ using MegaCrit.Sts2.Core.Models.Encounters.Mocks;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Monsters.Mocks;
 using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Unlocks;
@@ -54,6 +55,11 @@ internal sealed class Fight : IDisposable
     ///     Whether the fight is won or lost, or a card has ended your turn.
     /// </summary>
     public bool IsOver => CombatManager.Instance.IsOverOrEnding || CombatManager.Instance.IsPlayerReadyToEndTurn(Me);
+
+    /// <summary>
+    ///     How many turns the players have started, together.
+    /// </summary>
+    private int TurnsStarted => players.Sum(p => p.PlayerCombatState!.TurnNumber);
 
     /// <summary>
     ///     Starts a fight against enemies that each attack once a turn for <paramref name="damage"/>, on
@@ -108,7 +114,7 @@ internal sealed class Fight : IDisposable
             )
             .ToList();
         RunState run = RunState.CreateForTest(players, seed: "FORECAST");
-        RunManager.Instance.SetUpTest(run, new NetSingleplayerGameService());
+        RunManager.Instance.SetUpTest(run, playerCount == 1 ? new NetSingleplayerGameService() : new Host());
         RunManager.Instance.Launch();
 
         combat = new CombatState(ModelDb.GetById<EncounterModel>(ModelDb.GetId(encounter)).ToMutable(), run);
@@ -125,7 +131,7 @@ internal sealed class Fight : IDisposable
         foreach (Player player in players)
             SetHp(player.Creature, 80, 80);
 
-        WaitForTurn(1);
+        WaitForTurn(0);
     }
 
     public void Dispose()
@@ -155,9 +161,16 @@ internal sealed class Fight : IDisposable
         return Give(creature, typeof(T), amount);
     }
 
-    public Fight GiveRelic(Type relic)
+    public Fight GiveRelic(Type relic, Creature? to = null)
     {
-        Me.AddRelicInternal(ModelDb.GetById<RelicModel>(ModelDb.GetId(relic)).ToMutable(), silent: true);
+        Player owner = to?.Player ?? Me;
+        owner.AddRelicInternal(ModelDb.GetById<RelicModel>(ModelDb.GetId(relic)).ToMutable(), silent: true);
+        return this;
+    }
+
+    public Fight GivePotion(Type potion)
+    {
+        Me.AddPotionInternal(ModelDb.GetById<PotionModel>(ModelDb.GetId(potion)).ToMutable());
         return this;
     }
 
@@ -200,18 +213,18 @@ internal sealed class Fight : IDisposable
     }
 
     /// <summary>
-    ///     Ends the turn for real, without a forecast, and waits for your next one.
+    ///     Ends the turn for real, without a forecast, and waits for the players' next one.
     /// </summary>
     public Fight EndTurn()
     {
-        int turn = Me.PlayerCombatState!.TurnNumber;
+        int before = TurnsStarted;
         foreach (Player player in players)
             CombatManager.Instance.SetReadyToEndTurn(player, false);
 
         foreach (Player player in players.Skip(1))
             CombatManager.Instance.SetReadyToBeginEnemyTurn(player);
 
-        WaitForTurn(turn + 1);
+        WaitForTurn(before);
         return this;
     }
 
@@ -262,11 +275,11 @@ internal sealed class Fight : IDisposable
         List<string> differences = [];
         List<string> unread = result.Creatures.Values.SelectMany(c => c.NotPreviewed).Distinct().ToList();
         IReadOnlyList<Creature> creatures = combat.Creatures.ToList();
-        // The game brings Osty back as the next turn starts, and the forecast leaves it dead.
-        List<Creature> osties = creatures.Where(c => c.Monster is Osty).ToList();
-        HashSet<Creature> died = osties.Where(o => o.IsDead).ToHashSet();
-        // A player who dies comes back with 1 HP once the others win.
-        foreach (Creature brief in osties.Append(You))
+        // The game brings Osty back as the next turn starts, and the forecast leaves it dead. A player who
+        // dies comes back with 1 HP once the others win.
+        List<Creature> party = creatures.Where(c => c.IsPlayer || c.Monster is Osty).ToList();
+        HashSet<Creature> died = party.Where(c => c.IsDead).ToHashSet();
+        foreach (Creature brief in party)
             brief.Died += c => died.Add(c);
 
         List<Ledger> ends = result.Outcomes.Select(o => o.Ledger).ToList();
@@ -282,23 +295,22 @@ internal sealed class Fight : IDisposable
             return new Comparison(null, differences) { Unread = unread };
 
         EndTurn();
-
-        // Every turn ends itself once a player is dead, because the game takes this for a fight alone.
-        if (Others.Any(o => o.IsDead))
-            return new Comparison(null, differences) { Unread = ["the death of another player"] };
-
         Compare("at the next turn", ends, false);
         return new Comparison(null, differences) { Unread = unread };
 
-        // The game stops when you die, and the forecast goes on to count how far short you fall.
+        // The game stops when the last player dies, and the forecast goes on to count how far short you fall.
         void Compare(string when, IEnumerable<Ledger> forecasts, bool withPowers)
         {
-            CreatureId you = CreatureMap.IdOf(You);
-            string real = died.Contains(You)
+            List<CreatureId> all = players.Select(p => CreatureMap.IdOf(p.Creature)).ToList();
+            string real = players.All(p => died.Contains(p.Creature))
                 ? DEAD
                 : string.Join(", ", creatures.Select(c => died.Contains(c) ? DEAD : Text(c, withPowers)));
             List<string> expected = forecasts
-                .Select(l => !l[you].IsAlive ? DEAD : string.Join(", ", l.Creatures.Select(c => Text(c, withPowers))))
+                .Select(l =>
+                    !all.Exists(p => l[p].IsAlive)
+                        ? DEAD
+                        : string.Join(", ", l.Creatures.Select(c => Text(c, withPowers)))
+                )
                 .Distinct()
                 .ToList();
             if (expected.Contains(real))
@@ -313,14 +325,14 @@ internal sealed class Fight : IDisposable
     }
 
     /// <summary>
-    ///     Runs what the game put off until it has started your turn, because it gives other work a chance
-    ///     to run between the two sides' turns.
+    ///     Runs what the game put off until it has started another turn since <paramref name="before"/>
+    ///     turns, because it gives other work a chance to run between the two sides' turns.
     /// </summary>
-    private void WaitForTurn(int turn)
+    private void WaitForTurn(int before)
     {
         later.Run();
         bool started = CombatManager.Instance.ShouldSkipCombatEffect
-            || (Me.PlayerCombatState?.TurnNumber == turn
+            || (TurnsStarted > before
                 && RunManager.Instance.ActionQueueSynchronizer.CombatState == ActionSynchronizerCombatState.PlayPhase);
         if (!started || HasStopped())
             Stop();
@@ -392,6 +404,15 @@ internal sealed class Fight : IDisposable
         writer.Write(NetFullCombatState.FromRun(Me.RunState, null));
         writer.ZeroByteRemainder();
         return writer.Buffer.AsSpan(0, writer.BytePosition).ToArray();
+    }
+
+    /// <summary>
+    ///     Hosts a co-op fight whose other players never answer, so the game waits for every player to end
+    ///     their turn.
+    /// </summary>
+    private sealed class Host : NetSingleplayerGameService, INetGameService
+    {
+        NetGameType INetGameService.Type => NetGameType.Host;
     }
 
     /// <summary>
