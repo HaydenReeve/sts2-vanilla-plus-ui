@@ -11,9 +11,11 @@ using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.ControllerInput;
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace VanillaPlusUI.Driver;
@@ -24,6 +26,7 @@ namespace VanillaPlusUI.Driver;
 /// </summary>
 public sealed class PointConsoleCmd : AbstractConsoleCmd
 {
+    private static NMultiplayerPlayerState? focused;
     private static NHandCardHolder? hovered;
     private static (Control Control, StringName Leaves)? pointed;
 
@@ -32,7 +35,7 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
 
     /// <inheritdoc/>
     public override string Args =>
-        "<at <creature> <right:float> <down:float>|focus <creature>|card <card>|hold <card>|away>";
+        "<at <creature> <right:float> <down:float>|focus <creature>|player <row>|card <card>|hold <card>|away>";
 
     /// <inheritdoc/>
     public override string Description =>
@@ -79,6 +82,12 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
                 Leave();
                 SetInput(InputType.Controller);
                 return Enter(node.Hitbox, Control.SignalName.FocusEntered, Control.SignalName.FocusExited);
+            case ["player", _] when Rows().ElementAtOrDefault(place) is
+                { } row:
+                Leave();
+                row.Call("OnFocus", row.Hitbox);
+                focused = row;
+                return new CmdResult(true, $"Pointing at row {place} of the co-op list.");
             case ["card" or "hold", _] when hand.ActiveHolders.ElementAtOrDefault(place) is
                 { } holder:
                 Leave();
@@ -107,8 +116,17 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
         if (pointed is var (control, leaves) && GodotObject.IsInstanceValid(control))
             control.EmitSignal(leaves);
 
+        if (focused is not null && GodotObject.IsInstanceValid(focused))
+            focused.Call("OnUnfocus", focused.Hitbox);
+
+        focused = null;
         pointed = null;
         SetInput(InputType.MouseAndKeyboard);
+    }
+
+    private static IEnumerable<NMultiplayerPlayerState> Rows()
+    {
+        return NRun.Instance!.GlobalUi.MultiplayerPlayerContainer.GetChildren().OfType<NMultiplayerPlayerState>();
     }
 
     private static void SetInput(InputType type)

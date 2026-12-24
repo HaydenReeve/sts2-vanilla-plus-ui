@@ -1,0 +1,31 @@
+# A fight that you lose, with little HP and no block.
+fight MAWLER_NORMAL 7
+wait combat-started
+damage 45 0
+power VULNERABLE_POWER 9 0
+power POISON_POWER 4 0
+wait 3
+screenshot lost-1a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot lost-1b-your-tooltip
+point away
+endturn
+wait turn-started
+wait 3
+screenshot lost-2a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot lost-2b-your-tooltip
+point away
+endturn
+wait turn-started
+wait 3
+screenshot lost-3a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot lost-3b-your-tooltip
+point away
+endturn
+wait 4
+screenshot lost-over

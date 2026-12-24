@@ -79,3 +79,17 @@ point at 1 -60 8
 wait 1
 screenshot point-18-the-first-enemy
 point away
+
+# The co-op list. Its teammates are made up.
+board coop
+wait 3
+point player 0
+wait 1
+screenshot point-19-your-own-row
+point player 1
+wait 1
+screenshot point-20-a-teammate-who-dies
+point player 2
+wait 1
+screenshot point-21-a-teammate-with-block
+point away

@@ -1,0 +1,79 @@
+# One enemy, from start to finish.
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 3
+screenshot simple-1a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot simple-1b-your-tooltip
+point away
+playhand
+wait 1.5
+screenshot simple-1d-hand-played
+endturn
+wait turn-started
+wait 3
+screenshot simple-2a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot simple-2b-your-tooltip
+point away
+playhand
+wait 1.5
+screenshot simple-2d-hand-played
+endturn
+wait turn-started
+wait 3
+screenshot simple-3a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot simple-3b-your-tooltip
+point away
+playhand
+wait 1.5
+screenshot simple-3d-hand-played
+endturn
+wait turn-started
+wait 3
+screenshot simple-4a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot simple-4b-your-tooltip
+point away
+playhand
+wait 1.5
+screenshot simple-4d-hand-played
+endturn
+wait turn-started
+wait 3
+screenshot simple-5a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot simple-5b-your-tooltip
+point away
+playhand
+wait 1.5
+screenshot simple-5d-hand-played
+endturn
+wait turn-started
+wait 3
+screenshot simple-6a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot simple-6b-your-tooltip
+point away
+playhand
+wait 1.5
+screenshot simple-6d-hand-played
+endturn
+wait turn-started
+wait 3
+screenshot simple-7a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot simple-7b-your-tooltip
+point away
+playhand
+wait 1.5
+screenshot simple-7d-hand-played
+screenshot simple-won

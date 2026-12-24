@@ -4,6 +4,8 @@ A Slay the Spire 2 mod that forecasts the round before you end your turn: the da
 
 It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no game content, and sends nothing over the network, so that it works when you are the only player in the party who has it. A co-op test confirms this before the first release.
 
+A creature that loses HP has a line beside its health bar with everything that costs it. Point at the bar or the line to read the round in order. While you hover, hold, or aim a card, everything shows the round after it. A card with a `?` on its corner is one that the forecast can't read.
+
 Press F9 to switch the forecast off or on during play. If the mod runs into an error, it switches itself off and writes the reason to the game's log. F9 switches it on again.
 
 > [!NOTE]
@@ -45,6 +47,8 @@ A debug build logs the forecast when the turn ends, then the result once the gam
 - `frames <count>` logs frame times, and `forecast <count>` logs what a forecast costs.
 - `cost <label>` logs what the display cost the main thread each frame since the last call, and what the whole screen cost to draw.
 - `preview <card> [creature]` shows the round as if you had played a card, and logs the forecast. It takes the card's place in your hand and the creature's place in the fight, both from 0. `preview end` goes back.
+- `point at <creature> <right> <down>` runs what the game does when the mouse is over that place, measured from the right end of the creature's health bar, and logs what is there. `point focus <creature>` does the same for a controller, `point player <row>` for the co-op list, and `point card <card>` and `point hold <card>` for your hand. `point away` lets go of everything. The mouse never moves. `point` and `hover` are scenarios of it.
+- `playhand` plays every card that can be played. The `fight-` scenarios use it to play whole fights.
 - `diverge <net-id>` breaks a co-op run on purpose.
 
 A scenario that starts with `players <CHARACTER> <CHARACTER>` is co-op, with two to four players. `run.ps1` starts one copy of the game per player and connects them on this machine, with Vanilla+ UI on in the host only. Every other line then starts with `host:`, `client1:`, `client2:`, `client3:`, or `all:`, and `expect in-sync` compares the state of every copy. Send console commands from one player only, and play cards with `play <card> [target]`. A run fails if any copy's state diverges, which `coop-diverge` does on purpose.

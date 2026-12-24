@@ -23,6 +23,10 @@ wait 5
 board mixed
 wait 3
 screenshot mixed
+point at 0 -100 8
+wait 1
+screenshot mixed-tooltip
+point away
 switch
 wait 1
 screenshot mixed-plain
@@ -34,6 +38,10 @@ screenshot defend
 board dies
 wait 3
 screenshot dies
+point at 0 -100 8
+wait 1
+screenshot dies-tooltip
+point away
 board saved
 wait 2
 screenshot saved
@@ -69,6 +77,10 @@ wait 5
 board might
 wait 3
 screenshot might
+point at 0 -100 8
+wait 1
+screenshot might-tooltip
+point away
 board strike
 wait 3
 screenshot strike
