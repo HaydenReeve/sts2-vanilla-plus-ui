@@ -1,6 +1,6 @@
 # Bars that the boards don't have: a boss with hundreds of HP, a creature with 1 HP, and one with block. The forecasts
 # are real. `osty` run as NECROBINDER shows a pet's.
-fight VANTOM_BOSS 7
+fight CEREMONIAL_BEAST_BOSS 7
 wait combat-started
 power POISON_POWER 2 1
 damage 79 0
@@ -19,7 +19,7 @@ screenshot bars-4-you-lose-nothing
 
 fight NIBBITS_WEAK 7
 wait combat-started
-damage 43 1
+damage 45 1
 wait 4
 screenshot bars-5-enemy-has-1-hp
 power POISON_POWER 1 1

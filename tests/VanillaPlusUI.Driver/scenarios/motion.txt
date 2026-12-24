@@ -41,6 +41,7 @@ wait 1.5
 screenshot save-again
 pace instant
 board dies
+wait 0.2
 screenshot instant
 pace normal
 wait 1

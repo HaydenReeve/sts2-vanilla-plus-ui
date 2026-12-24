@@ -22,11 +22,11 @@ namespace VanillaPlusUI.Display;
 internal sealed class BarMarks
 {
     private readonly Control blockOutline;
+    private readonly Control doom;
     private readonly DrainedBar drained;
     private readonly Control fill;
     private readonly HpNumber hpNumber;
     private readonly Line line;
-    private readonly Control poison;
     private readonly PowerRows? powers;
     private readonly Shield shield;
     private readonly LineSize size;
@@ -62,8 +62,8 @@ internal sealed class BarMarks
         Creature = creature;
 
         blockOutline = bar.GetNode<Control>("%BlockOutline");
+        doom = bar.GetNode<Control>("%DoomForeground");
         fill = bar.GetNode<Control>("%HpForeground");
-        poison = bar.GetNode<Control>("%PoisonForeground");
 
         size = Listed ? LineSize.Listed : LineSize.Beside;
         HpLabel = bar.GetNode<MegaLabel>("%HpLabel");
@@ -151,8 +151,8 @@ internal sealed class BarMarks
 
     private DrainedBarState StateOf(CreatureForecast forecast, CreatureForecast? before)
     {
-        // Only an effect that kills hides the game's own fill.
-        Lethal lethal = fill.Visible ? Lethal.None : poison.Visible ? Lethal.Poison : Lethal.Doom;
+        // Only an effect that kills hides the game's own fill, and Poison that kills hides Doom too.
+        Lethal lethal = fill.Visible ? Lethal.None : doom.Visible ? Lethal.Doom : Lethal.Poison;
         bool saves = Creature.Side == CombatSide.Player && before?.WorstHp < forecast.WorstHp;
         return new DrainedBarState(
             Shape,
