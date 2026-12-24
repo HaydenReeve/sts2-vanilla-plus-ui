@@ -2,13 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
 using Xunit;
 using Xunit.Abstractions;
@@ -39,7 +44,7 @@ public class EffectTests
     [
         typeof(DemonFormPower), typeof(EnvenomPower), typeof(PrepTimePower), typeof(RollingBoulderPower),
         typeof(TheBombPower), typeof(InfernoPower), typeof(NeurosurgePower), typeof(NoxiousFumesPower),
-        typeof(RupturePower), typeof(MagicBombPower), typeof(InsatiableDominionPower),
+        typeof(RupturePower), typeof(MagicBombPower), typeof(InsatiableDominionPower), typeof(WraithFormPower),
     ];
 
     public EffectTests(ITestOutputHelper output)
@@ -183,6 +188,28 @@ public class EffectTests
         Assert.Empty(comparison.Unread);
         Assert.Equal(hp, fight.You.CurrentHp);
         Assert.Equal(enemyHp, fight.Enemies[^1].CurrentHp);
+    }
+
+    /// <summary>
+    ///     Inferno hits the enemy for each Burn. The Burns that are left still hurt you once it is dead.
+    /// </summary>
+    [GameTheory]
+    [InlineData(1, 72)]
+    [InlineData(3, 72)]
+    [InlineData(40, 62)]
+    public void BurnsGoOnHurtingYouAfterTheLastEnemyDies(int enemyHp, int hp)
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.Enemies[0], enemyHp, 40);
+        fight.Give<InfernoPower>(fight.You, 1);
+        for (int i = 0; i < 4; i++)
+            fight.Add(PileType.Hand, typeof(Burn));
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Empty(comparison.Unread);
+        Assert.Equal(hp, fight.You.CurrentHp);
     }
 
     /// <summary>
