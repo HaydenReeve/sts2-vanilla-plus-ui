@@ -38,7 +38,9 @@ internal sealed class Trail : IEquatable<Trail>
                 .All(pair => pair.First.HpChange == pair.Second.HpChange
                     && pair.First.BlockChange == pair.Second.BlockChange
                     && pair.First.Times == pair.Second.Times
+                    && pair.First.SharedWith == pair.Second.SharedWith
                     && Alike(pair.First, pair.Second)
+                    && pair.First.HpModifiers.SequenceEqual(pair.Second.HpModifiers)
                 );
     }
 
@@ -56,13 +58,20 @@ internal sealed class Trail : IEquatable<Trail>
             Times = last.Times + line.Times,
             HpChange = last.HpChange + line.HpChange,
             BlockChange = last.BlockChange + line.BlockChange,
+            HpModifiers = last
+                .HpModifiers.Concat(line.HpModifiers)
+                .GroupBy(m => m.Source)
+                .Select(m => new Modifier(m.Key, m.Sum(each => each.Share)))
+                .ToList(),
+            SharedWith = last.SharedWith ?? line.SharedWith,
         };
         return new Trail(Lines.SetItem(Lines.Length - 1, joined));
     }
 
     /// <summary>
-    ///     Whether two lines have the same cause and the same amounts. What each cost can differ, as when
-    ///     block runs out partway through an attack.
+    ///     Whether two lines tell the same thing: the same cause does the same amount in the same moment.
+    ///     What it costs doesn't count, because that depends on what came before it, such as how much block
+    ///     or Buffer is left. This rule alone decides which hits share a line and how likely a line is.
     /// </summary>
     public static bool Alike(ReceiptLine first, ReceiptLine second)
     {
@@ -70,10 +79,8 @@ internal sealed class Trail : IEquatable<Trail>
             && first.Event == second.Event
             && first.Source == second.Source
             && first.Dealer == second.Dealer
-            && first.SharedWith == second.SharedWith
             && first.Amount == second.Amount
-            && first.Modifiers.SequenceEqual(second.Modifiers)
-            && first.HpModifiers.SequenceEqual(second.HpModifiers);
+            && first.Modifiers.SequenceEqual(second.Modifiers);
     }
 
     public override bool Equals(object? obj)

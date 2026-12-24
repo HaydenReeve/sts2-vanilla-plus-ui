@@ -116,15 +116,15 @@ public sealed record ReceiptLine
 )
 {
     /// <summary>
-    ///     How many alike in a row the line stands for. <see cref="HpChange"/> and
-    ///     <see cref="BlockChange"/> cover them all, and every other amount is for each one.
+    ///     How many alike in a row the line stands for. <see cref="Amount"/> and <see cref="Modifiers"/>
+    ///     are for each one, and every other number covers them all.
     /// </summary>
     public int Times { get; init; } = 1;
 
     /// <summary>
-    ///     The whole damage, healing, or block before any modifier. With each
-    ///     <see cref="Modifier.Share"/> of <see cref="Modifiers"/>, it adds up to what the game dealt or
-    ///     gave.
+    ///     The whole damage, healing, or block before any modifier, the HP cap, or anything it is spent on.
+    ///     With each <see cref="Modifier.Share"/> of <see cref="Modifiers"/>, it adds up to what the game
+    ///     dealt or gave. It is zero for a kill and for block that clears, which take whatever is left.
     /// </summary>
     public int Amount { get; init; }
 
@@ -134,8 +134,8 @@ public sealed record ReceiptLine
     public IReadOnlyList<Modifier> Modifiers { get; init; } = [];
 
     /// <summary>
-    ///     What changed the HP lost to a hit once block had taken its part, such as Buffer, in the order
-    ///     the game applied them.
+    ///     What changed the HP lost to the hits once block had taken its part, such as Buffer, with one
+    ///     entry for each source.
     /// </summary>
     public IReadOnlyList<Modifier> HpModifiers { get; init; } = [];
 
@@ -147,8 +147,8 @@ public sealed record ReceiptLine
 
     /// <summary>
     ///     The chance that this happens as many times as the line says, with the same <see cref="Amount"/>
-    ///     and modifiers. How it splits between block and HP can differ, because that depends on the lines
-    ///     before it. When a later line says the same again, it has the chance that both happen.
+    ///     and <see cref="Modifiers"/>. What it costs can differ, because that depends on the lines before
+    ///     it. When a later line says the same again, it has the chance that both happen.
     /// </summary>
     public double Chance { get; init; } = 1d;
 

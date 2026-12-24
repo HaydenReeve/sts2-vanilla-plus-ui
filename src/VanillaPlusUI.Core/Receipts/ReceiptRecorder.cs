@@ -1,4 +1,3 @@
-using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -88,8 +87,9 @@ public sealed class ReceiptRecorder : IDamageStages
         CreatureState was = before[Creature];
         CreatureState now = applied.Ledger[Creature];
         bool changed = was.Hp != now.Hp || was.Block != now.Block;
-        // A hit that a modifier or a summon took whole still shows. One for nothing, as from Doubt, doesn't.
-        bool aimedHere = effect is Hit hit && hit.Request.Target == Creature && hit.Request.Amount > 0m;
+        // A hit or a heal that changed nothing still shows. One for nothing, as from Doubt, doesn't.
+        bool aimedHere = effect is Hit { Request.Amount: > 0m } hit && hit.Request.Target == Creature
+            || effect is Heal { Amount: > 0 } heal && heal.Target == Creature;
         if (!was.IsAlive || !(changed || aimedHere))
             return applied;
 
@@ -208,12 +208,16 @@ public sealed class ReceiptRecorder : IDamageStages
             Kill kill => (ReceiptEvent.Killed, kill.Source),
             _ => (ReceiptEvent.BlockCleared, null),
         };
-        int hp = now.Hp - was.Hp;
-        int block = now.Block - was.Block;
-        ReceiptLine line = new(moment, happened, source, null, hp, block, now.Hp, now.Block)
-        {
-            Amount = Math.Abs(hp == 0 ? block : hp),
-        };
+        ReceiptLine line = new(
+            moment,
+            happened,
+            source,
+            null,
+            now.Hp - was.Hp,
+            now.Block - was.Block,
+            now.Hp,
+            now.Block
+        );
         return effect switch
         {
             Hit hit => Detailed(line, hit.Request, before, events),
@@ -222,6 +226,8 @@ public sealed class ReceiptRecorder : IDamageStages
                 Unmodified:
                 { } unmodified,
             } => line with { Amount = (int)unmodified, Modifiers = modifiers.OfBlock(Creature, unmodified, before) },
+            GainBlock gain => line with { Amount = gain.Amount },
+            Heal heal => line with { Amount = heal.Amount },
             _ => line,
         };
     }

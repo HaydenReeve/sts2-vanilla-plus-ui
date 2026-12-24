@@ -76,6 +76,10 @@ public class ReceiptTests
 
     private static readonly FakeGame game = new();
 
+    private static readonly LambdaReactor spendBuffer = new((change, _) =>
+        change is HpLossModified used ? [new ChangePower(used.Creature, used.PowerId, -1)] : []
+    );
+
     [Fact]
     public void TheRoundReadsInTheOrderTheGameRunsIt()
     {
@@ -147,7 +151,7 @@ public class ReceiptTests
 
         Assert.Equal(
             [
-                "Hit ATTACK by 10 12 x2: +0 HP -24 block = 80/6", "BlockCleared - 6: +0 HP -6 block = 80/0",
+                "Hit ATTACK by 10 12 x2: +0 HP -24 block = 80/6", "BlockCleared - 0: +0 HP -6 block = 80/0",
                 "Hit Poison 3: -3 HP +0 block = 77/0",
             ],
             Text(receipt.Lines)
@@ -226,7 +230,7 @@ public class ReceiptTests
         StepReader doom = new(RoundStep.EnemyTurnEnd, enemyA, _ => [new Kill(enemyA, DOOM)]);
 
         Assert.Equal(
-            ["Hit Poison 6: -6 HP +0 block = 14/0", "Killed Doom 14: -14 HP +0 block = 0/0"],
+            ["Hit Poison 6: -6 HP +0 block = 14/0", "Killed Doom 0: -14 HP +0 block = 0/0"],
             Text(game.Receipt(enemyA, start, [Poison(enemyA, 6), doom]).Lines)
         );
     }
@@ -261,21 +265,16 @@ public class ReceiptTests
     }
 
     [Fact]
-    public void AHitThatBufferCancelsStandsApartFromTheRest()
+    public void AnAttackStaysOneLineWhenBufferCancelsOneHit()
     {
-        Ledger start = new([Player(80, 0, (FakeGame.BUFFER, 1)), Enemy(enemyA, 40)]);
-        LambdaReactor spend = new((change, _) =>
-            change is HpLossModified used ? [new ChangePower(used.Creature, used.PowerId, -1)] : []
+        Ledger start = new([Player(80, 0, (FakeGame.BUFFER, 2)), Enemy(enemyA, 40)]);
+
+        ReceiptLine attack = Assert.Single(
+            game.Receipt(you, start, [Attack(enemyA, 12, 3)], [spendBuffer]).Lines
         );
 
-        Receipt receipt = game.Receipt(you, start, [Attack(enemyA, 12, 3)], [spend]);
-
-        Assert.Equal(
-            ["Hit ATTACK by 10 12: +0 HP +0 block = 80/0", "Hit ATTACK by 10 12 x2: -24 HP +0 block = 56/0"],
-            Text(receipt.Lines)
-        );
-        Assert.Equal([new Modifier(FakeGame.BUFFER, -12)], receipt.Lines[0].HpModifiers);
-        Assert.Empty(receipt.Lines[1].HpModifiers);
+        Assert.Equal("Hit ATTACK by 10 12 x3: -12 HP +0 block = 68/0", Text(attack));
+        Assert.Equal([new Modifier(FakeGame.BUFFER, -24)], attack.HpModifiers);
     }
 
     [Fact]
@@ -364,6 +363,58 @@ public class ReceiptTests
 
         ReceiptLine burn = Assert.Single(receipt.Lines, l => l.Source == BURN);
         Assert.True(burn.Certain);
+    }
+
+    [Fact]
+    public void AKillIsAsCertainAsTheDeathWhateverHpWasLeft()
+    {
+        // The other enemy has 3 HP, so the orbs hit this one once or twice, and Doom kills it either way.
+        Ledger start = new([Player(80), Enemy(enemyA, 40), Enemy(enemyB, 3)]);
+        StepReader doom = new(RoundStep.EnemyTurnEnd, enemyA, _ => [new Kill(enemyA, DOOM)]);
+
+        Receipt receipt = game.Receipt(enemyA, start, [Orbs(Lightning(3), Lightning(3)), doom]);
+
+        ReceiptLine kill = Assert.Single(receipt.Lines, l => l.Event == ReceiptEvent.Killed);
+        Assert.True(kill.Certain);
+    }
+
+    [Fact]
+    public void BlockThatAlwaysClearsIsCertainHoweverMuchIsLeft()
+    {
+        // The orb takes 3 of the 8 block, or hits the other enemy.
+        Ledger start = new([Player(80), Enemy(enemyA, 40) with { Block = 8 }, Enemy(enemyB, 40)]);
+        StepReader clear = new(RoundStep.EnemyBlockClear, enemyA, _ => [new ClearBlock(enemyA)]);
+
+        Receipt receipt = game.Receipt(enemyA, start, [Orbs(Lightning(3)), clear]);
+
+        ReceiptLine cleared = Assert.Single(receipt.Lines, l => l.Event == ReceiptEvent.BlockCleared);
+        Assert.True(cleared.Certain);
+    }
+
+    [Theory]
+    // The orb takes 3 or nothing, so a heal of 5 finds room for 4 or 1, then for 3 or none.
+    [InlineData(39)]
+    [InlineData(40)]
+    public void AHealIsCertainHoweverMuchTheCapStops(int hp)
+    {
+        Ledger start = new([Player(80), Enemy(enemyA, hp), Enemy(enemyB, 40)]);
+
+        Receipt receipt = game.Receipt(enemyA, start, [Orbs(Lightning(3), new Heal(enemyA, 5, REGEN))]);
+
+        ReceiptLine heal = Assert.Single(receipt.Lines, l => l.Event == ReceiptEvent.Healed);
+        Assert.Equal(5, heal.Amount);
+        Assert.True(heal.Certain);
+    }
+
+    [Fact]
+    public void ACertainHitStaysCertainWhenChanceDecidesWhetherBufferCancelsIt()
+    {
+        // The orb hits one enemy or the other, so the burn finds the Buffer or finds it spent.
+        Ledger start = new([Player(80), Enemy(enemyA, 40, (FakeGame.BUFFER, 1)), Enemy(enemyB, 40)]);
+
+        Receipt receipt = game.Receipt(enemyA, start, [Orbs(Lightning(3), Strike(enemyA, 4, BURN))], [spendBuffer]);
+
+        Assert.True(Assert.Single(receipt.Lines, l => l.Source == BURN).Certain);
     }
 
     [Fact]
@@ -525,8 +576,7 @@ public class ReceiptTests
 
         static string Name(ReceiptLine line)
         {
-            return
-                $"{line.Moment} {line.SharedWith} {string.Join(",", line.HpModifiers)} {Text(line with { Times = 1 }).Split(": ")[0]}";
+            return $"{line.Moment} {Text(line with { Times = 1 }).Split(": ")[0]}";
         }
     }
 
@@ -557,8 +607,8 @@ public class ReceiptTests
                 Event: ReceiptEvent.Hit, HpAfter: > 0, SharedWith: null,
             })
         {
-            int each = line.Amount + line.Modifiers.Concat(line.HpModifiers).Sum(m => m.Share);
-            Assert.Equal(line.Times * each, -line.HpChange - line.BlockChange);
+            int dealt = line.Times * (line.Amount + line.Modifiers.Sum(m => m.Share));
+            Assert.Equal(dealt + line.HpModifiers.Sum(m => m.Share), -line.HpChange - line.BlockChange);
         }
     }
 
