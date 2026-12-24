@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 
 using Godot;
@@ -159,6 +160,8 @@ internal static class ForecastFeed
 
     private static void OnFrame()
     {
+        long began = Stopwatch.GetTimestamp();
+
         // Once a player can act, a rehearsal would be the hitch it is there to prevent.
         rehearsal &= ForecastDisplay.IsOn && !PlayersCanAct();
 
@@ -183,7 +186,7 @@ internal static class ForecastFeed
         if (Last is null)
         {
             run ??= ForecastService.Start();
-            if (run is not null && !ForecastService.Advance(run, slice))
+            if (run is not null && !ForecastService.Advance(run, Left()))
                 return;
 
             Last = run?.Result;
@@ -200,7 +203,7 @@ internal static class ForecastFeed
             } hovered)
         {
             run ??= ForecastService.StartPreview(hovered.Card, hovered.Target);
-            if (run is not null && !ForecastService.Advance(run, slice))
+            if (run is not null && !ForecastService.Advance(run, Left()))
                 return;
 
             Finish(run, hovered.Card.Id.ToString());
@@ -208,6 +211,13 @@ internal static class ForecastFeed
         }
 
         Finish(null, null);
+        return;
+
+        // A start can use up the slice by itself, and the run then only takes its smallest step.
+        TimeSpan Left()
+        {
+            return slice - Stopwatch.GetElapsedTime(began);
+        }
     }
 
     /// <summary>
