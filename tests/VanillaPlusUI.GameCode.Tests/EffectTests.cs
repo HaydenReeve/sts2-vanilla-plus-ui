@@ -5,7 +5,10 @@ using System.Linq;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 
 using Xunit;
 using Xunit.Abstractions;
@@ -127,6 +130,50 @@ public class EffectTests
     public void EveryCardInAPile(string pile)
     {
         Check(714, Models.All<CardModel>(), (fight, card) => fight.Add(Enum.Parse<PileType>(pile), card));
+    }
+
+    /// <summary>
+    ///     Each attack that costs you HP takes 2 off your maximum too.
+    /// </summary>
+    [GameTheory]
+    [InlineData(80, 66)]
+    [InlineData(60, 46)]
+    public void PaperCutsTakeMaximumHp(int hp, int left)
+    {
+        using Fight fight = new(2, 7);
+        Fight.SetHp(fight.You, hp, 80);
+        fight.Give<PaperCutsPower>(fight.Enemies[0], 2).Give<PaperCutsPower>(fight.Enemies[1], 2);
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Empty(comparison.Unread);
+        Assert.Equal(left, fight.You.CurrentHp);
+        Assert.Equal(76, fight.You.MaxHp);
+    }
+
+    /// <summary>
+    ///     Poison kills an enemy with your arrow in it, and Twine gives you block for the arrow before the
+    ///     other enemy attacks.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false, 70)]
+    [InlineData(true, 74)]
+    public void AnArrowComesBackFromADeadEnemy(bool twine, int hp)
+    {
+        using Fight fight = new(2, 10, 1, typeof(Fool));
+        fight.PlayNow(fight.Add(PileType.Hand, typeof(FoolishShot)), fight.Enemies[0]);
+        Assert.True(fight.Enemies[0].HasPower<ImpaledPower>());
+        Fight.SetHp(fight.Enemies[0], 3, 40);
+        fight.Give<PoisonPower>(fight.Enemies[0], 5);
+        if (twine)
+            fight.GiveRelic(typeof(Twine));
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Empty(comparison.Unread);
+        Assert.Equal(hp, fight.You.CurrentHp);
     }
 
     private void Check(int minimum, IEnumerable<Type> held, Action<Fight, Type> give)

@@ -35,7 +35,10 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 
     private static readonly OverrideFinder hits = new(
         typeof(AbstractModel).Assembly,
-        [nameof(AbstractModel.AfterBlockBroken), nameof(AbstractModel.AfterDamageReceived)],
+        [
+            nameof(AbstractModel.AfterBlockBroken), nameof(AbstractModel.AfterDamageGiven),
+            nameof(AbstractModel.AfterDamageReceived),
+        ],
         m => UnreadEffects.ChangesHpOrBlock(m)
             || m.Name is nameof(CreatureCmd.Stun) or nameof(MonsterModel.SetMoveImmediate)
     );
@@ -141,6 +144,9 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
                      ))
                 yield return effect;
         }
+
+        foreach (ForecastEffect effect in Answers(onHit, nameof(AbstractModel.AfterDamageGiven), null, step, arguments))
+            yield return effect;
 
         if (!state.IsAlive)
             yield break;

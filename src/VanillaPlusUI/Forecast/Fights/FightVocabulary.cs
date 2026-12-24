@@ -10,9 +10,11 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.FoolArrows;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
 using VanillaPlusUI.Core.Cards;
@@ -116,6 +118,9 @@ internal sealed class FightVocabulary
                 : Call.Unreadable;
         }
 
+        if (method.Name == nameof(ImpaledPower.DislodgeAllArrows) && arguments[0] is ImpaledPower impaled)
+            return Dislodge(impaled, at);
+
         if (type == typeof(MonsterModel) && method.Name == nameof(MonsterModel.SetMoveImmediate))
         {
             return ReplaceMoveOf(
@@ -191,6 +196,33 @@ internal sealed class FightVocabulary
             PowerKeys.Note(potion, $"used from slot {slot}"),
             1
         );
+    }
+
+    /// <summary>
+    ///     Reads what the listeners do as each arrow in a creature comes loose, which changes nothing by
+    ///     itself.
+    /// </summary>
+    private Call Dislodge(ImpaledPower impaled, ITracePoint at)
+    {
+        List<object> steps = [];
+
+        foreach (AbstractModel listener in combat
+                     .IterateHookListeners()
+                     .Where(l => ModelCode.Answers(l.GetType(), nameof(AbstractModel.AfterArrowDislodged))))
+        {
+            MethodInfo hook = listener.GetType().GetMethod(nameof(AbstractModel.AfterArrowDislodged))!;
+
+            foreach (ArrowSlot arrow in impaled.Arrows)
+            {
+                if (at.Follow(hook, [listener, impaled, arrow, CodeTracer.Unknown, CodeTracer.Unknown]) is not
+                    { } trace)
+                    return Call.Unreadable;
+
+                steps.AddRange(trace.Steps.Skip(at.Steps.Count));
+            }
+        }
+
+        return new Call(null, steps);
     }
 
     private static Call ReadAttack(MethodBase method, IReadOnlyList<object?> arguments)
@@ -342,6 +374,31 @@ internal sealed class FightVocabulary
             case (nameof(CreatureCmd), nameof(CreatureCmd.SetMaxHp)) when command.Amount is
                 { } maxHp:
                 return Each(t => new SetMaxHp(t, (int)maxHp));
+
+            // A creature with more HP than its new maximum takes the difference as damage first.
+            case (nameof(CreatureCmd), nameof(CreatureCmd.LoseMaxHp)) when command.Amount is
+                    { } less
+                && command.Targets is [CardTarget.One loser]:
+                CreatureState shrunk = ledger[loser.Id];
+                int most = shrunk.MaxHp - (int)less;
+                return new Call(
+                    CodeTracer.Unknown,
+                    most < shrunk.Hp
+                        ?
+                        [
+                            new Hit(
+                                new DamageRequest(
+                                    shrunk.Id,
+                                    shrunk.Hp - most,
+                                    null,
+                                    DamageFlags.Unblockable | DamageFlags.Unpowered,
+                                    source
+                                )
+                            ),
+                            new SetMaxHp(shrunk.Id, Math.Max(1, most)),
+                        ]
+                        : [new SetMaxHp(shrunk.Id, Math.Max(1, most))]
+                );
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.Stun)):
                 // Without a move of its own, a stun is followed to the one it gives.

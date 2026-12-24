@@ -43,7 +43,7 @@ internal static class UnreadEffects
         "AfterSideTurnStartLate", "AfterEnergyReset", "AfterEnergyResetLate", "BeforeHandDraw",
         "BeforeHandDrawLate", "AfterPlayerTurnStartEarly", "AfterPlayerTurnStart", "AfterPlayerTurnStartLate",
         "AfterAutoPrePlayPhaseEnteredEarly", "AfterAutoPrePlayPhaseEntered", "AfterAutoPrePlayPhaseEnteredLate",
-        "BeforeDamageReceived", "AfterDamageReceivedLate", "AfterDamageGiven", "AfterCurrentHpChanged",
+        "BeforeDamageReceived", "AfterDamageReceivedLate", "AfterCurrentHpChanged",
         "BeforeBlockGained", "AfterBlockGained", "AfterCardDrawnEarly", "AfterShuffle", "AfterDiedToDoom",
         "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
     ];
