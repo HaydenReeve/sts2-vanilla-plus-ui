@@ -61,8 +61,6 @@ internal static class Art
     /// </summary>
     public static readonly Color DarkGreen = new("0F2600");
 
-    public static readonly Texture2D Skull = Load("ui/emote/skull.png");
-
     /// <summary>
     ///     The game's heart, skull, shield, and small arrow, as the tooltip draws them.
     /// </summary>
@@ -72,7 +70,7 @@ internal static class Art
     );
 
     /// <inheritdoc cref="HeartIcon"/>
-    public static readonly Icon SkullIcon = new(Skull, new Rect2(0.042f, 0.014f, 0.93f, 0.944f));
+    public static readonly Icon SkullIcon = new(Load("ui/emote/skull.png"), new Rect2(0.042f, 0.014f, 0.93f, 0.944f));
 
     /// <inheritdoc cref="HeartIcon"/>
     public static readonly Icon ShieldIcon = new(Load("ui/combat/block.png"), new Rect2(0.148f, 0.164f, 0.711f, 0.75f));
@@ -83,6 +81,7 @@ internal static class Art
         new Rect2(0.102f, 0.047f, 0.82f, 0.906f)
     );
 
+    /// <summary>The question mark on an icon.</summary>
     public static readonly Texture2D Unknown = Load("atlases/intent_atlas.sprites/intent_unknown.tres");
 
     /// <summary>

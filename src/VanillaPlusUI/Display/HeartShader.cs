@@ -331,7 +331,7 @@ internal static class HeartShader
         ShaderMaterial material = new() { Shader = shader };
         material.SetShaderParameter("art", Art.HeartIcon.Texture);
         material.SetShaderParameter("field", field);
-        material.SetShaderParameter("skull", Art.Skull);
+        material.SetShaderParameter("skull", Art.SkullIcon.Texture);
         return material;
     }
 

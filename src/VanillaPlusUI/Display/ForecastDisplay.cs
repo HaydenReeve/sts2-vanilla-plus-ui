@@ -239,10 +239,13 @@ internal static class ForecastDisplay
     /// <summary>
     ///     Opens the tooltip of the creature whose bar is <paramref name="bar"/>, until
     ///     <see cref="Leave"/>. The game's own tooltips for the creature close, unless
-    ///     <paramref name="keepsGameTips"/> is set.
+    ///     <paramref name="keepsGameTips"/> is set. Like the game's, it doesn't open while you aim.
     /// </summary>
     public static void Point(NHealthBar bar, bool keepsGameTips = false)
     {
+        if (NTargetManager.Instance.IsInSelection)
+            return;
+
         pointed = bars.Find(b => b.Bar == bar) is
             { } marks
             ? (marks, keepsGameTips)
