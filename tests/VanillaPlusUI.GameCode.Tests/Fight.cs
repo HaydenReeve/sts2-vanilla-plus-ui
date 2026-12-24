@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Encounters.Mocks;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Monsters.Mocks;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
@@ -59,7 +60,41 @@ internal sealed class Fight : IDisposable
     ///     the players' first turn, with 80 HP a player, 40 HP an enemy, and 10 energy. The players have
     ///     no cards or relics, or those <paramref name="character"/> starts a run with.
     /// </summary>
-    public Fight(int enemies = 1, int damage = 10, int playerCount = 1, Type? character = null)
+    public Fight(int enemies = 1, int damage = 10, int playerCount = 1, Type? character = null) : this(
+        typeof(MockMonsterEncounter),
+        playerCount,
+        character,
+        combat =>
+        {
+            for (int i = 0; i < enemies; i++)
+            {
+                MockAttackMonster monster = (MockAttackMonster)ModelDb.Monster<MockAttackMonster>().ToMutable();
+                monster.DamageToDeal = damage;
+                combat.AddCreature(combat.CreateCreature(monster, CombatSide.Enemy, null));
+            }
+        }
+    )
+    {
+        foreach (Creature enemy in Enemies)
+            SetHp(enemy, 40, 40);
+    }
+
+    /// <summary>
+    ///     Starts one of the game's own encounters, on the same terms for the players.
+    /// </summary>
+    public Fight(Type encounter, int playerCount = 1, Type? character = null) : this(
+        encounter,
+        playerCount,
+        character,
+        combat =>
+        {
+            combat.Encounter!.GenerateMonstersWithSlots(combat.RunState);
+            foreach ((MonsterModel monster, string? slot) in combat.Encounter.MonstersWithSlots)
+                combat.AddCreature(combat.CreateCreature(monster, CombatSide.Enemy, slot));
+        }
+    ) { }
+
+    private Fight(Type encounter, int playerCount, Type? character, Action<CombatState> addEnemies)
     {
         Headless.Start();
         SynchronizationContext.SetSynchronizationContext(later);
@@ -76,7 +111,7 @@ internal sealed class Fight : IDisposable
         RunManager.Instance.SetUpTest(run, new NetSingleplayerGameService());
         RunManager.Instance.Launch();
 
-        combat = new CombatState(ModelDb.Encounter<MockMonsterEncounter>().ToMutable(), run);
+        combat = new CombatState(ModelDb.GetById<EncounterModel>(ModelDb.GetId(encounter)).ToMutable(), run);
 
         foreach (Player player in players)
         {
@@ -84,17 +119,11 @@ internal sealed class Fight : IDisposable
             combat.AddPlayer(player);
         }
 
-        for (int i = 0; i < enemies; i++)
-        {
-            MockAttackMonster monster = (MockAttackMonster)ModelDb.Monster<MockAttackMonster>().ToMutable();
-            monster.DamageToDeal = damage;
-            combat.AddCreature(combat.CreateCreature(monster, CombatSide.Enemy, null));
-        }
-
+        addEnemies(combat);
         CombatManager.Instance.SetUpCombat(combat);
         CombatManager.Instance.AfterCombatRoomLoaded();
-        foreach (Creature creature in combat.Creatures)
-            SetHp(creature, creature.IsPlayer ? 80 : 40, creature.IsPlayer ? 80 : 40);
+        foreach (Player player in players)
+            SetHp(player.Creature, 80, 80);
 
         WaitForTurn(1);
     }
@@ -171,6 +200,22 @@ internal sealed class Fight : IDisposable
     }
 
     /// <summary>
+    ///     Ends the turn for real, without a forecast, and waits for your next one.
+    /// </summary>
+    public Fight EndTurn()
+    {
+        int turn = Me.PlayerCombatState!.TurnNumber;
+        foreach (Player player in players)
+            CombatManager.Instance.SetReadyToEndTurn(player, false);
+
+        foreach (Player player in players.Skip(1))
+            CombatManager.Instance.SetReadyToBeginEnemyTurn(player);
+
+        WaitForTurn(turn + 1);
+        return this;
+    }
+
+    /// <summary>
     ///     Compares a round with <paramref name="card"/> as <see cref="Play"/> does, on the first enemy or
     ///     the first other player if it needs a target. It returns <see langword="null"/> when the card
     ///     can't be played.
@@ -218,9 +263,11 @@ internal sealed class Fight : IDisposable
         List<string> unread = result.Creatures.Values.SelectMany(c => c.NotPreviewed).Distinct().ToList();
         IReadOnlyList<Creature> creatures = combat.Creatures.ToList();
         // The game brings Osty back as the next turn starts, and the forecast leaves it dead.
-        HashSet<Creature> died = creatures.Where(c => c.IsDead).ToHashSet();
-        foreach (Creature creature in creatures)
-            creature.Died += c => died.Add(c);
+        List<Creature> osties = creatures.Where(c => c.Monster is Osty).ToList();
+        HashSet<Creature> died = osties.Where(o => o.IsDead).ToHashSet();
+        foreach (Creature osty in osties)
+            osty.Died += c => died.Add(c);
+
         List<Ledger> ends = result.Outcomes.Select(o => o.Ledger).ToList();
 
         if (card is not null)
@@ -233,14 +280,7 @@ internal sealed class Fight : IDisposable
         if (unread.Count > 0 || IsOver)
             return new Comparison(null, differences) { Unread = unread };
 
-        int turn = Me.PlayerCombatState!.TurnNumber;
-        foreach (Player player in players)
-            CombatManager.Instance.SetReadyToEndTurn(player, false);
-
-        foreach (Player player in players.Skip(1))
-            CombatManager.Instance.SetReadyToBeginEnemyTurn(player);
-
-        WaitForTurn(turn + 1);
+        EndTurn();
         Compare("at the next turn", ends, false);
         return new Comparison(null, differences) { Unread = unread };
 

@@ -21,6 +21,7 @@ using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Nodes.Audio;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Settings;
 using MegaCrit.Sts2.Core.TestSupport;
@@ -40,6 +41,9 @@ internal static class Headless
 
     // The engine's table keeps only the address, so this field keeps the function alive.
     private static readonly EngineCall nothing = () => 0;
+
+    private static readonly NAudioManager silence
+        = (NAudioManager)RuntimeHelpers.GetUninitializedObject(typeof(NAudioManager));
 
     private static readonly SaveManager noSave
         = (SaveManager)RuntimeHelpers.GetUninitializedObject(typeof(SaveManager));
@@ -68,6 +72,13 @@ internal static class Headless
         Replace(AccessTools.PropertyGetter(typeof(SaveManager), nameof(SaveManager.PrefsSave)), nameof(Preferences));
         Replace(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.SeenFtue)), nameof(Yes));
         Replace(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.MarkRelicAsSeen)), nameof(Nothing));
+
+        Replace(AccessTools.PropertyGetter(typeof(NAudioManager), nameof(NAudioManager.Instance)), nameof(Silence));
+        foreach (MethodInfo play in AccessTools.GetDeclaredMethods(typeof(NAudioManager)))
+        {
+            if (play.Name == nameof(NAudioManager.PlayOneShot))
+                Replace(play, nameof(Nothing));
+        }
 
         foreach (MethodInfo text in AccessTools.GetDeclaredMethods(typeof(LocString)))
         {
@@ -163,6 +174,12 @@ internal static class Headless
     private static bool Preferences(out PrefsSave __result)
     {
         __result = new PrefsSave { FastMode = FastModeType.Instant };
+        return false;
+    }
+
+    private static bool Silence(out NAudioManager __result)
+    {
+        __result = silence;
         return false;
     }
 
