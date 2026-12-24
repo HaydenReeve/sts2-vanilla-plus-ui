@@ -9,6 +9,8 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 
 using VanillaPlusUI.Core.Code;
@@ -42,8 +44,8 @@ internal static class UnreadEffects
         "BeforeHandDrawLate", "AfterPlayerTurnStartEarly", "AfterPlayerTurnStart", "AfterPlayerTurnStartLate",
         "AfterAutoPrePlayPhaseEnteredEarly", "AfterAutoPrePlayPhaseEntered", "AfterAutoPrePlayPhaseEnteredLate",
         "BeforeDamageReceived", "AfterDamageReceived", "AfterDamageReceivedLate", "AfterDamageGiven",
-        "AfterCurrentHpChanged", "BeforeBlockGained", "AfterBlockGained", "AfterBlockBroken",
-        "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
+        "AfterCurrentHpChanged", "BeforeBlockGained", "AfterBlockGained", "AfterBlockBroken", "AfterCardDrawnEarly",
+        "AfterShuffle", "AfterDiedToDoom", "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
     ];
 
     private static readonly HashSet<string> creatureChanges =
@@ -56,11 +58,30 @@ internal static class UnreadEffects
 
     private static readonly OverrideFinder finder = new(typeof(AbstractModel).Assembly, hooks, ChangesHpOrBlock);
 
-    private static readonly OverrideFinder givenFinder = new(
-        typeof(AbstractModel).Assembly,
-        hooks,
-        m => ChangesHpOrBlock(m) || (m.DeclaringType == typeof(OstyCmd) && m.Name == nameof(OstyCmd.Summon))
+    private static readonly (OverrideFinder Starts, OverrideFinder Answers) discards = Chain(
+        typeof(CardCmd),
+        nameof(CardCmd.Discard),
+        nameof(AbstractModel.AfterCardDiscarded)
     );
+
+    private static readonly (OverrideFinder Starts, OverrideFinder Answers) creates = Chain(
+        typeof(CardPileCmd),
+        "AddGenerated",
+        nameof(AbstractModel.AfterCardGeneratedForCombat)
+    );
+
+    /// <summary>
+    ///     What moves cards or gives powers at a turn boundary, each with what may answer it.
+    /// </summary>
+    private static readonly IReadOnlyList<(OverrideFinder Starts, OverrideFinder Answers)> chains =
+    [
+        Chain(typeof(CardCmd), nameof(CardCmd.Exhaust), nameof(AbstractModel.AfterCardExhausted)), discards,
+        creates,
+        Chain(typeof(CardCmd), nameof(CardCmd.Transform), nameof(AbstractModel.AfterCardGeneratedForCombat)),
+        Chain(typeof(Shiv), nameof(Shiv.CreateInHand), nameof(AbstractModel.AfterCardGeneratedForCombat)),
+        Chain(typeof(ForgeCmd), nameof(ForgeCmd.Forge), nameof(AbstractModel.AfterCardGeneratedForCombat)),
+        Chain(typeof(PowerCmd), nameof(PowerCmd.Apply), nameof(AbstractModel.AfterPowerAmountChanged)),
+    ];
 
     /// <summary>
     ///     Returns the model identifiers of what each creature holds that the forecast can't work out.
@@ -76,8 +97,10 @@ internal static class UnreadEffects
                 { } player)
                 held = held.Concat(HeldBy(player));
 
+            held = held.ToList();
+            IReadOnlySet<Type> answers = Chained(held.Select(m => m.GetType()), HasSly(creature.Player));
             List<string> unread = held
-                .Where(m => !TurnReaders.Reads(m) && finder.Matches(m.GetType()))
+                .Where(m => answers.Contains(m.GetType()) || (!TurnReaders.Reads(m) && finder.Matches(m.GetType())))
                 .Concat(HealingMove(creature))
                 .Select(m => m.Id.ToString())
                 .Distinct()
@@ -91,12 +114,47 @@ internal static class UnreadEffects
     }
 
     /// <summary>
-    ///     Whether a model of <paramref name="type"/> has code that can change HP or block, or a summon's
-    ///     HP, between the end of the players' turn and the start of their next.
+    ///     Whether a model of <paramref name="type"/> has code that can change HP or block between the end
+    ///     of the players' turn and the start of their next.
     /// </summary>
     public static bool MayChangeHpOrBlock(Type type)
     {
-        return givenFinder.Matches(type);
+        return finder.Matches(type);
+    }
+
+    /// <summary>
+    ///     Returns those of the <paramref name="held"/> types that change HP or block when another of them
+    ///     moves a card or gives a power at a turn boundary, as Feel No Pain does with Toasty Mittens.
+    ///     Those that discard a card count too when it may have Sly, which plays it: when
+    ///     <paramref name="sly"/> says so, or when another of them creates cards.
+    /// </summary>
+    public static IReadOnlySet<Type> Chained(IEnumerable<Type> held, bool sly)
+    {
+        List<Type> types = held.Distinct().ToList();
+        return chains
+            .Where(c => types.Any(c.Starts.Matches))
+            .SelectMany(c => types.Where(c.Answers.Matches))
+            .Concat(sly || types.Any(creates.Starts.Matches) ? types.Where(discards.Starts.Matches) : [])
+            .ToHashSet();
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="player"/> has a card with Sly anywhere in this fight.
+    /// </summary>
+    public static bool HasSly(Player? player)
+    {
+        return player?.PlayerCombatState?.AllCards.Any(c => c.IsSlyThisTurn) == true;
+    }
+
+    private static (OverrideFinder Starts, OverrideFinder Answers) Chain(Type commands, string start, string answer)
+    {
+        Assembly game = typeof(AbstractModel).Assembly;
+        return (
+            new OverrideFinder(
+                game,
+                hooks,
+                m => m.DeclaringType == commands && m.Name.StartsWith(start, StringComparison.Ordinal)
+            ), new OverrideFinder(game, [answer], ChangesHpOrBlock));
     }
 
     private static IEnumerable<AbstractModel> HeldBy(Player player)
@@ -105,9 +163,17 @@ internal static class UnreadEffects
         IEnumerable<CardModel> cards = PileType
             .Hand.GetPile(player)
             .Cards.Where(c => c.HasTurnEndInHandEffect && !LedgerListeners.IsFromGame(c));
-        // Some cards play themselves from the exhaust pile, and the draw pile's order is hidden.
-        IEnumerable<CardModel> exhausted = PileType.Exhaust.GetPile(player).Cards.Where(c => !c.HasTurnEndInHandEffect);
-        return [.. player.Relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. exhausted];
+        // Some cards play themselves from the exhaust pile, and one from the top of the draw pile, whose
+        // order is hidden.
+        IEnumerable<CardModel> piled = PileType
+            .Exhaust.GetPile(player)
+            .Cards.Where(c => !c.HasTurnEndInHandEffect && c is not IAmInvincible)
+            .Concat(PileType.Draw.GetPile(player).Cards.OfType<IAmInvincible>());
+        // No hand is large enough to run a draw pile of ten cards out, so nothing shuffles.
+        IEnumerable<RelicModel> relics = player.Relics.Where(r =>
+            r is not TheAbacus || PileType.Draw.GetPile(player).Cards.Count < CardPile.MaxCardsInHand
+        );
+        return [.. relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. piled];
     }
 
     /// <summary>

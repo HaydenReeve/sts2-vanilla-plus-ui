@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 
 using MegaCrit.Sts2.Core.Combat;
@@ -17,24 +16,23 @@ namespace VanillaPlusUI.Forecast;
 /// </summary>
 internal sealed class GameTurnStages : ITurnStages
 {
+    private readonly LedgerListeners listeners;
+    private readonly CreatureMap map;
+
     /// <summary>
     ///     Whether something holds the fight open after its last enemy dies, such as a monster that
     ///     splits. It goes by the start of the round, because the game asks while the dead enemy still has
     ///     its powers, and <see cref="LedgerListeners"/> leaves those out.
     /// </summary>
-    private readonly Lazy<bool> heldOpen;
-
-    private readonly LedgerListeners listeners;
-    private readonly CreatureMap map;
+    public bool HeldOpen { get; }
 
     public GameTurnStages(ICombatState combat, CreatureMap map, LedgerListeners listeners)
     {
         this.map = map;
         this.listeners = listeners;
-        heldOpen = new Lazy<bool>(() => combat
+        HeldOpen = combat
             .IterateHookListeners()
-            .Any(l => LedgerListeners.IsFromGame(l) && l.ShouldStopCombatFromEnding())
-        );
+            .Any(l => LedgerListeners.IsFromGame(l) && l.ShouldStopCombatFromEnding());
     }
 
     public decimal ModifyBlock(CreatureId target, decimal amount, Ledger ledger)
@@ -57,6 +55,6 @@ internal sealed class GameTurnStages : ITurnStages
 
     public bool FightContinues(Ledger ledger)
     {
-        return ledger.Alive(Side.Enemy).Any(e => map[e.Id].IsPrimaryEnemy) || heldOpen.Value;
+        return ledger.Alive(Side.Enemy).Any(e => map[e.Id].IsPrimaryEnemy) || HeldOpen;
     }
 }

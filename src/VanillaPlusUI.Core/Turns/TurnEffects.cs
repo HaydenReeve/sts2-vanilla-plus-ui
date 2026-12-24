@@ -87,7 +87,8 @@ public sealed class TurnEffects
     /// </summary>
     public ForecastEffect HitBack(CreatureId owner, CreatureId dealer, decimal amount, string source)
     {
-        return While(dealer, _ => [new Hit(new DamageRequest(dealer, amount, owner, DamageFlags.Unpowered, source))]);
+        Hit hit = new(new DamageRequest(dealer, amount, owner, DamageFlags.Unpowered, source));
+        return new Deferred(ledger => ledger[dealer].IsAlive ? [hit] : []);
     }
 
     /// <summary>

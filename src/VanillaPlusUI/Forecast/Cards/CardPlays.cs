@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core.Cards;
@@ -135,11 +136,12 @@ internal sealed class CardPlays
         // What answers the parts of the card may or may not have happened by the time the card is done.
         trace = Notes(trace);
         int own = trace?.Steps.Count ?? 0;
+        int raised = vocabulary.Moves.Raised.Count;
         trace = Answers(after, trace);
         if (ExhaustsOnlyItself())
             trace = Answers([nameof(AbstractModel.AfterCardExhausted)], trace);
 
-        if (trace?.Steps.Count > own)
+        if (trace?.Steps.Count > own || vocabulary.Moves.Raised.Count > raised)
             trace = Notes(trace);
 
         return trace is null || MissesChanges(trace) || GivesAnAnswer(trace) || HidesATurnEffect(trace) ? null : trace;
@@ -168,8 +170,9 @@ internal sealed class CardPlays
 
     /// <summary>
     ///     Whether something at the end of the turn depends on cards or orbs in a way the card leaves
-    ///     open: what is left in the hand once it has moved other cards, a card that plays itself once
-    ///     exhausted, or which orb is first in an empty queue.
+    ///     open: what is left in the hand once it has moved other cards, a card that plays itself from
+    ///     another pile, which orb is first in an empty queue, or a power that joins with something else
+    ///     to answer what happens there.
     /// </summary>
     private bool HidesATurnEffect(Trace trace)
     {
@@ -181,14 +184,35 @@ internal sealed class CardPlays
                 ? [card]
                 : [];
         bool fillsQueue = trace.Steps.Any(s => s is OrbModel) && card.Owner.PlayerCombatState!.OrbQueue.Orbs.Count == 0;
-        return (movesCards && TurnReaders.ReadsHand(card.Owner))
+        List<Type> held = listeners.Select(l => l.GetType()).ToList();
+        IEnumerable<Type> given = trace.Steps.OfType<CardPower>().Select(p => PowerKeys.ModelOf(p.PowerId).GetType());
+        bool sly = UnreadEffects.HasSly(card.Owner);
+        bool maySly = sly || vocabulary.Moves.Raised.Contains(nameof(AbstractModel.AfterCardGeneratedForCombat));
+        return UnreadEffects.Chained(held.Concat(given), maySly).Count > UnreadEffects.Chained(held, sly).Count
+            || ((movesCards || MovesResult()) && TurnReaders.ReadsHand(card.Owner))
             || exhausted.Any(c => !c.HasTurnEndInHandEffect && UnreadEffects.MayChangeHpOrBlock(c.GetType()))
+            || (movesCards && MayLeaveEtherealCards())
+            || (movesCards
+                && card.Owner.PlayerCombatState!.AllCards.Any(c => c is IAmInvincible && c.Pile?.Type != PileType.Draw))
+            || (MovesResult() && UnreadEffects.MayChangeHpOrBlock(card.GetType()))
             || (fillsQueue
                 && listeners.Any(l => ModelCode.Answers(
                         l.GetType(),
                         nameof(AbstractModel.ModifyOrbPassiveTriggerCounts)
                     )
                 ));
+    }
+
+    /// <summary>
+    ///     Whether a card that comes to the hand may exhaust as the turn ends, and something answers that.
+    /// </summary>
+    private bool MayLeaveEtherealCards()
+    {
+        return listeners.Any(l =>
+                ModelCode.ReactionsOf(l.GetType()).ContainsKey(nameof(AbstractModel.AfterCardExhausted))
+            )
+            && (vocabulary.Moves.Raised.Contains(nameof(AbstractModel.AfterCardGeneratedForCombat))
+                || card.Owner.PlayerCombatState!.AllCards.Any(c => c.Keywords.Contains(CardKeyword.Ethereal)));
     }
 
     /// <summary>
@@ -206,6 +230,7 @@ internal sealed class CardPlays
         {
             IReadOnlyDictionary<string, MethodInfo> reactions = ModelCode.ReactionsOf(power);
             return after
+                .Concat(vocabulary.Moves.Raised)
                 .Where(reactions.ContainsKey)
                 .Any(h => Answer(new Stub(power), reactions[h], trace)?.Steps.Count != trace.Steps.Count);
         }
@@ -243,8 +268,8 @@ internal sealed class CardPlays
     }
 
     /// <summary>
-    ///     Follows each listener through the hooks that the card's steps raise. They run any number of
-    ///     times while the card resolves, so all they may do is write something down.
+    ///     Follows each listener through the hooks that the card's steps raise. They can run many times
+    ///     while the card resolves, so all they may do is write something down.
     /// </summary>
     private Trace? Notes(Trace? from)
     {
@@ -270,6 +295,41 @@ internal sealed class CardPlays
             })
             hooks.Add(nameof(AbstractModel.AfterHandEmptied));
 
+        // What a listener wrote down can make it act the next time, as an arrow that falls after three
+        // hits does, so it goes on until the listeners write nothing new.
+        Trace? last;
+
+        do
+        {
+            last = from;
+            from = NotesOnce(from, hooks);
+        } while (from is not null && !RunsOnce(from) && Unsure(from) > Unsure(last));
+
+        return from;
+
+        static int Unsure(Trace trace)
+        {
+            return trace.Memory.Count(m => m.Value == CodeTracer.Unknown);
+        }
+    }
+
+    /// <summary>
+    ///     Whether the card does one thing to one creature, and moves nothing but itself.
+    /// </summary>
+    private bool RunsOnce(Trace trace)
+    {
+        return trace.Steps.Count <= 1
+            && vocabulary.Moves.Raised.Count == 0
+            && trace.Steps.All(s => s is CardStep step and not CardDamage
+                {
+                    Hits: > 1,
+                }
+                && step.Target != CardTarget.EveryEnemy
+            );
+    }
+
+    private Trace? NotesOnce(Trace from, IReadOnlySet<string> hooks)
+    {
         foreach (AbstractModel listener in listeners)
         {
             foreach ((string hook, MethodInfo method) in ModelCode.ReactionsOf(listener.GetType()))

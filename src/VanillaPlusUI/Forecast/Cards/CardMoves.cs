@@ -50,7 +50,8 @@ internal sealed class CardMoves(CardModel? card)
         [nameof(CardCmd.TransformTo)] = creating,
         [nameof(CardCmd.Upgrade)] = [],
         [nameof(CardCmd.ApplySingleTurnSly)] = [],
-        [nameof(CardCmd.ApplyKeyword)] = [],
+        // An Ethereal card left in the hand exhausts as the turn ends.
+        [nameof(CardCmd.ApplyKeyword)] = [nameof(AbstractModel.AfterCardExhausted)],
         [nameof(CardCmd.RemoveKeyword)] = [],
         [nameof(CardCmd.ApplySingleTurnRetain)] = [],
         [nameof(CardCmd.Preview)] = [],

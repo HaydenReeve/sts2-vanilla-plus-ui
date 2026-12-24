@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Threading.Tasks;
 
 using HarmonyLib;
@@ -102,6 +103,7 @@ internal static class ModelCode
 
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<object>> lookups = new();
+    private static readonly ConcurrentDictionary<Type, IReadOnlySet<FieldInfo>> written = new();
 
     /// <summary>
     ///     Stands for the number a hook is given and may change.
@@ -166,6 +168,30 @@ internal static class ModelCode
         {
             return Instruction.Read(method).Select(i => i.Operand).Where(o => o is MethodInfo or FieldInfo)!;
         }
+    }
+
+    /// <summary>
+    ///     Whether a stage writes to <paramref name="field"/>, which belongs to a model or to the data it
+    ///     keeps.
+    /// </summary>
+    public static bool IsWrittenByStage(FieldInfo field)
+    {
+        Type? model = field.DeclaringType;
+        while (model?.IsAssignableTo(typeof(AbstractModel)) == false)
+            model = model.DeclaringType;
+
+        return model is not null
+            && written
+                .GetOrAdd(
+                    model,
+                    static t => Hooks(t)
+                        .Where(h => stages.Contains(h.Name))
+                        .SelectMany(h => Instruction.Read(h))
+                        .Where(i => i.Op == OpCodes.Stfld)
+                        .Select(i => (FieldInfo)i.Operand!)
+                        .ToHashSet()
+                )
+                .Contains(field);
     }
 
     /// <summary>

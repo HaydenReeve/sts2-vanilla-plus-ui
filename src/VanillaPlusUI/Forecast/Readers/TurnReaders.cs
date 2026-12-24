@@ -7,6 +7,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
@@ -49,10 +50,12 @@ internal sealed class TurnReaders
         typeof(InfernoPower), typeof(GodByrdPower), typeof(RollingBoulderPower), typeof(LoopPower),
         typeof(RampartPower), typeof(BeaconOfHopePower), typeof(JuggernautPower), typeof(NecroMasteryPower),
         typeof(ThornsPower), typeof(FlameBarrierPower), typeof(ReflectPower), typeof(TheGambitPower),
+        typeof(SummonNextTurnPower),
         // Relics.
-        typeof(Orichalcum), typeof(FakeOrichalcum), typeof(CloakClasp), typeof(RippleBasin), typeof(ScreamingFlagon),
-        typeof(StoneCalendar), typeof(ObsidianVice), typeof(ParryingShield), typeof(HornCleat), typeof(CaptainsWheel),
-        typeof(MercuryHourglass), typeof(MrStruggles), typeof(Sai), typeof(SelfFormingClay),
+        typeof(BookRepairKnife), typeof(Orichalcum), typeof(FakeOrichalcum), typeof(CloakClasp), typeof(RippleBasin),
+        typeof(ScreamingFlagon), typeof(StoneCalendar), typeof(ObsidianVice), typeof(ParryingShield), typeof(HornCleat),
+        typeof(CaptainsWheel), typeof(MercuryHourglass), typeof(MrStruggles), typeof(Sai), typeof(SelfFormingClay),
+        typeof(BoundPhylactery), typeof(PhylacteryUnbound),
         // Orbs.
         typeof(LightningOrb), typeof(FrostOrb), typeof(GlassOrb),
         // The first turn only.
@@ -122,7 +125,8 @@ internal sealed class TurnReaders
             && !type.IsAssignableTo(typeof(MagicBombPower))
             && !type.IsAssignableTo(typeof(ToricToughnessPower))
             && !type.IsAssignableTo(typeof(RollingBoulderPower))
-            && !type.IsAssignableTo(typeof(RampartPower));
+            && !type.IsAssignableTo(typeof(RampartPower))
+            && !type.IsAssignableTo(typeof(SummonNextTurnPower));
     }
 
     /// <summary>
@@ -176,7 +180,8 @@ internal sealed class TurnReaders
                 DamageFlags.Unblockable | DamageFlags.Unpowered
             ),
             powers.HurtsAfterTurn(PowerKeys.Of<DisintegrationPower>(), TurnPoint.AfterEndLate),
-            PowerRules.EndsWithTurn(PowerKeys.Of<ShadowmeldPower>()),
+            PowerRules.EndsWithTurn(PowerKeys.Of<ShadowmeldPower>()), LendsFocus<HotfixPower>(),
+            LendsFocus<FocusedStrikePower>(), LendsFocus<SynchronizePower>(), LendsFocus<HyperbeamFocusDownPower>(),
             powers.BlockNextTurn(PowerKeys.Of<BlockNextTurnPower>()),
             powers.BlockNextTurn(PowerKeys.Of<SelfFormingClayPower>()),
             powers.Coolant(PowerKeys.Of<CoolantPower>(), id => OrbsOf(id).Select(o => o.Id).Distinct().Count()),
@@ -187,6 +192,15 @@ internal sealed class TurnReaders
             powers.Inferno(PowerKeys.Of<InfernoPower>(), id => SelfDamage(map[id].GetPower<InfernoPower>())),
             powers.HitsAllNextTurn(PowerKeys.Of<GodByrdPower>()),
         ];
+    }
+
+    private static PowerEffect LendsFocus<T>() where T : TemporaryFocusPower
+    {
+        return PowerRules.LendsUntilTurnEnds(
+            PowerKeys.Of<T>(),
+            PowerKeys.Of<FocusPower>(),
+            ModelCode.Adds(ModelDb.Power<T>()) == true
+        );
     }
 
     /// <summary>
@@ -284,6 +298,7 @@ internal sealed class TurnReaders
             [
                 owned.Block(RoundStep.PlayerBlockClear, owner, toric.DynamicVars.Block.BaseValue),
             ],
+            SummonNextTurnPower next => Summons(RoundStep.PlayerSetUp, power.Owner.Player, next.Amount, source),
             RollingBoulderPower boulder => [owned.HitAll(RoundStep.PlayerSetUp, owner, boulder.Amount, source)],
             RampartPower rampart =>
             [
@@ -339,8 +354,22 @@ internal sealed class TurnReaders
             MercuryHourglass => [owned.HitAll(RoundStep.PlayerSetUp, owner, vars.Damage.BaseValue, source)],
             MrStruggles => [owned.HitAll(RoundStep.PlayerSetUp, owner, turn + 1, source)],
             Sai => [owned.Block(RoundStep.PlayerTurnStart, owner, vars.Block.BaseValue)],
+            BoundPhylactery => Summons(RoundStep.PlayerBlockClear, player, vars.Summon.IntValue, source),
+            PhylacteryUnbound => Summons(RoundStep.PlayerTurnStart, player, vars["StartOfTurn"].IntValue, source),
             _ => [],
         };
+    }
+
+    private IEnumerable<OwnedEffect> Summons(RoundStep step, Player? player, int amount, string source)
+    {
+        return player is
+        {
+            IsOstyAlive: true,
+            Osty:
+            { } osty,
+        }
+            ? [owned.Summon(step, CreatureMap.IdOf(player.Creature), CreatureMap.IdOf(osty), amount, source)]
+            : [];
     }
 
     private bool AttackedThisTurn(Player player)
@@ -380,14 +409,22 @@ internal sealed class TurnReaders
             .Aggregate(1, (count, listener) => listener.ModifyOrbPassiveTriggerCounts(orb, count));
         string focus = PowerKeys.Of<FocusPower>();
         CreatureId owner = CreatureMap.IdOf(orb.Owner.Creature);
-        decimal withoutFocus = orb.PassiveVal - orb.Owner.Creature.GetPowerAmount<FocusPower>();
+        // Focus stops a value at zero, which hides what it started from, so the start is written here.
+        decimal start = orb switch
+        {
+            GlassOrb glass => glassDamage(glass),
+            FrostOrb => 2m,
+            _ => 3m,
+        };
+        int focusNow = orb.Owner.Creature.GetPowerAmount<FocusPower>();
         return new Orb(orb.Id.ToString(), passive, triggers, Amount);
 
         decimal Amount(Ledger ledger, int past)
         {
-            // Each trigger takes one from Glass, never below zero, and Focus comes on top.
-            decimal spent = orb is GlassOrb glass ? Math.Min(past, glassDamage(glass)) : 0m;
-            return (withoutFocus - spent) + ledger[owner].PowerAmount(focus);
+            // Each trigger takes one from Glass, never below zero, and Focus comes on top. The game adds
+            // the Focus of now, so this passes the difference.
+            decimal spent = orb is GlassOrb ? Math.Min(past, start) : 0m;
+            return Hook.ModifyOrbValue(combat, orb, ((start - spent) + ledger[owner].PowerAmount(focus)) - focusNow);
         }
     }
 

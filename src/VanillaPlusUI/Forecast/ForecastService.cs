@@ -118,7 +118,7 @@ internal static class ForecastService
             new DamageResolver(new GameDamageStages(map, listeners, card)),
             [
                 new BlockClearReader(map, listeners), new PoisonReader(), new IntentReader(map, stages),
-                .. turns.Effects, new DoomReader(), new DurationReader(map), .. counters, .. extra,
+                .. turns.Effects, new DoomReader(combat, map), new DurationReader(map), .. counters, .. extra,
             ],
             // The counts go up before an effect that answers the same loss can deal more damage.
             [
@@ -126,7 +126,7 @@ internal static class ForecastService
                 new DeathReader(played?.Play.CardId, run, combat, map),
             ]
         );
-        return runner.Start(ledger, Steps(combat, card), UnreadEffects.Find(combat));
+        return runner.Start(ledger, Steps(combat, card), UnreadEffects.Find(combat), !stages.HeldOpen);
     }
 
     /// <summary>

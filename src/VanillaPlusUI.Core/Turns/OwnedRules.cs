@@ -29,6 +29,15 @@ public sealed class OwnedRules
     }
 
     /// <summary>
+    ///     A summon grows by <paramref name="amount"/> while it lives. The game brings a dead one back,
+    ///     and the forecast leaves it dead, so its death still shows.
+    /// </summary>
+    public OwnedEffect Summon(RoundStep step, CreatureId owner, CreatureId summon, int amount, string source)
+    {
+        return new OwnedEffect(step, owner, _ => [new GainMaxHp(summon, amount, source)]);
+    }
+
+    /// <summary>
     ///     Orichalcum gives block when its owner has none before anything else acts at the end of their
     ///     turn. The game gives it after Plating, and it is forecast ahead of Plating, which comes to the
     ///     same block.

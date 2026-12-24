@@ -80,6 +80,10 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         if (type == typeof(DamageCmd))
             return new Call(new Attack(arguments[0]));
 
+        // The game swaps the card for the one it is given, once the card is done.
+        if (type == typeof(CardModel) && method.Name == "set_TransformIntoAfterPlay")
+            Moves.Create();
+
         if (OnlyShows(method)
             || ChangesCost(method)
             || type == typeof(Rng)
@@ -172,6 +176,10 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         // Without a card this never looks at the fight, but a creature stays on its side for good.
         if (card is null)
             return field.Name == "<Side>k__BackingField";
+
+        // The forecast runs the stages apart from the trace, so it never sees what they write.
+        if (at.Steps.Count > 0 && ModelCode.IsWrittenByStage(field))
+            return false;
 
         bool damaged = at.Steps.Any(s => s is CardDamage or CardMaxHp);
         bool empowered = at.Steps.Any(s => s is CardPower);

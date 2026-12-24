@@ -190,6 +190,30 @@ public class TurnEffectsTests
         Assert.Equal(13, End(start, [reader])[you].Block);
     }
 
+    [Theory]
+    [InlineData(true, 3)]
+    [InlineData(false, 7)]
+    public void ALentPowerGoesBackAsTheTurnEnds(bool adds, int left)
+    {
+        Ledger start = new([Player(you, 50, 0, (POWER, 2), (HIBERNATE, 5)), Enemy(enemyA, 30)]);
+
+        Ledger end = End(start, [Reader(PowerRules.LendsUntilTurnEnds(POWER, HIBERNATE, adds))]);
+
+        Assert.Equal((0, left), (end[you].PowerAmount(POWER), end[you].PowerAmount(HIBERNATE)));
+    }
+
+    [Theory]
+    [InlineData(5, 6)]
+    [InlineData(0, 0)]
+    public void ASummonGrowsOnlyWhileItLives(int hp, int grown)
+    {
+        Ledger start = new([Player(you, 50), Summon(hp), Enemy(enemyA, 30)]);
+
+        Ledger end = End(start, [Reader(owned.Summon(RoundStep.PlayerBlockClear, you, pet, 1, POWER))]);
+
+        Assert.Equal(grown, end[pet].Hp);
+    }
+
     [Fact]
     public void CoolantGivesItsAmountForEachKindOfOrb()
     {
@@ -538,6 +562,21 @@ public class TurnEffectsTests
 
         Assert.Equal(27, End(start, [Attacks(4, 1)], [Retaliation(POWER, "", "")])[enemyA].Hp);
         Assert.Equal(30, End(start, [Attacks(4, 1)], [Retaliation("", POWER, "")])[enemyA].Hp);
+    }
+
+    [Fact]
+    public void ThornsAnswerTheHitThatEndsTheFight()
+    {
+        Ledger start = new([Player(you, 50), Enemy(enemyA, 4, (POWER, 3))]);
+        Hit blow = new(new DamageRequest(enemyA, 4, you, DamageFlags.Move, HpLoss.ATTACK));
+
+        Ledger end = End(
+            start,
+            [new StepReader(RoundStep.PlayerTurnEnd, you, _ => [blow])],
+            [Retaliation(POWER, "", "")]
+        );
+
+        Assert.Equal((47, 0), (end[you].Hp, end[enemyA].Hp));
     }
 
     [Fact]

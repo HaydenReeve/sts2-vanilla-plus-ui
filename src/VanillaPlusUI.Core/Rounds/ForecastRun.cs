@@ -57,14 +57,15 @@ public sealed class ForecastRun
         int maxBranches,
         Ledger start,
         IEnumerable<RoundStep> steps,
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed,
+        bool canWin
     )
     {
         this.resolver = resolver;
         this.readers = readers;
         this.reactors = reactors;
         this.maxBranches = maxBranches;
-        work.Push(Replay(start, steps, notPreviewed));
+        work.Push(Replay(start, steps, notPreviewed, canWin && start.Alive(Side.Enemy).Any()));
     }
 
     /// <summary>
@@ -101,12 +102,12 @@ public sealed class ForecastRun
     private IEnumerator Replay(
         Ledger start,
         IEnumerable<RoundStep> steps,
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed,
+        bool canWin
     )
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
         List<Branch> branches = [new(new Ledger(start.Creatures.Select(c => c.WithoutPast())), 1d)];
-        bool canWin = start.Alive(Side.Enemy).Any();
 
         foreach (RoundStep step in steps)
         {

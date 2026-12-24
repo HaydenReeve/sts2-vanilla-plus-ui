@@ -76,13 +76,15 @@ public sealed class ForecastRunner
     ///     Starts a forecast of <paramref name="steps"/> from <paramref name="start"/> for the caller to
     ///     advance. <paramref name="notPreviewed"/> holds each creature's
     ///     <see cref="CreatureForecast.NotPreviewed"/>, with no entry for a creature that has none.
+    ///     <paramref name="canWin"/> is whether the round ends once every enemy is dead.
     /// </summary>
     public ForecastRun Start(
         Ledger start,
         IEnumerable<RoundStep> steps,
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed = null
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed = null,
+        bool canWin = true
     )
     {
-        return new ForecastRun(resolver, readers, reactors, maxBranches, start, steps, notPreviewed);
+        return new ForecastRun(resolver, readers, reactors, maxBranches, start, steps, notPreviewed, canWin);
     }
 }

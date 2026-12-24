@@ -98,6 +98,19 @@ public sealed class PowerRules
     }
 
     /// <summary>
+    ///     A power that gives or takes its amount of <paramref name="other"/> until its owner's turn ends,
+    ///     such as Hotfix.
+    /// </summary>
+    public static PowerEffect LendsUntilTurnEnds(string power, string other, bool adds)
+    {
+        return new PowerEffect(
+            TurnPoint.AfterEnd,
+            power,
+            (owner, amount) => [Remove(owner, power), new ChangePower(owner.Id, other, adds ? -amount : amount)]
+        );
+    }
+
+    /// <summary>
     ///     A power that gives its amount in block once, after its owner's block clears.
     /// </summary>
     public PowerEffect BlockNextTurn(string power)
