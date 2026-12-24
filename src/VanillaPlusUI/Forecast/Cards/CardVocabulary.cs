@@ -105,7 +105,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             { } shared)
             return shared;
 
-        if (ChangesCost(method) || type == typeof(CardFactory) || type == typeof(CardSelectCmd))
+        if (type == typeof(CardFactory) || type == typeof(CardSelectCmd))
             return new Call(CodeTracer.Unknown);
 
         // The pools depend on what the player has unlocked, and only ever offer cards or potions to pick from.
@@ -243,13 +243,13 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     }
 
     /// <summary>
-    ///     Reads a call that only shows something, or whose answer is the same throughout a fight,
-    ///     whatever code makes it.
+    ///     Reads a call that only shows something or changes what a card costs, or whose answer is the
+    ///     same throughout a fight, whatever code makes it.
     /// </summary>
     public static Call? ReadAnywhere(MethodBase method, IReadOnlyList<object?> arguments)
     {
         Type type = method.DeclaringType!;
-        if (OnlyShows(method) || type == typeof(Rng))
+        if (OnlyShows(method) || ChangesCost(method) || type == typeof(Rng))
             return new Call(CodeTracer.Unknown);
 
         // Nothing in a round gives a player a relic or takes one away, changes the rules of the run, or

@@ -149,7 +149,11 @@ internal static class UnreadEffects
         // What belongs to no creature, such as a rule of the run, can reach them all.
         List<string> rules = combat
             .IterateHookListeners()
-            .Where(l => l is not BadgeModel && FightCode.HolderOf(l) is null && ModelCode.Acts(l, combat))
+            .Where(l => l is not BadgeModel
+                && FightCode.HolderOf(l) is null
+                && !TurnReaders.Reads(l)
+                && ModelCode.Acts(l, combat)
+            )
             .Select(l => l.Id.ToString())
             .ToList();
 

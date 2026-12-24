@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Enchantments;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
@@ -61,7 +62,7 @@ internal sealed class TurnReaders
         // The first turn only.
         typeof(BathTowel), typeof(BloodVial), typeof(FakeBloodVial), typeof(DiamondDiadem), typeof(FestivePopper),
         typeof(RoyalPoison), typeof(WhisperingEarring), typeof(CrackedCore), typeof(InfusedCore),
-        typeof(SymbioticVirus),
+        typeof(SymbioticVirus), typeof(Imbued),
     ];
 
     private static readonly IReadOnlyList<PowerEffect> lendingFocus =

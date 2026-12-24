@@ -8,12 +8,15 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Enchantments;
 using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+
+using Shouldly;
 
 using Xunit;
 using Xunit.Abstractions;
@@ -299,6 +302,25 @@ public class EffectTests
         fight.You.GetPower<CacophonyPower>()!.DynamicVars.Cards.BaseValue = cards;
 
         Assert.Equal(isMarked ? ["POWER.CACOPHONY_POWER"] : [], fight.Play().Unread);
+    }
+
+    /// <summary>
+    ///     Two of these change only what their card costs, and the third plays it on the first turn alone.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(Slither))]
+    [InlineData(typeof(SlumberingEssence))]
+    [InlineData(typeof(Imbued))]
+    public void AnEnchantmentWithNothingToDoInTheRoundLeavesNoMark(Type enchantment)
+    {
+        using Fight fight = new();
+        CardModel card = fight.Add(PileType.Hand, typeof(DefendIronclad));
+        CardCmd.Enchant(ModelDb.GetById<EnchantmentModel>(ModelDb.GetId(enchantment)).ToMutable(), card, 1);
+
+        Comparison comparison = fight.Play();
+
+        comparison.Unread.ShouldBeEmpty();
+        comparison.Differences.ShouldBeEmpty();
     }
 
     /// <summary>
