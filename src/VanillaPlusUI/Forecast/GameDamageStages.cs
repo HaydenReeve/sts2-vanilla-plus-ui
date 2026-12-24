@@ -44,7 +44,7 @@ internal sealed class GameDamageStages : IDamageStages
 
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
-        return ModifyDamage(request, ledgerListeners.For(ledger), out _);
+        return ModifyDamage(request, ledgerListeners.ForDamage(ledger), out _);
     }
 
     public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger)
@@ -107,11 +107,13 @@ internal sealed class GameDamageStages : IDamageStages
     /// </summary>
     public decimal ModifyDamage(DamageRequest request, HookStates states, out IEnumerable<AbstractModel> modifiers)
     {
+        Creature target = map[request.Target];
+        Creature? dealer = Dealer(request);
         return Hook.ModifyDamage(
             states.Run,
             states.Combat,
-            map[request.Target],
-            Dealer(request),
+            states.Copies.GetValueOrDefault(target, target),
+            dealer is null ? null : states.Copies.GetValueOrDefault(dealer, dealer),
             request.Amount,
             Props(request.Flags),
             Card(request),

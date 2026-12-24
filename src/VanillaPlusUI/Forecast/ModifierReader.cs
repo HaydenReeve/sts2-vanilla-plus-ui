@@ -39,7 +39,7 @@ internal sealed class ModifierReader : IModifierReader
     {
         return Read(
             request.Amount,
-            ledger,
+            listeners.ForDamage(ledger),
             states => (damage.ModifyDamage(request, states, out IEnumerable<AbstractModel> changed), changed.Count())
         );
     }
@@ -54,7 +54,7 @@ internal sealed class ModifierReader : IModifierReader
     {
         return Read(
             amount,
-            ledger,
+            listeners.For(ledger),
             states => (
                 damage.ModifyHpLost(request, receiver, amount, phase, states, out IEnumerable<AbstractModel> changed),
                 changed.Count())
@@ -65,7 +65,7 @@ internal sealed class ModifierReader : IModifierReader
     {
         return Read(
             amount,
-            ledger,
+            listeners.For(ledger),
             states => (turns.ModifyBlock(target, amount, states, out IEnumerable<AbstractModel> changed),
                 changed.Count())
         );
@@ -73,12 +73,12 @@ internal sealed class ModifierReader : IModifierReader
 
     private IReadOnlyList<Modifier> Read(
         decimal amount,
-        Ledger ledger,
+        HookStates states,
         Func<HookStates, (decimal Result, int Count)> calculate
     )
     {
-        HookStates states = CutOf(listeners.For(ledger));
-        return trace.Read(amount, () => calculate(states), l => l.Id.ToString());
+        HookStates walked = CutOf(states);
+        return trace.Read(amount, () => calculate(walked), l => l.Id.ToString());
     }
 
     /// <summary>
@@ -90,18 +90,19 @@ internal sealed class ModifierReader : IModifierReader
             return cut;
 
         whole = states;
-        cut = new HookStates(
-            StandIn.For(
+        cut = states with
+        {
+            Run = StandIn.For(
                 states.Run,
                 nameof(IRunState.IterateHookListeners),
                 trace.Cut(states.Run.IterateHookListeners(states.Combat).ToList())
             ),
-            StandIn.For(
+            Combat = StandIn.For(
                 states.Combat,
                 nameof(ICombatState.IterateHookListeners),
                 trace.Cut(states.Combat.IterateHookListeners().ToList())
-            )
-        );
+            ),
+        };
         return cut;
     }
 }
