@@ -22,6 +22,8 @@ Press F9 to switch the forecast off or on during play. If the mod runs into an e
 - `artifacts/` holds build output and is git-ignored.
 - `.config/` holds the local .NET tool manifest.
 - `.githooks/` holds the leak guard that checks commits and pushes.
+- `.github/workflows/` holds the test, code quality, prose quality, issue prose, leak guard, and Dependabot merge workflows.
+- `.github/actions/` holds the versions of the shared checks, and `.github/dependabot.yml` keeps them current.
 
 ## Building
 
@@ -55,14 +57,24 @@ A scenario that starts with `players <CHARACTER> <CHARACTER>` is co-op, with two
 
 ## Code quality
 
-Once the repository is public, the code quality workflow runs these checks on every pull request and posts the result as a comment. Any finding fails the check. To run them locally, install the .NET 9 SDK for the build and the .NET 10 SDK for the JetBrains tools.
+Once the repository is public, the code quality workflow runs the shared check in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github) on every pull request that changes code, build files, or workflows.
+
+The check fails a pull request that introduces an error or a warning, makes a tidy file untidy, or doesn't build. A file is untidy when `jb cleanupcode` would change it. Older findings don't block, unless the pull request edits the code they point at.
+
+To run the tools locally, install the .NET 9 SDK for the build and the .NET 10 SDK for the JetBrains tools.
 
 1. `dotnet tool restore`
-2. `dotnet build -warnaserror` must succeed.
-3. `dotnet jb inspectcode VanillaPlusUI.sln --no-build --severity=WARNING --output=artifacts/inspection.sarif --disable-settings-layers="GlobalAll;GlobalPerProduct"` must write a report with no results.
-4. `dotnet jb cleanupcode VanillaPlusUI.sln --no-build --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct"` must change no files. Commit your own changes first.
+2. `dotnet build --no-incremental` lists the compiler warnings.
+3. `dotnet jb inspectcode VanillaPlusUI.sln --no-build --severity=WARNING --output=artifacts/inspection.sarif --disable-settings-layers="GlobalAll;GlobalPerProduct"` writes the inspection warnings to a report.
+4. `dotnet jb cleanupcode VanillaPlusUI.sln --no-build --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct" --include="**/*.cs"` cleans up the code. Commit your own changes first.
 
-`.editorconfig` and `VanillaPlusUI.sln.DotSettings` define the rules.
+The check uses the rules in `HaydenReeve/.github`. `.editorconfig`, `VanillaPlusUI.sln.DotSettings`, and `.config/dotnet-tools.json` are copies for Rider and for these commands.
+
+## Contributing
+
+The repository's leak guard blocks commits and pushes that contain personal or machine-specific data.
+
+See the [hooks README](.githooks/README.md) to set it up once in each clone. The shared checks also read every pull request for a leak, a failing unit test, and new text that breaks the prose rules. Each check comments with what to fix, and can block a merge only once the repository is public.
 
 ## Licence
 
