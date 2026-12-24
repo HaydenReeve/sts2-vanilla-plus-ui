@@ -26,7 +26,8 @@ namespace VanillaPlusUI.Forecast;
 /// <remarks>
 ///     It reads what each type's hooks call, without running them, so it can't tell an effect that
 ///     waits for a condition from one that is about to act. It leaves out powers given to creatures
-///     and summoned pets.
+///     and summoned pets, and what answers a hit or a death, which <see cref="ReactionReader"/> marks as
+///     it happens.
 /// </remarks>
 internal static class UnreadEffects
 {
@@ -42,8 +43,8 @@ internal static class UnreadEffects
         "AfterSideTurnStartLate", "AfterEnergyReset", "AfterEnergyResetLate", "BeforeHandDraw",
         "BeforeHandDrawLate", "AfterPlayerTurnStartEarly", "AfterPlayerTurnStart", "AfterPlayerTurnStartLate",
         "AfterAutoPrePlayPhaseEnteredEarly", "AfterAutoPrePlayPhaseEntered", "AfterAutoPrePlayPhaseEnteredLate",
-        "BeforeDamageReceived", "AfterDamageReceived", "AfterDamageReceivedLate", "AfterDamageGiven",
-        "AfterCurrentHpChanged", "BeforeBlockGained", "AfterBlockGained", "AfterBlockBroken", "AfterCardDrawnEarly",
+        "BeforeDamageReceived", "AfterDamageReceivedLate", "AfterDamageGiven", "AfterCurrentHpChanged",
+        "BeforeBlockGained", "AfterBlockGained", "AfterCardDrawnEarly",
         "AfterShuffle", "AfterDiedToDoom", "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
     ];
 
@@ -174,7 +175,10 @@ internal static class UnreadEffects
         return [.. relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. piled];
     }
 
-    private static bool ChangesHpOrBlock(MethodBase method)
+    /// <summary>
+    ///     Whether a call to <paramref name="method"/> can change HP or block.
+    /// </summary>
+    public static bool ChangesHpOrBlock(MethodBase method)
     {
         Type? type = method.DeclaringType;
         return (type == typeof(CreatureCmd) && creatureChanges.Contains(method.Name))

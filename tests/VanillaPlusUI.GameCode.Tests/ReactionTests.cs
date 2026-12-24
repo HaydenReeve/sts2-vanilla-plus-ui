@@ -19,6 +19,90 @@ namespace VanillaPlusUI.GameCode.Tests;
 /// </summary>
 public class ReactionTests
 {
+    [GameFact]
+    public void PoisonStunsAnEelThatFallsBelowItsShriek()
+    {
+        using Fight fight = new(typeof(TerrorEelElite));
+        Fight.SetHp(fight.Enemies[0], 74, 140);
+        fight.Give<PoisonPower>(fight.Enemies[0], 5);
+
+        AssertRight(fight, 80);
+    }
+
+    [GameFact]
+    public void PoisonStunsABeastThatFallsBelowItsPlow()
+    {
+        using Fight fight = new(typeof(CeremonialBeastBoss));
+        fight.EndTurn();
+        Creature beast = fight.Enemies[0];
+        Fight.SetHp(beast, beast.GetPowerAmount<PlowPower>() + 3, 252);
+        fight.Give<PoisonPower>(beast, 5);
+
+        AssertRight(fight, fight.You.CurrentHp);
+    }
+
+    [GameFact]
+    public void AnOrbStunsATunnelerThatLosesItsBlock()
+    {
+        using Fight fight = new(typeof(TunnelerWeak));
+        while (!fight.Enemies.Any(e => e.HasPower<BurrowedPower>()))
+            fight.EndTurn();
+
+        fight.Enemies[0].LoseBlockInternal(fight.Enemies[0].Block - 2);
+        fight.AddOrb(typeof(LightningOrb), 1);
+
+        AssertRight(fight, fight.You.CurrentHp);
+    }
+
+    [GameFact]
+    public void ASlugStopsToEatOneThatPoisonKills()
+    {
+        using Fight fight = new(typeof(CorpseSlugsWeak));
+        Fight.SetHp(fight.Enemies[0], 3, 25);
+        fight.Give<PoisonPower>(fight.Enemies[0], 4);
+
+        AssertRight(fight, 80);
+    }
+
+    /// <summary>
+    ///     Its Strength goes up by 6, and you turn to face it, so the hit loses its bonus from behind.
+    /// </summary>
+    [GameTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void ACrabHitsHarderOnceTheOtherIsDead(int dead)
+    {
+        using Fight fight = new(typeof(KaiserCrabBoss));
+        fight.EndTurn();
+        Fight.SetHp(fight.You, 70, 80);
+        Fight.SetHp(fight.Enemies[dead], 3, 200);
+        fight.Give<PoisonPower>(fight.Enemies[dead], 5);
+        int damage = fight.Enemies[1 - dead].Monster!.NextMove.Intents.OfType<AttackIntent>().Sum(i =>
+            (int)i.DamageCalc!() * i.Repeats
+        );
+
+        AssertRight(fight, 70 - damage - 6);
+    }
+
+    [GameFact]
+    public void TheQueenGainsNoBlockOnceHerAmalgamIsDead()
+    {
+        using Fight fight = new(typeof(QueenBoss));
+        fight.EndTurn();
+        while (!fight.Enemies[1].Monster!.NextMove.Intents.OfType<DefendIntent>().Any())
+        {
+            Fight.SetHp(fight.You, 80, 80);
+            fight.EndTurn();
+        }
+
+        fight.GiveRelic(typeof(MercuryHourglass));
+        Fight.SetHp(fight.You, 80, 80);
+        Fight.SetHp(fight.Enemies[0], 3, 200);
+        fight.Give<PoisonPower>(fight.Enemies[0], 5);
+
+        AssertRight(fight, 80);
+    }
+
     /// <summary>
     ///     Mercury Hourglass deals 3 damage as your next turn starts, and the Nibbit has 5 block by then.
     /// </summary>
@@ -35,6 +119,20 @@ public class ReactionTests
 
         Assert.Empty(fight.Play().Differences);
         Assert.Equal(hp, nibbit.CurrentHp);
+    }
+
+    /// <summary>
+    ///     Demon Tongue heals the first loss of your own turn only, and is ready again on the next one.
+    /// </summary>
+    [GameFact]
+    public void DemonTongueHealsTheFirstLossOfEachOfYourTurns()
+    {
+        using Fight fight = new();
+        fight.GiveRelic(typeof(DemonTongue));
+        Fight.SetHp(fight.You, 70, 80);
+        fight.Give<ConstrictPower>(fight.You, 4).Give<DemisePower>(fight.You, 3).Give<CrimsonMantlePower>(fight.You, 1);
+
+        AssertRight(fight, 57);
     }
 
     [GameTheory]

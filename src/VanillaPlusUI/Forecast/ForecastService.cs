@@ -119,16 +119,17 @@ internal static class ForecastService
         GameTurnStages stages = new(combat, map, listeners);
         FightCode code = new(combat, map, listeners, stages);
         TurnReaders turns = new(combat, map, stages, played);
+        ReactionReader reactions = new(played?.Play.CardId, combat, map, code);
         ForecastRunner runner = new(
             new DamageResolver(new GameDamageStages(map, listeners, card)),
             [
                 new BlockClearReader(map, listeners), new PoisonReader(), new IntentReader(map, stages, code),
-                .. turns.Effects, new DurationReader(map), .. counters, .. extra,
+                .. turns.Effects, new DurationReader(map), .. counters, reactions, .. extra,
             ],
             // The counts go up before an effect that answers the same loss can deal more damage.
             [
                 new SlipperyReader(), new BufferReader(), .. counters, .. turns.Reactions,
-                new DeathReader(played?.Play.CardId, run, combat, map),
+                reactions, new DeathReader(played?.Play.CardId, run, combat, map),
             ]
         );
         return runner.Start(ledger, Steps(combat, card), UnreadEffects.Find(combat), !stages.HeldOpen);

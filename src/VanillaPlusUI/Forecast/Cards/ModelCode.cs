@@ -111,6 +111,15 @@ internal static class ModelCode
     public static object Given { get; } = new Stub(null);
 
     /// <summary>
+    ///     Whether a reader of its own forecasts what a model of <paramref name="type"/> does to HP and
+    ///     block.
+    /// </summary>
+    public static bool IsForecast(Type type)
+    {
+        return forecast.Contains(type) || TurnReaders.Reads(type);
+    }
+
+    /// <summary>
     ///     Returns the hooks in which a model of <paramref name="type"/> may do something the forecast
     ///     doesn't know about, or may write down something that another of its hooks reads.
     /// </summary>
@@ -121,7 +130,7 @@ internal static class ModelCode
             static t =>
             {
                 // A badge only counts what happened, for the end of the run.
-                if (t.IsAssignableTo(typeof(BadgeModel)) || forecast.Contains(t) || TurnReaders.Reads(t))
+                if (t.IsAssignableTo(typeof(BadgeModel)) || IsForecast(t))
                     return new Dictionary<string, MethodInfo>();
 
                 List<(MethodInfo Hook, Trace? Trace)> read = Hooks(t)
