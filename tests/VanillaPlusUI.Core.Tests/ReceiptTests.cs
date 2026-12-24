@@ -314,6 +314,43 @@ public class ReceiptTests
     }
 
     [Fact]
+    public void ASecondOrbThatMayHitIsListedApart()
+    {
+        // The other enemy has 3 HP. The orbs hit this one once three times in four, and twice otherwise.
+        Ledger start = new([Player(80), Enemy(enemyA, 40), Enemy(enemyB, 3)]);
+
+        Receipt receipt = game.Receipt(enemyA, start, [Orbs(Lightning(3), Lightning(3)), Poison(enemyA, 5)]);
+
+        Assert.Equal(
+            ["Hit Lightning 3: -3 HP +0 block = 37/0", "Hit Poison 5: -5 HP +0 block = 32/0"],
+            Text(receipt.Lines)
+        );
+        Assert.All(receipt.Lines, l => Assert.True(l.Certain));
+        Assert.All(receipt.Lines, l => Assert.False(l.HpCertain));
+        Assert.All(receipt.Lines, l => Assert.True(l.BlockCertain));
+        ReceiptLine second = Assert.Single(receipt.Possible);
+        Assert.Equal("Hit Lightning 3: -3 HP +0 block = 34/0", Text(second));
+        Assert.Equal(0.25, second.Chance, 9);
+    }
+
+    [Fact]
+    public void AnotherAmountFromTheSameCauseIsListedApart()
+    {
+        // Two times in three the orb leaves the attacker Weak.
+        Ledger start = new([Player(80), Enemy(enemyA, 40)]);
+        RandomChoice weaken = new(
+            _ => [you, enemyA, enemyB],
+            t => t == you ? [] : [new ChangePower(enemyA, FakeGame.WEAK, 1)]
+        );
+
+        Receipt receipt = game.Receipt(you, start, [Orbs(weaken), Attack(enemyA, 12)]);
+
+        Assert.Equal(["Hit ATTACK by 10 12 -3 Weak: -9 HP +0 block = 71/0"], Text(receipt.Lines));
+        Assert.Equal(["Hit ATTACK by 10 12: -12 HP +0 block = 68/0"], Text(receipt.Possible));
+        Assert.Equal((2d / 3d, 1d / 3d), (receipt.Lines[0].Chance, receipt.Possible[0].Chance));
+    }
+
+    [Fact]
     public void AnAttackerThatAnOrbMayKillHasTheChanceItSurvives()
     {
         // The orb kills the second enemy one time in three.
@@ -533,47 +570,57 @@ public class ReceiptTests
             picks.Script = null;
             Receipt receipt = game.Receipt(creature, start, readers);
 
-            Dictionary<string, double> chances = new();
+            List<(double Chance, IReadOnlyList<ReceiptLine> Lines)> ways = [];
 
             foreach (int[] script in picks.Scripts())
             {
                 picks.Begin(script);
                 IReadOnlyList<ReceiptLine> lines = One(creature, start, readers);
-                foreach (string happened in lines
-                             .SelectMany((_, i) => Each(lines, i))
-                             .Concat(lines.Select(Cause))
-                             .Distinct())
-                    chances[happened] = chances.GetValueOrDefault(happened) + picks.Chance;
+                if (picks.Chance > 0d)
+                    ways.Add((picks.Chance, lines));
             }
 
             for (int i = 0; i < receipt.Lines.Count; i++)
-                Assert.Equal(chances[Each(receipt.Lines, i).Last()], receipt.Lines[i].Chance, 9);
+            {
+                ReceiptLine line = receipt.Lines[i];
+                int needed = TimesOf(Name(line), receipt.Lines.Take(i + 1));
+                Assert.Equal(ChanceOfAtLeast(needed, Name(line)), line.Chance, 9);
+                Assert.Equal(ways.All(w => After(w.Lines, line.Moment).Hp == line.HpAfter), line.HpCertain);
+                Assert.Equal(ways.All(w => After(w.Lines, line.Moment).Block == line.BlockAfter), line.BlockCertain);
+            }
 
+            // Whatever another way has more of is listed, with the chance that there is more of it.
             Assert.Equal(
-                chances
-                    .Keys.Where(c => c.StartsWith("cause", StringComparison.Ordinal))
-                    .Except(receipt.Lines.Select(Cause))
+                ways
+                    .SelectMany(w => w.Lines.Select(Name))
+                    .Distinct()
+                    .Select(n => (Name: n, Chance: ChanceOfAtLeast(TimesOf(n, receipt.Lines) + 1, n)))
+                    .Where(n => n.Chance > 0d)
+                    .Select(n => $"{n.Name} {n.Chance:0.######}")
                     .Order(),
-                receipt.Possible.Select(Cause).Order()
+                receipt.Possible.Select(l => $"{Name(l)} {l.Chance:0.######}").Order()
             );
-            foreach (ReceiptLine possible in receipt.Possible)
-                Assert.Equal(chances[Cause(possible)], possible.Chance, 9);
+
+            double ChanceOfAtLeast(int times, string name)
+            {
+                return ways.Where(w => TimesOf(name, w.Lines) >= times).Sum(w => w.Chance);
+            }
+
+            (int Hp, int Block) After(IReadOnlyList<ReceiptLine> lines, ReceiptMoment moment)
+            {
+                return lines.LastOrDefault(l => l.Moment <= moment) is
+                    { } last
+                    ? (last.HpAfter, last.BlockAfter)
+                    : (receipt.Hp, receipt.Block);
+            }
         }
 
-        static string Cause(ReceiptLine line)
+        static int TimesOf(string name, IEnumerable<ReceiptLine> lines)
         {
-            return $"cause {line.Moment} {line.Event} {line.Source} {line.Dealer}";
+            return lines.Where(l => Name(l) == name).Sum(l => l.Times);
         }
 
-        // Names each time the line at an index happens, with how many alike came before it. What it costs depends
-        // on the lines before, so that isn't part of the name.
-        static IEnumerable<string> Each(IReadOnlyList<ReceiptLine> lines, int index)
-        {
-            string name = Name(lines[index]);
-            int before = lines.Take(index).Where(l => Name(l) == name).Sum(l => l.Times);
-            return Enumerable.Range(before, lines[index].Times).Select(n => $"{name} #{n}");
-        }
-
+        // What a line costs depends on the lines before it, so that isn't part of its name.
         static string Name(ReceiptLine line)
         {
             return $"{line.Moment} {Text(line with { Times = 1 }).Split(": ")[0]}";

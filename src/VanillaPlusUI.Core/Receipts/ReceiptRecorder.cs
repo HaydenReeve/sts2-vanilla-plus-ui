@@ -120,44 +120,92 @@ public sealed class ReceiptRecorder : IDamageStages
             .First()
             .Key;
 
-        // How many times each line's like must happen for the round to have the line.
-        int[] needed = told.Lines.Select((line, i) => TimesLike(line, told.Lines.Take(i + 1))).ToArray();
-        double[] chances = new double[told.Lines.Length];
-        HashSet<(ReceiptMoment, ReceiptEvent, string?, CreatureId?)> toldCauses = [.. told.Lines.Select(Cause)];
-        Dictionary<(ReceiptMoment, ReceiptEvent, string?, CreatureId?), (ReceiptLine Line, double Chance, double Best)>
-            others = new();
+        ILookup<ReceiptLine, ReceiptLine> toldThings = told.Lines.ToLookup(l => l, SameThing.Rule);
+        List<ReceiptLine> lines = Joined(told.Lines);
+        // How many times the same thing must happen for the round to have each line.
+        int[] needed = lines
+            .Select((line, i) => lines.Take(i + 1).Where(l => SameThing.Rule.Equals(l, line)).Sum(l => l.Times))
+            .ToArray();
+        Dictionary<ReceiptLine, (ReceiptLine Line, double Chance, double Best)> others = new(SameThing.Rule);
         int read = 0;
 
-        foreach ((Trail trail, double chance) in trails)
+        foreach ((Trail trail, double weight) in trails)
         {
             if (ForecastRun.PauseAt(read++))
                 yield return null;
 
-            for (int i = 0; i < chances.Length; i++)
+            double chance = weight / total;
+            ILookup<ReceiptLine, ReceiptLine> things = trail.Lines.ToLookup(l => l, SameThing.Rule);
+
+            for (int i = 0; i < lines.Count; i++)
             {
-                if (TimesLike(told.Lines[i], trail.Lines) >= needed[i])
-                    chances[i] += chance;
+                ReceiptLine line = lines[i];
+                ReceiptLine? last = trail.Lines.LastOrDefault(l => l.Moment <= line.Moment);
+                lines[i] = line with
+                {
+                    Chance = things[line].Count() >= needed[i] ? line.Chance + chance : line.Chance,
+                    HpCertain = line.HpCertain && (last?.HpAfter ?? start.Hp) == line.HpAfter,
+                    BlockCertain = line.BlockCertain && (last?.BlockAfter ?? start.Block) == line.BlockAfter,
+                };
             }
 
-            foreach (ReceiptLine line in trail.Lines.DistinctBy(Cause).Where(l => !toldCauses.Contains(Cause(l))))
+            foreach (IGrouping<ReceiptLine, ReceiptLine> thing in things)
             {
-                (ReceiptLine Line, double Chance, double Best) other = others.GetValueOrDefault(Cause(line));
-                others[Cause(line)] = chance > other.Best
-                    ? (line, other.Chance + chance, chance)
-                    : other with { Chance = other.Chance + chance };
+                List<ReceiptLine> more = thing.Skip(toldThings[thing.Key].Count()).ToList();
+                if (more.Count == 0)
+                    continue;
+
+                (ReceiptLine? line, double sum, double best) = others.GetValueOrDefault(thing.Key);
+                others[thing.Key] = chance > best
+                    ? (more.Aggregate(Join), sum + chance, chance)
+                    : (line!, sum + chance, best);
             }
         }
 
         Receipt = new Receipt(
             start.Hp,
             start.Block,
-            told.Lines.Select((line, i) => line with { Chance = chances[i] / total }).ToList(),
-            others
-                .Values.OrderByDescending(o => o.Chance)
-                .Select(o => o.Line with { Chance = o.Chance / total })
-                .ToList(),
+            lines,
+            others.Values.OrderByDescending(o => o.Chance).Select(o => o.Line with { Chance = o.Chance }).ToList(),
             !HpOutcome.IsCertain(total)
         );
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="lines"/> with each run of the same thing as one line, ready to add up
+    ///     the chances of.
+    /// </summary>
+    private static List<ReceiptLine> Joined(IEnumerable<ReceiptLine> lines)
+    {
+        List<ReceiptLine> joined = [];
+
+        foreach (ReceiptLine line in lines)
+        {
+            if (joined is [.., { } last] && SameThing.Rule.Equals(last, line))
+                joined[^1] = Join(last, line);
+            else
+                joined.Add(line with { Chance = 0d, HpCertain = true, BlockCertain = true });
+        }
+
+        return joined;
+    }
+
+    private static ReceiptLine Join(ReceiptLine first, ReceiptLine next)
+    {
+        return first with
+        {
+            Times = first.Times + next.Times,
+            HpChange = first.HpChange + next.HpChange,
+            BlockChange = first.BlockChange + next.BlockChange,
+            HpAfter = next.HpAfter,
+            BlockAfter = next.BlockAfter,
+            HpModifiers = first
+                .HpModifiers.Concat(next.HpModifiers)
+                .GroupBy(m => m.Source)
+                .Select(m => new Modifier(m.Key, m.Sum(each => each.Share)))
+                .ToList(),
+            SharedWith = first.SharedWith ?? next.SharedWith,
+        };
     }
 
     /// <summary>
@@ -167,16 +215,6 @@ public sealed class ReceiptRecorder : IDamageStages
     private static bool Costs(Trail trail, IReadOnlyList<HpLoss> losses)
     {
         return losses.All(loss => trail.Lines.Where(l => l.Source == loss.Source).Sum(l => -l.HpChange) == loss.Amount);
-    }
-
-    private static int TimesLike(ReceiptLine line, IEnumerable<ReceiptLine> lines)
-    {
-        return lines.Where(l => Trail.Alike(l, line)).Sum(l => l.Times);
-    }
-
-    private static (ReceiptMoment, ReceiptEvent, string?, CreatureId?) Cause(ReceiptLine line)
-    {
-        return (line.Moment, line.Event, line.Source, line.Dealer);
     }
 
     private static ReceiptMoment MomentOf(RoundStep step)

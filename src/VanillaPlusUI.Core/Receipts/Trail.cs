@@ -7,25 +7,51 @@ using System.Runtime.InteropServices;
 namespace VanillaPlusUI.Core.Receipts;
 
 /// <summary>
+///     Whether two lines tell the same thing: the same cause does the same amount in the same moment.
+///     What it costs doesn't count, because that depends on what came before it, such as how much block
+///     or Buffer is left. This rule alone decides which hits share a line, how likely a line is, and
+///     what else the round can hold.
+/// </summary>
+internal sealed class SameThing : IEqualityComparer<ReceiptLine>
+{
+    public static readonly SameThing Rule = new();
+
+    private SameThing() { }
+
+    public bool Equals(ReceiptLine? first, ReceiptLine? second)
+    {
+        return first!.Moment == second!.Moment
+            && first.Event == second.Event
+            && first.Source == second.Source
+            && first.Dealer == second.Dealer
+            && first.Amount == second.Amount
+            && first.Modifiers.SequenceEqual(second.Modifiers);
+    }
+
+    public int GetHashCode(ReceiptLine line)
+    {
+        return HashCode.Combine(line.Moment, line.Event, line.Source, line.Dealer, line.Amount);
+    }
+}
+
+/// <summary>
 ///     One way the round can go for the creature. Two are equal when their receipts read the same.
 /// </summary>
 internal sealed class Trail : IEquatable<Trail>
 {
-    public static readonly Trail Empty = new([]);
+    public static readonly Trail Empty = new([], 0);
 
     private readonly int hash;
 
-    /// <summary>The lines so far, in order.</summary>
+    /// <summary>
+    ///     Everything that happened so far, in order, with a line for each hit.
+    /// </summary>
     public ImmutableArray<ReceiptLine> Lines { get; }
 
-    private Trail(ImmutableArray<ReceiptLine> lines)
+    private Trail(ImmutableArray<ReceiptLine> lines, int hash)
     {
         Lines = lines;
-        HashCode code = default;
-        foreach (ReceiptLine line in lines)
-            code.Add((line.Moment, line.Event, line.Source, line.Dealer, line.HpChange, line.BlockChange, line.Times));
-
-        hash = code.ToHashCode();
+        this.hash = hash;
     }
 
     public bool Equals(Trail? other)
@@ -37,50 +63,21 @@ internal sealed class Trail : IEquatable<Trail>
                 .Zip(other.Lines)
                 .All(pair => pair.First.HpChange == pair.Second.HpChange
                     && pair.First.BlockChange == pair.Second.BlockChange
-                    && pair.First.Times == pair.Second.Times
                     && pair.First.SharedWith == pair.Second.SharedWith
-                    && Alike(pair.First, pair.Second)
+                    && SameThing.Rule.Equals(pair.First, pair.Second)
                     && pair.First.HpModifiers.SequenceEqual(pair.Second.HpModifiers)
                 );
     }
 
     /// <summary>
-    ///     Returns this trail with <paramref name="line"/> at its end, joined to the last line when it is
-    ///     more of the same.
+    ///     Returns this trail with <paramref name="line"/> at its end.
     /// </summary>
     public Trail With(ReceiptLine line)
     {
-        if (Lines is not [.., { } last] || !Alike(last, line))
-            return new Trail(Lines.Add(line));
-
-        ReceiptLine joined = line with
-        {
-            Times = last.Times + line.Times,
-            HpChange = last.HpChange + line.HpChange,
-            BlockChange = last.BlockChange + line.BlockChange,
-            HpModifiers = last
-                .HpModifiers.Concat(line.HpModifiers)
-                .GroupBy(m => m.Source)
-                .Select(m => new Modifier(m.Key, m.Sum(each => each.Share)))
-                .ToList(),
-            SharedWith = last.SharedWith ?? line.SharedWith,
-        };
-        return new Trail(Lines.SetItem(Lines.Length - 1, joined));
-    }
-
-    /// <summary>
-    ///     Whether two lines tell the same thing: the same cause does the same amount in the same moment.
-    ///     What it costs doesn't count, because that depends on what came before it, such as how much block
-    ///     or Buffer is left. This rule alone decides which hits share a line and how likely a line is.
-    /// </summary>
-    public static bool Alike(ReceiptLine first, ReceiptLine second)
-    {
-        return first.Moment == second.Moment
-            && first.Event == second.Event
-            && first.Source == second.Source
-            && first.Dealer == second.Dealer
-            && first.Amount == second.Amount
-            && first.Modifiers.SequenceEqual(second.Modifiers);
+        return new Trail(
+            Lines.Add(line),
+            HashCode.Combine(hash, SameThing.Rule.GetHashCode(line), line.HpChange, line.BlockChange)
+        );
     }
 
     public override bool Equals(object? obj)

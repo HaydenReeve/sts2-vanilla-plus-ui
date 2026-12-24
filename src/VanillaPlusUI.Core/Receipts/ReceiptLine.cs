@@ -156,4 +156,16 @@ public sealed record ReceiptLine
     ///     Whether every way the round can go has this line.
     /// </summary>
     public bool Certain => HpOutcome.IsCertain(Chance);
+
+    /// <summary>
+    ///     Whether this line's moment ends on <see cref="HpAfter"/> every way the round can go. The last
+    ///     line of a moment answers for the moment, and no line of <see cref="Receipt.Possible"/> can.
+    /// </summary>
+    public bool HpCertain { get; init; }
+
+    /// <summary>
+    ///     Whether this line's moment ends on <see cref="BlockAfter"/> every way the round can go, as for
+    ///     <see cref="HpCertain"/>.
+    /// </summary>
+    public bool BlockCertain { get; init; }
 }

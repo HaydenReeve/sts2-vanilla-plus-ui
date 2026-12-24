@@ -19,10 +19,10 @@ namespace VanillaPlusUI.Core.Receipts;
 ///     What happens to it. Changes in block after its death are left out.
 /// </param>
 /// <param name="Possible">
-///     Causes that <paramref name="Lines"/> has nothing from, because they act only when chance goes
-///     another way, likeliest first. The same source in another moment counts as another cause. Each
-///     is the cause's first line in the likeliest receipt that has it, and its HP and block after
-///     belong to that receipt. Its chance is that the cause acts at all.
+///     What can happen beyond <paramref name="Lines"/> when chance goes another way, likeliest first,
+///     such as a second hit from an orb, or an attack without the Weak it has in a line. Each covers all
+///     there is beyond them in the likeliest receipt that has more of the same, and what it costs and
+///     leaves belongs to that receipt. Its chance is that there is any more of the same.
 /// </param>
 /// <param name="Approximate">
 ///     Whether the forecast dropped unlikely ways the round can go, so every chance here is out of the
