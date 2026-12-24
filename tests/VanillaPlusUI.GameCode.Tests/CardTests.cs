@@ -10,6 +10,8 @@ using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 
+using Shouldly;
+
 using Xunit;
 using Xunit.Abstractions;
 
@@ -111,6 +113,39 @@ public class CardTests
 
         Assert.Null(comparison.Refused);
         Assert.Empty(comparison.Differences);
+    }
+
+    /// <summary>
+    ///     These enemies hold a power that answers only their own attacks.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(SuckPower))]
+    [InlineData(typeof(PainfulStabsPower))]
+    [InlineData(typeof(ImbalancedPower))]
+    [InlineData(typeof(PaperCutsPower))]
+    public void AStrikeHasAPreviewAgainstAPowerOfTheEnemysOwnAttacks(Type power)
+    {
+        using Fight fight = new();
+        fight.Give(fight.Enemies[0], power, 1);
+
+        Comparison comparison = fight.TryPlay(fight.Add(PileType.Hand, typeof(StrikeIronclad)))!;
+
+        comparison.Refused.ShouldBeNull();
+        comparison.Unread.ShouldBeEmpty();
+        comparison.Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     The damage of Thorns is the enemy's, and your block stops all of it, which stuns this one.
+    /// </summary>
+    [GameFact]
+    public void AStrikeThatThornsAnswersIsNotTheOnlyOneToDealDamage()
+    {
+        using Fight fight = new();
+        fight.You.GainBlockInternal(5);
+        fight.Give<ImbalancedPower>(fight.Enemies[0], 1).Give<ThornsPower>(fight.Enemies[0], 3);
+
+        fight.TryPlay(fight.Add(PileType.Hand, typeof(StrikeIronclad)))!.Refused.ShouldBe("CARD.STRIKE_IRONCLAD");
     }
 
     private static void SetUp(Fight fight, string scene)

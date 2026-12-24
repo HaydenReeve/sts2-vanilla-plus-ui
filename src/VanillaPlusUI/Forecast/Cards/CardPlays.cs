@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core.Cards;
@@ -82,6 +83,12 @@ internal sealed class CardPlays
     private readonly GamePlay play;
     private readonly CodeTracer tracer;
     private readonly CardVocabulary vocabulary;
+
+    /// <summary>
+    ///     Who deals all the damage while the card is played, or <see langword="null"/> when that isn't
+    ///     sure.
+    /// </summary>
+    private Creature? dealer;
 
     private CardPlays(CardModel card, Creature? target, IRunState run, ICombatState combat)
     {
@@ -342,6 +349,16 @@ internal sealed class CardPlays
             })
             hooks.Add(nameof(AbstractModel.AfterHandEmptied));
 
+        // Osty makes the attack of some cards.
+        Creature you = card.Owner.Creature;
+        bool isYours = from.Steps.OfType<CardDamage>().All(d => d.Dealer is null);
+        from = from.With(
+            new Stub(typeof(AttackCommand)),
+            "<Attacker>k__BackingField",
+            isYours ? you : CodeTracer.Unknown
+        );
+        dealer = isYours && !listeners.Any(l => HitsInACard(l) && FightCode.HolderOf(l) != you) ? you : null;
+
         // What a listener wrote down can make it act the next time, as an arrow that falls after three
         // hits does, and one that draws a card raises more hooks. So it goes on until the listeners do
         // neither.
@@ -362,6 +379,12 @@ internal sealed class CardPlays
         static int Unsure(Trace trace)
         {
             return trace.Memory.Count(m => m.Value == CodeTracer.Unknown);
+        }
+
+        // The forecast has readers of its own for these.
+        static bool HitsInACard(AbstractModel listener)
+        {
+            return listener is ThornsPower or FlameBarrierPower or ReflectPower or JuggernautPower;
         }
     }
 
@@ -420,6 +443,7 @@ internal sealed class CardPlays
         return type == changing ? ModelCode.Given :
             type == typeof(GamePlay) ? play :
             type == typeof(Creature) && parameter.Name == "target" && changing is null ? play.Target :
+            type == typeof(Creature) && parameter.Name == "dealer" && dealer is not null ? dealer :
             type == typeof(CardModel) && parameter.Name == "cardSource" ? card :
             type.IsInstanceOfType(combat) ? combat :
             type == typeof(AttackCommand) || type == typeof(PlayerChoiceContext) ? new Stub(type) : CodeTracer.Unknown;
