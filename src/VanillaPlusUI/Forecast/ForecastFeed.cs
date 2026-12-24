@@ -40,16 +40,26 @@ internal static class ForecastFeed
     /// </summary>
     private static readonly TimeSpan longestRehearsal = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>
+    ///     The forecast in progress of the round after the hovered card.
+    /// </summary>
+    private static ForecastRun? afterCard;
+
     private static bool listening;
     private static (CardModel Card, Creature? Target)? preview;
     private static bool rehearsal;
-    private static ForecastRun? run;
+
+    /// <summary>
+    ///     The forecast of the round as it stands, which no card has a part in. It stays here once it is
+    ///     done, until the combat changes.
+    /// </summary>
+    private static ForecastRun? round;
 
     /// <summary>
     ///     The last finished forecast of the round as it stands, without a card, or <see langword="null"/>
     ///     once the combat has changed since.
     /// </summary>
-    public static ForecastResult? Last { get; private set; }
+    public static ForecastResult? Last => round?.Result;
 
     /// <summary>
     ///     The card whose preview was last asked for, or <see langword="null"/> when none is.
@@ -68,6 +78,7 @@ internal static class ForecastFeed
         CombatManager.Instance.StateTracker.CombatStateChanged -= OnStateChanged;
         CombatManager.Instance.CombatSetUp -= OnSetUp;
         CombatManager.Instance.CombatEnded -= OnEnded;
+        round = null;
         StopWork();
     }
 
@@ -100,13 +111,13 @@ internal static class ForecastFeed
     /// </summary>
     public static void Restart()
     {
-        Last = null;
+        round = null;
         Work();
     }
 
     private static void Work()
     {
-        run = null;
+        afterCard = null;
         if (listening)
             return;
 
@@ -126,7 +137,7 @@ internal static class ForecastFeed
             {
                 OtherMods.Refresh(combat);
                 rehearsal = true;
-                Work();
+                Restart();
             }
         );
     }
@@ -175,22 +186,21 @@ internal static class ForecastFeed
 
         if (!ForecastDisplay.IsOn || !PlayersCanAct())
         {
-            Last = null;
-            Finish(null, null);
+            round = null;
+            Finish(null);
             return;
         }
 
+        ForecastRun? run = round?.IsDone == true ? afterCard : round;
         if (EffectsAreRunning() || (run is null && !ModelReader.KnowsFight()))
             return;
 
-        if (Last is null)
+        if (round?.IsDone != true)
         {
-            run ??= ForecastService.Start();
-            if (run is not null && !ForecastService.Advance(run, Left()))
+            round ??= ForecastService.Start();
+            if (round is not null && !ForecastService.Advance(round, Left()))
                 return;
 
-            Last = run?.Result;
-            run = null;
             // A preview takes its first slice on the next frame, and the display waits for it.
             if (Last is not null && preview is not null)
                 return;
@@ -202,15 +212,15 @@ internal static class ForecastFeed
                 Card.Pile.Type: PileType.Hand,
             } hovered)
         {
-            run ??= ForecastService.StartPreview(hovered.Card, hovered.Target);
-            if (run is not null && !ForecastService.Advance(run, Left()))
+            afterCard ??= ForecastService.StartPreview(hovered.Card, hovered.Target);
+            if (afterCard is not null && !ForecastService.Advance(afterCard, Left()))
                 return;
 
-            Finish(run, hovered.Card.Id.ToString());
+            Finish(hovered.Card.Id.ToString());
             return;
         }
 
-        Finish(null, null);
+        Finish(null);
         return;
 
         // A start can use up the slice by itself, and the run then only takes its smallest step.
@@ -222,10 +232,9 @@ internal static class ForecastFeed
 
     /// <summary>
     ///     Shows the round after the card that <paramref name="cardId"/> names, or the round as it stands
-    ///     when <paramref name="afterCard"/> is <see langword="null"/> or was refused, which is the
-    ///     closest thing that is still right.
+    ///     when there is no card or it was refused, which is the closest thing that is still right.
     /// </summary>
-    private static void Finish(ForecastRun? afterCard, string? cardId)
+    private static void Finish(string? cardId)
     {
         if (afterCard?.Result is
             { } result)
@@ -238,7 +247,7 @@ internal static class ForecastFeed
 
     private static void StopWork()
     {
-        run = null;
+        afterCard = null;
         if (!listening)
             return;
 
