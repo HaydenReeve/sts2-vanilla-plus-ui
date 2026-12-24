@@ -12,6 +12,7 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
@@ -98,6 +99,7 @@ internal static class ForecastDisplay
         foreach (BarMarks marks in bars)
             PutBack(marks);
 
+        WriteIntents();
         ForecastFeed.Restart();
         Log.Info($"[VanillaPlusUI] Switched {(IsOn ? "on" : "off")} by key.");
     }
@@ -115,6 +117,7 @@ internal static class ForecastDisplay
         }
 
         IsOn = true;
+        WriteIntents();
         ForecastFeed.Restart();
     }
 
@@ -128,6 +131,7 @@ internal static class ForecastDisplay
         foreach (BarMarks marks in bars.Where(b => GodotObject.IsInstanceValid(b.Bar)))
             ModEntry.Failsafe.Attempt(() => PutBack(marks));
 
+        ModEntry.Failsafe.Attempt(WriteIntents);
         foreach (Node node in added.Where(GodotObject.IsInstanceValid))
             node.QueueFree();
 
@@ -226,6 +230,33 @@ internal static class ForecastDisplay
     public static bool KeepsHpNumber(NHealthBar bar)
     {
         return IsOn && bar.Owner is NMultiplayerPlayerState;
+    }
+
+    /// <summary>
+    ///     Adds the whole damage of an attack with several hits to its intent, as in <c>12x2 (24)</c>.
+    /// </summary>
+    public static void AddTotal(
+        MegaRichTextLabel label,
+        AbstractIntent intent,
+        IEnumerable<Creature> targets,
+        Creature owner
+    )
+    {
+        if (IsOn
+            && intent is AttackIntent
+            {
+                Repeats: > 1,
+            } attack)
+            label.Text += $" ({attack.GetTotalDamage(targets, owner)})";
+    }
+
+    /// <summary>
+    ///     Has the game write every intent on screen again.
+    /// </summary>
+    private static void WriteIntents()
+    {
+        foreach (NIntent intent in NCombatRoom.Instance?.CreatureNodes.SelectMany(IntentsOf) ?? [])
+            intent.Call("UpdateVisuals");
     }
 
     private static IEnumerable<NIntent> IntentsOf(NCreature creature)
