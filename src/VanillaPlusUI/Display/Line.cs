@@ -23,19 +23,14 @@ internal enum Change
 /// <param name="Terms">
 ///     What the loss is made of, each with what the hovered card does to it.
 /// </param>
-/// <param name="Loss">The HP lost.</param>
+/// <param name="Loss">
+///     The HP lost, or 0 when the line has only its terms and no result.
+/// </param>
 /// <param name="LossChange">What the hovered card does to it.</param>
 /// <param name="InDoubt">Whether the loss may be another.</param>
 /// <param name="Heart">What the heart shows.</param>
 internal sealed record LineText
-    (IReadOnlyList<(Term Term, Change Change)> Terms, int Loss, Change LossChange, bool InDoubt, HeartState Heart)
-{
-    /// <summary>
-    ///     Nothing the forecast knows of costs HP, but it can't tell what one of the creature's effects
-    ///     does.
-    /// </summary>
-    public static readonly LineText Unknown = new([], 0, Change.None, true, default(HeartState));
-}
+    (IReadOnlyList<(Term Term, Change Change)> Terms, int Loss, Change LossChange, bool InDoubt, HeartState Heart);
 
 /// <summary>
 ///     The line beside a health bar: each term as the game draws a power, an equals sign, and the
@@ -112,16 +107,11 @@ internal sealed class Line
         if (!ReferenceEquals(next, last))
             Fill(next);
 
-        if (next.Loss == 0)
-        {
-            // Only the question mark is left, where the first term would be.
-            heart.Clear();
-            Digits.Place(mark, hasShield ? size.PastShield : size.PastBar, 0f, size.ResultFont);
-            return;
-        }
-
         Arrange(next, hasShield, room);
-        if (ReferenceEquals(next, last))
+        if (next.Loss == 0)
+            heart.Clear();
+
+        if (next.Loss == 0 || ReferenceEquals(next, last))
             return;
 
         if (heart.Show(next.Heart) && last?.Loss != next.Loss)
@@ -132,6 +122,30 @@ internal sealed class Line
             );
             popTween = Digits.Pop(loss, ColorOf(next.LossChange), middle);
         }
+    }
+
+    /// <summary>
+    ///     Shows the icon of every term again, after <see cref="TakeIcon"/> hid some.
+    /// </summary>
+    public void ShowIcons()
+    {
+        foreach (TermNodes cell in cells)
+            cell.HasIcon = true;
+    }
+
+    /// <summary>
+    ///     Hides the icon of the term for <paramref name="source"/>, so that the game's own can lie there.
+    ///     Returns its place from the corner of the bar, or <see langword="null"/> when the line shows no
+    ///     icon for it.
+    /// </summary>
+    public Rect2? TakeIcon(string source)
+    {
+        int index = shown?.Terms.ToList().FindIndex(t => t.Term.Source == source) ?? -1;
+        if (index < 0 || !cells[index].Icon.Visible)
+            return null;
+
+        cells[index].HasIcon = false;
+        return new Rect2(root.Position + cells[index].Icon.Position, cells[index].Icon.Size);
     }
 
     private static string Signed(int amount)
@@ -174,10 +188,7 @@ internal sealed class Line
         int font = size.ResultFont;
         LineLayout layout = LineLayout.Of(
             cells.Take(text.Terms.Count).Select(c => c.Width).ToList(),
-            new ResultWidth(
-                Digits.WidthOf(loss, loss.Text, font),
-                text.InDoubt ? Digits.WidthOf(mark, "?", font) : 0f
-            ),
+            new ResultWidth(Digits.WidthOf(loss, loss.Text, font), text.InDoubt ? Digits.WidthOf(mark, "?", font) : 0f),
             hasShield,
             room,
             size
@@ -188,23 +199,31 @@ internal sealed class Line
 
         Digits.Place(equals, layout.EqualsSign, 0f, font);
         Digits.Place(loss, layout.Number, 0f, font);
-        Digits.Place(mark, layout.Mark, 0f, font);
+        Digits.Place(mark, text.Loss > 0 ? layout.Mark : layout.EqualsSign, 0f, font);
         heart.Place(layout);
     }
 
     /// <summary>The nodes of one term.</summary>
     private sealed class TermNodes
     {
-        private readonly TextureRect icon = new()
-        {
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-
         private readonly MegaLabel mark;
         private readonly MegaLabel number;
         private readonly LineSize size;
 
         private Rect2 ink;
+
+        /// <summary>
+        ///     Whether the term's own icon is on show, and not the game's in its place.
+        /// </summary>
+        public bool HasIcon
+        {
+            set => Icon.SelfModulate = value ? Colors.White : Colors.Transparent;
+        }
+
+        public TextureRect Icon { get; } = new()
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
 
         public Control Root { get; } = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
 
@@ -214,7 +233,7 @@ internal sealed class Line
         {
             this.size = size;
             parent.AddChild(Root);
-            Root.AddChild(icon);
+            Root.AddChild(Icon);
             number = Digits.Add(Root, like, size.TermFont);
             mark = Digits.AddMark(Root, like, size.TermFont);
         }
@@ -222,16 +241,16 @@ internal sealed class Line
         public void Show(Term term, Color color)
         {
             Icon? art = Art.IconOf(term);
-            icon.Visible = art is not null;
+            Icon.Visible = art is not null;
             ink = default(Rect2);
 
             if (art is
                 { } drawing)
             {
                 Vector2 full = drawing.SizeFor(ICON * size.Scale);
-                icon.Texture = drawing.Texture;
-                icon.FlipH = drawing.Mirrored;
-                icon.Size = full;
+                Icon.Texture = drawing.Texture;
+                Icon.FlipH = drawing.Mirrored;
+                Icon.Size = full;
                 ink = new Rect2(drawing.Ink.Position * full, drawing.Ink.Size * full);
                 if (drawing.Mirrored)
                     ink.Position = ink.Position with { X = full.X - ink.End.X };
@@ -250,7 +269,7 @@ internal sealed class Line
 
         public void Place(TermPlace place, float middle)
         {
-            icon.Position = new Vector2(place.Icon, middle) - ink.Position - new Vector2(0f, ink.Size.Y / 2f);
+            Icon.Position = new Vector2(place.Icon, middle) - ink.Position - new Vector2(0f, ink.Size.Y / 2f);
             float low = middle + (NUMBER_DOWN * size.Scale);
             Digits.Place(number, place.Number, low, size.TermFont);
             Digits.Place(mark, place.Mark, low, size.TermFont);

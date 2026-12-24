@@ -223,6 +223,7 @@ internal sealed class DrainedBar
         DrainedBarState? last = shown;
         shown = next;
         node.Visible = next is not null;
+
         if (next is not
             { } state)
         {

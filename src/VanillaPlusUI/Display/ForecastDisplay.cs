@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Nodes;
@@ -21,6 +22,7 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast;
 
@@ -60,11 +62,14 @@ internal static class ForecastDisplay
     private static readonly List<Control> badges = new();
     private static readonly List<BarMarks> bars = new();
 
+    private static readonly IReadOnlySet<PowerModel> noPowers = new HashSet<PowerModel>();
+
     /// <summary>
-    ///     The block on each creature's shield, and its line if it has one. Both are worked out once for
-    ///     each forecast.
+    ///     The block on each creature's shield, its line if it has one, and the powers that the line says
+    ///     everything about. They are worked out once for each forecast.
     /// </summary>
-    private static readonly Dictionary<Creature, (int Block, LineText? Line)> texts = new();
+    private static readonly Dictionary<Creature, (int Block, LineText? Line, IReadOnlySet<PowerModel> Said)> texts
+        = new();
 
     /// <summary>
     ///     The identifier of the card that <see cref="shown"/> is after, or <see langword="null"/> for the
@@ -180,9 +185,13 @@ internal static class ForecastDisplay
         foreach (Creature creature in bars.Select(b => b.Creature).Distinct())
         {
             Sum? sum = SumOf(creature, shown, card);
-            LineText? line = sum?.Loss > 0 ? TextOf(creature, sum) :
-                ForecastOf(creature)?.NotPreviewed.Count > 0 ? LineText.Unknown : null;
-            texts[creature] = (sum?.Block ?? creature.Block, line);
+            // The rows don't move for a hovered card, so the round without it decides.
+            Sum? settled = shownBefore is null ? sum : SumOf(creature, shownBefore, null);
+            IReadOnlySet<PowerModel> said = settled?.Loss > 0
+                ? PowerRows.SaidBy(settled.Terms, creature.Powers.Where(p => p.IsVisible))
+                : noPowers;
+            LineText? line = sum?.Loss > 0 ? TextOf(creature, sum) : TextWithoutLoss(creature, said);
+            texts[creature] = (sum?.Block ?? creature.Block, line, said);
         }
 
         foreach (BarMarks marks in bars)
@@ -222,6 +231,18 @@ internal static class ForecastDisplay
             if (marks.Bar == bar)
                 Draw(marks);
         }
+    }
+
+    /// <summary>
+    ///     Sets out the power icons in <paramref name="container"/> again, after the game has.
+    /// </summary>
+    public static void Arrange(NPowerContainer container)
+    {
+        if (!IsOn)
+            return;
+
+        foreach (BarMarks marks in bars)
+            marks.Arrange(container);
     }
 
     /// <summary>
@@ -352,9 +373,13 @@ internal static class ForecastDisplay
         Creature creature = marks.Creature;
         marks.Draw(ForecastOf(creature), ForecastOf(creature, shownBefore));
 
-        (int block, LineText? line) = texts.GetValueOrDefault(creature, (creature.Block, null));
+        (int block, LineText? line, IReadOnlySet<PowerModel> said) = texts.GetValueOrDefault(
+            creature,
+            (creature.Block, null, noPowers)
+        );
         marks.Place(
             HasLine(marks) && marks.Forecast is not null ? line : null,
+            said,
             block,
             block != creature.Block,
             HoldOf(creature),
@@ -401,6 +426,32 @@ internal static class ForecastDisplay
                 _ => Change.None,
             };
         }
+    }
+
+    /// <summary>
+    ///     Writes the line of <paramref name="creature"/>, which loses nothing. While a hovered card stops
+    ///     all the damage, the block of the powers in <paramref name="said"/> keeps its place on the line,
+    ///     as far as it still comes. An effect that the forecast can't tell leaves a question mark.
+    /// </summary>
+    private static LineText? TextWithoutLoss(Creature creature, IReadOnlySet<PowerModel> said)
+    {
+        IReadOnlyList<ReceiptLine> lines = CreatureMap.TryIdOf(creature) is
+            { } id
+            ? shown?.Worst.GetValueOrDefault(id)?.Lines ?? []
+            : [];
+        List<(Term, Change)> terms = said
+            .Select(p => new Term(
+                    PowerKeys.Of(p),
+                    lines
+                        .Where(l => l.Source == PowerKeys.Of(p) && l.Event == ReceiptEvent.BlockGained)
+                        .Sum(l => l.BlockChange)
+                )
+            )
+            .Where(t => t.Amount > 0)
+            .Select(t => (t, Change.None))
+            .ToList();
+        bool inDoubt = ForecastOf(creature)?.NotPreviewed.Count > 0;
+        return terms.Count > 0 || inDoubt ? new LineText(terms, 0, Change.None, inDoubt, default(HeartState)) : null;
     }
 
     /// <summary>

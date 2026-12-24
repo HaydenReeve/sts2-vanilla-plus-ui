@@ -1,6 +1,8 @@
 # A summon that takes hits for its owner. Run it as NECROBINDER.
 fight MAWLER_NORMAL 7
 wait combat-started
+wait 4
+screenshot osty
 endturn
 wait turn-started
 fight TURRET_OPERATOR_WEAK 7

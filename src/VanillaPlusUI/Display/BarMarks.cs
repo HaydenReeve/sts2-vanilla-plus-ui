@@ -1,8 +1,12 @@
+using System;
+using System.Collections.Generic;
+
 using Godot;
 
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
@@ -13,7 +17,7 @@ namespace VanillaPlusUI.Display;
 
 /// <summary>
 ///     What the mod draws on one health bar, beside a creature or in the co-op list: the paint on the
-///     bar, the shield at its right end, the HP number, and the line.
+///     bar, the shield at its right end, the HP number, the line, and the powers under it.
 /// </summary>
 internal sealed class BarMarks
 {
@@ -23,8 +27,11 @@ internal sealed class BarMarks
     private readonly HpNumber hpNumber;
     private readonly Line line;
     private readonly Control poison;
+    private readonly PowerRows? powers;
     private readonly Shield shield;
     private readonly LineSize size;
+
+    private IReadOnlySet<PowerModel> said = new HashSet<PowerModel>();
 
     private BarShape Shape => new(Bar.HpBarContainer.Size.X, Creature.CurrentHp, Creature.MaxHp);
 
@@ -64,6 +71,9 @@ internal sealed class BarMarks
         hpNumber = new HpNumber(HpLabel, Listed);
         shield = new Shield(bar, creature);
         line = new Line(bar.HpBarContainer, HpLabel, size);
+        // The co-op list has no powers.
+        if (!Listed)
+            powers = new PowerRows(bar, bar.Owner.GetNode<NPowerContainer>("%PowerContainer"));
     }
 
     /// <summary>
@@ -79,11 +89,19 @@ internal sealed class BarMarks
     }
 
     /// <summary>
-    ///     Sets out everything beside the bar, after <see cref="Draw"/>. <paramref name="block"/> is what
-    ///     the shield says, <paramref name="hold"/> is the share of it that keeps its colours, and
-    ///     <paramref name="room"/> is how far past the bar's right end the line can reach.
+    ///     Sets out everything beside the bar and under it, after <see cref="Draw"/>.
+    ///     <paramref name="block"/> is what the shield says, <paramref name="hold"/> is the share of it
+    ///     that keeps its colours, and <paramref name="room"/> is how far past the bar's right end the
+    ///     line can reach. The icons of <paramref name="saidPowers"/> lie on the line.
     /// </summary>
-    public void Place(LineText? text, int block, bool blockFromCard, float hold, float room)
+    public void Place(
+        LineText? text,
+        IReadOnlySet<PowerModel> saidPowers,
+        int block,
+        bool blockFromCard,
+        float hold,
+        float room
+    )
     {
         Control bar = Bar.HpBarContainer;
         float middle = bar.Size.Y / 2f;
@@ -103,17 +121,32 @@ internal sealed class BarMarks
                 : null
         );
         line.Show(text, new Vector2(bar.Size.X, middle), hasShield, room);
+        said = saidPowers;
+        powers?.Arrange(said, line);
     }
 
     /// <summary>
-    ///     Puts back at once everything of the game's that moved, and hides the rest.
+    ///     Sets the power icons out again if they are in <paramref name="container"/>.
+    /// </summary>
+    public void Arrange(NPowerContainer container)
+    {
+        if (powers?.Container == container)
+            powers.Arrange(said, line);
+    }
+
+    /// <summary>
+    ///     Puts back at once everything of the game's that moved, and hides the rest. A part that fails
+    ///     doesn't stop the others.
     /// </summary>
     public void PutBack()
     {
-        drained.Show(null);
-        shield.PutBack();
-        hpNumber.PutBack();
-        line.Show(null, Vector2.Zero, false, 0f);
+        Action[] parts =
+        [
+            () => powers?.PutBack(), shield.PutBack, hpNumber.PutBack, () => drained.Show(null),
+            () => line.Show(null, Vector2.Zero, false, 0f),
+        ];
+        foreach (Action part in parts)
+            ModEntry.Failsafe.Attempt(part);
     }
 
     private DrainedBarState StateOf(CreatureForecast forecast, CreatureForecast? before)
