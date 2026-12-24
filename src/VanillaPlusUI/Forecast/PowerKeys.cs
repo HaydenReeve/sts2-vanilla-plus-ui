@@ -21,6 +21,23 @@ internal static class PowerKeys
     }
 
     /// <summary>
+    ///     Returns the key for a number that <paramref name="model"/> keeps to itself, which the ledger
+    ///     holds beside its owner's powers.
+    /// </summary>
+    public static string Note(AbstractModel model, string name)
+    {
+        return $"{model.Id} {name}";
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="key"/> names a <see cref="Note"/> rather than a power.
+    /// </summary>
+    public static bool IsNote(string key)
+    {
+        return key.Contains(' ', StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Returns the game's own unchanging model of the power with <paramref name="key"/>.
     /// </summary>
     public static PowerModel ModelOf(string key)

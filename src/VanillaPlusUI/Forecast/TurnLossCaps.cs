@@ -25,8 +25,14 @@ namespace VanillaPlusUI.Forecast;
 internal static class TurnLossCaps
 {
     private static readonly string shell = PowerKeys.Of<HardenedShellPower>();
-    private static readonly string lostToShell = $"{shell} HP lost this turn";
-    private static readonly string lostToRemnant = $"{ModelDb.GetId<BeatingRemnant>()} HP lost this turn";
+    private static readonly string lostToShell = PowerKeys.Note(
+        ModelDb.Power<HardenedShellPower>(),
+        "HP lost this turn"
+    );
+    private static readonly string lostToRemnant = PowerKeys.Note(
+        ModelDb.Relic<BeatingRemnant>(),
+        "HP lost this turn"
+    );
 
     private static readonly AccessTools.FieldRef<BeatingRemnant, decimal> remnantCountRef
         = AccessTools.FieldRefAccess<BeatingRemnant, decimal>("_damageReceivedThisTurn");
@@ -35,14 +41,6 @@ internal static class TurnLossCaps
 
     private static readonly AccessTools.FieldRef<object, decimal> shellCountRef
         = AccessTools.FieldRefAccess<decimal>(shellData, "damageReceivedThisTurn");
-
-    /// <summary>
-    ///     Whether <paramref name="key"/> names a count rather than a power.
-    /// </summary>
-    public static bool IsCount(string key)
-    {
-        return key == lostToShell || key == lostToRemnant;
-    }
 
     /// <summary>
     ///     Returns the readers that keep each count up to date.

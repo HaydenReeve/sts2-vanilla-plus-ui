@@ -39,15 +39,22 @@ public sealed class OwnedRules
 
     /// <summary>
     ///     Orichalcum gives block when its owner has none before anything else acts at the end of their
-    ///     turn. The game gives it after Plating, and it is forecast ahead of Plating, which comes to the
-    ///     same block.
+    ///     turn. The block comes after Plating's, so <paramref name="ready"/> names a note that the ledger
+    ///     keeps until then.
     /// </summary>
-    public OwnedEffect Orichalcum(CreatureId owner, decimal amount)
+    public IEnumerable<OwnedEffect> Orichalcum(CreatureId owner, decimal amount, string ready)
     {
-        return new OwnedEffect(
+        yield return new OwnedEffect(
             RoundStep.PlayerTurnEndVeryEarly,
             owner,
-            ledger => ledger[owner].Block == 0 ? [effects.Block(owner, amount)] : []
+            ledger => ledger[owner].Block == 0 ? [new ChangePower(owner, ready, 1)] : []
+        );
+        yield return new OwnedEffect(
+            RoundStep.PlayerTurnEnd,
+            owner,
+            ledger => ledger[owner].PowerAmount(ready) > 0
+                ? [new ChangePower(owner, ready, -1), effects.Block(owner, amount)]
+                : []
         );
     }
 

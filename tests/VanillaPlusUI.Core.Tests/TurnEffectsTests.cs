@@ -27,6 +27,7 @@ public class TurnEffectsTests
     private const string FROST = "Frost";
     private const string GLASS = "Glass";
     private const string BURN = "Burn";
+    private const string DOOM = "Doom";
     private const string SHADOWMELD = "Shadowmeld";
     private const string HIDDEN = "Hidden";
     private const string POWER = "Power";
@@ -37,6 +38,7 @@ public class TurnEffectsTests
     private static readonly CreatureId enemyA = new(10);
     private static readonly CreatureId enemyB = new(11);
 
+    private static readonly Dictionary<CreatureId, IReadOnlyList<string>> none = [];
     private static readonly FakeTurnStages stages = new();
     private static readonly TurnEffects effects = new(stages);
     private static readonly PowerRules powers = new(effects);
@@ -76,7 +78,7 @@ public class TurnEffectsTests
     [Fact]
     public void AsleepTakesPlatingAwayOnItsLastTurn()
     {
-        TurnReader reader = new([PowerRules.Asleep(ASLEEP, PLATING), .. powers.Plating(PLATING, _ => 1)], []);
+        TurnReader reader = new([PowerRules.Asleep(ASLEEP, PLATING), .. powers.Plating(PLATING, _ => 1)], [], none);
 
         Assert.Equal(0, End(Sleeper(1), [reader])[enemyA].Block);
         Assert.Equal(7, End(Sleeper(2), [reader])[enemyA].Block);
@@ -183,7 +185,8 @@ public class TurnEffectsTests
         // One Shadowmeld doubles 4 Plating to 8, and is gone when the 5 block of next turn arrives: 8 + 5 = 13.
         TurnReader reader = new(
             [.. powers.Plating(PLATING, _ => 1), PowerRules.EndsWithTurn(SHADOWMELD), powers.BlockNextTurn(POWER)],
-            []
+            [],
+            none
         );
         Ledger start = new([Player(you, 50, 0, (PLATING, 4), (SHADOWMELD, 1), (POWER, 5)), Enemy(enemyA, 30)]);
 
@@ -264,7 +267,7 @@ public class TurnEffectsTests
     public void OrichalcumLooksForBlockBeforePlating()
     {
         // With no block, Orichalcum's 6 and Plating's 4 both arrive. With 1 block, only the Plating does.
-        TurnReader reader = new(powers.Plating(PLATING, _ => 1), [owned.Orichalcum(you, 6m)]);
+        TurnReader reader = new(powers.Plating(PLATING, _ => 1), owned.Orichalcum(you, 6m, "Ready"), none);
 
         Assert.Equal(10, End(WithBlock(0), [reader])[you].Block);
         Assert.Equal(5, End(WithBlock(1), [reader])[you].Block);
@@ -273,6 +276,41 @@ public class TurnEffectsTests
         {
             return new Ledger([Player(you, 50, block, (PLATING, 4)), Enemy(enemyA, 30)]);
         }
+    }
+
+    /// <summary>
+    ///     Doom 10 leaves a player on 12 HP alone, and kills one that Constrict has taken to 9.
+    /// </summary>
+    [Theory]
+    [InlineData(DOOM, POWER, 9)]
+    [InlineData(POWER, DOOM, 0)]
+    public void PowersActInTheOrderTheyWereGained(string first, string second, int hp)
+    {
+        TurnReader reader = new(
+            [.. powers.Doom(DOOM, _ => []), powers.HurtsAfterTurn(POWER, TurnPoint.AfterEnd)],
+            [],
+            new Dictionary<CreatureId, IReadOnlyList<string>> { [you] = [first, second] }
+        );
+        Ledger start = new([Player(you, 12, 0, (DOOM, 10), (POWER, 3)), Enemy(enemyA, 30)]);
+
+        Assert.Equal(hp, End(start, [reader])[you].Hp);
+    }
+
+    /// <summary>
+    ///     The ally's summon is doomed too, and falls with the first doomed player.
+    /// </summary>
+    [Fact]
+    public void DoomTakesTheWholeSideAtOnceButNotForASummonAlone()
+    {
+        TurnReader reader = new(powers.Doom(DOOM, d => [new Heal(enemyA, d.Value)]), [], none);
+        CreatureState summon = Summon(6).WithPowerDelta(DOOM, 9);
+        CreatureState foe = Enemy(enemyA, 30) with { MaxHp = 50 };
+
+        Ledger both = End(new Ledger([Player(you, 5, 0, (DOOM, 5)), summon, foe]), [reader]);
+        Ledger alone = End(new Ledger([Player(you, 6, 0, (DOOM, 5)), summon, foe]), [reader]);
+
+        Assert.Equal((0, 0, 34), (both[you].Hp, both[pet].Hp, both[enemyA].Hp));
+        Assert.Equal((6, 6, 30), (alone[you].Hp, alone[pet].Hp, alone[enemyA].Hp));
     }
 
     [Fact]
@@ -310,7 +348,7 @@ public class TurnEffectsTests
     public void ParryingShieldCountsTheBlockLeftAfterTheTurn()
     {
         // 7 block and 4 Plating make 11, which is at least the 10 it needs. Without the Plating it does nothing.
-        TurnReader reader = new(powers.Plating(PLATING, _ => 1), [owned.ParryingShield(you, 10m, 6m, POWER)]);
+        TurnReader reader = new(powers.Plating(PLATING, _ => 1), [owned.ParryingShield(you, 10m, 6m, POWER)], none);
         Ledger plated = new([Player(you, 50, 7, (PLATING, 4)), Enemy(enemyA, 30)]);
         Ledger bare = new([Player(you, 50, 7), Enemy(enemyA, 30)]);
 
@@ -665,17 +703,17 @@ public class TurnEffectsTests
 
     private static TurnReader Plating(int enemyDrop = 1)
     {
-        return new TurnReader(powers.Plating(PLATING, id => id == you ? 1 : enemyDrop), []);
+        return new TurnReader(powers.Plating(PLATING, id => id == you ? 1 : enemyDrop), [], none);
     }
 
     private static TurnReader Reader(PowerEffect effect)
     {
-        return new TurnReader([effect], []);
+        return new TurnReader([effect], [], none);
     }
 
     private static TurnReader Reader(OwnedEffect effect)
     {
-        return new TurnReader([], [effect]);
+        return new TurnReader([], [effect], none);
     }
 
     private static Orb Frost(int block, int triggers = 1)

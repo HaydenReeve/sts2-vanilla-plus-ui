@@ -95,7 +95,18 @@ internal sealed class TurnReaders
         effects = new TurnEffects(stages);
         powers = new PowerRules(effects);
         owned = new OwnedRules(effects);
-        Effects = [new TurnReader(Powers(), Owned()), Orbs(), Hands()];
+        Effects =
+        [
+            new TurnReader(
+                Powers(),
+                Owned(),
+                combat.Creatures.ToDictionary(
+                    CreatureMap.IdOf,
+                    c => (IReadOnlyList<string>)c.Powers.Select(PowerKeys.Of).ToList()
+                )
+            ),
+            Orbs(), Hands(),
+        ];
         Reactions = AllReactions();
     }
 
@@ -173,6 +184,7 @@ internal sealed class TurnReaders
             PowerRules.Asleep(PowerKeys.Of<AsleepPower>(), plating), .. powers.Plating(plating, PlatingDrop),
             powers.Regen(PowerKeys.Of<RegenPower>()),
             powers.Hailstorm(PowerKeys.Of<HailstormPower>(), HasFrostForHailstorm),
+            .. powers.Doom(PowerKeys.Of<DoomPower>(), HealsForDoom),
             powers.HurtsAfterTurn(PowerKeys.Of<ConstrictPower>(), TurnPoint.AfterEnd),
             powers.HurtsAfterTurn(
                 PowerKeys.Of<DemisePower>(),
@@ -192,6 +204,19 @@ internal sealed class TurnReaders
             powers.Inferno(PowerKeys.Of<InfernoPower>(), id => SelfDamage(map[id].GetPower<InfernoPower>())),
             powers.HitsAllNextTurn(PowerKeys.Of<GodByrdPower>()),
         ];
+    }
+
+    /// <summary>
+    ///     Returns what Book Repair Knife heals when Doom kills an enemy that is no minion.
+    /// </summary>
+    private IEnumerable<ForecastEffect> HealsForDoom(CreatureId doomed)
+    {
+        return map[doomed].Side == CombatSide.Enemy && map[doomed].Powers.All(p => p.ShouldOwnerDeathTriggerFatal())
+            ? combat
+                .IterateHookListeners()
+                .OfType<BookRepairKnife>()
+                .Select(r => new Heal(CreatureMap.IdOf(r.Owner.Creature), r.DynamicVars.Heal.IntValue, r.Id.ToString()))
+            : [];
     }
 
     private static PowerEffect LendsFocus<T>() where T : TemporaryFocusPower
@@ -232,7 +257,9 @@ internal sealed class TurnReaders
 
     private IEnumerable<OwnedEffect> Owned()
     {
-        IEnumerable<OwnedEffect> fromPowers = combat.Creatures.SelectMany(c => c.Powers).SelectMany(OfPower);
+        IEnumerable<OwnedEffect> fromPowers = combat
+            .Creatures.SelectMany(c => c.Powers)
+            .SelectMany(p => OfPower(p).Select(e => e with { Power = PowerKeys.Of(p) }));
         IEnumerable<OwnedEffect> fromRelics = combat.Players.SelectMany(p => p.Relics).SelectMany(OfRelic);
         IEnumerable<OwnedEffect> deathBlows = combat
             .Enemies.Where(IntentReader.Has<DeathBlowIntent>)
@@ -326,7 +353,11 @@ internal sealed class TurnReaders
         DynamicVarSet vars = relic.DynamicVars;
         return relic switch
         {
-            Orichalcum or FakeOrichalcum => [owned.Orichalcum(owner, vars.Block.BaseValue)],
+            Orichalcum or FakeOrichalcum => owned.Orichalcum(
+                owner,
+                vars.Block.BaseValue,
+                PowerKeys.Note(relic, "ready")
+            ),
             CloakClasp when hand > 0 =>
             [
                 owned.Block(RoundStep.PlayerTurnEnd, owner, (int)(hand * vars.Block.BaseValue)),

@@ -360,7 +360,7 @@ internal sealed class Fight : IDisposable
             creature.Hp,
             creature.MaxHp,
             creature.Block,
-            withPowers ? creature.Powers.Where(p => !TurnLossCaps.IsCount(p.Key)) : []
+            withPowers ? creature.Powers.Where(p => !PowerKeys.IsNote(p.Key)) : []
         );
     }
 

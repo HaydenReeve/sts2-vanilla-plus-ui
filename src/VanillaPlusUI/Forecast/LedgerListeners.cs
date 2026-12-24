@@ -249,7 +249,7 @@ internal sealed class LedgerListeners
         foreach (CreatureState creature in ledger.Creatures.Where(c => c.IsAlive && baseline.Contains(c.Id)))
         {
             foreach ((string key, int amount) in creature.Powers.Where(p =>
-                         baseline[creature.Id].PowerAmount(p.Key) == 0 && !TurnLossCaps.IsCount(p.Key)
+                         baseline[creature.Id].PowerAmount(p.Key) == 0 && !PowerKeys.IsNote(p.Key)
                      ))
             {
                 PowerModel power = PowerKeys.ModelOf(key).ToMutable();

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Lethal;
 using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Core.Turns;
@@ -87,6 +89,40 @@ public sealed class PowerRules
     public PowerEffect HurtsAfterTurn(string power, TurnPoint point, DamageFlags flags = DamageFlags.Unpowered)
     {
         return new PowerEffect(point, power, (owner, amount) => [effects.HitSelf(owner.Id, amount, power, flags)]);
+    }
+
+    /// <summary>
+    ///     Doom kills every creature on its side whose HP is at or below its own Doom, as the enemies'
+    ///     turn ends, and after the players' has. It triggers once, for the first of them, and a summon
+    ///     can't trigger it. <paramref name="answer"/> returns what each kill sets off.
+    /// </summary>
+    public IEnumerable<PowerEffect> Doom(string doom, Func<CreatureId, IEnumerable<ForecastEffect>> answer)
+    {
+        yield return new PowerEffect(TurnPoint.End, doom, (owner, _) => On(Side.Enemy, owner));
+        yield return new PowerEffect(TurnPoint.AfterEnd, doom, (owner, _) => On(Side.Player, owner));
+
+        IReadOnlyList<ForecastEffect> On(Side side, CreatureState owner)
+        {
+            return owner.Side == side && owner.OwnerId is null
+                ? [effects.While(owner.Id, ledger => Kills(owner.Id, Doomed(side, ledger)))]
+                : [];
+        }
+
+        List<CreatureId> Doomed(Side side, Ledger ledger)
+        {
+            return ledger
+                .Alive(side)
+                .Where(c => LethalCountdown.DoomKills(c.Hp, c.PowerAmount(doom)))
+                .Select(c => c.Id)
+                .ToList();
+        }
+
+        IReadOnlyList<ForecastEffect> Kills(CreatureId owner, List<CreatureId> doomed)
+        {
+            return doomed.FirstOrDefault() == owner
+                ? [.. doomed.Select(d => new Kill(d, doom)), .. doomed.SelectMany(answer)]
+                : [];
+        }
     }
 
     /// <summary>

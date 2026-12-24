@@ -1,3 +1,5 @@
+using System;
+
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 
@@ -10,6 +12,47 @@ namespace VanillaPlusUI.GameCode.Tests;
 /// </summary>
 public class OrderTests
 {
+    /// <summary>
+    ///     Doom kills a player on 10 HP or less. Constrict takes 3 of 12, so it only matters when it
+    ///     comes first.
+    /// </summary>
+    [GameTheory]
+    [InlineData("DoomPower", "ConstrictPower", 9)]
+    [InlineData("ConstrictPower", "DoomPower", 0)]
+    public void DoomActsWhereItWasGained(string first, string second, int hp)
+    {
+        using Fight fight = new(damage: 0);
+        Fight.SetHp(fight.You, 12, 80);
+        Give(first);
+        Give(second);
+
+        Assert.Empty(fight.Play().Differences);
+        Assert.Equal(hp, fight.You.CurrentHp);
+
+        void Give(string power)
+        {
+            fight.Give(fight.You, power == "DoomPower" ? typeof(DoomPower) : typeof(ConstrictPower), power == "DoomPower" ? 10 : 3);
+        }
+    }
+
+    /// <summary>Buffer stops whichever comes first.</summary>
+    [GameTheory]
+    [InlineData(true, 73)]
+    [InlineData(false, 78)]
+    public void ConstrictAndDemiseActInTheOrderTheyWereGained(bool demiseFirst, int hp)
+    {
+        using Fight fight = new(damage: 0);
+        fight.Give<BufferPower>(fight.You, 1);
+        Type[] order = demiseFirst
+            ? [typeof(DemisePower), typeof(ConstrictPower)]
+            : [typeof(ConstrictPower), typeof(DemisePower)];
+        foreach (Type power in order)
+            fight.Give(fight.You, power, power == typeof(DemisePower) ? 2 : 7);
+
+        Assert.Empty(fight.Play().Differences);
+        Assert.Equal(hp, fight.You.CurrentHp);
+    }
+
     [GameFact]
     public void ConstrictEndsWhenItsGiverDies()
     {
