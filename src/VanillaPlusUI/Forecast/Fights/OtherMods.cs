@@ -784,6 +784,19 @@ internal static class OtherMods
         }
 
         /// <summary>
+        ///     Returns the orbs of <paramref name="creature"/>, or the only ones that can reach a monster.
+        /// </summary>
+        private static object OrbsAround(Creature creature)
+        {
+            List<OrbQueue> queues = (creature.Player is { } own ? [own] : creature.CombatState?.Players ?? [])
+                .Select(p => p.PlayerCombatState?.OrbQueue)
+                .OfType<OrbQueue>()
+                .OrderByDescending(q => q.Orbs.Count)
+                .ToList();
+            return queues.Count > 0 && queues.Skip(1).All(q => q.Orbs.Count == 0) ? queues[0] : CodeTracer.Unknown;
+        }
+
+        /// <summary>
         ///     Returns the only thing of <paramref name="type"/> that the call can be about.
         /// </summary>
         private object? OfType(Type type, string name)
@@ -795,7 +808,7 @@ internal static class OtherMods
                 creature is null ? CodeTracer.Unknown :
                 type == typeof(MonsterModel) ? creature.Monster :
                 type == typeof(Player) ? creature.Player :
-                type == typeof(OrbQueue) ? creature.Player?.PlayerCombatState?.OrbQueue :
+                type == typeof(OrbQueue) ? OrbsAround(creature) :
                 type == typeof(MoveState) ? creature.Monster?.NextMove :
                 type.IsInstanceOfType(creature.CombatState) ? creature.CombatState :
                 type.IsInstanceOfType(creature.CombatState?.RunState) ? creature.CombatState!.RunState : CodeTracer.Unknown;

@@ -12,10 +12,12 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Orbs;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
@@ -147,6 +149,25 @@ public sealed class PatchTests : IDisposable
         Assert.Equal(changes == "" ? [] : ["POWER.SLIPPERY_POWER"], fight.Play().Unread);
     }
 
+    /// <summary>
+    ///     The patch does something for each orb. A player's orbs reach the enemies as well.
+    /// </summary>
+    [GameTheory]
+    [InlineData(1, 0, false)]
+    [InlineData(2, 0, false)]
+    [InlineData(1, 1, true)]
+    public void APatchOnAPlayersOrbsLooksAtTheOrbsThere(int players, int orbs, bool isMarked)
+    {
+        using Fight fight = new(playerCount: players);
+        for (int i = 0; i < orbs; i++)
+            fight.AddOrb(typeof(FrostOrb), 1);
+
+        ForecastResult result = fight.Forecast(fight.You)!;
+
+        Assert.Equal(isMarked, result.For(CreatureMap.IdOf(fight.You)).NotPreviewed.Count > 0);
+        Assert.Equal(isMarked, result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.Count > 0);
+    }
+
     [GameFact]
     public void APatchMadeAfterAFightIsSeenInTheNext()
     {
@@ -203,7 +224,7 @@ internal static class OtherMod
                      typeof(Defend), typeof(Strike), typeof(MoreHits), typeof(Wave), typeof(CountHits),
                      typeof(Attacks), typeof(Losses), typeof(Turns), typeof(Amounts), typeof(FreeBlock),
                      typeof(Repeats), typeof(Listeners), typeof(Lists), typeof(Blocks), typeof(Reduces),
-                     typeof(Consumes), typeof(Hands),
+                     typeof(Consumes), typeof(Hands), typeof(Orbs),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -450,6 +471,25 @@ internal static class OtherMod
         {
             if (Changes == "hand")
                 cardsRef(new CardPile(PileType.Hand)).Clear();
+        }
+    }
+
+    [HarmonyPatch(typeof(OrbQueue), nameof(OrbQueue.BeforeTurnEnd))]
+    private static class Orbs
+    {
+        private static void Postfix(OrbQueue __instance, ref Task __result)
+        {
+            __result = Finish(__result, __instance);
+        }
+
+        private static async Task Finish(Task before, OrbQueue queue)
+        {
+            await before;
+            foreach (OrbModel orb in queue.Orbs.ToArray())
+            {
+                if (orb is FrostOrb)
+                    await CreatureCmd.Heal(orb.Owner.Creature, 0m);
+            }
         }
     }
 
