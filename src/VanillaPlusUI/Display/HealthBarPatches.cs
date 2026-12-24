@@ -51,9 +51,9 @@ internal static class HealthBarPatches
     /// </summary>
     [HarmonyPrefix]
     [HarmonyPatch(nameof(NHealthBar.FadeOutHpLabel))]
-    private static void BeforeFadeOutHpLabel(ref float finalAlpha)
+    private static void BeforeFadeOutHpLabel(NHealthBar __instance, ref float finalAlpha)
     {
-        if (ForecastDisplay.IsOn)
+        if (ForecastDisplay.IsOn && BarMarks.Fit(__instance))
             finalAlpha = 1f;
     }
 }

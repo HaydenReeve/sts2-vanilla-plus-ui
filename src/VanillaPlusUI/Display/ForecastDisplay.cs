@@ -249,10 +249,13 @@ internal static class ForecastDisplay
 
     /// <summary>
     ///     Starts to draw on <paramref name="bar"/>, which the game has just given to
-    ///     <paramref name="creature"/>.
+    ///     <paramref name="creature"/>, unless the marks don't <see cref="BarMarks.Fit"/> it.
     /// </summary>
     public static void Add(NHealthBar bar, Creature creature)
     {
+        if (!BarMarks.Fit(bar))
+            return;
+
         HashSet<Node> before = [.. Children()];
 
         try

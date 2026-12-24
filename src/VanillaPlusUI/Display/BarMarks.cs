@@ -103,6 +103,16 @@ internal sealed class BarMarks
     }
 
     /// <summary>
+    ///     Whether <paramref name="bar"/> is where the game puts one: beside a creature or in the co-op
+    ///     list. Another mod can put the game's bar on a panel of its own, without the power icons and the
+    ///     room that the marks need, and such a bar stays as it is.
+    /// </summary>
+    public static bool Fit(NHealthBar bar)
+    {
+        return bar.Owner is NCreatureStateDisplay or NMultiplayerPlayerState;
+    }
+
+    /// <summary>
     ///     Draws <paramref name="forecast"/>, or nothing when it is <see langword="null"/>. While a card
     ///     is hovered, <paramref name="before"/> is the forecast without it. The game sets the bar out
     ///     again whenever anything changes, so this runs after it each time.
