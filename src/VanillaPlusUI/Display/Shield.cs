@@ -100,6 +100,7 @@ internal sealed class Shield
         number = bar.GetNode<MegaLabel>("%BlockLabel");
         icon = shield.GetNode<TextureRect>("BlockIcon");
         gameMaterial = icon.Material;
+        gameRest = bar.Get(restField).AsVector2();
 
         standIn = (Control)shield.Duplicate();
         standIn.Modulate = Colors.White;
@@ -183,9 +184,9 @@ internal sealed class Shield
     private void Rest(Vector2 corner)
     {
         Vector2 rest = bar.Get(restField).AsVector2();
-        // The game writes its own place back when it sets the creature's bounds.
+        // The game moves the shield along the bar when it sets the creature's bounds, and leaves it as high as it is.
         if (rest != movedRest)
-            gameRest = rest;
+            gameRest.X = rest.X;
 
         movedRest = corner;
         MoveTo(corner);

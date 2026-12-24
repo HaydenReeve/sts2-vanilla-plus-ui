@@ -151,6 +151,7 @@ internal static class ForecastDisplay
     {
         IsOn = false;
         pointed = null;
+        ModEntry.Failsafe.Attempt(ShowTip);
         ModEntry.Failsafe.Attempt(() => Show(null));
         foreach (BarMarks marks in bars.Where(b => GodotObject.IsInstanceValid(b.Bar)))
             ModEntry.Failsafe.Attempt(() => PutBack(marks));
