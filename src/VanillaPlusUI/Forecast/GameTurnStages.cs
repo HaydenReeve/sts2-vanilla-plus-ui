@@ -50,7 +50,8 @@ internal sealed class GameTurnStages : ITurnStages
 
     public bool CanBeHit(CreatureId target, Ledger ledger)
     {
-        return Hook.ShouldAllowHitting(listeners.For(ledger).Combat, map[target]);
+        // One that has come back in the round is done with what kept it from being hit.
+        return map[target].IsDead || Hook.ShouldAllowHitting(listeners.For(ledger).Combat, map[target]);
     }
 
     public bool FightContinues(Ledger ledger)

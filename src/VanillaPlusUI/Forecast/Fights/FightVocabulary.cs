@@ -204,6 +204,33 @@ internal sealed class FightVocabulary
     }
 
     /// <summary>
+    ///     Reads an escape, before which each arrow in the creature comes loose.
+    /// </summary>
+    private Call Leave(Command escape, ITracePoint at)
+    {
+        List<object> steps = [];
+
+        foreach (ImpaledPower impaled in (escape["creature"] as Creature)?.GetPowerInstances<ImpaledPower>() ?? [])
+        {
+            if (Dislodge(impaled, at) is not
+                {
+                    Steps:
+                    { } loose,
+                })
+                return Call.Unreadable;
+
+            steps.AddRange(loose);
+        }
+
+        return escape.Targets.Count == 0
+            ? Call.Unreadable
+            : new Call(
+                CodeTracer.Unknown,
+                [.. steps, .. escape.Targets.Select(t => new Leave(((CardTarget.One)t).Id))]
+            );
+    }
+
+    /// <summary>
     ///     Reads what the listeners do as each arrow in a creature comes loose, which changes nothing by
     ///     itself.
     /// </summary>
@@ -306,7 +333,9 @@ internal sealed class FightVocabulary
                 return new Call(state.Block);
 
             case "get_CanReceivePowers":
-                return new Call(Hook.ShouldAllowHitting(combat, creature) ? 1 : 0);
+                return new Call(
+                    (state.IsAlive && creature.IsDead) || Hook.ShouldAllowHitting(combat, creature) ? 1 : 0
+                );
 
             case "get_Powers":
                 return new Call(Held(creature, state, at).ToArray<object?>());
@@ -378,7 +407,7 @@ internal sealed class FightVocabulary
                 return new Call(CodeTracer.Unknown);
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.Escape)):
-                return Each(t => new Leave(t));
+                return Leave(command, at);
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.SetMaxHp)) when command.Amount is
                 { } maxHp:

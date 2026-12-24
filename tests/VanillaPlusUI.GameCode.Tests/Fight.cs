@@ -168,9 +168,10 @@ internal sealed class Fight : IDisposable
         return this;
     }
 
-    public Fight GivePotion(Type potion)
+    public Fight GivePotion(Type potion, Creature? to = null)
     {
-        Me.AddPotionInternal(ModelDb.GetById<PotionModel>(ModelDb.GetId(potion)).ToMutable());
+        Player owner = to?.Player ?? Me;
+        owner.AddPotionInternal(ModelDb.GetById<PotionModel>(ModelDb.GetId(potion)).ToMutable());
         return this;
     }
 
@@ -346,12 +347,13 @@ internal sealed class Fight : IDisposable
 
     /// <summary>
     ///     Whether the game's code has failed. It always does once it has won the fight, because there is
-    ///     no room to leave.
+    ///     no room to leave, so only what a model's own code throws counts then.
     /// </summary>
     private static bool HasStopped()
     {
-        return !CombatManager.Instance.IsOverOrEnding
-            && Headless.Problems.Any(p => p.Contains("Exception", StringComparison.Ordinal));
+        return Headless.Problems.Any(p => p.Contains("Exception", StringComparison.Ordinal)
+            && (!CombatManager.Instance.IsOverOrEnding || p.Contains("Core.Models.Monsters.", StringComparison.Ordinal))
+        );
     }
 
     private static void Run(Func<PlayerChoiceContext, Task> command)

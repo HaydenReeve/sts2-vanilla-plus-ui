@@ -147,7 +147,14 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
                 yield return effect;
         }
 
-        foreach (ForecastEffect effect in Answers(onHit, nameof(AbstractModel.AfterDamageGiven), null, step, arguments))
+        // A monster that Thorns kills keeps its powers until its move is over.
+        foreach (ForecastEffect effect in Answers(
+                     onHit,
+                     nameof(AbstractModel.AfterDamageGiven),
+                     hit.Dealer,
+                     step,
+                     arguments
+                 ))
             yield return effect;
 
         if (!state.IsAlive)
@@ -164,8 +171,8 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Returns what each listener does once the ones before it are done. The dead answer nothing but
-    ///     their own death.
+    ///     Returns what each listener does once the ones before it are done. The dead answer nothing,
+    ///     apart from <paramref name="dead"/>, who may answer what killed them.
     /// </summary>
     public IEnumerable<ForecastEffect> Answers(
         IEnumerable<(AbstractModel Model, Creature Holder)> listeners,

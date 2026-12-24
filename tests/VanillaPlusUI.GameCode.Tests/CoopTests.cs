@@ -1,7 +1,10 @@
 using System.Linq;
 
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Encounters;
+using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 
@@ -120,6 +123,25 @@ public class CoopTests
 
         AssertRight(fight);
         Assert.Equal(4, fight.Enemies[0].Block);
+    }
+
+    /// <summary>
+    ///     A known gap. One attack takes the last HP of a player with a Fairy and sets off your Gambit.
+    ///     The game sees both of you at 0 HP and calls the fight lost before the Fairy can act. The
+    ///     forecast lets it act.
+    /// </summary>
+    [GameFact]
+    public void AGambitThatLosesTheFightBeforeAFairyActsIsNotForecast()
+    {
+        using Fight fight = new(1, 10, 2);
+        Creature other = fight.Others.Single();
+        Fight.SetHp(other, 5, 80);
+        fight.Give<TheGambitPower>(fight.You, 1).GivePotion(typeof(FairyInABottle), other);
+        fight.Give<PlatingPower>(fight.Enemies[0], 5);
+
+        string difference = Assert.Single(fight.Play().Differences);
+        Assert.Contains("forecast dead, 24/80 HP", difference);
+        Assert.True(fight.IsOver);
     }
 
     private static void AssertRight(Fight fight)

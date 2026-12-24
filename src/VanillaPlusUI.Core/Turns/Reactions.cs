@@ -170,7 +170,8 @@ public sealed class NecroMasteryReader : IReactiveReader
 }
 
 /// <summary>
-///     Forecasts The Gambit, which kills its owner when an attack costs them any HP.
+///     Forecasts The Gambit, which kills its owner when an attack costs them any HP. It is gone by
+///     then, so one who comes back is rid of it.
 /// </summary>
 public sealed class GambitReader : IReactiveReader
 {
@@ -191,8 +192,8 @@ public sealed class GambitReader : IReactiveReader
             {
                 IsPoweredAttack: true, HpLost: > 0,
             } hit
-            && ledger[hit.Creature].PowerAmount(gambit) > 0
-                ? [new Kill(hit.Creature, gambit)]
+            && ledger[hit.Creature].PowerAmount(gambit) is var amount and > 0
+                ? [new ChangePower(hit.Creature, gambit, -amount), new Kill(hit.Creature, gambit)]
                 : [];
     }
 }

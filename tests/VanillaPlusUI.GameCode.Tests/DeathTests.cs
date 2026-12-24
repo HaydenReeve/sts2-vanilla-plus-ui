@@ -18,6 +18,21 @@ namespace VanillaPlusUI.GameCode.Tests;
 public class DeathTests
 {
     /// <summary>
+    ///     The Gambit is gone once it has killed you, so the second hit doesn't kill you again.
+    /// </summary>
+    [GameFact]
+    public void TheGambitKillsYouOnce()
+    {
+        using Fight fight = new(2, 6);
+        fight.Give<TheGambitPower>(fight.You, 1).GivePotion(typeof(FairyInABottle));
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Equal(18, fight.You.CurrentHp);
+    }
+
+    /// <summary>
     ///     Lizard Tail brings you back with half your HP, and Fairy in a Bottle with 30%, rounded down.
     /// </summary>
     [GameTheory]

@@ -213,6 +213,26 @@ public class EffectTests
     }
 
     /// <summary>
+    ///     An illusion that was dead comes back in the enemies' turn, in time for what your next turn
+    ///     starts with.
+    /// </summary>
+    [GameFact]
+    public void AnIllusionThatComesBackCanBeHit()
+    {
+        using Fight fight = new(typeof(TheObscuraNormal));
+        fight.EndTurn();
+        Creature illusion = fight.Enemies.First(e => e.HasPower<IllusionPower>());
+        CreatureCmd.Kill(illusion).Wait();
+        fight.Give<GodByrdPower>(fight.You, 3);
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Empty(comparison.Unread);
+        Assert.Equal(illusion.MaxHp - 3, illusion.CurrentHp);
+    }
+
+    /// <summary>
     ///     Cacophony hits a random enemy at every 33rd card, and the next hand holds five.
     /// </summary>
     [GameTheory]
@@ -248,6 +268,63 @@ public class EffectTests
         Assert.Empty(comparison.Unread);
         Assert.Equal(left, fight.You.CurrentHp);
         Assert.Equal(76, fight.You.MaxHp);
+    }
+
+    /// <summary>
+    ///     Thorns kills the enemy as its attack lands, and it still takes the maximum HP.
+    /// </summary>
+    [GameFact]
+    public void PaperCutsOutlastTheirOwner()
+    {
+        using Fight fight = new(2, 7);
+        Fight.SetHp(fight.Enemies[0], 1, 40);
+        fight.Give<PaperCutsPower>(fight.Enemies[0], 2).Give<ThornsPower>(fight.You, 3);
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Equal(78, fight.You.MaxHp);
+    }
+
+    /// <summary>
+    ///     An enemy that runs away drops your arrow, and Twine gives you block for it before the other
+    ///     enemy attacks.
+    /// </summary>
+    [GameFact]
+    public void AnArrowComesBackFromAnEnemyThatEscapes()
+    {
+        using Fight fight = new(2, 10, 1, typeof(Fool));
+        fight.GiveRelic(typeof(Twine)).PlayNow(fight.Add(PileType.Hand, typeof(FoolishShot)), fight.Enemies[0]);
+        Creature thief = fight.Enemies[0];
+        thief.Monster!.SetMoveImmediate(
+            new MoveState("ESCAPE", _ => CreatureCmd.Escape(thief), new EscapeIntent())
+            {
+                FollowUpStateId = thief.Monster.NextMove.Id,
+            }
+        );
+        int before = fight.You.CurrentHp;
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Empty(comparison.Unread);
+        Assert.Equal(before - 6, fight.You.CurrentHp);
+    }
+
+    /// <summary>
+    ///     A known gap. A training dummy whose time is up drops your arrow, and the forecast misses the
+    ///     block that Twine gives for it. The fight is over by then.
+    /// </summary>
+    [GameFact]
+    public void AnArrowInADummyThatRunsOutOfTimeIsNotForecast()
+    {
+        using Fight fight = new(1, 0, 1, typeof(Fool));
+        fight.GiveRelic(typeof(Twine)).PlayNow(fight.Add(PileType.Hand, typeof(FoolishShot)), fight.Enemies[0]);
+        fight.Give<BattlewornDummyTimeLimitPower>(fight.Enemies[0], 1);
+
+        Assert.Single(fight.Play().Differences);
+        Assert.Equal(4, fight.You.Block);
+        Assert.True(fight.IsOver);
     }
 
     /// <summary>
