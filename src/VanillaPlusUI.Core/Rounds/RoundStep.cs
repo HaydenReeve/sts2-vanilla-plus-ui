@@ -88,6 +88,12 @@ public enum RoundStep
     PlayerBlockClear,
 
     /// <summary>
+    ///     The players' after-block-cleared hook, once every player's block has. What an enemy gains then
+    ///     reaches no other enemy, so that comes with <see cref="EnemyBlockClear"/>.
+    /// </summary>
+    PlayerBlockCleared,
+
+    /// <summary>
     ///     Each player's own turn-start hook, as they draw their hand, such as Inferno.
     /// </summary>
     PlayerSetUp,

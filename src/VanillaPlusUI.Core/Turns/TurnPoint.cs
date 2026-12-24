@@ -52,7 +52,7 @@ public static class TurnPoints
         bool enemy = side == Side.Enemy;
         return point switch
         {
-            TurnPoint.BlockCleared => enemy ? RoundStep.EnemyBlockClear : RoundStep.PlayerBlockClear,
+            TurnPoint.BlockCleared => enemy ? RoundStep.EnemyBlockClear : RoundStep.PlayerBlockCleared,
             TurnPoint.SetUp => enemy ? null : RoundStep.PlayerSetUp,
             TurnPoint.Start => enemy ? RoundStep.EnemyTurnStart : RoundStep.PlayerTurnStart,
             TurnPoint.EndVeryEarly => enemy ? RoundStep.EnemyTurnEndVeryEarly : RoundStep.PlayerTurnEndVeryEarly,

@@ -51,6 +51,17 @@ public class CoopTests
         Assert.Equal(79, other.CurrentHp);
     }
 
+    [GameFact]
+    public void ABeaconSharesBlockOnceEveryonesHasCleared()
+    {
+        using Fight fight = new(1, 10, 2);
+        fight.Give<BeaconOfHopePower>(fight.You, 1).Give<BlockNextTurnPower>(fight.You, 10);
+        fight.Others.Single().GainBlockInternal(30);
+
+        AssertRight(fight);
+        Assert.Equal(5, fight.Others.Single().Block);
+    }
+
     private static void AssertRight(Fight fight)
     {
         Comparison comparison = fight.Play();

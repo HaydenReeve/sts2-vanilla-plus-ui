@@ -215,7 +215,7 @@ public class TurnEffectsTests
     {
         Ledger start = new([Player(you, 50), Summon(hp), Enemy(enemyA, 30)]);
 
-        Ledger end = End(start, [Reader(owned.Summon(RoundStep.PlayerBlockClear, you, pet, 1, POWER))]);
+        Ledger end = End(start, [Reader(owned.Summon(RoundStep.PlayerBlockCleared, you, pet, 1, POWER))]);
 
         Assert.Equal(grown, end[pet].Hp);
     }
