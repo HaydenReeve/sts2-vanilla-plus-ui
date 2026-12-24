@@ -53,8 +53,11 @@ internal static class FakeGameReceipts
             run.Result!.Outcomes.Select(o => (o.Ledger, o.Probability))
         );
         Receipt receipt = run.Result.Receipts[creature];
-        Assert.Equal(plain.For(creature).Likeliest.Hp, receipt.Lines.LastOrDefault()?.HpAfter ?? start[creature].Hp);
-        Assert.Equal(plain.For(creature).Likeliest.Loss, receipt.Lines.Sum(l => l.Overkill - l.HpChange));
+        HpOutcome worst = plain.For(creature).Outcomes.MinBy(o => o.Hp)!;
+        int loss = receipt.Lines.Sum(l => l.Overkill - l.HpChange);
+        (receipt.Lines.LastOrDefault()?.HpAfter ?? start[creature].Hp).ShouldBe(worst.Hp);
+        // A death shows its likeliest loss, and the receipt the greatest.
+        loss.ShouldBeInRange(worst.Loss, worst.Dies ? int.MaxValue : worst.Loss);
         return receipt;
     }
 }
@@ -107,7 +110,6 @@ public class ReceiptTests
             receipt.Lines.Select(l => l.Moment)
         );
         Assert.All(receipt.Lines, l => Assert.True(l.Certain));
-        Assert.Empty(receipt.Possible);
     }
 
     [Fact]
@@ -334,39 +336,32 @@ public class ReceiptTests
     }
 
     [Fact]
-    public void ARandomOrbThatProbablyMissesIsListedApart()
+    public void ALineOfTwoHitsHasTheChanceOfBoth()
     {
-        // One Lightning among three enemies leaves each at full HP two times in three.
-        Ledger start = new([Player(80), Enemy(enemyA, 40), Enemy(enemyB, 40), Enemy(enemyC, 40)]);
-
-        Receipt receipt = game.Receipt(enemyA, start, [Orbs(Lightning(3)), Poison(enemyA, 5)]);
-
-        ReceiptLine poison = Assert.Single(receipt.Lines);
-        Assert.Equal("Hit Poison 5: -5 HP +0 block = 35/0", Text(poison));
-        Assert.True(poison.Certain);
-        ReceiptLine lightning = Assert.Single(receipt.Possible);
-        Assert.Equal((LIGHTNING, -3), (lightning.Source, lightning.HpChange));
-        Assert.Equal(1d / 3d, lightning.Chance, 9);
-    }
-
-    [Fact]
-    public void ASecondOrbThatMayHitIsListedApart()
-    {
-        // The other enemy has 3 HP. The orbs hit this one once three times in four, and twice otherwise.
+        // The other enemy has 3 HP. The orbs hit this one twice one time in four, and once otherwise.
         Ledger start = new([Player(80), Enemy(enemyA, 40), Enemy(enemyB, 3)]);
 
         Receipt receipt = game.Receipt(enemyA, start, [Orbs(Lightning(3), Lightning(3)), Poison(enemyA, 5)]);
 
         Assert.Equal(
-            ["Hit Lightning 3: -3 HP +0 block = 37/0", "Hit Poison 5: -5 HP +0 block = 32/0"],
+            ["Hit Lightning 3 x2: -6 HP +0 block = 34/0", "Hit Poison 5: -5 HP +0 block = 29/0"],
             Text(receipt.Lines)
         );
-        Assert.All(receipt.Lines, l => Assert.True(l.Certain));
-        Assert.All(receipt.Lines, l => Assert.False(l.HpCertain));
-        Assert.All(receipt.Lines, l => Assert.True(l.BlockCertain));
-        ReceiptLine second = Assert.Single(receipt.Possible);
-        Assert.Equal("Hit Lightning 3: -3 HP +0 block = 34/0", Text(second));
-        Assert.Equal(0.25, second.Chance, 9);
+        receipt.Lines.Select(l => l.Chance).ShouldBe([0.25, 1d]);
+    }
+
+    [Fact]
+    public void AmongTheWaysThatKillTheReceiptTellsTheOneThatNeedsTheMost()
+    {
+        // Two times in three the hit is 12, and otherwise it is 20.
+        RandomChoice hit = new(
+            _ => [enemyA, enemyB, enemyC],
+            way => [Strike(you, way == enemyC ? 20 : 12, LIGHTNING)]
+        );
+
+        ReceiptLine line = game.Receipt(you, new Ledger([Player(10)]), [Orbs(hit)]).Lines.ShouldHaveSingleItem();
+
+        (line.Amount, line.Overkill).ShouldBe((20, 10));
     }
 
     /// <summary>
@@ -400,7 +395,7 @@ public class ReceiptTests
 
         ForecastResult Forecast(params CreatureId[] creatures)
         {
-            ReceiptRecorder recorder = new(creatures, game, game, true);
+            ReceiptRecorder recorder = new(creatures, game, game);
             ForecastRun run = new ForecastRunner(
                 new DamageResolver(recorder),
                 [Orbs(Lightning(3), Lightning(3)), Poison(enemyA, 3), Attack(enemyB, 9, 2), counter],
@@ -412,8 +407,7 @@ public class ReceiptTests
 
         static IEnumerable<(string, double)> Read(ForecastResult result, CreatureId creature)
         {
-            Receipt receipt = result.Receipts[creature];
-            return receipt.Lines.Concat(receipt.Possible).Select(l => (Text(l), Math.Round(l.Chance, 9)));
+            return result.Receipts[creature].Lines.Select(l => (Text(l), Math.Round(l.Chance, 9)));
         }
     }
 
@@ -424,18 +418,11 @@ public class ReceiptTests
     [Fact]
     public void TheWorstReceiptTellsWhatMayNotHappen()
     {
-        // One Lightning hits this enemy one time in three, and the likeliest receipt leaves it out.
+        // One Lightning hits this enemy one time in three.
         Ledger start = new([Player(80), Enemy(enemyA, 4), Enemy(enemyB, 40), Enemy(enemyC, 40)]);
-        ReceiptRecorder recorder = new([enemyA], game, game, true);
-        ForecastRun run
-            = new ForecastRunner(new DamageResolver(recorder), [Orbs(Lightning(3)), Poison(enemyA, 3)], []).Start(
-                start,
-                Steps,
-                recorder: recorder
-            );
-        run.Advance(TimeSpan.MaxValue);
 
-        IReadOnlyList<ReceiptLine> lines = run.Result!.Receipts[enemyA].Lines;
+        IReadOnlyList<ReceiptLine> lines = game.Receipt(enemyA, start, [Orbs(Lightning(3)), Poison(enemyA, 3)]).Lines;
+
         Assert.Equal(["Hit Lightning 3: -3 HP +0 block = 1/0", "Hit Poison 3: -1 HP +0 block = 0/0"], Text(lines));
         Assert.Equal(1d / 3d, lines[0].Chance, 9);
         Assert.True(lines[1].Certain);
@@ -443,7 +430,7 @@ public class ReceiptTests
     }
 
     [Fact]
-    public void AnotherAmountFromTheSameCauseIsListedApart()
+    public void AnotherAmountFromTheSameCauseHasAChanceOfItsOwn()
     {
         // Two times in three the orb leaves the attacker Weak.
         Ledger start = new([Player(80), Enemy(enemyA, 40)]);
@@ -454,9 +441,8 @@ public class ReceiptTests
 
         Receipt receipt = game.Receipt(you, start, [Orbs(weaken), Attack(enemyA, 12)]);
 
-        Assert.Equal(["Hit ATTACK by 10 12 -3 Weak: -9 HP +0 block = 71/0"], Text(receipt.Lines));
-        Assert.Equal(["Hit ATTACK by 10 12: -12 HP +0 block = 68/0"], Text(receipt.Possible));
-        Assert.Equal((2d / 3d, 1d / 3d), (receipt.Lines[0].Chance, receipt.Possible[0].Chance));
+        Assert.Equal(["Hit ATTACK by 10 12: -12 HP +0 block = 68/0"], Text(receipt.Lines));
+        Assert.Equal(1d / 3d, receipt.Lines[0].Chance, 9);
     }
 
     [Fact]
@@ -478,25 +464,6 @@ public class ReceiptTests
         );
         Assert.True(receipt.Lines[0].Certain);
         Assert.Equal(2d / 3d, receipt.Lines[1].Chance, 9);
-        Assert.Empty(receipt.Possible);
-    }
-
-    [Fact]
-    public void AnAttackerThatAnOrbProbablyKillsIsListedApart()
-    {
-        Ledger start = new([Player(20), Enemy(enemyA, 40), Enemy(enemyB, 3, (FakeGame.STRENGTH, 2))]);
-        IEffectReader[] readers =
-        [
-            Orbs(new RandomChoice(_ => [enemyA, enemyB, enemyB], t => [Strike(t, 3, LIGHTNING)])),
-            Attack(enemyA, 11), Attack(enemyB, 14),
-        ];
-
-        Receipt receipt = game.Receipt(you, start, readers);
-
-        Assert.Equal(["Hit ATTACK by 10 11: -11 HP +0 block = 9/0"], Text(receipt.Lines));
-        Assert.True(receipt.Lines[0].Certain);
-        Assert.Equal(["Hit ATTACK by 11 14 +2 Strength: -9 HP +0 block = 0/0"], Text(receipt.Possible));
-        Assert.Equal(1d / 3d, receipt.Possible[0].Chance, 9);
     }
 
     [Fact]
@@ -566,33 +533,19 @@ public class ReceiptTests
     [Fact]
     public void ACertainHitStaysCertainWhenChancePutsAnotherBetweenTheTwo()
     {
-        // Two burns in a row are one line, and an orb that lands between them makes them two.
+        // Two burns in a row are one line, and the orb that may land between them makes them two.
         Ledger start = new([Player(80), Enemy(enemyA, 40), Enemy(enemyB, 40), Enemy(enemyC, 40)]);
         StepReader orbs = Orbs(Strike(enemyA, 4, BURN), Lightning(3), Strike(enemyA, 4, BURN));
 
-        Assert.Equal(["Hit Burn 4 x2: -8 HP +0 block = 32/0"], Text(game.Receipt(enemyA, start, [orbs]).Lines));
-        Assert.True(game.Receipt(enemyA, start, [orbs]).Lines[0].Certain);
-    }
+        IReadOnlyList<ReceiptLine> lines = game.Receipt(enemyA, start, [orbs]).Lines;
 
-    [Fact]
-    public void ARandomOrbInTheLikeliestOutcomeHasItsChance()
-    {
-        // The two enemies tie, and the bar shows the lower HP.
-        Ledger start = new([Player(80), Enemy(enemyA, 40), Enemy(enemyB, 40)]);
-
-        Receipt receipt = game.Receipt(enemyA, start, [Orbs(Lightning(3)), Poison(enemyA, 5)]);
-
-        Assert.Equal(
-            ["Hit Lightning 3: -3 HP +0 block = 37/0", "Hit Poison 5: -5 HP +0 block = 32/0"],
-            Text(receipt.Lines)
-        );
-        Assert.Equal([0.5, 1d], receipt.Lines.Select(l => l.Chance));
+        lines.Select(l => (l.Source, l.Certain)).ShouldBe([(BURN, true), (LIGHTNING, false), (BURN, true)]);
     }
 
     [Fact]
     public void TheSameLineTwiceHasTheChanceOfEach()
     {
-        // Each Lightning hits two times in three, so both hit 4/9, at least one hits 8/9, and both ties with one.
+        // Each Lightning hits two times in three, so both hit 4/9, and at least one hits 8/9.
         Ledger start = new([Player(80), Enemy(enemyA, 40), Enemy(enemyB, 40)]);
         RandomChoice lightning = new(_ => [enemyA, enemyA, enemyB], t => [Strike(t, 3, LIGHTNING)]);
 
@@ -600,50 +553,6 @@ public class ReceiptTests
 
         Assert.Equal([LIGHTNING, BURN, LIGHTNING], receipt.Lines.Select(l => l.Source));
         Assert.Equal([0.8889, 1d, 0.4444], receipt.Lines.Select(l => Math.Round(l.Chance, 4)));
-    }
-
-    [Fact]
-    public void TheReceiptCostsWhatTheIconsShow()
-    {
-        // Doom takes 6 two times in five, more often than any one of the three ways that Lightning and Burn take 3
-        // each. Together those come three times in five, so the icons show them.
-        Ledger start = new([Player(80), Enemy(enemyA, 40)]);
-        RandomChoice ways = new(
-            _ => [new CreatureId(0), new CreatureId(1), new CreatureId(2), new CreatureId(3), new CreatureId(4)],
-            way => way.Value switch
-            {
-                0 => [Strike(enemyA, 3, LIGHTNING), Strike(enemyA, 3, BURN)],
-                1 => [Strike(enemyA, 3, BURN), Strike(enemyA, 3, LIGHTNING)],
-                2 => [Strike(enemyA, 1, BURN), Strike(enemyA, 3, LIGHTNING), Strike(enemyA, 2, BURN)],
-                _ => [Strike(enemyA, 6, DOOM)],
-            }
-        );
-
-        Receipt receipt = game.Receipt(enemyA, start, [Orbs(ways)]);
-
-        Assert.Equal([LIGHTNING, BURN], receipt.Lines.Select(l => l.Source).Distinct().OrderDescending());
-        Assert.Equal((DOOM, 0.4), (receipt.Possible[0].Source, receipt.Possible[0].Chance));
-    }
-
-    [Theory]
-    // Three orbs each give 5 block one time in five, which is likelier than the 8 block of a fourth. The attack
-    // costs nothing past either, or kills you past either.
-    [InlineData(3)]
-    [InlineData(90)]
-    public void TheReceiptGivesTheBlockTheBarShows(int attack)
-    {
-        Ledger start = new([Player(80), Enemy(enemyA, 40)]);
-        RandomChoice orb = new(
-            _ => [new CreatureId(0), new CreatureId(1), new CreatureId(2), new CreatureId(3), new CreatureId(4)],
-            way => [new GainBlock(you, way.Value < 3 ? 5 : 8, Source: way.Value < 3 ? $"Frost {way.Value}" : "Glass")]
-        );
-        IEffectReader[] readers = [Orbs(orb), Attack(enemyA, attack), Clear(you)];
-
-        HpOutcome shown = Run(start, readers).For(you).Likeliest;
-        Receipt receipt = game.Receipt(you, start, readers);
-
-        Assert.Equal(5, shown.BlockArriving);
-        Assert.Equal(5, receipt.Lines[0].BlockChange);
     }
 
     [Fact]
@@ -659,7 +568,7 @@ public class ReceiptTests
         ReceiptLine poison = receipt.Lines[^1];
         Assert.Equal(POISON, poison.Source);
         Assert.Equal(bar.Outcomes.Sum(o => o.Probability), poison.Chance, 9);
-        Assert.Equal((false, false, false), (poison.Certain, poison.HpCertain, poison.BlockCertain));
+        Assert.False(poison.Certain);
     }
 
     [Fact]
@@ -719,34 +628,11 @@ public class ReceiptTests
                 ReceiptLine line = receipt.Lines[i];
                 int needed = TimesOf(Name(line), receipt.Lines.Take(i + 1));
                 Assert.Equal(ChanceOfAtLeast(needed, Name(line)), line.Chance, 9);
-                (int hp, int block) = After(receipt.Lines, line.Moment);
-                Assert.Equal(ways.All(w => After(w.Lines, line.Moment).Hp == hp), line.HpCertain);
-                Assert.Equal(ways.All(w => After(w.Lines, line.Moment).Block == block), line.BlockCertain);
             }
-
-            // Whatever another way has more of is listed, with the chance that there is more of it.
-            Assert.Equal(
-                ways
-                    .SelectMany(w => w.Lines.Select(Name))
-                    .Distinct()
-                    .Select(n => (Name: n, Chance: ChanceOfAtLeast(TimesOf(n, receipt.Lines) + 1, n)))
-                    .Where(n => n.Chance > 0d)
-                    .Select(n => $"{n.Name} {n.Chance:0.######}")
-                    .Order(),
-                receipt.Possible.Select(l => $"{Name(l)} {l.Chance:0.######}").Order()
-            );
 
             double ChanceOfAtLeast(int times, string name)
             {
                 return ways.Where(w => TimesOf(name, w.Lines) >= times).Sum(w => w.Chance);
-            }
-
-            (int Hp, int Block) After(IReadOnlyList<ReceiptLine> lines, ReceiptMoment moment)
-            {
-                return lines.LastOrDefault(l => l.Moment <= moment) is
-                    { } last
-                    ? (last.HpAfter, last.BlockAfter)
-                    : (receipt.Hp, receipt.Block);
             }
         }
 

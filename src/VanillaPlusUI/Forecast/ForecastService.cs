@@ -134,17 +134,14 @@ internal static class ForecastService
     }
 
     /// <summary>
-    ///     Starts a forecast of a fight in the players' turn, without looking at whose turn it is. The
-    ///     receipts tell the worst way the round can go when <paramref name="worst"/> is set, and the
-    ///     likeliest otherwise.
+    ///     Starts a forecast of a fight in the players' turn, without looking at whose turn it is.
     /// </summary>
     public static ForecastRun Start(
         IRunState run,
         ICombatState combat,
         CardModel? card,
         Creature? target,
-        IEffectReader[] extra,
-        bool worst = true
+        IEffectReader[] extra
     )
     {
         OtherMods.Refresh(combat);
@@ -169,8 +166,7 @@ internal static class ForecastService
         ReceiptRecorder recorder = new(
             ledger.Creatures.Select(c => c.Id).ToList(),
             damage,
-            new ModifierReader(listeners, damage, stages),
-            worst
+            new ModifierReader(listeners, damage, stages)
         );
         ForecastRunner runner = new(
             new DamageResolver(recorder),

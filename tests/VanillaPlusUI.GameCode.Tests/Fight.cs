@@ -369,18 +369,24 @@ internal sealed class Fight : IDisposable
         return result?.Creatures.Values.All(c => c.NotPreviewed.Count == 0) == true
             ? combat
                 .Creatures.Select(c => (Creature: c, Id: CreatureMap.IdOf(c)))
-                .Select(c => new RealRound(combat, c.Creature, result.For(c.Id), result.Receipts[c.Id]))
+                .Select((c, i) => new RealRound(
+                        combat,
+                        c.Creature,
+                        result.For(c.Id),
+                        result.Receipts[c.Id],
+                        result.Outcomes.SelectMany(o => o.Trails![i].All).Select(t => t.Trail).Distinct().ToList()
+                    )
+                )
                 .ToList()
             : [];
     }
 
     /// <summary>
-    ///     Forecasts the round, or returns <see langword="null"/> when it can't. The receipts are those of
-    ///     the worst way when <paramref name="worst"/> is set.
+    ///     Forecasts the round, or returns <see langword="null"/> when it can't.
     /// </summary>
-    public ForecastResult? Forecast(bool worst = false)
+    public ForecastResult? Forecast()
     {
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, [], worst);
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, []);
         run.Advance(TimeSpan.MaxValue);
         return run.Result;
     }

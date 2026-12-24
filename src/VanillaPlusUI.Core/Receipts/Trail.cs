@@ -11,8 +11,8 @@ namespace VanillaPlusUI.Core.Receipts;
 /// <summary>
 ///     Whether two lines tell the same thing: the same cause does the same amount in the same moment.
 ///     What it costs doesn't count, because that depends on what came before it, such as how much
-///     block or Buffer is left. This rule alone decides which hits share a line, how likely a line is,
-///     and what else the round can hold.
+///     block or Buffer is left. This rule alone decides which hits share a line, and how likely a line
+///     is.
 /// </summary>
 internal sealed class SameThing : IEqualityComparer<ReceiptLine>
 {
@@ -41,7 +41,7 @@ internal sealed class SameThing : IEqualityComparer<ReceiptLine>
 /// </summary>
 internal sealed class Trail : IEquatable<Trail>
 {
-    public static readonly Trail Empty = new([], new History([], 0, default(Aftermath), 1d), 0);
+    public static readonly Trail Empty = new([], default(Aftermath), 0);
 
     private readonly int hash;
 
@@ -51,14 +51,14 @@ internal sealed class Trail : IEquatable<Trail>
     public ImmutableArray<ReceiptLine> Lines { get; }
 
     /// <summary>
-    ///     What the bar shows of this trail, added up as the forecast adds up its histories.
+    ///     What the creature would have been through since it died, had it stood.
     /// </summary>
-    public History Past { get; }
+    public Aftermath Aftermath { get; }
 
-    private Trail(ImmutableArray<ReceiptLine> lines, History past, int hash)
+    private Trail(ImmutableArray<ReceiptLine> lines, Aftermath aftermath, int hash)
     {
         Lines = lines;
-        Past = past;
+        Aftermath = aftermath;
         this.hash = hash;
     }
 
@@ -66,7 +66,7 @@ internal sealed class Trail : IEquatable<Trail>
     {
         return other is not null
             && hash == other.hash
-            && Past.Aftermath == other.Past.Aftermath
+            && Aftermath == other.Aftermath
             && Lines.Length == other.Lines.Length
             && Lines
                 .Zip(other.Lines)
@@ -85,30 +85,15 @@ internal sealed class Trail : IEquatable<Trail>
     /// </summary>
     public Trail With(ReceiptLine? line, Func<Aftermath, Aftermath> change)
     {
-        Aftermath aftermath = change(Past.Aftermath);
-        int overkill = aftermath.Overkill - Past.Aftermath.Overkill;
-        if (line is null || (line.Event == ReceiptEvent.Killed && line.HpChange == 0 && overkill == 0))
-            return new Trail(Lines, Past with { Aftermath = aftermath }, HashCode.Combine(hash, aftermath));
-
-        History past = Past with { Aftermath = aftermath };
-        if (line.HpChange != 0)
-            past = past.WithHpLost(-line.HpChange, line.Source);
-
-        if (line.Moment < ReceiptMoment.EnemyActions)
-        {
-            past = line.Event switch
-            {
-                ReceiptEvent.BlockGained => past with { BlockArriving = past.BlockArriving + line.BlockChange },
-                ReceiptEvent.BlockCleared => past.WithBlockCleared(-line.BlockChange),
-                _ => past,
-            };
-        }
-
-        return new Trail(
-            Lines.Add(line with { Overkill = overkill }),
-            past,
-            HashCode.Combine(hash, SameThing.Rule.GetHashCode(line), line.HpChange, line.BlockChange, aftermath)
-        );
+        Aftermath aftermath = change(Aftermath);
+        int overkill = aftermath.Overkill - Aftermath.Overkill;
+        return line is null || (line.Event == ReceiptEvent.Killed && line.HpChange == 0 && overkill == 0)
+            ? new Trail(Lines, aftermath, HashCode.Combine(hash, aftermath))
+            : new Trail(
+                Lines.Add(line with { Overkill = overkill }),
+                aftermath,
+                HashCode.Combine(hash, SameThing.Rule.GetHashCode(line), line.HpChange, line.BlockChange, aftermath)
+            );
     }
 
     public override bool Equals(object? obj)

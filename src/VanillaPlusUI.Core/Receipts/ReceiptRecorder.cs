@@ -22,7 +22,6 @@ public sealed class ReceiptRecorder : IDamageStages
     private readonly IModifierReader modifiers;
     private readonly Dictionary<CreatureId, Receipt> receipts = new();
     private readonly IDamageStages stages;
-    private readonly bool worst;
 
     /// <summary>
     ///     The state the hit in progress reads. A hit after the creature's death reads it as alive.
@@ -41,19 +40,12 @@ public sealed class ReceiptRecorder : IDamageStages
     internal IReadOnlyList<Trails> Start => creatures.Select(_ => Trails.Start).ToList();
 
     /// <summary>
-    ///     Creates a recorder for one forecast, over the game's damage stages and what it tells about its
-    ///     modifiers. The receipts tell the worst way the round can go for each of
-    ///     <paramref name="creatures"/> when <paramref name="worst"/> is set, and the likeliest otherwise.
+    ///     Creates a recorder for one forecast of <paramref name="creatures"/>, over the game's damage
+    ///     stages and what it tells about its modifiers.
     /// </summary>
-    public ReceiptRecorder(
-        IReadOnlyList<CreatureId> creatures,
-        IDamageStages stages,
-        IModifierReader modifiers,
-        bool worst = false
-    )
+    public ReceiptRecorder(IReadOnlyList<CreatureId> creatures, IDamageStages stages, IModifierReader modifiers)
     {
         this.creatures = creatures;
-        this.worst = worst;
         this.stages = stages;
         this.modifiers = modifiers;
     }
@@ -219,15 +211,9 @@ public sealed class ReceiptRecorder : IDamageStages
     }
 
     /// <summary>
-    ///     Writes each creature's receipt, of its likeliest outcome in <paramref name="forecasts"/>, or of
-    ///     the worst way when the recorder was asked for that, into <see cref="Receipts"/>. It pauses as
-    ///     the forecast does.
+    ///     Writes each creature's receipt into <see cref="Receipts"/>. It pauses as the forecast does.
     /// </summary>
-    internal IEnumerator Write(
-        Ledger start,
-        IReadOnlyList<Branch> outcomes,
-        IReadOnlyDictionary<CreatureId, CreatureForecast> forecasts
-    )
+    internal IEnumerator Write(Ledger start, IReadOnlyList<Branch> outcomes)
     {
         for (int own = 0; own < creatures.Count; own++)
         {
@@ -242,7 +228,7 @@ public sealed class ReceiptRecorder : IDamageStages
                 outcomes[i].Trails![own].Add(trails, outcomes[i].Probability);
             }
 
-            ReceiptWriter writer = new(start[creature], trails, worst ? null : forecasts[creature].Likeliest);
+            ReceiptWriter writer = new(start[creature], trails);
             int seen = 0;
 
             foreach ((Trail trail, double weight) in trails)

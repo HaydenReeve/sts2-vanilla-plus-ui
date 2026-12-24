@@ -19,22 +19,28 @@ internal sealed class RealRound : IDisposable
     private readonly ICombatState combat;
     private readonly Creature creature;
     private readonly CreatureForecast forecast;
-    private readonly bool isWhole;
     private readonly Receipt receipt;
     private readonly List<State> states;
+    private readonly IReadOnlyList<Trail> ways;
     private bool isNextTurn;
 
     /// <summary>
     ///     Starts to follow <paramref name="creature"/>, whose <paramref name="forecast"/> has the
-    ///     <paramref name="receipt"/>.
+    ///     <paramref name="receipt"/>. <paramref name="ways"/> are all the ways its round can go.
     /// </summary>
-    public RealRound(ICombatState combat, Creature creature, CreatureForecast forecast, Receipt receipt)
+    public RealRound(
+        ICombatState combat,
+        Creature creature,
+        CreatureForecast forecast,
+        Receipt receipt,
+        IReadOnlyList<Trail> ways
+    )
     {
         this.combat = combat;
         this.creature = creature;
         this.forecast = forecast;
         this.receipt = receipt;
-        isWhole = receipt.Possible.Count == 0 && receipt.Lines.All(l => l.Certain);
+        this.ways = ways;
         states = [Now()];
         creature.CurrentHpChanged += Note;
         creature.BlockChanged += Note;
@@ -49,26 +55,30 @@ internal sealed class RealRound : IDisposable
     }
 
     /// <summary>
-    ///     Returns where the receipt says something else than the game did. A certain receipt has to match
-    ///     change by change, up to a death. Any other has to match wherever it says a moment ends on
-    ///     certain HP or block. <paramref name="isCut"/> says that the game stopped partway.
+    ///     Returns where the receipt says something else than the bar, or than the game did. The receipt
+    ///     has to match the game change by change, up to a death. Where chance decides, one of the ways
+    ///     has to, and the receipt of the worst can cost more past a death than the bar shows.
+    ///     <paramref name="isCut"/> says that the game stopped partway.
     /// </summary>
     public IEnumerable<string> Differences(bool isCut)
     {
         int loss = receipt.Lines.Sum(l => l.Overkill - l.HpChange);
-        if (loss != forecast.Likeliest.Loss)
-            yield return Wrong($"costs {loss} where the bar shows {forecast.Likeliest.Loss}");
+        HpOutcome worst = forecast.Outcomes.MinBy(o => o.Hp)!;
+        if (loss < worst.Loss || (loss > worst.Loss && (ways.Count == 1 || !worst.Dies)))
+            yield return Wrong($"costs {loss} where the bar shows {worst.Loss}");
 
-        if ((isWhole ? Step(isCut) : Ends(isCut)) is
-            { } difference)
-            yield return Wrong(difference);
+        List<string?> differences = ways.Count == 1
+            ? [Step(receipt.Lines, isCut)]
+            : ways.Select(w => Step(w.Lines, isCut)).ToList();
+        if (differences.TrueForAll(d => d is not null))
+            yield return Wrong(differences[0]!);
     }
 
-    private string? Step(bool isCut)
+    private string? Step(IEnumerable<ReceiptLine> lines, bool isCut)
     {
         int at = 0;
 
-        foreach (ReceiptLine line in receipt.Lines)
+        foreach (ReceiptLine line in lines)
         {
             State after = new(line.Moment, line.HpAfter, line.BlockAfter);
             State before = states[at];
@@ -90,28 +100,6 @@ internal sealed class RealRound : IDisposable
         }
 
         return at == states.Count - 1 ? null : $"ends, and the game goes on to {states[at + 1]}";
-    }
-
-    private string? Ends(bool isCut)
-    {
-        foreach (ReceiptLine line in receipt.Lines)
-        {
-            ReceiptMoment phase = Phase(line.Moment);
-            bool isLast = receipt.Lines.Last(l => Phase(l.Moment) == phase) == line
-                && !receipt.Possible.Any(l => Phase(l.Moment) == phase && l.Moment > line.Moment);
-            if (!isLast || line.HpAfter == 0)
-                continue;
-
-            // Where the game stopped, the rest of the moment never came.
-            State real = states.Last(s => s.Moment <= phase);
-            if (isCut && states[^1].Moment <= phase)
-                return null;
-
-            if ((line.HpCertain && real.Hp != line.HpAfter) || (line.BlockCertain && real.Block != line.BlockAfter))
-                return $"is certain that {phase} ends after {Text(line)}, and the game has {real}";
-        }
-
-        return null;
     }
 
     private string Wrong(string difference)

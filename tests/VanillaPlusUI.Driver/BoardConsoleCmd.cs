@@ -304,7 +304,7 @@ internal sealed record BoardRound(int Hp, int MaxHp, int Block = 0)
     public double DeathBeforeActing { get; init; }
 
     /// <summary>The receipt of the round.</summary>
-    public Receipt Worst => new(Hp, Block, Lines, []);
+    public Receipt Worst => new(Hp, Block, Lines);
 
     /// <summary>
     ///     The forecast of the round, with every other way it can go.

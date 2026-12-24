@@ -261,7 +261,7 @@ public class LineTests
             if (random.Next(0, 2) == 0)
                 fight.AddOrb(typeof(LightningOrb), 3);
 
-            ForecastResult result = fight.Forecast(true)!;
+            ForecastResult result = fight.Forecast()!;
 
             foreach (Creature creature in (Creature[])[fight.You, .. fight.Others, .. fight.Enemies])
             {
@@ -302,7 +302,7 @@ public class LineTests
     /// </summary>
     private static string Text(int block, IReadOnlyList<ReceiptLine> lines, string? card = null)
     {
-        Sum sum = Sum.Of(new Receipt(80, block, lines, []), card, POISON, s => s is VULNERABLE or WEAK);
+        Sum sum = Sum.Of(new Receipt(80, block, lines), card, POISON, s => s is VULNERABLE or WEAK);
         int terms = sum.Terms.Sum(t => t.Amount);
         bool blockCounts = sum.Block + terms == -sum.Loss && sum.Block > 0;
         Assert.True(blockCounts || terms == -sum.Loss, $"{sum.Block} and {terms} don't make {-sum.Loss}");

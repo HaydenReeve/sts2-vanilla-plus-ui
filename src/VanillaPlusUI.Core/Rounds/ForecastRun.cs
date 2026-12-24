@@ -223,7 +223,7 @@ public sealed class ForecastRun
 
         if (recorder is not null)
         {
-            work.Push(recorder.Write(start, branches, creatures));
+            work.Push(recorder.Write(start, branches));
             yield return null;
         }
 

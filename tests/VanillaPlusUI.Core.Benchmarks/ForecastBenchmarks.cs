@@ -145,7 +145,7 @@ public class ForecastBenchmarks
     public int Receipts()
     {
         FakeGame game = new();
-        ReceiptRecorder recorder = new(start.Creatures.Select(c => c.Id).ToList(), game, game, true);
+        ReceiptRecorder recorder = new(start.Creatures.Select(c => c.Id).ToList(), game, game);
         ForecastRun run = new ForecastRunner(new DamageResolver(recorder), readers, []).Start(
             start,
             round,
