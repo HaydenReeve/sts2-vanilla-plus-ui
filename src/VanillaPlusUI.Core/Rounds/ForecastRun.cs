@@ -548,7 +548,6 @@ public sealed class ForecastRun
                 {
                     CreatureState target = ledger[clear.Target];
                     int cleared = target.Block - clear.Keep;
-                    events.Add(new BlockLost(clear.Target, cleared));
                     if (step < RoundStep.EnemyActions)
                         target = target.WithHistories(h => h.WithBlockCleared(cleared));
 
@@ -561,7 +560,7 @@ public sealed class ForecastRun
                 if (change.Delta != 0 && ledger[change.Target].IsAlive)
                 {
                     ledger = ledger.With(ledger[change.Target].WithPowerDelta(change.PowerId, change.Delta));
-                    events.Add(new PowerChanged(change.Target, change.PowerId, change.Delta));
+                    events.Add(new PowerChanged(change.Target, change.PowerId));
                 }
 
                 break;
@@ -610,7 +609,6 @@ public sealed class ForecastRun
                         ledger,
                         kill.Target,
                         left,
-                        null,
                         kill.Source,
                         events,
                         kill.Forced
