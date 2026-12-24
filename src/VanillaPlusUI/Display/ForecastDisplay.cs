@@ -59,7 +59,6 @@ internal static class ForecastDisplay
     /// </summary>
     private static readonly List<Node> added = new();
 
-    private static readonly List<Control> badges = new();
     private static readonly List<BarMarks> bars = new();
 
     private static readonly IReadOnlySet<PowerModel> noPowers = new HashSet<PowerModel>();
@@ -70,6 +69,17 @@ internal static class ForecastDisplay
     /// </summary>
     private static readonly
         Dictionary<Creature, (ShieldBlock Block, LineText? Line, IReadOnlySet<PowerModel> Said)> texts = new();
+
+    /// <summary>
+    ///     The question marks on intents, icons, and cards, by the node each marks and its number there.
+    /// </summary>
+    private static readonly Dictionary<(Control Node, int Index), Control> badges = new();
+
+    /// <summary>
+    ///     The question marks of the last forecast, which the next one takes over as far as it has the
+    ///     same.
+    /// </summary>
+    private static readonly Dictionary<(Control Node, int Index), Control> lastBadges = new();
 
     /// <summary>
     ///     The identifier of the card that <see cref="shown"/> is after, or <see langword="null"/> for the
@@ -172,8 +182,8 @@ internal static class ForecastDisplay
         shownBefore = withoutCard;
         card = cardId;
 
-        foreach (Control badge in badges.Where(GodotObject.IsInstanceValid))
-            badge.QueueFree();
+        foreach (((Control, int) place, Control badge) in badges)
+            lastBadges[place] = badge;
 
         badges.Clear();
         added.RemoveAll(n => !GodotObject.IsInstanceValid(n));
@@ -192,6 +202,10 @@ internal static class ForecastDisplay
         if (refused is not null)
             MarkCard();
 
+        foreach (Control badge in lastBadges.Values.Where(GodotObject.IsInstanceValid))
+            badge.QueueFree();
+
+        lastBadges.Clear();
         texts.Clear();
 
         foreach (Creature creature in bars.Select(b => b.Creature).Distinct())
@@ -202,7 +216,9 @@ internal static class ForecastDisplay
             IReadOnlySet<PowerModel> said = settled?.Loss > 0
                 ? PowerRows.SaidBy(settled.Terms, creature.Powers.Where(p => p.IsVisible))
                 : noPowers;
-            LineText? line = sum?.Loss > 0 ? TextOf(creature, sum) : TextWithoutLoss(creature, said);
+            LineText? line = sum?.Loss > 0
+                ? TextOf(creature, sum, shownBefore is null ? null : settled ?? Sum.Nothing)
+                : TextWithoutLoss(creature, said);
             int had = WorstOf(creature, shown)?.Block ?? creature.Block;
             texts[creature] = (new ShieldBlock(sum?.Block ?? had, had), line, said);
         }
@@ -371,9 +387,17 @@ internal static class ForecastDisplay
 
         for (int i = 0; i < 2; i++)
         {
-            MegaLabel mark = Digits.AddMark(holder, like, FONT, i == 1);
-            Digits.Place(mark, 38f + (i * Digits.WidthOf(mark, "?", FONT)), 52f, FONT);
-            badges.Add(mark);
+            int index = i;
+            AddBadge(
+                intent,
+                index,
+                () =>
+                {
+                    MegaLabel mark = Digits.AddMark(holder, like, FONT, index == 1);
+                    Digits.Place(mark, 38f + (index * Digits.WidthOf(mark, "?", FONT)), 52f, FONT);
+                    return mark;
+                }
+            );
         }
     }
 
@@ -386,7 +410,7 @@ internal static class ForecastDisplay
         foreach (NPower power in creature.GetNode("%HealthBar/%PowerContainer").GetChildren().OfType<NPower>())
         {
             if (sources.Contains(power.Model.Id.ToString()))
-                AddBadge(power);
+                MarkIcon(power);
         }
 
         if (!LocalContext.IsMe(creature.Entity))
@@ -395,7 +419,7 @@ internal static class ForecastDisplay
         foreach (NRelicInventoryHolder holder in NRun.Instance!.GlobalUi.RelicInventory.RelicNodes)
         {
             if (sources.Contains(holder.Relic.Model.Id.ToString()))
-                AddBadge(holder);
+                MarkIcon(holder);
         }
     }
 
@@ -415,23 +439,48 @@ internal static class ForecastDisplay
                 { } like)
             return;
 
-        MegaLabel mark = Digits.AddMark(holder, like, FONT);
-        Digits.Place(mark, 128f, -192f, FONT);
-        badges.Add(mark);
+        AddBadge(
+            holder,
+            0,
+            () =>
+            {
+                MegaLabel mark = Digits.AddMark(holder, like, FONT);
+                Digits.Place(mark, 128f, -192f, FONT);
+                return mark;
+            }
+        );
     }
 
-    private static void AddBadge(Control icon)
+    private static void MarkIcon(Control icon)
     {
-        TextureRect badge = new()
-        {
-            Texture = Art.Unknown,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            Size = icon.Size * 0.75f,
-            Position = icon.Size * new Vector2(0.5f, -0.2f),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        icon.AddChild(badge);
-        badges.Add(badge);
+        Control badge = AddBadge(
+            icon,
+            0,
+            () =>
+            {
+                TextureRect mark = new()
+                {
+                    Texture = Art.Unknown,
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    MouseFilter = Control.MouseFilterEnum.Ignore,
+                };
+                icon.AddChild(mark);
+                return mark;
+            }
+        );
+        // The icons of powers change size when the mod is switched on.
+        badge.Size = icon.Size * 0.75f;
+        badge.Position = icon.Size * new Vector2(0.5f, -0.2f);
+    }
+
+    /// <summary>
+    ///     Keeps the question mark that <paramref name="node"/> had in the last forecast, or adds one with
+    ///     <paramref name="make"/>.
+    /// </summary>
+    private static Control AddBadge(Control node, int index, Func<Control> make)
+    {
+        bool isKept = lastBadges.Remove((node, index), out Control? badge) && GodotObject.IsInstanceValid(badge);
+        return badges[(node, index)] = isKept ? badge! : make();
     }
 
     /// <summary>
@@ -540,12 +589,12 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Writes the line of <paramref name="creature"/>, which loses HP or may lose it.
+    ///     Writes the line of <paramref name="creature"/>, which loses HP or may lose it. While a card is
+    ///     hovered, <paramref name="before"/> is the sum without it.
     /// </summary>
-    private static LineText TextOf(Creature creature, Sum sum)
+    private static LineText TextOf(Creature creature, Sum sum, Sum? before)
     {
         CreatureForecast forecast = ForecastOf(creature)!;
-        Sum? before = shownBefore is null ? null : SumOf(creature, shownBefore, null) ?? Sum.Nothing;
         IReadOnlyList<Term> stopped = StoppedBy(creature);
         IEnumerable<Term> terms = [.. sum.Terms, .. stopped];
 

@@ -69,6 +69,12 @@ internal sealed class Line
     /// </summary>
     private const float HEART_OUTLINE = 0.42f;
 
+    /// <summary>
+    ///     How many terms a new line has the nodes for. It gets them with its bar, so that few cards need
+    ///     more as they are hovered.
+    /// </summary>
+    private const int READY = 2;
+
     private static readonly Color stopped = new(1f, 1f, 1f, 0.4f);
 
     private readonly List<TermNodes> cells = new();
@@ -104,6 +110,7 @@ internal sealed class Line
         loss = Digits.Add(root, like, size.ResultFont, HEART_OUTLINE);
         loss.AddThemeColorOverride(ThemeConstants.Label.FontShadowColor, Colors.Transparent);
         mark = Digits.AddMark(root, like, size.ResultFont);
+        AddCells(READY);
     }
 
     /// <summary>
@@ -197,10 +204,15 @@ internal sealed class Line
         return new Rect2(root.Position + cells[index].Icon.Position, cells[index].Icon.Size);
     }
 
+    private void AddCells(int count)
+    {
+        while (cells.Count < count)
+            cells.Add(new TermNodes(root, like, size));
+    }
+
     private void Fill(LineText text)
     {
-        while (cells.Count < text.Terms.Count)
-            cells.Add(new TermNodes(root, like, size));
+        AddCells(text.Terms.Count);
 
         for (int i = 0; i < cells.Count; i++)
         {
@@ -253,13 +265,15 @@ internal sealed class Line
     /// <summary>The nodes of one term.</summary>
     private sealed class TermNodes
     {
-        private readonly MegaLabel mark;
+        private readonly MegaLabel like;
         private readonly MegaLabel number;
         private readonly LineSize size;
 
         private Tween? fade;
         private Rect2 ink;
         private bool isGiven;
+        private MegaLabel? mark;
+        private (Term, Color)? shown;
 
         public TextureRect Icon { get; } = new()
         {
@@ -272,15 +286,19 @@ internal sealed class Line
 
         public TermNodes(Node parent, MegaLabel like, LineSize size)
         {
+            this.like = like;
             this.size = size;
             parent.AddChild(Root);
             Root.AddChild(Icon);
             number = Digits.Add(Root, like, size.TermFont);
-            mark = Digits.AddMark(Root, like, size.TermFont);
         }
 
         public void Show(Term term, Color color)
         {
+            if (shown == (term, color))
+                return;
+
+            shown = (term, color);
             Icon? art = Art.IconOf(term);
             Icon.Visible = art is not null;
             ink = default(Rect2);
@@ -291,12 +309,17 @@ internal sealed class Line
 
             number.Text = TipText.Signed(term.Amount);
             Digits.SetColor(number, color);
-            mark.Visible = term.InDoubt;
+            // Few terms are ever in doubt.
+            if (term.InDoubt)
+                mark ??= Digits.AddMark(Root, like, size.TermFont);
+            if (mark is not null)
+                mark.Visible = term.InDoubt;
+
             Root.Modulate = term.Stopped ? stopped : Colors.White;
             Width = new TermWidth(
                 ink.Size.X,
                 Digits.WidthOf(number, number.Text, size.TermFont),
-                term.InDoubt ? Digits.WidthOf(mark, "?", size.TermFont) : 0f
+                term.InDoubt ? Digits.WidthOf(mark!, "?", size.TermFont) : 0f
             );
         }
 
@@ -341,7 +364,8 @@ internal sealed class Line
             Icon.Position = Display.Icon.PlaceOf(ink, place.Icon, middle);
             float low = middle + (NUMBER_DOWN * size.Scale);
             Digits.Place(number, place.Number, low, size.TermFont);
-            Digits.Place(mark, place.Mark, low, size.TermFont);
+            if (mark is not null)
+                Digits.Place(mark, place.Mark, low, size.TermFont);
         }
     }
 }
