@@ -42,7 +42,7 @@ internal static class HeartShader
                uniform vec2 face;
 
                // How much of the maximum HP is left in the worst case, before the change and after it, and whether
-               // the creature dies.
+               // the creature dies then.
                uniform vec2 share = vec2(1.0);
                uniform vec2 dead = vec2(0.0);
 
@@ -50,9 +50,6 @@ internal static class HeartShader
                uniform float had = 1.0;
                uniform float poison = 0.0;
                uniform float best = 1.0;
-
-               // The height of the skull's head, and how far below the slot's middle its middle is.
-               uniform vec2 stands = vec2(36.0, 1.2);
 
                // Seconds since the change.
                uniform float since = 1000.0;
@@ -223,25 +220,18 @@ internal static class HeartShader
 
                // The game's skull at size times its height, and white as far as flash.
                vec4 skull_at(vec2 p, float k, float size, float flash) {
-                   // The head is 62.75 of the picture's 72 pixels tall.
-                   float h = stands.x * k * size * 72.0 / 62.75;
-                   vec2 uv = (p - face - vec2(0.0, stands.y * k)) / h + vec2(36.0, 35.0) / 72.0;
+                   // The head is 62.75 of the picture's 72 pixels tall, and it is as tall as the heart.
+                   float h = 38.0 * k * size * 72.0 / 62.75;
+                   vec2 uv = (p - face - vec2(0.0, 1.5 * k)) / h + vec2(36.0, 35.0) / 72.0;
                    if (uv != clamp(uv, 0.0, 1.0)) {
                        return vec4(0.0);
                    }
                    vec4 s = texture(skull, uv);
                    // The picture is a pale skull on a black outline of half strength. How solid a pixel is tells how
-                   // much of it is skull, whose light and dark parts take the game's red. A death that may not
-                   // happen is dimmed.
+                   // much of it is skull, whose light and dark parts take the game's red.
                    float cover = clamp(2.0 * s.a - 1.0, 0.0, 1.0);
                    float bone = clamp((s.g * s.a / max(cover, 0.01) - 0.337) / 0.557, 0.0, 1.0);
-                   float sure = dead.y > 0.5 ? dead.y : dead.x;
-                   if (min(dead.x, dead.y) > 0.5) {
-                       sure = mix(dead.x, dead.y, smoothstep(0.0, 0.3, since));
-                   }
-                   float doubt = (1.0 - sure) / 0.4;
-                   vec3 head = mix(HEAD, vec3(1.0), flash * 0.8) * (1.0 - 0.42 * doubt);
-                   vec3 c = mix(HOLE * (1.0 - 0.6 * doubt), head, bone);
+                   vec3 c = mix(HOLE, mix(HEAD, vec3(1.0), flash * 0.8), bone);
                    return vec4(c * cover / max(s.a, 0.01), s.a);
                }
 

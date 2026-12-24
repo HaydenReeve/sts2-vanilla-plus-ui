@@ -387,8 +387,7 @@ internal static class ForecastDisplay
                 creature.CurrentHp / max,
                 forecast.WorstHp / max,
                 forecast.BestHp / max,
-                sum.PoisonLoss / max,
-                forecast.BestHp == 0 ? 1f : forecast.WorstHp == 0 ? HeartState.MAY_DIE : 0f
+                sum.PoisonLoss / max
             )
         );
 

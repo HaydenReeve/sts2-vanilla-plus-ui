@@ -37,7 +37,7 @@ internal static class Digits
         label.AddThemeConstantOverride("shadow_offset_y", size / 6);
         label.AddThemeConstantOverride("shadow_outline_size", 1);
         label.AddThemeColorOverride(ThemeConstants.Label.FontShadowColor, new Color(0f, 0f, 0f, 0.188f));
-        SetOutline(label, size, outline);
+        label.AddThemeConstantOverride(ThemeConstants.Label.OutlineSize, Mathf.RoundToInt(size * outline));
         SetColor(label, StsColors.cream);
         parent.AddChild(label);
         return label;
@@ -55,11 +55,6 @@ internal static class Digits
         mark.RotationDegrees = right ? 9f : -9f;
         SetColor(mark, StsColors.gold);
         return mark;
-    }
-
-    public static void SetOutline(Label label, int size, float outline)
-    {
-        label.AddThemeConstantOverride(ThemeConstants.Label.OutlineSize, Mathf.RoundToInt(size * outline));
     }
 
     /// <summary>

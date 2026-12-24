@@ -75,7 +75,7 @@ internal readonly record struct TermPlace(float Icon, float Number, float Mark);
 /// <summary>
 ///     How wide the number that a line ends in is, and its question mark, or 0 when it has none.
 /// </summary>
-internal readonly record struct ResultWidth(float Number, float Mark, bool Dies);
+internal readonly record struct ResultWidth(float Number, float Mark);
 
 /// <summary>
 ///     Where everything on a line is, from the bar's right end and its middle line.
@@ -85,15 +85,10 @@ internal readonly record struct ResultWidth(float Number, float Mark, bool Dies)
 ///     How far above the middle line the terms are, which is 0 when they are on it.
 /// </param>
 /// <param name="EqualsSign">Where the equals sign starts.</param>
-/// <param name="Slot">
-///     Where the heart starts, or would start when the skull is in its place.
-/// </param>
-/// <param name="SlotHeight">The heart's height.</param>
+/// <param name="Slot">Where the heart, or the skull, starts.</param>
+/// <param name="SlotHeight">Its height.</param>
 /// <param name="Number">Where the number starts.</param>
 /// <param name="Mark">Where its question mark starts.</param>
-/// <param name="Skull">
-///     How the skull stands, or <see langword="null"/> for a heart.
-/// </param>
 internal sealed record LineLayout
 (
     IReadOnlyList<TermPlace> Terms,
@@ -102,8 +97,7 @@ internal sealed record LineLayout
     float Slot,
     float SlotHeight,
     float Number,
-    float Mark,
-    Skull? Skull
+    float Mark
 )
 {
     /// <summary>
@@ -115,7 +109,7 @@ internal sealed record LineLayout
     /// <summary>
     ///     How far above the middle line the terms go when the line has no room for them.
     /// </summary>
-    public const float RISE = 42f;
+    private const float RISE = 42f;
 
     /// <summary>
     ///     The heart's height on a line at full size.
@@ -147,8 +141,7 @@ internal sealed record LineLayout
 
     /// <summary>
     ///     Sets out a line. It goes on one row while it ends within <paramref name="room"/>. Otherwise its
-    ///     terms go above, and the equals sign and the result take their place. A skull whose number still
-    ///     has no room gets it over its corner.
+    ///     terms go above, and the equals sign and the result take their place.
     /// </summary>
     /// <param name="terms">The widths of each term.</param>
     /// <param name="result">The widths of the result.</param>
@@ -181,35 +174,22 @@ internal sealed record LineLayout
 
         // A number of three digits widens the heart.
         float height = Math.Max(HEART * size.Scale, (result.Number - (0.02f * HEART * size.Scale)) / HEART_SHAPE);
-        Skull? skull = result.Dies ? Skull.Beside : null;
-        LineLayout line = End(x, 0f, skull);
-        if (Fits(line))
-            return line;
+        float width = height * HEART_SHAPE;
+        LineLayout line = End(x, 0f);
+        return line.Slot + width + result.Mark <= room ? line : End(start, RISE);
 
-        line = End(start, RISE, skull);
-        return Fits(line) || skull is null ? line : End(start, Skull.Corner.TermsUp, Skull.Corner);
-
-        LineLayout End(float from, float rise, Skull? look)
+        LineLayout End(float from, float rise)
         {
             float slot = from + size.PastEquals;
-            float width = height * HEART_SHAPE;
-            float number = look?.NumberLeft(width, result.Number, height / HEART) ?? (width - result.Number) / 2f;
-            float end = slot + Math.Max(width, number + result.Number);
             return new LineLayout(
                 places,
                 rise * size.Scale,
                 from,
                 slot,
                 height,
-                slot + number,
-                end + (MARK_GAP * size.Scale),
-                look
+                slot + ((width - result.Number) / 2f),
+                slot + width + (MARK_GAP * size.Scale)
             );
-        }
-
-        bool Fits(LineLayout tried)
-        {
-            return (tried.Mark - (MARK_GAP * size.Scale)) + result.Mark <= room;
         }
     }
 }

@@ -9,12 +9,12 @@ namespace VanillaPlusUI.Display;
 /// <param name="Worst">The HP left in the worst case.</param>
 /// <param name="Best">The HP left in the best case.</param>
 /// <param name="Poison">The HP that Poison takes.</param>
-/// <param name="Dead">
-///     1 when it dies, <see cref="MAY_DIE"/> when it may, and 0 when it lives.
-/// </param>
-internal readonly record struct HeartState(float Had, float Worst, float Best, float Poison, float Dead)
+internal readonly record struct HeartState(float Had, float Worst, float Best, float Poison)
 {
-    public const float MAY_DIE = 0.6f;
+    /// <summary>
+    ///     Whether it dies, or may die, so that the skull is in the heart's place.
+    /// </summary>
+    public bool Dies => Worst <= 0f;
 }
 
 /// <summary>
@@ -63,9 +63,6 @@ internal sealed class Heart
             HeartShader.BoxOf(MARGIN * scale, (ABOVE + 1.5f) * scale, layout.SlotHeight)
         );
         material.SetShaderParameter("face", new Vector2((MARGIN * scale) + (layout.SlotWidth / 2f), ABOVE * scale));
-        if (layout.Skull is
-            { } skull)
-            material.SetShaderParameter("stands", new Vector2(skull.Height, skull.Down));
     }
 
     /// <summary>
@@ -77,11 +74,11 @@ internal sealed class Heart
         if (next == shown)
             return false;
 
-        HeartState last = shown ?? new HeartState(next.Had, next.Had, next.Had, 0f, 0f);
+        HeartState last = shown ?? new HeartState(next.Had, next.Had, next.Had, 0f);
         shown = next;
         node.Visible = true;
         material.SetShaderParameter("share", new Vector2(last.Worst, next.Worst));
-        material.SetShaderParameter("dead", new Vector2(last.Dead, next.Dead));
+        material.SetShaderParameter("dead", new Vector2(last.Dies ? 1f : 0f, next.Dies ? 1f : 0f));
         material.SetShaderParameter("had", next.Had);
         material.SetShaderParameter("poison", next.Poison);
         material.SetShaderParameter("best", next.Best);

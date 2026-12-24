@@ -52,12 +52,10 @@ internal sealed class Line
     private const float NUMBER_DOWN = 16f;
 
     /// <summary>
-    ///     The outline of the number in the heart, which is thinner than a power's so that more of the
-    ///     heart shows.
+    ///     The outline of the number in the heart or the skull, which is thinner than a power's so that
+    ///     more of the picture shows.
     /// </summary>
     private const float HEART_OUTLINE = 0.42f;
-
-    private const float POWER_OUTLINE = 10f / 18f;
 
     private static readonly Color stopped = new(1f, 1f, 1f, 0.4f);
 
@@ -69,9 +67,8 @@ internal sealed class Line
     private readonly MegaLabel mark;
     private readonly Control root = new() { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
     private readonly LineSize size;
-    private readonly List<Tween?> tweens = new();
     private (bool HasShield, float Room) place;
-
+    private Tween? popTween;
     private LineText? shown;
 
     /// <summary>
@@ -85,7 +82,8 @@ internal sealed class Line
         heart = new Heart(root);
         equals = Digits.Add(root, like, size.ResultFont);
         equals.Text = "=";
-        loss = Digits.Add(root, like, size.ResultFont);
+        loss = Digits.Add(root, like, size.ResultFont, HEART_OUTLINE);
+        loss.AddThemeColorOverride(ThemeConstants.Label.FontShadowColor, Colors.Transparent);
         mark = Digits.AddMark(root, like, size.ResultFont);
     }
 
@@ -104,7 +102,6 @@ internal sealed class Line
         shown = next;
         place = (hasShield, room);
         root.Visible = next is not null;
-        StopMotion();
 
         if (next is null)
         {
@@ -123,34 +120,18 @@ internal sealed class Line
             return;
         }
 
-        LineLayout layout = Arrange(next, hasShield, room);
+        Arrange(next, hasShield, room);
         if (ReferenceEquals(next, last))
             return;
 
-        bool changes = heart.Show(next.Heart);
-        if (changes)
-            Slide(layout, last?.Heart.Dead > 0.5f, next.Heart.Dead > 0.5f);
-
-        if (changes && last?.Loss != next.Loss)
+        if (heart.Show(next.Heart) && last?.Loss != next.Loss)
         {
             Vector2 middle = new(
                 Digits.WidthOf(loss, loss.Text, size.ResultFont) / 2f,
                 Digits.MiddleOf(loss, size.ResultFont)
             );
-            tweens.Add(Digits.Pop(loss, ColorOf(next.Heart.Dead > 0f ? Change.None : next.LossChange), middle));
+            popTween = Digits.Pop(loss, ColorOf(next.LossChange), middle);
         }
-    }
-
-    /// <summary>
-    ///     Ends every movement at once, where it was going.
-    /// </summary>
-    public void StopMotion()
-    {
-        foreach (Tween? tween in tweens)
-            tween?.Kill();
-
-        tweens.Clear();
-        loss.Scale = Vector2.One;
     }
 
     private static string Signed(int amount)
@@ -180,25 +161,22 @@ internal sealed class Line
                 cells[i].Show(text.Terms[i].Term, ColorOf(text.Terms[i].Change));
         }
 
+        popTween?.Kill();
+        loss.Scale = Vector2.One;
         equals.Visible = loss.Visible = text.Loss > 0;
-        bool dies = text.Heart.Dead > 0f;
         loss.Text = Signed(-text.Loss);
-        // Green on a skull reads as good news.
-        Digits.SetColor(loss, ColorOf(dies ? Change.None : text.LossChange));
-        Digits.SetOutline(loss, size.ResultFont, dies ? POWER_OUTLINE : HEART_OUTLINE);
-        loss.AddThemeColorOverride(ThemeConstants.Label.FontShadowColor, new Color(0f, 0f, 0f, dies ? 0.188f : 0f));
+        Digits.SetColor(loss, ColorOf(text.LossChange));
         mark.Visible = text.InDoubt;
     }
 
-    private LineLayout Arrange(LineText text, bool hasShield, float room)
+    private void Arrange(LineText text, bool hasShield, float room)
     {
         int font = size.ResultFont;
         LineLayout layout = LineLayout.Of(
             cells.Take(text.Terms.Count).Select(c => c.Width).ToList(),
             new ResultWidth(
                 Digits.WidthOf(loss, loss.Text, font),
-                text.InDoubt ? Digits.WidthOf(mark, "?", font) : 0f,
-                text.Heart.Dead > 0f
+                text.InDoubt ? Digits.WidthOf(mark, "?", font) : 0f
             ),
             hasShield,
             room,
@@ -208,44 +186,10 @@ internal sealed class Line
         for (int i = 0; i < layout.Terms.Count; i++)
             cells[i].Place(layout.Terms[i], -layout.TermsUp);
 
-        float down = (layout.Skull?.NumberDown ?? 0f) * layout.SlotScale;
         Digits.Place(equals, layout.EqualsSign, 0f, font);
-        Digits.Place(loss, layout.Number, down, font);
-        Digits.Place(mark, layout.Mark, down, font);
+        Digits.Place(loss, layout.Number, 0f, font);
+        Digits.Place(mark, layout.Mark, 0f, font);
         heart.Place(layout);
-        return layout;
-    }
-
-    /// <summary>
-    ///     Moves the number from the heart to its place by the skull, or back. The number is already where
-    ///     it ends up.
-    /// </summary>
-    private void Slide(LineLayout layout, bool died, bool dies)
-    {
-        if (died == dies || !Motion.Plays || !root.IsVisibleInTree())
-            return;
-
-        float width = Digits.WidthOf(loss, loss.Text, size.ResultFont);
-        float inHeart = layout.Slot + ((layout.SlotWidth - width) / 2f);
-        float bySkull = layout.Slot + Skull.Beside.NumberLeft(layout.SlotWidth, width, layout.SlotScale);
-        Vector2 back = new((dies ? inHeart : bySkull) - layout.Number, 0f);
-        if (dies)
-            back.Y = -layout.Skull!.NumberDown * layout.SlotScale;
-
-        (double from, double to) = dies ? Skull.Out : Skull.Back;
-
-        foreach (Label label in (Label[])[loss, mark])
-        {
-            Vector2 rest = label.Position;
-            label.Position = rest + back;
-            Tween tween = label.CreateTween();
-            tween
-                .TweenProperty(label, "position", rest, to - from)
-                .SetDelay(from)
-                .SetTrans(Tween.TransitionType.Sine)
-                .SetEase(Tween.EaseType.InOut);
-            tweens.Add(tween);
-        }
     }
 
     /// <summary>The nodes of one term.</summary>

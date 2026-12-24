@@ -121,7 +121,7 @@ public class LineTests
     {
         LineLayout line = LineLayout.Of(
             [new TermWidth(34f, 20f, 0f), new TermWidth(36f, 30f, 0f)],
-            new ResultWidth(26f, 0f, false),
+            new ResultWidth(26f, 0f),
             true,
             1000f,
             LineSize.Beside
@@ -138,7 +138,7 @@ public class LineTests
     public void ALineWithNoRoomPutsItsTermsAbove()
     {
         TermWidth[] terms = [new(34f, 20f, 0f), new(36f, 30f, 0f)];
-        ResultWidth result = new(26f, 0f, false);
+        ResultWidth result = new(26f, 0f);
         float whole = LineLayout.Of(terms, result, false, 1000f, LineSize.Beside).Slot + ((38f * 85f) / 69f);
 
         Assert.Equal(0f, LineLayout.Of(terms, result, false, whole + 0.01f, LineSize.Beside).TermsUp);
@@ -149,25 +149,9 @@ public class LineTests
     }
 
     [Fact]
-    public void ASkullIsWhereTheHeartWas()
-    {
-        LineLayout heart = LineLayout.Of([], new ResultWidth(36f, 0f, false), false, 1000f, LineSize.Beside);
-        LineLayout skull = LineLayout.Of([], new ResultWidth(36f, 10f, true), false, 1000f, LineSize.Beside);
-
-        Assert.Equal((heart.Slot, heart.SlotHeight), (skull.Slot, skull.SlotHeight));
-        Assert.Equal((Skull.Beside, skull.Slot + skull.SlotWidth + 2f), (skull.Skull, skull.Number));
-        Assert.Equal(skull.Number + 37f, skull.Mark, 3);
-
-        // With no room beside the skull, the number goes over its corner, and the terms clear its taller head.
-        LineLayout tight = LineLayout.Of([], new ResultWidth(36f, 10f, true), false, 100f, LineSize.Beside);
-        Assert.Equal((Skull.Corner, 45f, skull.Slot), (tight.Skull, tight.TermsUp, tight.Slot));
-        Assert.True(tight.Mark + 9f <= 100f);
-    }
-
-    [Fact]
     public void ALossOfThreeDigitsWidensTheHeart()
     {
-        LineLayout line = LineLayout.Of([], new ResultWidth(60f, 0f, false), false, 1000f, LineSize.Beside);
+        LineLayout line = LineLayout.Of([], new ResultWidth(60f, 0f), false, 1000f, LineSize.Beside);
 
         Assert.True(line.SlotHeight > 38f);
         Assert.Equal(60f - 0.76f, line.SlotWidth, 2);
