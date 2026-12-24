@@ -295,9 +295,20 @@ internal sealed class Fight : IDisposable
         if (unread.Count > 0 || IsOver)
             return new Comparison(null, differences) { Unread = unread };
 
-        EndTurn();
-        Compare("at the next turn", ends, false);
-        return new Comparison(null, differences) { Unread = unread };
+        List<RealRound> rounds = combat.Creatures.Select(Follow).OfType<RealRound>().ToList();
+
+        try
+        {
+            EndTurn();
+            Compare("at the next turn", ends, false);
+            differences.AddRange(rounds.SelectMany(r => r.Differences(players.All(p => p.Creature.IsDead))));
+        }
+        finally
+        {
+            rounds.ForEach(r => r.Dispose());
+        }
+
+        return new Comparison(null, differences) { Unread = unread, Receipts = rounds.Count };
 
         // The game stops when the last player dies, and the forecast goes on to count how far short you fall.
         void Compare(string when, IEnumerable<Ledger> forecasts, bool withPowers)
@@ -323,6 +334,25 @@ internal sealed class Fight : IDisposable
             else
                 differences.Add($"{when}: forecast {string.Join(" or ", expected)}, but the game has {real}");
         }
+    }
+
+    /// <summary>
+    ///     Forecasts the rest of the round again with the receipt of <paramref name="creature"/>, and
+    ///     starts to follow it, unless the forecast leaves something out.
+    /// </summary>
+    private RealRound? Follow(Creature creature)
+    {
+        CreatureId id = CreatureMap.IdOf(creature);
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, id, []);
+        run.Advance(TimeSpan.MaxValue);
+        return run.Result is
+                {
+                    Receipt:
+                    { } receipt,
+                } result
+            && result.Creatures.Values.All(c => c.NotPreviewed.Count == 0)
+                ? new RealRound(combat, creature, result.For(id), receipt)
+                : null;
     }
 
     /// <summary>
@@ -470,4 +500,9 @@ internal sealed record Comparison(string? Refused, IReadOnlyList<string> Differe
     ///     What the forecast marks as left out, in which case the round after the card isn't compared.
     /// </summary>
     public IReadOnlyList<string> Unread { get; init; } = [];
+
+    /// <summary>
+    ///     How many receipts were compared, one for each creature.
+    /// </summary>
+    public int Receipts { get; init; }
 }

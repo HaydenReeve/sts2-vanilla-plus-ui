@@ -156,6 +156,19 @@ public class ReactionTests
     }
 
     /// <summary>
+    ///     The game answers for you before it answers for the Osty that stood in for you.
+    /// </summary>
+    [GameFact]
+    public void FlameBarrierAnswersBeforeNecroMastery()
+    {
+        using Fight fight = new();
+        fight.SummonOsty(20).Give<FlameBarrierPower>(fight.You, 3).Give<NecroMasteryPower>(fight.You, 1);
+
+        Assert.Empty(fight.Play().Differences);
+        Assert.Equal(40 - 3 - 10, fight.Enemies[0].CurrentHp);
+    }
+
+    /// <summary>
     ///     Demon Tongue heals the first loss of your own turn only, and is ready again on the next one.
     /// </summary>
     [GameFact]

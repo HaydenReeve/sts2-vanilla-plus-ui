@@ -28,6 +28,7 @@ internal static class Sweep
     {
         List<string> wrong = [];
         Dictionary<string, int> counts = new();
+        int receipts = 0;
 
         foreach (T item in held)
         {
@@ -48,6 +49,7 @@ internal static class Sweep
                     } => "left something out",
                     _ => "compared",
                 };
+                receipts += comparison?.Receipts ?? 0;
                 wrong.AddRange(comparison?.Differences.Select(d => $"{name} {d}") ?? []);
 
                 if (found != "compared")
@@ -71,7 +73,7 @@ internal static class Sweep
             counts[found] = counts.GetValueOrDefault(found) + 1;
         }
 
-        output.WriteLine($"TOTAL {string.Join(", ", counts.Select(c => $"{c.Value} {c.Key}"))}");
+        output.WriteLine($"TOTAL {string.Join(", ", counts.Select(c => $"{c.Value} {c.Key}"))}, {receipts} receipts");
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
         Assert.InRange(counts.GetValueOrDefault("compared"), minimum, int.MaxValue);
     }
