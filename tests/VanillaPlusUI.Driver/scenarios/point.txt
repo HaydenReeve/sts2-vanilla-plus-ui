@@ -1,0 +1,81 @@
+# The tooltip and the hit areas, with hand-written forecasts. Places are from the right end of a creature's bar. The log
+# names what the mouse would find at each.
+fight MAWLER_NORMAL 7
+wait combat-started
+power VULNERABLE_POWER 2 0
+power PLATING_POWER 4 0
+power POISON_POWER 3 0
+power BUFFER_POWER 1 0
+power POISON_POWER 9 1
+wait 5
+board mixed
+wait 2
+point at 0 -100 8
+wait 1
+screenshot point-1-your-bar
+# The Plating, the sword, the Poison, and the heart on your line.
+point at 0 58 8
+wait 1
+screenshot point-2-plating-on-the-line
+point at 0 105 8
+wait 1
+screenshot point-3-attack-on-the-line
+point at 0 200 8
+wait 1
+screenshot point-4-poison-on-the-line
+point at 0 255 8
+wait 1
+screenshot point-5-heart
+point at 0 -225 35
+wait 1
+screenshot point-6-power-in-the-rows
+point at 0 -120 -120
+wait 1
+screenshot point-7-your-body
+point focus 0
+wait 1
+screenshot point-8-controller-on-you
+point at 1 -100 8
+wait 1
+screenshot point-9-enemy-bar
+point focus 1
+wait 1
+screenshot point-10-controller-on-the-enemy
+point at 1 -250 -330
+wait 1
+screenshot point-11-enemy-intent
+point away
+board dies
+wait 3
+point at 0 -100 8
+wait 1
+screenshot point-12-you-die
+point away
+board late
+wait 3
+point at 0 -100 8
+wait 1
+screenshot point-13-a-long-round
+board guard
+wait 2
+screenshot point-14-block-that-clears
+point away
+wait 1
+screenshot point-15-nothing
+
+# Enemies close together, up to the right edge of the screen.
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+power POISON_POWER 7 1
+power POISON_POWER 4 4
+wait 5
+point at 4 -60 8
+wait 1
+screenshot point-16-the-last-enemy
+point focus 4
+wait 1
+screenshot point-17-controller-on-the-last-enemy
+point at 1 -60 8
+wait 1
+screenshot point-18-the-first-enemy
+point away

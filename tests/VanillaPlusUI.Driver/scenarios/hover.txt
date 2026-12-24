@@ -1,0 +1,61 @@
+# What a card shows while it is hovered, held, and aimed, with real forecasts. The first five cards of the hand are
+# Strike or Defend, and the sixth can't be read.
+fight NIBBITS_WEAK 7
+wait combat-started
+card MOLTEN_FIST
+power VULNERABLE_POWER 2 0
+power PLATING_POWER 4 0
+wait 5
+screenshot hover-1-no-card
+point card 0
+wait 1.2
+screenshot hover-2-first-card
+point card 1
+screenshot hover-3-crossing-to-the-second
+wait 1.2
+screenshot hover-4-second-card
+point card 5
+wait 1.2
+screenshot hover-5-a-card-that-cannot-be-read
+point away
+wait 1.2
+screenshot hover-6-no-card-again
+damage 38 1
+wait 2
+point card 0
+wait 1.2
+screenshot hover-7-first-card-on-a-weak-enemy
+point card 4
+wait 1.2
+screenshot hover-8-last-card-on-a-weak-enemy
+# The tooltip follows the card that is held.
+point hold 0
+point at 0 -100 8
+wait 1
+screenshot hover-9-tooltip-with-a-card
+point away
+wait 1
+
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+card STRIKE_IRONCLAD
+# Each hit does 9 at most to them.
+damage 9 2
+damage 9 2
+damage 3 2
+power POISON_POWER 3 1
+power VULNERABLE_POWER 2 3
+wait 5
+screenshot hover-10-four-enemies
+point hold 5
+wait 1
+screenshot hover-11-held-and-not-aimed
+point at 2 -60 -60
+wait 1.2
+screenshot hover-12-aimed
+point at 3 -60 -60
+wait 1.2
+screenshot hover-13-aimed-at-another
+point away
+wait 1.2
+screenshot hover-14-let-go

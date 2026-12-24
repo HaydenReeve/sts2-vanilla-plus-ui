@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
@@ -36,7 +37,7 @@ namespace VanillaPlusUI.Driver;
 /// </summary>
 public sealed class BoardConsoleCmd : AbstractConsoleCmd
 {
-    private const string BOARDS = "mixed|defend|weak|might|coop|strike|dies|saved|lost";
+    private const string BOARDS = "mixed|defend|weak|might|coop|strike|dies|saved|lost|late|guard";
 
     private static ShownBoard? board;
 
@@ -178,8 +179,9 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
         string poison = Id<PoisonPower>();
         Modifier vulnerable = new(Id<VulnerablePower>(), 4);
         Modifier weak = new(Id<WeakPower>(), -3);
+        const ReceiptMoment start = ReceiptMoment.PlayerTurnStart;
 
-        BoardRound beast = new BoardRound(72, 72).Hurt(poison, 9);
+        BoardRound beast = new BoardRound(72, 72).Hurt(poison, 9, ReceiptMoment.EnemyTurnStart);
         BoardRound nibbit = new(44, 44);
 
         return name switch
@@ -188,15 +190,30 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
             "defend" => ([Mixed(true), beast], [Mixed(false), beast], defend),
             "dies" => ([Dies(false), beast], null, null),
             "saved" => ([Dies(true), beast], [Dies(false), beast], defend),
-            "weak" => ([new BoardRound(80, 80, 5).Hit(ids[1], 12, 1, weak), nibbit.Hurt(strike, 6)],
+            "weak" => ([new BoardRound(80, 80, 5).Hit(ids[1], 12, 1, weak), nibbit.Hurt(strike, 6, ReceiptMoment.PlayerTurnEnd)],
                 [new BoardRound(80, 80, 5).Hit(ids[1], 12), nibbit], strike),
             "might" => (
             [
-                new BoardRound(20, 80).Hit(ids[3], 11).Hit(ids[5], 16, 0.64).Or(9, 0.36),
-                new BoardRound(18, 18).Hurt(lightning, 3, 0.36).Or(18, 0.64),
-                new BoardRound(6, 21).Hurt(poison, 7) with { DeathBeforeActing = 1d }, new BoardRound(150, 150, 15),
-                new BoardRound(17, 17).Hurt(Id<DoomPower>(), 17),
-                new BoardRound(3, 23).Hurt(lightning, 3, 0.36).Or(3, 0.64) with { DeathBeforeActing = 0.36 },
+                new BoardRound(20, 80).Hit(ids[3], 11).Hit(ids[5], 16).Maybe(0.64).Or(9, 0.36),
+                new BoardRound(18, 18).Hurt(lightning, 3, ReceiptMoment.PlayerTurnEnd).Maybe(0.36).Or(18, 0.64),
+                new BoardRound(6, 21).Hurt(poison, 7, ReceiptMoment.EnemyTurnStart) with { DeathBeforeActing = 1d }, new BoardRound(150, 150, 15),
+                new BoardRound(17, 17).Hurt(Id<DoomPower>(), 17, ReceiptMoment.EnemyTurnEnd),
+                new BoardRound(3, 23).Hurt(lightning, 3, ReceiptMoment.PlayerTurnEnd).Maybe(0.36).Or(3, 0.64) with { DeathBeforeActing = 0.36 },
+            ], null, null),
+            "guard" => ([new BoardRound(80, 80, 30).Hit(ids[1], 12, 2).Clear().Hurt(poison, 3, start), nibbit], null, null),
+            "late" => (
+            [
+                new BoardRound(46, 80, 12) { NotPreviewed = [Id<EmotionChip>()] }
+                    .Gain(plating, 4)
+                    .Gain(Id<FrostOrb>(), 6)
+                    .Hurt(Id<Burn>(), 2, ReceiptMoment.PlayerTurnEnd)
+                    .Hurt("MONSTER.NO_SUCH_THING", 3, ReceiptMoment.PlayerTurnEnd)
+                    .Hit(ids[1], 14, 1, new Modifier(Id<StrengthPower>(), 4), weak with { Share = -5 })
+                    .Hit(ids[1], 5, 4)
+                    .Hit(ids[1], 11)
+                    .Clear()
+                    .Hurt(poison, 3, start),
+                nibbit,
             ], null, null),
             "strike" => (Crowd(20, true), Crowd(20, false), strike),
             "lost" => (Crowd(9, true), Crowd(9, false), strike),
@@ -216,23 +233,22 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
 
         BoardRound Mixed(bool withCard)
         {
-            BoardRound start = new(80, 80, 14);
-            return (withCard ? start.Gain(defend, 5) : start)
+            BoardRound now = new(80, 80, 14);
+            return (withCard ? now.Gain(defend, 5) : now)
                 .Gain(plating, 4)
-                .Hit(ids[1], 8, 1, vulnerable)
-                .Hit(ids[1], 8, 1, vulnerable)
+                .Hit(ids[1], 8, 2, vulnerable)
                 .Clear()
-                .Hurt(poison, 3);
+                .Hurt(poison, 3, start);
         }
 
         BoardRound Dies(bool withCard)
         {
-            BoardRound start = new(60, 80, 14);
-            return (withCard ? start.Gain(defend, 5) : start)
+            BoardRound now = new(60, 80, 14);
+            return (withCard ? now.Gain(defend, 5) : now)
                 .Gain(plating, 4)
                 .Hit(ids[1], 50, 1, vulnerable with { Share = 25 })
                 .Clear()
-                .Hurt(poison, 3);
+                .Hurt(poison, 3, start);
         }
 
         // Strike kills the last enemy before it can attack.
@@ -242,10 +258,10 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
             return
             [
                 withCard ? you : you.Hit(ids[5], 16), new BoardRound(18, 18),
-                new BoardRound(6, 21).Hurt(poison, 7) with { DeathBeforeActing = 1d }, new BoardRound(150, 150, 15),
-                new BoardRound(17, 17).Hurt(Id<DoomPower>(), 17),
+                new BoardRound(6, 21).Hurt(poison, 7, ReceiptMoment.EnemyTurnStart) with { DeathBeforeActing = 1d }, new BoardRound(150, 150, 15),
+                new BoardRound(17, 17).Hurt(Id<DoomPower>(), 17, ReceiptMoment.EnemyTurnEnd),
                 withCard
-                    ? new BoardRound(3, 23).Hurt(strike, 6) with { DeathBeforeActing = 1d }
+                    ? new BoardRound(3, 23).Hurt(strike, 6, ReceiptMoment.PlayerTurnEnd) with { DeathBeforeActing = 1d }
                     : new BoardRound(3, 23),
             ];
         }
@@ -289,35 +305,58 @@ internal sealed record BoardRound(int Hp, int MaxHp, int Block = 0)
                 Lines.Where(l => l.Event == ReceiptEvent.BlockGained).Sum(l => l.BlockChange),
                 Lines.Sum(l => l.Overkill)
             ) { AttackOverkill = Lines.Where(l => l.Source == HpLoss.ATTACK).Sum(l => l.Overkill) };
-            return new CreatureForecast([worst, .. Others], DeathBeforeActing);
+            return new CreatureForecast([worst, .. Others], DeathBeforeActing) { NotPreviewed = NotPreviewed };
         }
     }
 
     private int BlockLeft => Lines.Count == 0 ? Block : Lines[^1].BlockAfter;
     private int HpLeft => Lines.Count == 0 ? Hp : Lines[^1].HpAfter;
 
+    /// <inheritdoc cref="CreatureForecast.NotPreviewed"/>
+    public IReadOnlyList<string> NotPreviewed { get; init; } = [];
+
     public BoardRound Gain(string source, int block)
     {
-        return With(ReceiptEvent.BlockGained, source, block, 0, block, 1d);
+        return With(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.BlockGained, source, block, 0, block);
     }
 
     public BoardRound Clear()
     {
-        return With(ReceiptEvent.BlockCleared, null, 0, 0, -BlockLeft, 1d);
+        return BlockLeft == 0
+            ? this
+            : With(ReceiptMoment.PlayerTurnStart, ReceiptEvent.BlockCleared, null, 0, 0, -BlockLeft);
     }
 
-    public BoardRound Hit(CreatureId dealer, int amount, double chance = 1d, params Modifier[] modifiers)
+    /// <summary>
+    ///     Adds an attack that hits <paramref name="times"/> times.
+    /// </summary>
+    public BoardRound Hit(CreatureId dealer, int amount, int times = 1, params Modifier[] modifiers)
     {
-        int damage = amount + modifiers.Sum(m => m.Share);
+        int damage = (amount + modifiers.Sum(m => m.Share)) * times;
         int blocked = Math.Min(BlockLeft, damage);
-        BoardRound hit = With(ReceiptEvent.Hit, HpLoss.ATTACK, amount, damage - blocked, -blocked, chance);
-        return hit with { Lines = [.. Lines, hit.Lines[^1] with { Dealer = dealer, Modifiers = modifiers }] };
+        BoardRound hit = With(
+            ReceiptMoment.EnemyActions,
+            ReceiptEvent.Hit,
+            HpLoss.ATTACK,
+            amount,
+            damage - blocked,
+            -blocked
+        );
+        return hit.WithLast(l => l with { Dealer = dealer, Times = times, Modifiers = modifiers });
+    }
+
+    /// <summary>
+    ///     Makes the last thing added happen only with <paramref name="chance"/>.
+    /// </summary>
+    public BoardRound Maybe(double chance)
+    {
+        return WithLast(l => l with { Chance = chance });
     }
 
     /// <summary>Adds HP lost that no block stops.</summary>
-    public BoardRound Hurt(string source, int amount, double chance = 1d)
+    public BoardRound Hurt(string source, int amount, ReceiptMoment moment)
     {
-        return With(ReceiptEvent.Hit, source, amount, amount, 0, chance);
+        return With(moment, ReceiptEvent.Hit, source, amount, amount, 0);
     }
 
     /// <summary>
@@ -328,7 +367,12 @@ internal sealed record BoardRound(int Hp, int MaxHp, int Block = 0)
         return this with { Others = [.. Others, new HpOutcome(hp, chance, [new HpLoss(HpLoss.ATTACK, Hp - hp)])] };
     }
 
-    private BoardRound With(ReceiptEvent happened, string? source, int amount, int cost, int block, double chance)
+    private BoardRound WithLast(Func<ReceiptLine, ReceiptLine> change)
+    {
+        return this with { Lines = [.. Lines.SkipLast(1), change(Lines[^1])] };
+    }
+
+    private BoardRound With(ReceiptMoment moment, ReceiptEvent happened, string? source, int amount, int cost, int block)
     {
         int lost = Math.Min(HpLeft, cost);
         return this with
@@ -336,14 +380,13 @@ internal sealed record BoardRound(int Hp, int MaxHp, int Block = 0)
             Lines =
             [
                 .. Lines,
-                new ReceiptLine(ReceiptMoment.EnemyActions, happened, source, amount)
+                new ReceiptLine(moment, happened, source, amount)
                 {
                     HpChange = -lost,
                     Overkill = cost - lost,
                     BlockChange = block,
                     HpAfter = HpLeft - lost,
                     BlockAfter = BlockLeft + block,
-                    Chance = chance,
                 },
             ],
         };
