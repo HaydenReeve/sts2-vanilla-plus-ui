@@ -15,8 +15,8 @@ using VanillaPlusUI.Core.Rounds;
 namespace VanillaPlusUI.Forecast.Cards;
 
 /// <summary>
-///     Runs the block and the powers one card gives through the game's own modifiers, as the forecast
-///     has them.
+///     Runs the block and the powers that a card or a creature gives through the game's own modifiers,
+///     as the forecast has them.
 /// </summary>
 /// <remarks>
 ///     The modifiers never see a card play, as in the game's own card previews, because Stretch writes
@@ -26,13 +26,25 @@ internal sealed class GameCardStages : ICardStages
 {
     private static readonly string artifact = PowerKeys.Of<ArtifactPower>();
 
-    private readonly CardModel card;
+    private readonly CardModel? card;
     private readonly ICombatState combat;
+    private readonly Creature giver;
     private readonly LedgerListeners listeners;
     private readonly CreatureMap map;
 
-    public GameCardStages(CardModel card, ICombatState combat, CreatureMap map, LedgerListeners listeners)
+    /// <summary>
+    ///     Creates the stages for what <paramref name="giver"/> gives, with <paramref name="card"/> if it
+    ///     comes from one.
+    /// </summary>
+    public GameCardStages(
+        Creature giver,
+        CardModel? card,
+        ICombatState combat,
+        CreatureMap map,
+        LedgerListeners listeners
+    )
     {
+        this.giver = giver;
         this.card = card;
         this.combat = combat;
         this.map = map;
@@ -58,33 +70,34 @@ internal sealed class GameCardStages : ICardStages
         PowerModel model = PowerKeys.ModelOf(change.PowerId);
         PowerModel? live = target.GetPower(model.Id);
 
-        // The game scales some of the powers an enemy gains to the size of the party.
-        if (live is null
-            && model.ShouldScaleInMultiplayer
-            && target.Side == CombatSide.Enemy
-            && combat.Players.Count > 1)
-            return [new NotPreviewed(change.PowerId)];
-
         PowerModel power = live ?? model.ToMutable();
         ICombatState now = listeners.For(ledger).Combat;
         CardModel? source = fromCard ? card : null;
         decimal given = Hook.ModifyPowerAmountGiven(
             now,
             power,
-            card.Owner.Creature,
+            giver,
             change.Delta,
             target,
             source,
             out _
         );
-        int amount = (int)Hook.ModifyPowerAmountReceived(
+        decimal received = Hook.ModifyPowerAmountReceived(
             now,
             power,
             target,
             given,
-            card.Owner.Creature,
+            giver,
             out IEnumerable<AbstractModel> modifiers
         );
+        // The game scales some of the powers an enemy gains to the size of the party.
+        if (live is null
+            && model.ShouldScaleInMultiplayer
+            && target.Side == CombatSide.Enemy
+            && combat.Players.Count > 1)
+            received = power.GetScaledAmountForMultiplayer(combat, giver, received, target, source);
+
+        int amount = (int)received;
         List<ForecastEffect> effects = [change with { Delta = amount }];
 
         // Artifact loses a stack for each debuff it stops, and keeps no other trace of it.

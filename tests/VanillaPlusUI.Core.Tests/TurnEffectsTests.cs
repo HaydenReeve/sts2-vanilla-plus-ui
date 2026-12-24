@@ -391,16 +391,6 @@ public class TurnEffectsTests
     }
 
     [Fact]
-    public void ADeathBlowKillsItsOwnerAfterItsAttack()
-    {
-        Ledger start = new([Player(you, 50), Enemy(enemyA, 7), Enemy(enemyB, 20)]);
-
-        Ledger end = End(start, [Attack(enemyA, 8), Reader(owned.DeathBlow(enemyA))]);
-
-        Assert.Equal((42, 0), (end[you].Hp, end[enemyA].Hp));
-    }
-
-    [Fact]
     public void FrostBlocksTheAttackOncePerOrbAndTrigger()
     {
         // Two Frost of 2 with 1 Focus give 3 each, and the first triggers twice: 9 block against 10.

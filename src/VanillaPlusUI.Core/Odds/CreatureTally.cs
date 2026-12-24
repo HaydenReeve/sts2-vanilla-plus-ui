@@ -41,7 +41,7 @@ internal sealed class CreatureTally
         {
             // Breakdowns that differ only in overkill count as one, so overkill doesn't decide the likeliest.
             History.Add(seen, history with { Overkill = 0 }, outcome.Probability);
-            if (!state.IsAlive)
+            if (state.Hp == 0)
                 History.Add(deaths, history, outcome.Probability);
         }
     }

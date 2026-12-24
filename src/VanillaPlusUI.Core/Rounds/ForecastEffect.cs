@@ -48,9 +48,9 @@ public sealed record GainBlock(CreatureId Target, int Amount, bool Shared = fals
 
 /// <summary>
 ///     The target regains HP, up to its maximum. The breakdown counts it as a loss below zero, so the
-///     amounts still sum to the HP lost.
+///     amounts still sum to the HP lost. <paramref name="Revives"/> says whether it reaches the dead.
 /// </summary>
-public sealed record Heal(CreatureId Target, int Amount, string? Source = null) : ForecastEffect;
+public sealed record Heal(CreatureId Target, int Amount, string? Source = null, bool Revives = false) : ForecastEffect;
 
 /// <summary>
 ///     The target's block clears, down to <paramref name="Keep"/>.
@@ -73,6 +73,33 @@ public sealed record GainMaxHp(CreatureId Target, int Amount, string? Source = n
 ///     <see cref="HpLoss.Source"/>.
 /// </summary>
 public sealed record Kill(CreatureId Target, string? Source = null) : ForecastEffect;
+
+/// <summary>
+///     The target does something else in place of the move it planned, as when it is stunned.
+/// </summary>
+/// <param name="Target">The enemy.</param>
+/// <param name="Move">
+///     What it does instead, in the adapter's terms. Two equal ones do the same.
+/// </param>
+public sealed record ReplaceMove(CreatureId Target, object Move) : ForecastEffect;
+
+/// <summary>
+///     The target leaves the fight with the HP it has, and nothing reaches it any more.
+/// </summary>
+public sealed record Leave(CreatureId Target) : ForecastEffect;
+
+/// <summary>
+///     The target's maximum HP becomes <paramref name="Amount"/>, dead or not, and its HP goes no
+///     higher than that.
+/// </summary>
+public sealed record SetMaxHp(CreatureId Target, int Amount) : ForecastEffect;
+
+/// <summary>
+///     Something happens here that the forecast leaves out, and the target's number may be wrong for
+///     it. The run goes on, and names <see cref="Source"/> in
+///     <see cref="Odds.CreatureForecast.NotPreviewed"/>.
+/// </summary>
+public sealed record LeaveOut(CreatureId Target, string Source) : ForecastEffect;
 
 /// <summary>
 ///     An effect that reads the branch's state when it applies, such as the second hit of an attack

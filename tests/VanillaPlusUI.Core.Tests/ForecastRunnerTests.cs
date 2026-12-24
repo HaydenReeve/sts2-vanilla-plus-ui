@@ -341,6 +341,56 @@ public class ForecastRunnerTests
         );
     }
 
+    [Fact]
+    public void ACreatureThatLeavesTakesNothingMore()
+    {
+        Ledger start = new([Player(), new CreatureState(enemyA, Side.Enemy, 20, 30)]);
+        StepReader escape = new(RoundStep.EnemyActions, enemyA, _ => [new Leave(enemyA)]);
+        StepReader hit = new(RoundStep.PlayerTurnStart, you, _ => [new Hit(new DamageRequest(enemyA, 3))]);
+
+        CreatureForecast forecast = Run(start, [escape, hit]).For(enemyA);
+
+        Assert.Equal(20, forecast.Likeliest.Hp);
+        Assert.Null(forecast.Death);
+    }
+
+    [Fact]
+    public void ARevivalReachesTheDead()
+    {
+        Ledger start = new(
+            [
+                Player(), new CreatureState(enemyA, Side.Enemy, 20, 30), new CreatureState(enemyB, Side.Enemy, 20, 30),
+            ]
+        );
+        StepReader dies = new(RoundStep.EnemyTurnStart, enemyA, _ => [new Kill(enemyA)]);
+        StepReader revives = new(
+            RoundStep.EnemyActions,
+            enemyA,
+            _ => [new SetMaxHp(enemyA, 50), new Heal(enemyA, 5), new Heal(enemyA, 50, Revives: true)]
+        );
+
+        CreatureState end = Run(start, [dies, revives]).Outcomes.Single().Ledger[enemyA];
+
+        Assert.Equal((50, 50), (end.Hp, end.MaxHp));
+    }
+
+    [Fact]
+    public void WhatTheRoundLeavesOutIsNamedOnceForWhomItReaches()
+    {
+        Ledger start = new([Player(), new CreatureState(enemyA, Side.Enemy, 20, 30)]);
+        StepReader unknown = new(
+            RoundStep.EnemyActions,
+            enemyA,
+            _ => [new LeaveOut(enemyA, "A"), new LeaveOut(enemyA, "A"), new Hit(new DamageRequest(you, 3))]
+        );
+
+        ForecastResult result = Run(start, [unknown]);
+
+        Assert.Equal(["A"], result.For(enemyA).NotPreviewed);
+        Assert.Empty(result.For(you).NotPreviewed);
+        Assert.Equal(67, result.For(you).Likeliest.Hp);
+    }
+
     private static CreatureState Player()
     {
         return new CreatureState(you, Side.Player, 70, 70);

@@ -21,6 +21,7 @@ using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Turns;
 using VanillaPlusUI.Forecast.Cards;
+using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
 
 namespace VanillaPlusUI.Forecast;
@@ -109,15 +110,19 @@ internal static class ForecastService
         LedgerListeners listeners = new(run, combat, map, ledger);
         PlayedCard? played = card is null ? null : CardPlays.Read(card, target, run, combat);
         if (played is not null)
-            extra = [.. extra, new CardReader(played.Play, new GameCardStages(played.Card, combat, map, listeners))];
+            extra = [.. extra, new CardReader(
+                    played.Play,
+                    new GameCardStages(played.Card.Owner.Creature, played.Card, combat, map, listeners)
+                )];
 
         IReadOnlyList<TurnLossCounter> counters = TurnLossCaps.Counters(map);
         GameTurnStages stages = new(combat, map, listeners);
+        FightCode code = new(combat, map, listeners, stages);
         TurnReaders turns = new(combat, map, stages, played);
         ForecastRunner runner = new(
             new DamageResolver(new GameDamageStages(map, listeners, card)),
             [
-                new BlockClearReader(map, listeners), new PoisonReader(), new IntentReader(map, stages),
+                new BlockClearReader(map, listeners), new PoisonReader(), new IntentReader(map, stages, code),
                 .. turns.Effects, new DurationReader(map), .. counters, .. extra,
             ],
             // The counts go up before an effect that answers the same loss can deal more damage.

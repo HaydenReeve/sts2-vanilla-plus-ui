@@ -126,6 +126,19 @@ public sealed class OwnedRules
     }
 
     /// <summary>
+    ///     A time limit takes its owner out of the fight as its turn ends, once it has counted down from
+    ///     one.
+    /// </summary>
+    public OwnedEffect TimeLimit(CreatureId owner, int turnsLeft)
+    {
+        return new OwnedEffect(
+            RoundStep.EnemyAfterTurnEnd,
+            owner,
+            _ => turnsLeft > 1 ? [] : [effects.While(owner, _ => [new Leave(owner)])]
+        );
+    }
+
+    /// <summary>
     ///     Rampart gives block to each of <paramref name="allies"/> as the players' turn starts.
     /// </summary>
     public OwnedEffect Rampart(CreatureId owner, decimal amount, IReadOnlyList<CreatureId> allies)
@@ -135,13 +148,5 @@ public sealed class OwnedRules
             owner,
             _ => allies.Select(a => effects.Block(a, amount)).ToList()
         );
-    }
-
-    /// <summary>
-    ///     The owner kills itself once it has attacked.
-    /// </summary>
-    public OwnedEffect DeathBlow(CreatureId owner)
-    {
-        return new OwnedEffect(RoundStep.EnemyActions, owner, _ => [effects.While(owner, _ => [new Kill(owner)])]);
     }
 }

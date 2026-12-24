@@ -15,7 +15,6 @@ using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
-using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Damage;
@@ -50,7 +49,7 @@ internal sealed class TurnReaders
         typeof(InfernoPower), typeof(GodByrdPower), typeof(RollingBoulderPower), typeof(LoopPower),
         typeof(RampartPower), typeof(BeaconOfHopePower), typeof(JuggernautPower), typeof(NecroMasteryPower),
         typeof(ThornsPower), typeof(FlameBarrierPower), typeof(ReflectPower), typeof(TheGambitPower),
-        typeof(SummonNextTurnPower),
+        typeof(SummonNextTurnPower), typeof(BattlewornDummyTimeLimitPower),
         // Relics.
         typeof(BookRepairKnife), typeof(Orichalcum), typeof(FakeOrichalcum), typeof(CloakClasp), typeof(RippleBasin),
         typeof(ScreamingFlagon), typeof(StoneCalendar), typeof(ObsidianVice), typeof(ParryingShield), typeof(HornCleat),
@@ -137,7 +136,8 @@ internal sealed class TurnReaders
             && !type.IsAssignableTo(typeof(ToricToughnessPower))
             && !type.IsAssignableTo(typeof(RollingBoulderPower))
             && !type.IsAssignableTo(typeof(RampartPower))
-            && !type.IsAssignableTo(typeof(SummonNextTurnPower));
+            && !type.IsAssignableTo(typeof(SummonNextTurnPower))
+            && !type.IsAssignableTo(typeof(BattlewornDummyTimeLimitPower));
     }
 
     /// <summary>
@@ -261,10 +261,7 @@ internal sealed class TurnReaders
             .Creatures.SelectMany(c => c.Powers)
             .SelectMany(p => OfPower(p).Select(e => e with { Power = PowerKeys.Of(p) }));
         IEnumerable<OwnedEffect> fromRelics = combat.Players.SelectMany(p => p.Relics).SelectMany(OfRelic);
-        IEnumerable<OwnedEffect> deathBlows = combat
-            .Enemies.Where(IntentReader.Has<DeathBlowIntent>)
-            .Select(e => owned.DeathBlow(CreatureMap.IdOf(e)));
-        return fromPowers.Concat(fromRelics).Concat(deathBlows);
+        return fromPowers.Concat(fromRelics);
     }
 
     /// <summary>
@@ -321,6 +318,7 @@ internal sealed class TurnReaders
                         source
                     ),
                 ],
+            BattlewornDummyTimeLimitPower limit => [owned.TimeLimit(owner, limit.Amount)],
             ToricToughnessPower toric =>
             [
                 owned.Block(RoundStep.PlayerBlockClear, owner, toric.DynamicVars.Block.BaseValue),

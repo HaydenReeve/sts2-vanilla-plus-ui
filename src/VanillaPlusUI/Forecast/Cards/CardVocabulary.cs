@@ -90,6 +90,9 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             };
         }
 
+        if (method.Name == "CreateCard" && method.IsGenericMethod)
+            return new Call(new Stub(method.GetGenericArguments()[0]));
+
         // A model's vars stay the same objects for as long as the model does.
         return type == typeof(DynamicVarSet)
             && method.IsSpecialName
@@ -125,9 +128,6 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
         switch (method.Name)
         {
-            case "CreateCard" when method.IsGenericMethod:
-                return new Call(new Stub(method.GetGenericArguments()[0]));
-
             case nameof(CardModel.CreateClone) or "CloneCard" when arguments[^1] is CardModel copied:
                 return new Call(new Stub(copied.GetType()));
 
@@ -221,12 +221,20 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
     public bool CanWrite(FieldInfo field)
     {
+        return CanKeep(field) && !field.DeclaringType!.IsAssignableTo(typeof(MonsterModel));
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="field"/> is something a model writes down for itself, and not part of
+    ///     the fight that only a command may change.
+    /// </summary>
+    public static bool CanKeep(FieldInfo field)
+    {
         Type type = field.DeclaringType!;
         return field.IsStatic
             ? type.Assembly != typeof(CardModel).Assembly
             : field.Name != "_amount"
             && !type.IsAssignableTo(typeof(Creature))
-            && !type.IsAssignableTo(typeof(MonsterModel))
             && !type.IsAssignableTo(typeof(OrbModel))
             && type != typeof(CombatState)
             && type != typeof(PlayerCombatState)

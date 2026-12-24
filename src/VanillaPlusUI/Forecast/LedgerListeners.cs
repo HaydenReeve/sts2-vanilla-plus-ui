@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 
 using HarmonyLib;
 
@@ -174,7 +176,10 @@ internal sealed class LedgerListeners
     private List<AbstractModel> Build(IEnumerable<AbstractModel> source, Ledger ledger)
     {
         List<AbstractModel> listeners = new();
-        List<PowerModel> gained = Gained(ledger);
+        List<PowerModel> gained = ledger
+            .Creatures.Where(c => c.IsAlive && baseline.Contains(c.Id))
+            .SelectMany(Gained)
+            .ToList();
 
         foreach (AbstractModel listener in source)
         {
@@ -236,29 +241,71 @@ internal sealed class LedgerListeners
         }
 
         listeners.AddRange(gained);
-        return listeners.ConvertAll(l => TurnLossCaps.WithCount(l, ledger));
+        return listeners.ConvertAll(l => WithNotes(TurnLossCaps.WithCount(l, ledger), ledger));
     }
 
     /// <summary>
-    ///     Makes a detached power for each one a living creature has gained since the start of the round.
+    ///     Returns each field of <paramref name="model"/> that the round has changed, by the notes in
+    ///     <paramref name="holder"/>, with what it holds now.
     /// </summary>
-    private List<PowerModel> Gained(Ledger ledger)
+    public static IEnumerable<(FieldInfo Field, int Value)> NotesOn(AbstractModel model, CreatureState holder)
     {
-        List<PowerModel> gained = new();
+        string note = PowerKeys.Note(model, string.Empty);
 
-        foreach (CreatureState creature in ledger.Creatures.Where(c => c.IsAlive && baseline.Contains(c.Id)))
+        foreach ((string key, int change) in holder.Powers)
         {
-            foreach ((string key, int amount) in creature.Powers.Where(p =>
-                         baseline[creature.Id].PowerAmount(p.Key) == 0 && !PowerKeys.IsNote(p.Key)
-                     ))
+            if (key.StartsWith(note, StringComparison.Ordinal)
+                && AccessTools.Field(model.GetType(), key[note.Length..]) is
+                    { } field)
+                yield return (field, Convert.ToInt32(field.GetValue(model)) + change);
+        }
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="listener"/>, or a detached clone with what the round has changed in the
+    ///     fields that <paramref name="ledger"/> keeps notes of.
+    /// </summary>
+    private static AbstractModel WithNotes(AbstractModel listener, Ledger ledger)
+    {
+        if (listener is not PowerModel
             {
-                PowerModel power = PowerKeys.ModelOf(key).ToMutable();
-                ownerRef(power) = map[creature.Id];
-                amountRef(power) = amount;
-                gained.Add(power);
-            }
+                IsMutable: true,
+            } power
+            || OwnerOf(power) is not
+                { } owner
+            || CreatureMap.TryIdOf(owner) is not
+                { } id
+            || !ledger.Contains(id))
+            return listener;
+
+        PowerModel? clone = null;
+
+        foreach ((FieldInfo field, int now) in NotesOn(power, ledger[id]))
+        {
+            clone ??= CloneOf(power, owner, power.Amount, DataOf(power));
+            field.SetValue(
+                clone,
+                field.FieldType.IsEnum ? Enum.ToObject(field.FieldType, now) : Convert.ChangeType(now, field.FieldType)
+            );
         }
 
-        return gained;
+        return clone ?? listener;
+    }
+
+    /// <summary>
+    ///     Makes a detached power for each one <paramref name="creature"/> has gained since the start of
+    ///     the round.
+    /// </summary>
+    public IEnumerable<PowerModel> Gained(CreatureState creature)
+    {
+        foreach ((string key, int amount) in creature.Powers.Where(p =>
+                     baseline[creature.Id].PowerAmount(p.Key) == 0 && !PowerKeys.IsNote(p.Key)
+                 ))
+        {
+            PowerModel power = PowerKeys.ModelOf(key).ToMutable();
+            ownerRef(power) = map[creature.Id];
+            amountRef(power) = amount;
+            yield return power;
+        }
     }
 }

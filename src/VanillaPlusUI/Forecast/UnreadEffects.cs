@@ -11,7 +11,6 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Relics;
-using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
@@ -101,7 +100,6 @@ internal static class UnreadEffects
             IReadOnlySet<Type> answers = Chained(held.Select(m => m.GetType()), HasSly(creature.Player));
             List<string> unread = held
                 .Where(m => answers.Contains(m.GetType()) || (!TurnReaders.Reads(m) && finder.Matches(m.GetType())))
-                .Concat(HealingMove(creature))
                 .Select(m => m.Id.ToString())
                 .Distinct()
                 .ToList();
@@ -174,18 +172,6 @@ internal static class UnreadEffects
             r is not TheAbacus || PileType.Draw.GetPile(player).Cards.Count < CardPile.MaxCardsInHand
         );
         return [.. relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. piled];
-    }
-
-    /// <summary>
-    ///     Returns the monster itself when its next move heals, because the move declares no amount.
-    /// </summary>
-    private static IEnumerable<AbstractModel> HealingMove(Creature creature)
-    {
-        return creature.Monster is
-                { } monster
-            && IntentReader.Has<HealIntent>(creature)
-                ? [monster]
-                : [];
     }
 
     private static bool ChangesHpOrBlock(MethodBase method)

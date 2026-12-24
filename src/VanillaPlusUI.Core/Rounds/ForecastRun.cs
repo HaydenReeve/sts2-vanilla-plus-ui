@@ -29,6 +29,12 @@ public sealed class ForecastRun
     private readonly DamageResolver resolver;
 
     /// <summary>
+    ///     What each creature's forecast leaves out: what was known from the start, and what the round has
+    ///     met since.
+    /// </summary>
+    private readonly Dictionary<CreatureId, IReadOnlyList<string>> leftOut;
+
+    /// <summary>
     ///     The work in progress, innermost last. Each item pauses after every step, and an item that
     ///     pushes another resumes once that one has finished.
     /// </summary>
@@ -65,7 +71,8 @@ public sealed class ForecastRun
         this.readers = readers;
         this.reactors = reactors;
         this.maxBranches = maxBranches;
-        work.Push(Replay(start, steps, notPreviewed, canWin && start.Alive(Side.Enemy).Any()));
+        leftOut = new Dictionary<CreatureId, IReadOnlyList<string>>(notPreviewed ?? new Dictionary<CreatureId, IReadOnlyList<string>>());
+        work.Push(Replay(start, steps, canWin && start.Alive(Side.Enemy).Any()));
     }
 
     /// <summary>
@@ -99,12 +106,7 @@ public sealed class ForecastRun
         return work.Count == 0;
     }
 
-    private IEnumerator Replay(
-        Ledger start,
-        IEnumerable<RoundStep> steps,
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed,
-        bool canWin
-    )
+    private IEnumerator Replay(Ledger start, IEnumerable<RoundStep> steps, bool canWin)
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
         List<Branch> branches = [new(new Ledger(start.Creatures.Select(c => c.WithoutPast())), 1d)];
@@ -172,7 +174,7 @@ public sealed class ForecastRun
 
         foreach (CreatureId id in start.Creatures.Select(c => c.Id))
         {
-            work.Push(Summarise(id, branches, notPreviewed?.GetValueOrDefault(id) ?? [], creatures));
+            work.Push(Summarise(id, branches, leftOut.GetValueOrDefault(id) ?? [], creatures));
             yield return null;
         }
 
@@ -401,7 +403,7 @@ public sealed class ForecastRun
             case Heal heal:
                 CreatureState healed = ledger[heal.Target];
                 int regained = Math.Min(heal.Amount, healed.MaxHp - healed.Hp);
-                if (healed.IsAlive && regained > 0)
+                if ((healed.IsAlive || heal.Revives) && regained > 0)
                     ledger = ledger.With(healed.WithHpLost(-regained, heal.Source));
 
                 break;
@@ -427,6 +429,27 @@ public sealed class ForecastRun
                     events.Add(new PowerChanged(change.Target, change.PowerId, change.Delta));
                 }
 
+                break;
+
+            case ReplaceMove replaced:
+                ledger = ledger.With(ledger[replaced.Target] with { NewMove = replaced.Move });
+                break;
+
+            case Leave gone:
+                ledger = ledger.With(ledger[gone.Target] with { HasLeft = true });
+                break;
+
+            case SetMaxHp set:
+                CreatureState resized = ledger[set.Target];
+                resized = resized.WithHpLost(Math.Max(0, resized.Hp - set.Amount), null);
+                ledger = ledger.With(resized with { MaxHp = set.Amount });
+                break;
+
+            case LeaveOut missed:
+                leftOut[missed.Target] = (leftOut.GetValueOrDefault(missed.Target) ?? [])
+                    .Append(missed.Source)
+                    .Distinct()
+                    .ToList();
                 break;
 
             case GainMaxHp more:
