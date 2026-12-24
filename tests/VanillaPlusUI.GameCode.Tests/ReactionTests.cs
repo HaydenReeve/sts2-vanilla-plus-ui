@@ -28,7 +28,7 @@ public class ReactionTests
         Fight.SetHp(fight.Enemies[0], 74, 140);
         fight.Give<PoisonPower>(fight.Enemies[0], 5);
 
-        AssertRight(fight, 80);
+        fight.AssertRight(80);
     }
 
     [GameFact]
@@ -40,7 +40,7 @@ public class ReactionTests
         Fight.SetHp(beast, beast.GetPowerAmount<PlowPower>() + 3, 252);
         fight.Give<PoisonPower>(beast, 5);
 
-        AssertRight(fight, fight.You.CurrentHp);
+        fight.AssertRight(fight.You.CurrentHp);
     }
 
     [GameFact]
@@ -53,7 +53,7 @@ public class ReactionTests
         fight.Enemies[0].LoseBlockInternal(fight.Enemies[0].Block - 2);
         fight.AddOrb(typeof(LightningOrb), 1);
 
-        AssertRight(fight, fight.You.CurrentHp);
+        fight.AssertRight(fight.You.CurrentHp);
     }
 
     [GameFact]
@@ -63,7 +63,7 @@ public class ReactionTests
         Fight.SetHp(fight.Enemies[0], 3, 25);
         fight.Give<PoisonPower>(fight.Enemies[0], 4);
 
-        AssertRight(fight, 80);
+        fight.AssertRight(80);
     }
 
     /// <summary>
@@ -83,7 +83,7 @@ public class ReactionTests
             .NextMove.Intents.OfType<AttackIntent>()
             .Sum(i => (int)i.DamageCalc!() * i.Repeats);
 
-        AssertRight(fight, 70 - damage - 6);
+        fight.AssertRight(70 - damage - 6);
     }
 
     [GameFact]
@@ -103,7 +103,7 @@ public class ReactionTests
         Fight.SetHp(fight.Enemies[0], 3, 200);
         fight.Give<PoisonPower>(fight.Enemies[0], 5);
 
-        AssertRight(fight, 80);
+        fight.AssertRight(80);
     }
 
     /// <summary>
@@ -176,7 +176,7 @@ public class ReactionTests
         else
             fight.Give<ThornsPower>(fight.You, 3);
 
-        AssertRight(fight, hp);
+        fight.AssertRight(hp);
     }
 
     /// <summary>
@@ -188,7 +188,7 @@ public class ReactionTests
         using Fight fight = new(typeof(PunchConstructNormal));
         fight.AddOrb(typeof(LightningOrb), 1).Give<FocusPower>(fight.You, 2).Give<LoopPower>(fight.You, 2);
 
-        AssertRight(fight, 80);
+        fight.AssertRight(80);
         Assert.Equal(0, fight.Enemies[0].Block);
     }
 
@@ -216,7 +216,7 @@ public class ReactionTests
         Fight.SetHp(fight.You, 70, 80);
         fight.Give<ConstrictPower>(fight.You, 4).Give<DemisePower>(fight.You, 3).Give<CrimsonMantlePower>(fight.You, 1);
 
-        AssertRight(fight, 57);
+        fight.AssertRight(57);
     }
 
     [GameTheory]
@@ -228,15 +228,7 @@ public class ReactionTests
         Fight.SetHp(fight.Enemies[0], 3, 40);
         fight.Give(fight.Enemies[0], power, amount).Give<ThornsPower>(fight.You, 3);
 
-        AssertRight(fight, hp - 10);
+        fight.AssertRight(hp - 10);
         Assert.Equal(hp - 10, fight.Others.Single().CurrentHp);
-    }
-
-    private static void AssertRight(Fight fight, int hp)
-    {
-        Comparison comparison = fight.Play();
-        Assert.Empty(comparison.Differences);
-        Assert.Empty(comparison.Unread);
-        Assert.Equal(hp, fight.You.CurrentHp);
     }
 }

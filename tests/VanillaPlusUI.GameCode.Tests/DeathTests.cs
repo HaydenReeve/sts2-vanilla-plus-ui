@@ -57,7 +57,7 @@ public class DeathTests
         Fight.SetHp(fight.You, 10, 80);
         fight.GiveRelic(typeof(BeatingRemnant)).GivePotion(typeof(FairyInABottle));
 
-        AssertRight(fight, 24 - 15);
+        fight.AssertRight(24 - 15);
     }
 
     [GameFact]
@@ -68,7 +68,7 @@ public class DeathTests
         Fight.SetHp(fight.Enemies[0], 3, 40);
         fight.AddOrb(typeof(GlassOrb), 1).Give<DoomPower>(fight.You, 25);
 
-        AssertRight(fight, 20);
+        fight.AssertRight(20);
         Assert.True(fight.IsOver);
     }
 
@@ -91,7 +91,7 @@ public class DeathTests
         if (fairy)
             fight.GivePotion(typeof(FairyInABottle));
 
-        AssertRight(fight, hp);
+        fight.AssertRight(hp);
     }
 
     /// <summary>
@@ -114,7 +114,7 @@ public class DeathTests
         if (tail)
             fight.GiveRelic(typeof(LizardTail));
 
-        AssertRight(fight, hp);
+        fight.AssertRight(hp);
     }
 
     [GameFact]
@@ -143,7 +143,7 @@ public class DeathTests
         fight.Give<PoisonPower>(illusion, 5);
 
         // The Obscura beside it still attacks.
-        AssertRight(fight, 70);
+        fight.AssertRight(70);
         Assert.Equal(illusion.MaxHp, illusion.CurrentHp);
     }
 
@@ -160,7 +160,7 @@ public class DeathTests
         }
 
         Fight.SetHp(fight.You, 80, 80);
-        AssertRight(fight, 0);
+        fight.AssertRight(0);
     }
 
     /// <summary>
@@ -173,14 +173,6 @@ public class DeathTests
         Fight.SetHp(fight.Enemies[0], 3, 40);
         fight.Give<PoisonPower>(fight.Enemies[0], 5).Give<ExplosivePower>(fight.Enemies[0], 6);
 
-        AssertRight(fight, 64);
-    }
-
-    private static void AssertRight(Fight fight, int hp)
-    {
-        Comparison comparison = fight.Play();
-        Assert.Empty(comparison.Differences);
-        Assert.Empty(comparison.Unread);
-        Assert.Equal(hp, fight.You.CurrentHp);
+        fight.AssertRight(64);
     }
 }

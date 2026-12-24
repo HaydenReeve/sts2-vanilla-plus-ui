@@ -25,6 +25,8 @@ using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Unlocks;
 
+using Shouldly;
+
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
@@ -357,6 +359,19 @@ internal sealed class Fight : IDisposable
             else
                 differences.Add($"{when}: forecast {string.Join(" or ", expected)}, but the game has {real}");
         }
+    }
+
+    /// <summary>
+    ///     Plays the round, and fails unless the forecast was whole and right, and you end on
+    ///     <paramref name="hp"/> when it is given.
+    /// </summary>
+    public void AssertRight(int? hp = null)
+    {
+        Comparison comparison = Play();
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.ShouldBeEmpty();
+        if (hp is not null)
+            You.CurrentHp.ShouldBe(hp.Value);
     }
 
     /// <summary>

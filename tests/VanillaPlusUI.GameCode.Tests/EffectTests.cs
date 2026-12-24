@@ -16,8 +16,6 @@ using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
-using Shouldly;
-
 using Xunit;
 using Xunit.Abstractions;
 
@@ -185,11 +183,7 @@ public class EffectTests
         if (genesis)
             fight.Give<GenesisPower>(fight.You, 2);
 
-        Comparison comparison = fight.Play();
-
-        Assert.Empty(comparison.Differences);
-        Assert.Empty(comparison.Unread);
-        Assert.Equal(hp, fight.You.CurrentHp);
+        fight.AssertRight(hp);
         Assert.Equal(enemyHp, fight.Enemies[^1].CurrentHp);
     }
 
@@ -208,11 +202,7 @@ public class EffectTests
         for (int i = 0; i < 4; i++)
             fight.Add(PileType.Hand, typeof(Burn));
 
-        Comparison comparison = fight.Play();
-
-        Assert.Empty(comparison.Differences);
-        Assert.Empty(comparison.Unread);
-        Assert.Equal(hp, fight.You.CurrentHp);
+        fight.AssertRight(hp);
     }
 
     /// <summary>
@@ -226,10 +216,7 @@ public class EffectTests
         using Fight fight = new();
         fight.AddOrb(orb, 3).Give<SpinnerPower>(fight.You, 1).Give<CoolantPower>(fight.You, 3);
 
-        Comparison comparison = fight.Play();
-
-        Assert.Empty(comparison.Differences);
-        Assert.Empty(comparison.Unread);
+        fight.AssertRight();
         Assert.Equal(block, fight.You.Block);
     }
 
@@ -246,10 +233,7 @@ public class EffectTests
         CreatureCmd.Kill(illusion).Wait();
         fight.Give<GodByrdPower>(fight.You, 3);
 
-        Comparison comparison = fight.Play();
-
-        Assert.Empty(comparison.Differences);
-        Assert.Empty(comparison.Unread);
+        fight.AssertRight();
         Assert.Equal(illusion.MaxHp - 3, illusion.CurrentHp);
     }
 
@@ -317,10 +301,7 @@ public class EffectTests
         CardModel card = fight.Add(PileType.Hand, typeof(DefendIronclad));
         CardCmd.Enchant(ModelDb.GetById<EnchantmentModel>(ModelDb.GetId(enchantment)).ToMutable(), card, 1);
 
-        Comparison comparison = fight.Play();
-
-        comparison.Unread.ShouldBeEmpty();
-        comparison.Differences.ShouldBeEmpty();
+        fight.AssertRight();
     }
 
     /// <summary>
@@ -335,11 +316,7 @@ public class EffectTests
         Fight.SetHp(fight.You, hp, 80);
         fight.Give<PaperCutsPower>(fight.Enemies[0], 2).Give<PaperCutsPower>(fight.Enemies[1], 2);
 
-        Comparison comparison = fight.Play();
-
-        Assert.Empty(comparison.Differences);
-        Assert.Empty(comparison.Unread);
-        Assert.Equal(left, fight.You.CurrentHp);
+        fight.AssertRight(left);
         Assert.Equal(76, fight.You.MaxHp);
     }
 
@@ -377,11 +354,7 @@ public class EffectTests
         );
         int before = fight.You.CurrentHp;
 
-        Comparison comparison = fight.Play();
-
-        Assert.Empty(comparison.Differences);
-        Assert.Empty(comparison.Unread);
-        Assert.Equal(before - 6, fight.You.CurrentHp);
+        fight.AssertRight(before - 6);
     }
 
     /// <summary>
@@ -417,11 +390,7 @@ public class EffectTests
         if (twine)
             fight.GiveRelic(typeof(Twine));
 
-        Comparison comparison = fight.Play();
-
-        Assert.Empty(comparison.Differences);
-        Assert.Empty(comparison.Unread);
-        Assert.Equal(hp, fight.You.CurrentHp);
+        fight.AssertRight(hp);
     }
 
     private void Check(int minimum, IEnumerable<Type> held, Action<Fight, Type> give)
