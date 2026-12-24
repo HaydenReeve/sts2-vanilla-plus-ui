@@ -17,7 +17,7 @@ public static class SystemCalls
     /// <summary>
     ///     The types whose methods depend on their arguments alone.
     /// </summary>
-    private static readonly HashSet<Type> values = [typeof(decimal), typeof(int), typeof(string), typeof(Math)];
+    private static readonly HashSet<Type> values = [typeof(decimal), typeof(int), typeof(string), typeof(Math), typeof(Type)];
 
     private static readonly HashSet<string> reading =
     [
@@ -64,7 +64,7 @@ public static class SystemCalls
         object? first = arguments.FirstOrDefault();
         // A step changes which things there are, but not a set of kinds, such as the rules that apply.
         acted &= first?.GetType().GetGenericArguments() is not [{ IsEnum: true }];
-        object?[]? items = acted && first is not object?[] ? null : Items(first);
+        object?[]? items = acted && first is not (object?[] or Emptied) ? null : Items(first);
 
         if (type == typeof(Enumerable) && items is not null)
             return new Call(Query(method, items, arguments.Skip(1).ToArray(), run));
@@ -89,6 +89,9 @@ public static class SystemCalls
 
         if (method.Name == "HasFlag" && first is int flags && arguments[1] is int flag)
             return new Call((flags & flag) == flag ? 1 : 0);
+
+        if (method.Name == nameof(Type.GetTypeFromHandle))
+            return new Call(first);
 
         bool isPair = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>);
         if (values.Contains(type) || isPair)
@@ -116,6 +119,9 @@ public static class SystemCalls
         if (looking.Contains(method.Name) && IsKnown(first) && (!acted || arguments[1] is Type))
             return new Call(Run(method, arguments.Take(2).ToList()));
 
+        if (method.Name == "GetOrAdd" && first is IDictionary table && arguments[1] is Type kind && table.Contains(kind))
+            return new Call(Plain(table[kind]));
+
         // A type that hides how it implements an interface puts the interface before the name.
         string name = method.Name[(method.Name.LastIndexOf('.') + 1)..];
 
@@ -138,7 +144,7 @@ public static class SystemCalls
         }
 
         // A change to a list the method made itself matters to nobody else.
-        return first is Stub
+        return first is Stub and not Emptied
             || name.StartsWith("get_", StringComparison.Ordinal)
             || reading.Contains(name)
             || !typeof(IEnumerable).IsAssignableFrom(type)
@@ -159,7 +165,7 @@ public static class SystemCalls
     /// <summary>
     ///     Whether an object of <paramref name="type"/> only holds what code puts in it, such as a list.
     /// </summary>
-    internal static bool Holds(Type type)
+    public static bool Holds(Type type)
     {
         return type is { IsValueType: false, Namespace: "System.Collections.Generic" or "System.Collections.Concurrent"
                 or "System.Runtime.CompilerServices" or "System.Threading" };
@@ -188,6 +194,7 @@ public static class SystemCalls
         return value switch
         {
             object?[] items => items,
+            Emptied => [],
             string or Stub or null => null,
             IEnumerable live => live.Cast<object?>().Select(Plain).ToArray(),
             _ => null,
@@ -243,6 +250,9 @@ public static class SystemCalls
                 return terms.Length == 0 ? Plain(Activator.CreateInstance(((MethodInfo)method).ReturnType)) :
                     terms.All(t => t is int) ? terms.Sum(t => (int)t!) :
                     terms.All(t => t is decimal) ? terms.Sum(t => (decimal)t!) : CodeTracer.Unknown;
+
+            case nameof(Enumerable.OrderBy) when lambda is not null && results.All(r => r is int):
+                return items.Zip(results).OrderBy(p => (int)p.Second!).Select(p => p.First).ToArray();
 
             case nameof(Enumerable.OfType):
                 return items.Where(method.GetGenericArguments()[0].IsInstanceOfType).ToArray();

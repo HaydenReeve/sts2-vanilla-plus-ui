@@ -132,6 +132,12 @@ internal static class UnreadEffects
     )
     {
         Dictionary<CreatureId, IReadOnlyList<string>> found = new();
+        // What belongs to no creature, such as a rule of the run, can reach them all.
+        List<string> rules = combat
+            .IterateHookListeners()
+            .Where(l => l is not BadgeModel && FightCode.HolderOf(l) is null && ModelCode.Acts(l, combat))
+            .Select(l => l.Id.ToString())
+            .ToList();
 
         foreach (Creature creature in combat.Creatures.Where(c => c.IsAlive))
         {
@@ -154,6 +160,7 @@ internal static class UnreadEffects
                     || (!TurnReaders.Reads(m) && m is not SpeedsterPower && Acts(m.GetType()))
                 )
                 .Select(m => m.Id.ToString())
+                .Concat(rules)
                 .Distinct()
                 .ToList();
 

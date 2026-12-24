@@ -472,6 +472,10 @@ public sealed class CodeTracer(ICallReader reader)
                     open.Push(next.Push(operand));
                     return true;
 
+                case "ldtoken":
+                    open.Push(next.Push(operand as Type ?? Unknown));
+                    return true;
+
                 case "ldnull":
                     open.Push(next.Push(null));
                     return true;
@@ -503,10 +507,9 @@ public sealed class CodeTracer(ICallReader reader)
                     if (stored[0] is null)
                         return true;
 
-                    // Copies of a struct look like one object here, so a write to one makes it unknown.
                     open.Push(
                         stored[0] is Address part
-                            ? next.Store(part.Place, Unknown)
+                            ? Rewrite(next, part, (FieldInfo)operand!, stored[1], path.At)
                             : next.Store((stored[0]!, operand!), stored[1])
                     );
                     return stored[0] is Address or Stub
@@ -565,17 +568,17 @@ public sealed class CodeTracer(ICallReader reader)
 
                 case "ldlen":
                     next = next.Pop(1, out ImmutableList<object?> measured);
-                    open.Push(next.Push(measured[0] is object?[] whole ? whole.Length : Unknown));
+                    open.Push(next.Push(measured[0] is Array whole ? whole.Length : Unknown));
                     return true;
 
                 case "ldelem":
                     next = next.Pop(2, out ImmutableList<object?> indexed);
 
                     // Reading past the end throws.
-                    if (indexed is not [object?[] items, int place])
+                    if (indexed is not [Array items, int place])
                         open.Push(next.Push(Unknown));
                     else if (place >= 0 && place < items.Length)
-                        open.Push(next.Push(SystemCalls.Plain(items[place])));
+                        open.Push(next.Push(SystemCalls.Plain(items.GetValue(place))));
 
                     return true;
 
@@ -713,6 +716,13 @@ public sealed class CodeTracer(ICallReader reader)
                 return true;
             }
 
+            if (method.DeclaringType?.Namespace == typeof(MemberInfo).Namespace
+                && values is [MemberInfo member, { } on, ..]
+                && on != Unknown
+                && Reflect(path, next, member, on, values) is
+                    { } known)
+                return known;
+
             if (self == 1)
             {
                 switch (values[0])
@@ -776,8 +786,10 @@ public sealed class CodeTracer(ICallReader reader)
                 );
                 if (call is null && self == 1 && tracer.keepers.TryGetValue(values[0]!, out (object, object) keeper))
                 {
-                    // Nobody can say what a list holds once the code has changed it.
-                    Stub changed = new(values[0]!.GetType());
+                    // Nobody can say what a list holds once the code has changed it, unless it took everything out.
+                    Type held = TypeOf(values[0])!;
+                    Stub changed = method.Name == "Clear" ? new Emptied(held) : new Stub(held);
+                    tracer.keepers[changed] = keeper;
                     next = next.Replace(values[0]!, changed).Store(keeper, changed);
                     call = new Call(Unknown);
                 }
@@ -818,7 +830,8 @@ public sealed class CodeTracer(ICallReader reader)
                 else
                 {
                     // A getter changes nothing, even when nobody can tell what it returns.
-                    IReadOnlyCollection<FieldInfo>? notes = isGetter ? [] : tracer.calls.NotesOf(method);
+                    IReadOnlyCollection<FieldInfo>? notes = isGetter ? [] :
+                        AreHarmless(values) ? tracer.calls.NotesOf(method) : null;
                     if (notes is not null)
                         next = next with { Memory = Code.Trace.Forget(next.Memory, notes) };
 
@@ -859,6 +872,34 @@ public sealed class CodeTracer(ICallReader reader)
             bool AreHarmless(IEnumerable<object?> given)
             {
                 return given.OfType<Lambda>().All(l => tracer.IsHarmless(l, depth + 1));
+            }
+        }
+
+        /// <summary>
+        ///     Follows a call that reads or writes a field, or empties a collection, through reflection, as if
+        ///     the code had named the <paramref name="member"/>. It returns <see langword="null"/> for any other.
+        /// </summary>
+        private bool? Reflect(Path path, Path next, MemberInfo member, object on, object?[] values)
+        {
+            switch (member)
+            {
+                case FieldInfo { IsStatic: false } field when values.Length == 2:
+                    open.Push(next.Push(Load(path, on, field)));
+                    return true;
+
+                case FieldInfo { IsStatic: false } field when values.Length == 3:
+                    open.Push(next.Store((on, field), values[2]));
+                    return tracer.calls.CanWrite(field);
+
+                case MethodInfo { Name: "Clear" } clear when values is [_, _, null] && SystemCalls.Owns(clear):
+                    if (!FollowCall(path, next.Push(on), clear, "callvirt"))
+                        return false;
+
+                    open.Push(open.Pop().Push(null));
+                    return true;
+
+                default:
+                    return null;
             }
         }
 
@@ -934,6 +975,31 @@ public sealed class CodeTracer(ICallReader reader)
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        ///     Writes to a field of the struct at <paramref name="address"/>. Copies of a struct look like one
+        ///     object here, so the write makes a new one. One inside another struct becomes unknown.
+        /// </summary>
+        private Path Rewrite(Path path, Address address, FieldInfo field, object? value, int at)
+        {
+            if (address.Place.Holder is Allocation { Type.IsValueType: true, Position: >= 0 })
+                return path.Store(address.Place, Unknown);
+
+            object? was = Load(path, address.Place.Holder, address.Place.Name);
+            Allocation now = Allocate(path, field.DeclaringType, at);
+            List<KeyValuePair<(object, object), object?>> fields = path
+                .Memory.Where(m => m.Key.Holder.Equals(was))
+                .Select(m => KeyValuePair.Create((Holder: (object)now, m.Key.Name), m.Value))
+                .ToList();
+            return path with
+            {
+                Memory = path
+                    .Memory.RemoveRange(path.Memory.Keys.Where(k => now.Equals(k.Holder)))
+                    .SetItems(fields)
+                    .SetItem((now, field), value)
+                    .SetItem(address.Place, now),
+            };
         }
 
         private Allocation Allocate(Path path, Type? type, int at)

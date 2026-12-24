@@ -245,7 +245,8 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         if (OnlyShows(method) || type == typeof(Rng))
             return new Call(CodeTracer.Unknown);
 
-        // Nothing in a round gives a player a relic or takes one away, or changes the rules of the run.
+        // Nothing in a round gives a player a relic or takes one away, changes the rules of the run, or
+        // leaves the room.
         switch (method.Name)
         {
             case "get_Relics" when arguments is [Player collector]:
@@ -253,6 +254,9 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
             case "get_Modifiers" when arguments is [IRunState run]:
                 return new Call(run.Modifiers.ToArray<object?>());
+
+            case "get_CurrentRoom" when arguments is [IRunState at]:
+                return new Call(at.CurrentRoom);
         }
 
         if (type == typeof(CombatManager) && method.IsSpecialName)

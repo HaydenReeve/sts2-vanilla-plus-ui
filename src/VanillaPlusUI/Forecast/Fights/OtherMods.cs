@@ -12,6 +12,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Commands.Builders;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Orbs;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -340,7 +341,13 @@ internal static class OtherMods
         // .NET can fill in a method without code that reaches a private member of what it is given.
         bool isAccessor = method.IsDefined(typeof(UnsafeAccessorAttribute))
             && method.GetParameters().Any(p => BelongsToFight(p.ParameterType));
+        // Whoever filled the field in knows what it runs.
+        bool runs = code.Any(i => i.Operand is MethodInfo { Name: "Invoke", DeclaringType: var kind }
+            && kind!.IsAssignableTo(typeof(Delegate))
+            && code.Any(f => f.Operand is FieldInfo field && field.FieldType == kind && !field.DeclaringType!.Name.StartsWith('<'))
+        );
         return isAccessor
+            || (runs && !ReflectsOnShow(code))
             || code.Any(i => i.Operand switch
                 {
                     FieldInfo field when i.Op == OpCodes.Stfld || i.Op == OpCodes.Stsfld => BelongsToFight(field),
@@ -490,12 +497,20 @@ internal static class OtherMods
                     .Select(i => i.Operand)
                     .OfType<MethodBase>()
                     .Append(next)
-                    .Any(m => IsReflection(m)
-                        || m.DeclaringType == typeof(Hook)
+                    .Any(m => m.DeclaringType == typeof(Hook)
                         || m.DeclaringType?.Namespace == typeof(CreatureCmd).Namespace
+                        || (m.DeclaringType == typeof(Creature) && !m.Name.StartsWith("get_", StringComparison.Ordinal))
+                        || (IsReflection(m) && !RefersToPile(m.DeclaringType!))
                     ),
                 Into
             );
+        }
+
+        static bool RefersToPile(Type reference)
+        {
+            return reference.IsGenericType
+                && reference.GetGenericArguments() is [var holder, _]
+                && (holder == typeof(CardPile) || SystemCalls.Holds(holder));
         }
 
         static List<object> Without(IEnumerable<object> all, IEnumerable<object> taken)

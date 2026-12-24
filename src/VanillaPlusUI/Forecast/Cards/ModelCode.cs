@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 using HarmonyLib;
@@ -102,6 +103,13 @@ internal static class ModelCode
         typeof(FocusPower), typeof(HibernatePower), typeof(FeelNoPainPower),
     ];
 
+    /// <summary>
+    ///     What the names of the hooks have in common that the game runs outside a round.
+    /// </summary>
+    private static readonly Regex elsewhere = new(
+        "Combat|Room|ActEntered|Reward|Map|Merchant|RestSite|Gold|Deck|Event|Treasure|Shuffle|Item|Travel|Ancient"
+    );
+
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> acting = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> hooks = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
@@ -142,6 +150,61 @@ internal static class ModelCode
                 .Where(m => !IsStage(m) && !idle.Contains(m.Name) && m.DeclaringType != typeof(object))
                 .ToList()
         );
+    }
+
+    /// <summary>
+    ///     Whether a hook of <paramref name="listener"/> may do something before the round is over, apart
+    ///     from the stages the forecast asks, when it runs in the fight as it is now.
+    /// </summary>
+    public static bool Acts(AbstractModel listener, ICombatState combat)
+    {
+        CodeTracer tracer = new(new AnyMoment(combat.PlayerCreatures[0], null, false));
+        List<MethodInfo> round = Hooks(listener.GetType())
+            .Where(h => !stages.Contains(h.Name) && !idle.Contains(h.Name) && !elsewhere.IsMatch(h.Name))
+            .ToList();
+        Trace noted = Trace.Empty;
+        int known;
+
+        // One hook can write down what makes another act.
+        do
+        {
+            known = noted.Memory.Count;
+
+            foreach (MethodInfo hook in round)
+            {
+                foreach (CombatSide side in new[] { CombatSide.Player, CombatSide.Enemy })
+                {
+                    if (Pass(hook, side) is not
+                        { } trace)
+                        return true;
+
+                    noted = noted.Or(trace);
+                }
+            }
+        } while (noted.Memory.Count > known);
+
+        return false;
+
+        Trace? Pass(MethodInfo hook, CombatSide side)
+        {
+            object?[] values = hook
+                .GetParameters()
+                .Select(p => p.ParameterType == typeof(CombatSide) ? (int)side :
+                    p.ParameterType == hook.ReturnType ? Given :
+                    p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
+                    p.ParameterType == typeof(ICombatState) ? combat :
+                    p.Name == "participants" ? combat.Creatures.Where(c => c.Side == side).ToArray<object?>() :
+                    CodeTracer.Unknown
+                )
+                .Prepend(listener)
+                .ToArray();
+            Trace? trace = Follow(tracer, hook, values, noted);
+            return trace?.Steps.Count == 0
+                && (hook.ReturnType == typeof(Task)
+                    || Equals(trace.Result, Follow(tracer, hook.GetBaseDefinition(), values)?.Result))
+                    ? trace
+                    : null;
+        }
     }
 
     /// <summary>
