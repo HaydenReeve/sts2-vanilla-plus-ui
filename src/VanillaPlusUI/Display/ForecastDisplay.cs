@@ -16,7 +16,6 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
-using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Relics;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
@@ -252,12 +251,13 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Whether <paramref name="bar"/> keeps its HP number on show. The game shows it in the co-op list
-    ///     only while the mouse is over the player.
+    ///     Follows the game as it fades the power icons of <paramref name="display"/>, or brings them
+    ///     back.
     /// </summary>
-    public static bool KeepsHpNumber(NHealthBar bar)
+    public static void FadeRows(NCreatureStateDisplay display, bool faded)
     {
-        return IsOn && bar.Owner is NMultiplayerPlayerState;
+        foreach (BarMarks marks in bars.Where(b => GodotObject.IsInstanceValid(b.Bar) && b.Bar.Owner == display))
+            marks.FadeRows(faded);
     }
 
     /// <summary>

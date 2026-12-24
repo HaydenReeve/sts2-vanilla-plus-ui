@@ -84,6 +84,7 @@ internal readonly record struct ResultWidth(float Number, float Mark);
 /// <param name="TermsUp">
 ///     How far above the middle line the terms are, which is 0 when they are on it.
 /// </param>
+/// <param name="TermsEnd">Where the last term ends.</param>
 /// <param name="EqualsSign">Where the equals sign starts.</param>
 /// <param name="Slot">Where the heart, or the skull, starts.</param>
 /// <param name="SlotHeight">Its height.</param>
@@ -93,6 +94,7 @@ internal sealed record LineLayout
 (
     IReadOnlyList<TermPlace> Terms,
     float TermsUp,
+    float TermsEnd,
     float EqualsSign,
     float Slot,
     float SlotHeight,
@@ -184,6 +186,7 @@ internal sealed record LineLayout
             return new LineLayout(
                 places,
                 rise * size.Scale,
+                x - (GAP * size.Scale),
                 from,
                 slot,
                 height,

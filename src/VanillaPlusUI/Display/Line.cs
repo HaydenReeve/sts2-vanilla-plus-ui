@@ -81,7 +81,14 @@ internal sealed class Line
     private readonly LineSize size;
     private (bool HasShield, float Room) place;
     private Tween? popTween;
+    private bool rowsFaded;
     private LineText? shown;
+
+    /// <summary>
+    ///     The area that the line covers, from the bar's right end and its middle line. It is empty when
+    ///     there is no line.
+    /// </summary>
+    public Rect2 Area { get; private set; }
 
     /// <summary>
     ///     Adds an empty line to <paramref name="bar"/>, in the font of <paramref name="like"/>.
@@ -117,6 +124,7 @@ internal sealed class Line
 
         if (next is null)
         {
+            Area = default(Rect2);
             heart.Clear();
             return;
         }
@@ -147,7 +155,18 @@ internal sealed class Line
     public void ShowIcons()
     {
         foreach (TermNodes cell in cells)
-            cell.HasIcon = true;
+            cell.ShowIcon();
+    }
+
+    /// <summary>
+    ///     Keeps every icon of the line clear while the game fades its own power icons, as it does when it
+    ///     shows a creature's name.
+    /// </summary>
+    public void FadeRows(bool faded)
+    {
+        rowsFaded = faded;
+        foreach (TermNodes cell in cells)
+            cell.CoverIcon(faded);
     }
 
     /// <summary>
@@ -161,7 +180,7 @@ internal sealed class Line
         if (index < 0 || !cells[index].Icon.Visible)
             return null;
 
-        cells[index].HasIcon = false;
+        cells[index].GiveIcon(rowsFaded);
         return new Rect2(root.Position + cells[index].Icon.Position, cells[index].Icon.Size);
     }
 
@@ -218,6 +237,19 @@ internal sealed class Line
         Digits.Place(loss, layout.Number, 0f, font);
         Digits.Place(mark, text.Loss > 0 ? layout.Mark : layout.EqualsSign, 0f, font);
         heart.Place(layout);
+
+        float half = ICON * size.Scale / 2f;
+        float low = (NUMBER_DOWN * size.Scale) + (size.TermFont / 2f);
+        float end = text.Loss > 0
+            ? Math.Max(layout.TermsEnd, layout.Slot + layout.SlotWidth)
+            : Math.Max(layout.TermsEnd, layout.EqualsSign);
+        if (text.InDoubt)
+            end = Math.Max(end, mark.Position.X + Digits.WidthOf(mark, "?", font));
+
+        Area = new Rect2(
+            new Vector2(0f, -layout.TermsUp - half),
+            new Vector2(end, layout.TermsUp + half + Math.Max(half, low - layout.TermsUp))
+        );
     }
 
     /// <summary>The nodes of one term.</summary>
@@ -227,15 +259,9 @@ internal sealed class Line
         private readonly MegaLabel number;
         private readonly LineSize size;
 
+        private Tween? fade;
         private Rect2 ink;
-
-        /// <summary>
-        ///     Whether the term's own icon is on show, and not the game's in its place.
-        /// </summary>
-        public bool HasIcon
-        {
-            set => Icon.SelfModulate = value ? Colors.White : Colors.Transparent;
-        }
+        private bool isGiven;
 
         public TextureRect Icon { get; } = new()
         {
@@ -282,6 +308,42 @@ internal sealed class Line
                 Digits.WidthOf(number, number.Text, size.TermFont),
                 term.InDoubt ? Digits.WidthOf(mark, "?", size.TermFont) : 0f
             );
+        }
+
+        /// <summary>Shows the term's own icon.</summary>
+        public void ShowIcon()
+        {
+            isGiven = false;
+            CoverIcon(true);
+        }
+
+        /// <summary>
+        ///     Leaves the icon's place to the game's own, and covers that one while it is faded.
+        /// </summary>
+        public void GiveIcon(bool covered)
+        {
+            isGiven = true;
+            fade?.Kill();
+            Icon.SelfModulate = covered ? Colors.White : Colors.Transparent;
+        }
+
+        /// <summary>
+        ///     Shows the term's icon over the game's, or lets the game's come through as it comes back.
+        /// </summary>
+        public void CoverIcon(bool covered)
+        {
+            // The game's rows take as long to come back.
+            const double BACK = 0.2;
+
+            fade?.Kill();
+            if (covered)
+                Icon.SelfModulate = Colors.White;
+
+            if (covered || !isGiven)
+                return;
+
+            fade = Icon.CreateTween();
+            fade.TweenProperty(Icon, "self_modulate", Colors.Transparent, BACK);
         }
 
         public void Place(TermPlace place, float middle)

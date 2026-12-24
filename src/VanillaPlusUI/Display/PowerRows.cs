@@ -158,7 +158,9 @@ internal sealed class PowerRows
         TextureRect icon = node.GetNode<TextureRect>("%Icon");
         icon.Size = Vector2.One * side;
         icon.PivotOffset = Vector2.One * (side / 2f);
-        node.GetNode<Node2D>("%PowerFlash").Position = Vector2.One * (side / 2f);
+        Node2D flash = node.GetNode<Node2D>("%PowerFlash");
+        flash.Position = Vector2.One * (side / 2f);
+        flash.Scale = Vector2.One * (side / GAME_ICON);
 
         MegaLabel number = node.GetNode<MegaLabel>("%AmountLabel");
         number.Visible = hasNumber;

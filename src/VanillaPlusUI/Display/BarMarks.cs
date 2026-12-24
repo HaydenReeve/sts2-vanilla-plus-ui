@@ -21,10 +21,21 @@ namespace VanillaPlusUI.Display;
 /// </summary>
 internal sealed class BarMarks
 {
+    /// <summary>
+    ///     How far around the bar the mouse still points at it.
+    /// </summary>
+    private const float REACH = 5f;
+
+    /// <summary>
+    ///     How far past the bar's end the shield reaches.
+    /// </summary>
+    private const float SHIELD = 30f;
+
     private readonly Control blockOutline;
     private readonly Control doom;
     private readonly DrainedBar drained;
     private readonly Control fill;
+    private readonly HitArea? hitArea;
     private readonly HpNumber hpNumber;
     private readonly Line line;
     private readonly PowerRows? powers;
@@ -71,9 +82,12 @@ internal sealed class BarMarks
         hpNumber = new HpNumber(HpLabel, Listed);
         shield = new Shield(bar, creature);
         line = new Line(bar.HpBarContainer, HpLabel, size);
-        // The co-op list has no powers.
-        if (!Listed)
-            powers = new PowerRows(bar, bar.Owner.GetNode<NPowerContainer>("%PowerContainer"));
+        // A row of the co-op list has no powers, and the mouse points at the whole of it.
+        if (Listed)
+            return;
+
+        hitArea = new HitArea(bar);
+        powers = new PowerRows(bar, bar.Owner.GetNode<NPowerContainer>("%PowerContainer"));
     }
 
     /// <summary>
@@ -120,9 +134,25 @@ internal sealed class BarMarks
                 ? Shape.EndOf(worst)
                 : null
         );
-        line.Show(text, new Vector2(bar.Size.X, middle), hasShield, room);
+        Vector2 end = new(bar.Size.X, middle);
+        line.Show(text, end, hasShield, room);
         said = saidPowers;
         powers?.Arrange(said, line);
+
+        // Without a line, its area is a point on the bar.
+        hitArea?.Show(
+            new Rect2(bar.Position, bar.Size)
+                .GrowIndividual(REACH, REACH, hasShield ? SHIELD : 0f, REACH)
+                .Merge(new Rect2(bar.Position + end + line.Area.Position, line.Area.Size))
+        );
+    }
+
+    /// <summary>
+    ///     Follows the game as it fades the power icons, or brings them back.
+    /// </summary>
+    public void FadeRows(bool faded)
+    {
+        line.FadeRows(faded);
     }
 
     /// <summary>
@@ -142,7 +172,7 @@ internal sealed class BarMarks
     {
         Action[] parts =
         [
-            () => powers?.PutBack(), shield.PutBack, hpNumber.PutBack, () => drained.Show(null),
+            () => powers?.PutBack(), () => hitArea?.PutBack(), shield.PutBack, hpNumber.PutBack, () => drained.Show(null),
             () => line.Show(null, Vector2.Zero, false, 0f),
         ];
         foreach (Action part in parts)
