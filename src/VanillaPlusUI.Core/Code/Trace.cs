@@ -95,6 +95,11 @@ public sealed record Trace
 public record Stub(Type? Type);
 
 /// <summary>
+///     A method kept as a value, with the object it is called on.
+/// </summary>
+public sealed record Lambda(object? Target, MethodBase Method);
+
+/// <summary>
 ///     A variable to pass to a method that takes one by reference.
 /// </summary>
 public sealed class Variable(object? value)

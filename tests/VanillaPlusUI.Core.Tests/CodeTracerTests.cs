@@ -73,6 +73,13 @@ public class CodeTracerTests
     }
 
     [Fact]
+    public void ALoopOverAnInterfaceReadsWhatEachPairHolds()
+    {
+        Dictionary<string, int?> damages = new() { ["a"] = 4, ["b"] = null };
+        Assert.Equal(["Hit 4", "Hit 9"], Trace(nameof(Cards.HitsEachValue), damages));
+    }
+
+    [Fact]
     public void AQueryOverLiveObjectsIsWorkedOut()
     {
         // 4 and 7 are over 3.
@@ -238,6 +245,12 @@ public class CodeTracerTests
         {
             foreach (int damage in damages)
                 await Hit(damage);
+        }
+
+        public static async Task HitsEachValue(IReadOnlyDictionary<string, int?> damages)
+        {
+            foreach (KeyValuePair<string, int?> damage in damages)
+                await Hit(damage.Value ?? 9);
         }
 
         public static async Task HitsForLarge(List<int> damages)

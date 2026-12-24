@@ -72,7 +72,7 @@ internal static class SystemCalls
                     _ when first == CodeTracer.Unknown => first,
                     "get_HasValue" => first is null ? 0 : 1,
                     ".ctor" or "get_Value" => first,
-                    "GetValueOrDefault" when first is not null => first,
+                    "GetValueOrDefault" => first ?? arguments.ElementAtOrDefault(1) ?? CodeTracer.Unknown,
                     _ => CodeTracer.Unknown,
                 }
             );
@@ -81,15 +81,19 @@ internal static class SystemCalls
         if (method.Name == "HasFlag" && first is int flags && arguments[1] is int flag)
             return new Call((flags & flag) == flag ? 1 : 0);
 
-        if (values.Contains(type))
+        bool isPair = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>);
+        if (values.Contains(type) || isPair)
             return new Call(Run(method, arguments));
 
         if (method.IsStatic || method.IsConstructor)
             return new Call(CodeTracer.Unknown);
 
+        // A type that hides how it implements an interface puts the interface before the name.
+        string name = method.Name[(method.Name.LastIndexOf('.') + 1)..];
+
         if (items is not null)
         {
-            switch (method.Name)
+            switch (name)
             {
                 case "GetEnumerator":
                     return new Call(new Cursor(items));
@@ -107,8 +111,8 @@ internal static class SystemCalls
 
         // A change to a list the method made itself matters to nobody else.
         return first is Stub
-            || method.Name.StartsWith("get_", StringComparison.Ordinal)
-            || reading.Contains(method.Name)
+            || name.StartsWith("get_", StringComparison.Ordinal)
+            || reading.Contains(name)
             || !typeof(IEnumerable).IsAssignableFrom(type)
                 ? new Call(CodeTracer.Unknown)
                 : null;
@@ -270,11 +274,6 @@ internal static class SystemCalls
         }
     }
 }
-
-/// <summary>
-///     A method kept as a value, with the object it is called on.
-/// </summary>
-internal sealed record Lambda(object? Target, MethodBase Method);
 
 /// <summary>
 ///     A loop's way through a collection, as it was when the loop began. The memory holds its

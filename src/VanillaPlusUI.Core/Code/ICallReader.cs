@@ -56,6 +56,12 @@ public interface ITracePoint
 public sealed record Call(object? Result, IReadOnlyList<object>? Steps = null, bool Changes = false)
 {
     /// <summary>
+    ///     Whether the reader answers for the methods the call was given. They must do nothing otherwise,
+    ///     because the call may run them.
+    /// </summary>
+    public bool KeepsMethods { get; init; }
+
+    /// <summary>
     ///     A call that does something nobody can read for certain.
     /// </summary>
     public static Call Unreadable { get; } = new((object?)null);
