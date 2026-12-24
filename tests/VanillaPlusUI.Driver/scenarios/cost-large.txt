@@ -26,6 +26,26 @@ wait 1
 cost playing
 wait 5
 cost idle
+switch
+wait 1
+cost switching-off
+wait 5
+cost idle-switched-off
+switch
+wait 1
+cost switching-on
+card STRIKE_IRONCLAD
+preview 0 1
+wait 0.5
+preview 0 2
+wait 0.5
+preview 0 3
+wait 0.5
+preview 0 4
+wait 0.5
+preview end
+wait 0.5
+cost hovering
 endturn
 wait turn-started
 play STRIKE_IRONCLAD 1
