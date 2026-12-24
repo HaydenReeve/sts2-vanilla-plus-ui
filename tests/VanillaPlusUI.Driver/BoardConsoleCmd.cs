@@ -306,7 +306,9 @@ internal sealed record BoardRound(int Hp, int MaxHp, int Block = 0)
     /// <summary>The receipt of the round.</summary>
     public Receipt Worst => new(Hp, Block, Lines, []);
 
-    /// <summary>The forecast of the round, with every other way it can go.</summary>
+    /// <summary>
+    ///     The forecast of the round, with every other way it can go.
+    /// </summary>
     public CreatureForecast Forecast
     {
         get
@@ -328,13 +330,17 @@ internal sealed record BoardRound(int Hp, int MaxHp, int Block = 0)
     /// <inheritdoc cref="CreatureForecast.NotPreviewed"/>
     public IReadOnlyList<string> NotPreviewed { get; init; } = [];
 
-    /// <summary>Adds block that <paramref name="source"/> gives as your turn ends.</summary>
+    /// <summary>
+    ///     Adds block that <paramref name="source"/> gives as your turn ends.
+    /// </summary>
     public BoardRound Gain(string source, int block)
     {
         return With(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.BlockGained, source, block, 0, block);
     }
 
-    /// <summary>Takes off whatever block is left as your turn starts.</summary>
+    /// <summary>
+    ///     Takes off whatever block is left as your turn starts.
+    /// </summary>
     public BoardRound Clear()
     {
         return BlockLeft == 0

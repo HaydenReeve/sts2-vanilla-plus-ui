@@ -7,7 +7,9 @@ namespace VanillaPlusUI.GameCode.Tests;
 /// <summary>Where HP ends on a health bar.</summary>
 public class BarShapeTests
 {
-    /// <summary>The ends agree with the widths that the game gives its own fill.</summary>
+    /// <summary>
+    ///     The ends agree with the widths that the game gives its own fill.
+    /// </summary>
     [Fact]
     public void HpEndsWhereTheGameFillsTheBarTo()
     {
@@ -19,7 +21,9 @@ public class BarShapeTests
         Assert.Equal(bar.End, bar.EndOf(75));
     }
 
-    /// <summary>One HP lost, and one HP left, each keep enough of the bar to see.</summary>
+    /// <summary>
+    ///     One HP lost, and one HP left, each keep enough of the bar to see.
+    /// </summary>
     [Theory]
     [InlineData(400, 400, 399, 401f)]
     [InlineData(2, 80, 1, 11f)]
@@ -32,14 +36,18 @@ public class BarShapeTests
         Assert.True(bar.EndOf(left) <= bar.End - 6f);
     }
 
-    /// <summary>With no HP left, the end is before the start of the fill.</summary>
+    /// <summary>
+    ///     With no HP left, the end is before the start of the fill.
+    /// </summary>
     [Fact]
     public void ACreatureThatDiesHasNoFillLeft()
     {
         Assert.True(new BarShape(242f, 60, 80).EndOf(0) < BarShape.LEFT);
     }
 
-    /// <summary>One HP in doubt still gets 8 pixels, and none gets nothing.</summary>
+    /// <summary>
+    ///     One HP in doubt still gets 8 pixels, and none gets nothing.
+    /// </summary>
     [Fact]
     public void DoubtIsNeverTooShortToSee()
     {

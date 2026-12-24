@@ -67,8 +67,8 @@ internal static class ForecastDisplay
     ///     The block on each creature's shield, its line if it has one, and the powers that the line says
     ///     everything about. They are worked out once for each forecast.
     /// </summary>
-    private static readonly
-        Dictionary<Creature, (ShieldBlock Block, LineText? Line, IReadOnlySet<PowerModel> Said)> texts = new();
+    private static readonly Dictionary<Creature, (ShieldBlock Block, LineText? Line, IReadOnlySet<PowerModel> Said)>
+        texts = new();
 
     /// <summary>
     ///     The question marks on intents, icons, and cards, by the node each marks and its number there.
@@ -562,14 +562,14 @@ internal static class ForecastDisplay
     private static TipText? TipOf(BarMarks marks)
     {
         return marks.Forecast is
-                { } forecast
-                ? TipText.Of(
-                    forecast,
-                    WorstOf(marks.Creature, shown),
-                    marks.Creature.CurrentHp,
-                    card is null ? null : (card, Art.NameOf(card))
-                )
-                : null;
+            { } forecast
+            ? TipText.Of(
+                forecast,
+                WorstOf(marks.Creature, shown),
+                marks.Creature.CurrentHp,
+                card is null ? null : (card, Art.NameOf(card))
+            )
+            : null;
     }
 
     /// <summary>

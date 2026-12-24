@@ -8,7 +8,9 @@ using Xunit;
 
 namespace VanillaPlusUI.Core.Tests;
 
-/// <summary>What the display makes, and what it uses again.</summary>
+/// <summary>
+///     What the display makes, and what it uses again.
+/// </summary>
 public class ReusedTests
 {
     /// <summary>

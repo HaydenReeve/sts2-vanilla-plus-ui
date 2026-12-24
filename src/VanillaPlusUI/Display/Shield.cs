@@ -93,8 +93,7 @@ internal sealed class Shield
     private Tween? popTween;
 
     /// <summary>
-    ///     Takes over the shield of <paramref name="bar"/>, which belongs to <paramref
-    ///     name="creature"/>.
+    ///     Takes over the shield of <paramref name="bar"/>, which belongs to <paramref name="creature"/>.
     /// </summary>
     public Shield(NHealthBar bar, Creature creature)
     {

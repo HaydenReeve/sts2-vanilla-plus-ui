@@ -41,8 +41,8 @@ public class LineTests
     ];
 
     /// <summary>
-    ///     A round with block, an attack, a modifier, and Poison has a term for each, and they give
-    ///     the loss.
+    ///     A round with block, an attack, a modifier, and Poison has a term for each, and they give the
+    ///     loss.
     /// </summary>
     [Fact]
     public void EveryCauseIsATermAndTheyAddUp()
@@ -77,7 +77,9 @@ public class LineTests
         Assert.Equal("(30) -3 Poison = -3", Text(30, lines));
     }
 
-    /// <summary>A hit that costs only block still made a later one cost HP.</summary>
+    /// <summary>
+    ///     A hit that costs only block still made a later one cost HP.
+    /// </summary>
     [Fact]
     public void AStoppedHitThatUsedUpTheBlockIsATerm()
     {
@@ -98,7 +100,9 @@ public class LineTests
         Assert.Equal("5 -16 ATTACK +4 Weak = -7", Text(5, lines));
     }
 
-    /// <summary>An attack that may not land stays apart from the one that is sure to.</summary>
+    /// <summary>
+    ///     An attack that may not land stays apart from the one that is sure to.
+    /// </summary>
     [Fact]
     public void AnAttackInDoubtIsATermOfItsOwn()
     {
@@ -110,7 +114,9 @@ public class LineTests
         Assert.Equal("(0) -11 ATTACK -16? ATTACK = -27", Text(0, lines));
     }
 
-    /// <summary>A loss that the parts of a hit can't explain is shown whole.</summary>
+    /// <summary>
+    ///     A loss that the parts of a hit can't explain is shown whole.
+    /// </summary>
     [Fact]
     public void WhatPiecesDoNotAddUpToIsShownAsWhatItCost()
     {
@@ -133,7 +139,9 @@ public class LineTests
         Assert.Equal("(0) -10 ATTACK +4 Regen = -6", Text(0, lines));
     }
 
-    /// <summary>Two lines with the same terms are equal, so nothing is drawn again.</summary>
+    /// <summary>
+    ///     Two lines with the same terms are equal, so nothing is drawn again.
+    /// </summary>
     [Fact]
     public void ALineThatSaysTheSameIsTheSame()
     {
@@ -208,7 +216,9 @@ public class LineTests
         Assert.InRange(line.EqualsSign, line.TermsEnd, line.Slot);
     }
 
-    /// <summary>The heart grows until a number of three digits fits in it.</summary>
+    /// <summary>
+    ///     The heart grows until a number of three digits fits in it.
+    /// </summary>
     [Fact]
     public void ALossOfThreeDigitsWidensTheHeart()
     {

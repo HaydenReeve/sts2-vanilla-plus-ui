@@ -6,7 +6,9 @@ using Xunit;
 
 namespace VanillaPlusUI.Core.Tests;
 
-/// <summary>What a creature's shield says between two forecasts.</summary>
+/// <summary>
+///     What a creature's shield says between two forecasts.
+/// </summary>
 public class ShieldBlockTests
 {
     /// <summary>

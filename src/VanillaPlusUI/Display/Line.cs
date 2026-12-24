@@ -17,8 +17,10 @@ internal enum Change
 {
     /// <summary>It stays, or no card is hovered.</summary>
     None,
+
     /// <summary>It moves in the player's favour.</summary>
     Better,
+
     /// <summary>It moves against the player.</summary>
     Worse,
 }
@@ -288,7 +290,9 @@ internal sealed class Line
         /// <summary>What holds every node of the term.</summary>
         public Control Root { get; } = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
 
-        /// <summary>How wide the parts are with what they show now.</summary>
+        /// <summary>
+        ///     How wide the parts are with what they show now.
+        /// </summary>
         public TermWidth Width { get; private set; }
 
         /// <summary>
@@ -373,8 +377,8 @@ internal sealed class Line
         }
 
         /// <summary>
-        ///     Puts the parts at <paramref name="place"/>, with the middle of the icon at <paramref
-        ///     name="middle"/>.
+        ///     Puts the parts at <paramref name="place"/>, with the middle of the icon at
+        ///     <paramref name="middle"/>.
         /// </summary>
         public void Place(TermPlace place, float middle)
         {

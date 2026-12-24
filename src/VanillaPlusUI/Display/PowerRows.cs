@@ -61,8 +61,7 @@ internal sealed class PowerRows
     public NPowerContainer Container { get; }
 
     /// <summary>
-    ///     Follows the icons in <paramref name="container"/>, which go under <paramref
-    ///     name="bar"/>.
+    ///     Follows the icons in <paramref name="container"/>, which go under <paramref name="bar"/>.
     /// </summary>
     public PowerRows(NHealthBar bar, NPowerContainer container)
     {

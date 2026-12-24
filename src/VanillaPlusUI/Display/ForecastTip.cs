@@ -71,8 +71,9 @@ internal sealed class ForecastTip
             AccessTools.Field(typeof(NHoverTipSet), "_activeHoverTips")
         );
 
-    private readonly Font bold;
     private readonly Control body = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+
+    private readonly Font bold;
     private readonly Reused<MegaLabel> boldWords;
     private readonly string language = LocManager.Instance.Language;
     private readonly Reused<TextureRect> pictures;
@@ -87,8 +88,8 @@ internal sealed class ForecastTip
     public bool IsCurrent => language == LocManager.Instance.Language;
 
     /// <summary>
-    ///     Loads the game's tip, and makes the labels and pictures of a usual round. That takes longer than
-    ///     a frame, so do it while a room loads.
+    ///     Loads the game's tip, and makes the labels and pictures of a usual round. That takes longer
+    ///     than a frame, so do it while a room loads.
     /// </summary>
     public ForecastTip()
     {
@@ -138,8 +139,7 @@ internal sealed class ForecastTip
     {
         const float SPACE = 5f;
 
-        if (!root.Visible
-            || !gameTips().TryGetValue(owner, out NHoverTipSet? tips))
+        if (!root.Visible || !gameTips().TryGetValue(owner, out NHoverTipSet? tips))
             return;
 
         Rect2 area = root.GetGlobalRect();

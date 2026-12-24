@@ -20,7 +20,9 @@ namespace VanillaPlusUI.GameCode.Tests;
 /// </summary>
 public class PowerRowsTests
 {
-    /// <summary>Six icons fit under your bar, and the seventh starts another row.</summary>
+    /// <summary>
+    ///     Six icons fit under your bar, and the seventh starts another row.
+    /// </summary>
     [Fact]
     public void TheRowsStayUnderTheBar()
     {
@@ -33,8 +35,7 @@ public class PowerRowsTests
     }
 
     /// <summary>
-    ///     Plating and Poison leave when the line has their number. Vulnerable counts turns, so it
-    ///     stays.
+    ///     Plating and Poison leave when the line has their number. Vulnerable counts turns, so it stays.
     /// </summary>
     [GameFact]
     public void OnlyAPowerWhoseNumberTheLineSaysLeavesTheRows()

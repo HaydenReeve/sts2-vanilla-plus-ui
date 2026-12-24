@@ -61,8 +61,8 @@ internal sealed class HpNumber
     private readonly MegaLabel number;
 
     /// <summary>
-    ///     Takes over the game's <paramref name="number"/> on a bar. <paramref name="listed"/> says
-    ///     that the bar is in the co-op list.
+    ///     Takes over the game's <paramref name="number"/> on a bar. <paramref name="listed"/> says that
+    ///     the bar is in the co-op list.
     /// </summary>
     public HpNumber(MegaLabel number, bool listed)
     {
