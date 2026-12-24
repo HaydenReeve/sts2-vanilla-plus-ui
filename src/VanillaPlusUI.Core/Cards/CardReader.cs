@@ -61,22 +61,37 @@ public sealed class CardReader : IEffectReader
     }
 
     /// <summary>
-    ///     Applies the step to one creature, unless something before it has killed that creature. Once the
-    ///     fight is won, the game gives no more block or powers.
+    ///     Applies the step to one creature, unless something before it has killed that creature.
     /// </summary>
     private Deferred On(CreatureId target, CardStep step)
     {
+        return step is CardDamage damage
+            ? new Deferred(ledger => ledger[target].IsAlive ? [Hit(damage, [target])] : [])
+            : Give(step, target, play.CardId, stages, fightContinues);
+    }
+
+    /// <summary>
+    ///     Gives <paramref name="target"/> the block, power, or maximum HP of <paramref name="step"/>. The
+    ///     dead get nothing, and nobody does once the fight is won. <paramref name="source"/> is what the
+    ///     receipt names.
+    /// </summary>
+    public static Deferred Give(
+        CardStep step,
+        CreatureId target,
+        string source,
+        ICardStages stages,
+        Func<Ledger, bool> fightContinues
+    )
+    {
         return new Deferred(ledger => step switch
             {
-                _ when !ledger[target].IsAlive => [],
-                CardDamage damage => [Hit(damage, [target])],
-                _ when !fightContinues(ledger) => [],
+                _ when !ledger[target].IsAlive || !fightContinues(ledger) => [],
                 CardBlock block =>
                 [
                     new GainBlock(
                         target,
                         stages.ModifyBlock(target, block.Amount, Flags(step, block.Flags), ledger),
-                        Source: play.CardId
+                        Source: source
                     ),
                 ],
                 CardPower power => stages.ModifyPower(
@@ -84,7 +99,7 @@ public sealed class CardReader : IEffectReader
                     step.FromCard,
                     ledger
                 ),
-                CardMaxHp more => [new GainMaxHp(target, more.Amount, play.CardId)],
+                CardMaxHp more => [new GainMaxHp(target, more.Amount, source)],
                 _ => throw new InvalidOperationException($"There is no rule for {step}."),
             }
         );

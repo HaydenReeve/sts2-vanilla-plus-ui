@@ -169,35 +169,12 @@ internal sealed class FightCode
                             Id: var target,
                         },
                     } given =>
-                    [
-                        new Deferred(l => l[target].IsAlive && stages.FightContinues(l) ? Give(given, target, l) : []),
-                    ],
+                    [CardReader.Give(given, target, model.Id.ToString(), modifiers, stages.FightContinues)],
                 // The game passes over the dead.
                 Hit hit => [new Deferred(l => [new Hit(hit.Requests.Where(r => l[r.Target].IsAlive).ToList())])],
                 // One that dies partway through has left, but one that starts out dead comes back.
                 Heal heal => [heal with { Revives = !ledger[heal.Target].IsAlive }],
                 _ => [(ForecastEffect)step],
-            };
-        }
-
-        IReadOnlyList<ForecastEffect> Give(CardStep step, CreatureId target, Ledger now)
-        {
-            return step switch
-            {
-                CardBlock block =>
-                [
-                    new GainBlock(
-                        target,
-                        modifiers.ModifyBlock(target, block.Amount, block.Flags, now),
-                        Source: model.Id.ToString()
-                    ),
-                ],
-                CardPower power => modifiers.ModifyPower(
-                    new ChangePower(target, power.PowerId, power.Amount),
-                    false,
-                    now
-                ),
-                _ => throw new InvalidOperationException($"There is no rule for {step}."),
             };
         }
     }
