@@ -17,10 +17,11 @@ using VanillaPlusUI.Forecast.Fights;
 namespace VanillaPlusUI.Forecast.Readers;
 
 /// <summary>
-///     Forecasts what a power, a relic, or a monster does when a creature dies, or is hit and lives,
-///     from its own code. That covers every enemy that Poison or an orb stuns before it acts, and
-///     every one that a death makes stronger. The readers for one power leave nothing of it here.
-///     Where the code can't be read, anything in the fight may change, so every creature is marked.
+///     Forecasts what a power, a relic, or a monster does when a creature is hit and lives, from its
+///     own code, and what it does when <see cref="DeathReader"/> asks. That covers every enemy that
+///     Poison or an orb stuns before it acts, and every one that a death makes stronger. The readers
+///     for one power leave nothing of it here. Where the code can't be read, anything in the fight may
+///     change, so every creature is marked.
 /// </summary>
 internal sealed class ReactionReader : IEffectReader, IReactiveReader
 {
@@ -43,8 +44,17 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     private readonly FightCode code;
     private readonly ICombatState combat;
     private readonly CreatureMap map;
-    private readonly IReadOnlyList<(AbstractModel Model, Creature Holder)> onDeath;
     private readonly IReadOnlyList<(AbstractModel Model, Creature Holder)> onHit;
+
+    /// <summary>
+    ///     Everything in the fight that acts for a creature.
+    /// </summary>
+    public IReadOnlyList<(AbstractModel Model, Creature Holder)> Held { get; }
+
+    /// <summary>
+    ///     What does something when a creature dies.
+    /// </summary>
+    public IReadOnlyList<(AbstractModel Model, Creature Holder)> OnDeath { get; }
 
     /// <summary>
     ///     Creates a reader. <paramref name="card"/> names the card being previewed, if there is one, and
@@ -56,14 +66,14 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         this.combat = combat;
         this.map = map;
         this.code = code;
-        List<(AbstractModel Model, Creature Holder)> held = combat
+        Held = combat
             .IterateHookListeners()
             .Select(l => (l, FightCode.HolderOf(l)))
             .Where(l => l.Item2 is not null)
             .Select(l => (l.l, l.Item2!))
             .ToList();
-        onDeath = held.Where(l => deaths.Matches(l.Model.GetType())).ToList();
-        onHit = held.Where(l => hits.Matches(l.Model.GetType()) && !ModelCode.IsForecast(l.Model.GetType())).ToList();
+        OnDeath = Held.Where(l => deaths.Matches(l.Model.GetType())).ToList();
+        onHit = Held.Where(l => hits.Matches(l.Model.GetType()) && !ModelCode.IsForecast(l.Model.GetType())).ToList();
     }
 
     /// <summary>
@@ -74,7 +84,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     {
         return step is RoundStep.EnemyTurnStartBefore or RoundStep.PlayerTurnStartBefore
             ? Answers(
-                onHit.Concat(onDeath).Where(l => l.Holder == map[actor]),
+                onHit.Concat(OnDeath).Where(l => l.Holder == map[actor]),
                 nameof(AbstractModel.BeforeSideTurnStart),
                 null,
                 step,
@@ -91,16 +101,6 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     {
         return change switch
         {
-            Died died when onDeath.Count > 0 => Answers(
-                onDeath,
-                nameof(AbstractModel.AfterDeath),
-                died.Creature,
-                step,
-                new Dictionary<string, object?>
-                {
-                    ["creature"] = map[died.Creature], ["target"] = map[died.Creature], ["wasRemovalPrevented"] = 0,
-                }
-            ),
             HitLanded hit when step != RoundStep.CardPlay => AnswerHit(hit, step, ledger),
             _ => [],
         };
@@ -160,7 +160,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     ///     Returns what each listener does once the ones before it are done. The dead answer nothing but
     ///     their own death.
     /// </summary>
-    private IEnumerable<ForecastEffect> Answers(
+    public IEnumerable<ForecastEffect> Answers(
         IEnumerable<(AbstractModel Model, Creature Holder)> listeners,
         string hook,
         CreatureId? dead,
@@ -186,7 +186,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             );
     }
 
-    private static CombatSide SideAt(RoundStep step)
+    public static CombatSide SideAt(RoundStep step)
     {
         return step is >= RoundStep.EnemyTurnStartBefore and < RoundStep.PlayerTurnStartBefore
             ? CombatSide.Enemy

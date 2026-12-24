@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
+using HarmonyLib;
+
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Commands.Builders;
@@ -103,6 +105,17 @@ internal sealed class FightVocabulary
         if (type == typeof(MoveState) && arguments[0] is Lambda)
             return new Call(CodeTracer.Unknown) { KeepsMethods = true };
 
+        // Around a potion's own code, the game only takes the potion away and tells the listeners. The dead
+        // hold no notes, so this one comes after a potion that brings its owner back.
+        if (method.Name == nameof(PotionModel.OnUseWrapper) && arguments[0] is PotionModel potion)
+        {
+            MethodInfo use = AccessTools.Method(potion.GetType(), "OnUse");
+            return at.Follow(use, [potion, .. arguments.Skip(1)]) is
+                { } used
+                ? new Call(null, [.. used.Steps.Skip(at.Steps.Count), Used(potion)])
+                : Call.Unreadable;
+        }
+
         if (type == typeof(MonsterModel) && method.Name == nameof(MonsterModel.SetMoveImmediate))
         {
             return ReplaceMoveOf(
@@ -165,6 +178,19 @@ internal sealed class FightVocabulary
     public bool CanWrite(FieldInfo field)
     {
         return CardVocabulary.CanKeep(field);
+    }
+
+    /// <summary>
+    ///     Returns the note that <paramref name="potion"/> has been used up, on the player who had it.
+    /// </summary>
+    public static ChangePower Used(PotionModel potion)
+    {
+        int slot = potion.Owner.GetPotionSlotIndex(potion);
+        return new ChangePower(
+            CreatureMap.IdOf(potion.Owner.Creature),
+            PowerKeys.Note(potion, $"used from slot {slot}"),
+            1
+        );
     }
 
     private static Call ReadAttack(MethodBase method, IReadOnlyList<object?> arguments)
@@ -359,7 +385,9 @@ internal sealed class FightVocabulary
                     ]
                 );
 
-            case (nameof(CreatureCmd), nameof(CreatureCmd.Heal)) when command.Amount is
+            // The game cuts a fraction once, as the HP goes up.
+            case (nameof(CreatureCmd), nameof(CreatureCmd.Heal)) when (command["amount"] as decimal?
+                    ?? command["amount"] as int?) is
                 { } healed:
                 return Each(t => new Heal(t, (int)healed, source));
 

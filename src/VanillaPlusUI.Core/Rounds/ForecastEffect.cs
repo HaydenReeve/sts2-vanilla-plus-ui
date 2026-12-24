@@ -70,9 +70,9 @@ public sealed record GainMaxHp(CreatureId Target, int Amount, string? Source = n
 
 /// <summary>
 ///     The target dies outright, as with Doom, and loses all its HP to <see cref="Source"/>. See
-///     <see cref="HpLoss.Source"/>.
+///     <see cref="HpLoss.Source"/>. Nothing can prevent a <paramref name="Forced"/> death.
 /// </summary>
-public sealed record Kill(CreatureId Target, string? Source = null) : ForecastEffect;
+public sealed record Kill(CreatureId Target, string? Source = null, bool Forced = false) : ForecastEffect;
 
 /// <summary>
 ///     The target does something else in place of the move it planned, as when it is stunned.

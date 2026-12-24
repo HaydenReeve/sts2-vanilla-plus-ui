@@ -27,6 +27,19 @@ public class CoopTests
     }
 
     [GameFact]
+    public void APlayerTakesTheirOstyWithThem()
+    {
+        using Fight fight = new(1, 30, 2);
+        Fight.SetHp(fight.You, 5, 80);
+        fight.SummonOsty(9);
+
+        AssertRight(fight);
+        Assert.True(fight.You.IsDead);
+        Assert.True(fight.Me.Osty!.IsDead);
+        Assert.Equal(50, fight.Others.Single().CurrentHp);
+    }
+
+    [GameFact]
     public void OrichalcumChecksEveryPlayerBeforeItGivesBlock()
     {
         using Fight fight = new(1, 10, 2);

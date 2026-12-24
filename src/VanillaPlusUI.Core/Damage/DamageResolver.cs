@@ -121,7 +121,8 @@ public sealed class DamageResolver
         decimal amount,
         CreatureId? dealer,
         string? source,
-        List<LedgerEvent> events
+        List<LedgerEvent> events,
+        bool forced = false
     )
     {
         CreatureState creature = ledger[id];
@@ -134,7 +135,7 @@ public sealed class DamageResolver
         }
 
         if (creature.IsAlive && amount >= creature.Hp)
-            events.Add(new Died(id));
+            events.Add(new Died(id, forced));
 
         return (ledger, Math.Max(Math.Floor(amount) - creature.Hp, 0m));
     }

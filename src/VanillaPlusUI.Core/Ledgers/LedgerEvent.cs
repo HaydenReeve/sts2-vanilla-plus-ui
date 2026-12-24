@@ -12,8 +12,11 @@ public abstract record LedgerEvent(CreatureId Creature);
 // ReSharper disable once NotAccessedPositionalProperty.Global
 public sealed record HpLost(CreatureId Creature, int Amount, CreatureId? Dealer) : LedgerEvent(Creature);
 
-/// <summary>The creature's HP reached zero.</summary>
-public sealed record Died(CreatureId Creature) : LedgerEvent(Creature);
+/// <summary>
+///     The creature's HP reached zero. Something can still bring it back, unless the death is
+///     <paramref name="Forced"/>.
+/// </summary>
+public sealed record Died(CreatureId Creature, bool Forced = false) : LedgerEvent(Creature);
 
 /// <summary>
 ///     The creature gained block. <paramref name="Shared"/> marks block that Beacon of Hope passed on.

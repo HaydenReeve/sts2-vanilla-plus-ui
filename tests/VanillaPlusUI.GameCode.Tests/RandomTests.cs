@@ -26,14 +26,11 @@ public class RandomTests
     ];
 
     /// <summary>
-    ///     What the forecast doesn't know: Lizard Tail brings you back, and an enemy with Plating gains
-    ///     block again when you take an extra turn in the first round. Chosen Cheese acts once the fight
-    ///     is won, and nothing in the game gives Leadership, which fails when it is asked.
+    ///     What the forecast doesn't know: an enemy with Plating gains block again when you take an extra
+    ///     turn in the first round. Chosen Cheese acts once the fight is won, and nothing in the game
+    ///     gives Leadership, which fails when it is asked.
     /// </summary>
-    private static readonly Type[] leftOut =
-    [
-        typeof(LizardTail), typeof(ChosenCheese), typeof(LeadershipPower), typeof(ExtraTurnPower),
-    ];
+    private static readonly Type[] leftOut = [typeof(ChosenCheese), typeof(LeadershipPower), typeof(ExtraTurnPower)];
 
     private readonly ITestOutputHelper output;
 

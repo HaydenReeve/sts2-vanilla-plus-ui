@@ -108,6 +108,22 @@ internal sealed class FightCode
             : null;
     }
 
+    /// <summary>
+    ///     Returns what <paramref name="listener"/> answers when the game asks its <paramref name="hook"/>
+    ///     about <paramref name="creature"/> in the turn of <paramref name="side"/>, or
+    ///     <see langword="null"/> when that can't be read.
+    /// </summary>
+    public bool? Ask(AbstractModel listener, string hook, Creature creature, CombatSide side, Ledger ledger)
+    {
+        MethodInfo method = listener.GetType().GetMethod(hook)!;
+        return Follow(method, [listener, creature], listener, side, ledger, Notes(ledger), out _)?.Result switch
+        {
+            0 => false,
+            1 => true,
+            _ => null,
+        };
+    }
+
     private Trace? Follow(
         MethodBase method,
         IReadOnlyList<object?> values,
@@ -255,6 +271,7 @@ internal sealed class FightCode
             RelicModel relic => relic.Owner.Creature,
             CardModel card => card.Owner.Creature,
             OrbModel orb => orb.Owner.Creature,
+            PotionModel potion => potion.Owner.Creature,
             _ => null,
         };
     }

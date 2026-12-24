@@ -419,8 +419,15 @@ public sealed class ForecastRun
             case Heal heal:
                 CreatureState healed = ledger[heal.Target];
                 int regained = Math.Min(heal.Amount, healed.MaxHp - healed.Hp);
+
                 if ((healed.IsAlive || heal.Revives) && regained > 0)
+                {
+                    // What it took to kill the creature no longer matters once it is back.
+                    if (!healed.IsAlive)
+                        healed = healed.WithHistories(h => h with { Overkill = 0 });
+
                     ledger = ledger.With(healed.WithHpLost(-regained, heal.Source));
+                }
 
                 break;
 
@@ -490,7 +497,8 @@ public sealed class ForecastRun
                         ledger[kill.Target].Hp,
                         null,
                         kill.Source,
-                        events
+                        events,
+                        kill.Forced
                     );
                 }
 

@@ -7,39 +7,69 @@ using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 
+using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast.Cards;
+using VanillaPlusUI.Forecast.Fights;
 
 namespace VanillaPlusUI.Forecast.Readers;
 
 /// <summary>
-///     Forecasts what follows a death: the last primary enemy takes its secondary enemies with it. A
-///     card isn't previewed when it kills a creature and something prevents the death or keeps the
-///     creature in the fight.
+///     Forecasts what follows a death, from the code of whatever answers it. Something can bring the
+///     creature back, as Fairy in a Bottle does. Otherwise a player takes their Osty with them, and
+///     the last primary enemy takes its secondary enemies. A card isn't previewed when it kills a
+///     creature and something prevents the death or keeps the creature in the fight.
 /// </summary>
 internal sealed class DeathReader : IReactiveReader
 {
     private static readonly string[] hooks =
     [
-        nameof(AbstractModel.BeforeDeath), nameof(AbstractModel.ShouldDie), nameof(AbstractModel.ShouldDieLate),
-        nameof(AbstractModel.ShouldStopCombatFromEnding),
+        nameof(AbstractModel.BeforeDeath), nameof(AbstractModel.ShouldStopCombatFromEnding),
     ];
 
+    /// <summary>
+    ///     The hooks that prevent a death, in the order the game asks them.
+    /// </summary>
+    private static readonly string[] saves = [nameof(AbstractModel.ShouldDie), nameof(AbstractModel.ShouldDieLate)];
+
+    private static readonly OverrideFinder potionAnswers = new(
+        typeof(AbstractModel).Assembly,
+        [nameof(AbstractModel.BeforePotionUsed), nameof(AbstractModel.AfterPotionUsed)],
+        UnreadEffects.ChangesHpOrBlock
+    );
+
     private readonly string? card;
+    private readonly FightCode code;
     private readonly ICombatState combat;
     private readonly CreatureMap map;
+    private readonly ReactionReader reactions;
     private readonly IRunState run;
+    private readonly IReadOnlyList<(string Hook, AbstractModel Model, Creature Holder)> savers;
 
     /// <summary>
     ///     Creates a reader. <paramref name="card"/> names the card being previewed, if there is one.
     /// </summary>
-    public DeathReader(string? card, IRunState run, ICombatState combat, CreatureMap map)
+    public DeathReader(
+        string? card,
+        IRunState run,
+        ICombatState combat,
+        CreatureMap map,
+        FightCode code,
+        ReactionReader reactions
+    )
     {
         this.card = card;
         this.run = run;
         this.combat = combat;
         this.map = map;
+        this.code = code;
+        this.reactions = reactions;
+        savers = saves
+            .SelectMany(h =>
+                reactions.Held.Where(l => ModelCode.Answers(l.Model.GetType(), h)).Select(l => (h, l.Model, l.Holder))
+            )
+            .ToList();
     }
 
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
@@ -47,15 +77,105 @@ internal sealed class DeathReader : IReactiveReader
         if (change is not Died died)
             return [];
 
+        if (step != RoundStep.CardPlay)
+            return [new Deferred(l => Follow(died, step, l))];
+
+        return IsAnswered(map[died.Creature])
+            || SaverOf(died, step, ledger, out string? doubt) is not null
+            || doubt is not null
+                ? [new NotPreviewed(card!)]
+                : Follow(died, step, ledger);
+    }
+
+    /// <summary>
+    ///     Returns the first thing that prevents the death. <paramref name="doubt"/> names one that might
+    ///     have, whose code can't be read.
+    /// </summary>
+    private (AbstractModel Model, Creature Holder)? SaverOf(Died died, RoundStep step, Ledger ledger, out string? doubt)
+    {
+        doubt = null;
+
+        foreach ((string hook, AbstractModel model, Creature holder) in died.Forced ? [] : savers)
+        {
+            if (!MayAct(model, holder, map[died.Creature], ledger))
+                continue;
+
+            bool? dies = code.Ask(model, hook, map[died.Creature], ReactionReader.SideAt(step), ledger);
+            if (dies == false)
+                return (model, holder);
+
+            if (dies is null)
+                doubt = model.Id.ToString();
+        }
+
+        return null;
+    }
+
+    private IReadOnlyList<ForecastEffect> Follow(Died died, RoundStep step, Ledger ledger)
+    {
         Creature creature = map[died.Creature];
-        if (card is not null
-            && ((step == RoundStep.CardPlay && IsAnswered(creature)) || !Hook.ShouldDie(run, combat, creature, out _)))
-            return [new NotPreviewed(card)];
+        List<ForecastEffect> effects = [];
+        (AbstractModel Model, Creature Holder)? saver = SaverOf(died, step, ledger, out string? doubt);
+        if (doubt is not null)
+            effects.Add(new LeaveOut(died.Creature, doubt));
+
+        effects.AddRange(Answers(reactions.OnDeath, nameof(AbstractModel.AfterDeath)));
+
+        if (saver is
+            { } found)
+        {
+            List<(AbstractModel, Creature)> asked = found.Model is PotionModel
+                ? reactions.Held.Where(l => potionAnswers.Matches(l.Model.GetType())).ToList()
+                : [];
+            effects.AddRange(Answers(asked, nameof(AbstractModel.BeforePotionUsed)));
+            effects.AddRange(Answers([found], nameof(AbstractModel.AfterPreventingDeath)));
+            effects.AddRange(Answers(asked, nameof(AbstractModel.AfterPotionUsed)));
+        }
+        else
+            effects.AddRange(Others(creature, ledger).Select(o => new Kill(o, null, died.Forced)));
+
+        return effects;
+
+        IEnumerable<ForecastEffect> Answers(IEnumerable<(AbstractModel, Creature)> listeners, string hook)
+        {
+            return reactions.Answers(
+                listeners,
+                hook,
+                died.Creature,
+                step,
+                new Dictionary<string, object?>
+                {
+                    ["creature"] = creature,
+                    ["target"] = creature,
+                    ["wasRemovalPrevented"] = saver is null ? 0 : 1,
+                    ["potion"] = saver?.Model,
+                }
+            );
+        }
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="model"/> can still save <paramref name="creature"/>: its holder lives
+    ///     or is the one dying, and hasn't used it up.
+    /// </summary>
+    private static bool MayAct(AbstractModel model, Creature holder, Creature creature, Ledger ledger)
+    {
+        CreatureState state = ledger[CreatureMap.IdOf(holder)];
+        return (state.IsAlive || holder == creature)
+            && (model is not PotionModel potion || state.PowerAmount(FightVocabulary.Used(potion).PowerId) == 0);
+    }
+
+    /// <summary>
+    ///     Returns the creatures that die because <paramref name="creature"/> did.
+    /// </summary>
+    private IEnumerable<CreatureId> Others(Creature creature, Ledger ledger)
+    {
+        if (creature.Player?.Osty is
+            { } osty)
+            return [CreatureMap.IdOf(osty)];
 
         List<CreatureId> others = ledger.Alive(Side.Enemy).Select(e => e.Id).ToList();
-        return creature.IsPrimaryEnemy && others.All(o => map[o].IsSecondaryEnemy)
-            ? others.Select(o => new Kill(o))
-            : [];
+        return creature.IsPrimaryEnemy && others.All(o => map[o].IsSecondaryEnemy) ? others : [];
     }
 
     private bool IsAnswered(Creature creature)

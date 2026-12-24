@@ -130,7 +130,7 @@ internal static class ForecastService
             // The counts go up before an effect that answers the same loss can deal more damage.
             [
                 new SlipperyReader(), new BufferReader(), .. counters, .. turns.Reactions, reactions,
-                new DeathReader(played?.Play.CardId, run, combat, map),
+                new DeathReader(played?.Play.CardId, run, combat, map, code, reactions),
             ]
         );
         return runner.Start(ledger, Steps(combat, card), UnreadEffects.Find(combat), !stages.HeldOpen);

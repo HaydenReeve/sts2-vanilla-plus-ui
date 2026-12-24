@@ -26,7 +26,7 @@ public class EffectTests
     internal static IReadOnlyList<Type> ForEnemies =>
     [
         typeof(FlankingPower), typeof(KnockdownPower), typeof(NemesisPower), typeof(SlowPower),
-        typeof(CrabRagePower),
+        typeof(CrabRagePower), typeof(BattlewornDummyTimeLimitPower),
     ];
 
     /// <summary>

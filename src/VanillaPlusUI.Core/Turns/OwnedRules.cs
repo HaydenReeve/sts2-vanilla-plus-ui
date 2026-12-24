@@ -114,14 +114,16 @@ public sealed class OwnedRules
 
     /// <summary>
     ///     Sandpit kills each of <paramref name="victims"/> as its owner's turn starts, once it has
-    ///     counted down from one.
+    ///     counted down from one. Nothing brings them back.
     /// </summary>
     public OwnedEffect Sandpit(CreatureId owner, int turnsLeft, IReadOnlyList<CreatureId> victims, string source)
     {
         return new OwnedEffect(
             RoundStep.EnemyTurnStart,
             owner,
-            _ => turnsLeft > 1 ? [] : [effects.While(owner, _ => victims.Select(v => new Kill(v, source)).ToList())]
+            _ => turnsLeft > 1
+                ? []
+                : [effects.While(owner, _ => victims.Select(v => new Kill(v, source, true)).ToList())]
         );
     }
 
