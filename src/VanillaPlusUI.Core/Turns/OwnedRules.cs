@@ -71,6 +71,14 @@ public sealed class OwnedRules
     }
 
     /// <summary>
+    ///     The owner gains stars, which sets off <paramref name="blackHole"/>.
+    /// </summary>
+    public OwnedEffect GivesStars(RoundStep step, CreatureId owner, string blackHole)
+    {
+        return new OwnedEffect(step, owner, ledger => effects.HitsForStars(ledger[owner], blackHole));
+    }
+
+    /// <summary>
     ///     Parrying Shield hits a random enemy when its owner still has <paramref name="needed"/> block
     ///     after their turn.
     /// </summary>

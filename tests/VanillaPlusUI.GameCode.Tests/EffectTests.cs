@@ -133,6 +133,77 @@ public class EffectTests
     }
 
     /// <summary>
+    ///     Spinner channels Glass as your next turn starts. That only matters when a full queue evokes an
+    ///     orb to make room, or when Loop finds nothing else to trigger.
+    /// </summary>
+    [GameTheory]
+    [InlineData(3, 1, 1, 0, false)]
+    [InlineData(3, 1, 2, 1, false)]
+    [InlineData(3, 0, 1, 0, false)]
+    [InlineData(3, 0, 1, 1, true)]
+    [InlineData(1, 1, 1, 0, true)]
+    [InlineData(3, 2, 2, 0, true)]
+    public void SpinnerIsMarkedOnlyWhenItMatters(int slots, int orbs, int spinner, int loop, bool isMarked)
+    {
+        using Fight fight = new();
+        fight.Me.PlayerCombatState!.OrbQueue.AddCapacity(slots);
+        for (int i = 0; i < orbs; i++)
+            fight.AddOrb(typeof(LightningOrb), slots);
+
+        fight.Give<SpinnerPower>(fight.You, spinner).Give<LoopPower>(fight.You, loop);
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Equal(isMarked ? ["POWER.SPINNER_POWER"] : [], comparison.Unread);
+    }
+
+    /// <summary>
+    ///     Black Hole hits every enemy each time you gain stars, which Lunar Pastry gives before the
+    ///     enemies act, and Genesis as your next turn starts.
+    /// </summary>
+    [GameTheory]
+    [InlineData(true, false, 70, 36)]
+    [InlineData(false, true, 60, 36)]
+    [InlineData(true, true, 70, 32)]
+    public void BlackHoleHitsForStarsAtTheTurnsEnds(bool pastry, bool genesis, int hp, int enemyHp)
+    {
+        using Fight fight = new(2);
+        Fight.SetHp(fight.Enemies[0], 4, 40);
+        fight.Give<BlackHolePower>(fight.You, 4);
+        if (pastry)
+            fight.GiveRelic(typeof(LunarPastry));
+
+        if (genesis)
+            fight.Give<GenesisPower>(fight.You, 2);
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Empty(comparison.Unread);
+        Assert.Equal(hp, fight.You.CurrentHp);
+        Assert.Equal(enemyHp, fight.Enemies[^1].CurrentHp);
+    }
+
+    /// <summary>
+    ///     Cacophony hits a random enemy at every 33rd card, and the next hand holds five.
+    /// </summary>
+    [GameTheory]
+    [InlineData(20, false)]
+    [InlineData(3, true)]
+    public void CacophonyIsMarkedOnlyWhenTheNextHandSetsItOff(int cards, bool isMarked)
+    {
+        using Fight fight = new();
+        for (int i = 0; i < 10; i++)
+            fight.Add(PileType.Draw, typeof(DefendIronclad));
+
+        fight.Give<CacophonyPower>(fight.You, 6);
+        fight.You.GetPower<CacophonyPower>()!.DynamicVars.Cards.BaseValue = cards;
+
+        Assert.Equal(isMarked ? ["POWER.CACOPHONY_POWER"] : [], fight.Play().Unread);
+    }
+
+    /// <summary>
     ///     Each attack that costs you HP takes 2 off your maximum too.
     /// </summary>
     [GameTheory]

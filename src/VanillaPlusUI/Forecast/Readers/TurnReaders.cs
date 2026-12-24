@@ -49,12 +49,13 @@ internal sealed class TurnReaders
         typeof(InfernoPower), typeof(GodByrdPower), typeof(RollingBoulderPower), typeof(LoopPower),
         typeof(RampartPower), typeof(BeaconOfHopePower), typeof(JuggernautPower), typeof(NecroMasteryPower),
         typeof(ThornsPower), typeof(FlameBarrierPower), typeof(ReflectPower), typeof(TheGambitPower),
-        typeof(SummonNextTurnPower), typeof(BattlewornDummyTimeLimitPower),
+        typeof(SummonNextTurnPower), typeof(BattlewornDummyTimeLimitPower), typeof(GenesisPower),
+        typeof(StarNextTurnPower),
         // Relics.
         typeof(BookRepairKnife), typeof(Orichalcum), typeof(FakeOrichalcum), typeof(CloakClasp), typeof(RippleBasin),
         typeof(ScreamingFlagon), typeof(StoneCalendar), typeof(ObsidianVice), typeof(ParryingShield), typeof(HornCleat),
         typeof(CaptainsWheel), typeof(MercuryHourglass), typeof(MrStruggles), typeof(Sai), typeof(SelfFormingClay),
-        typeof(BoundPhylactery), typeof(PhylacteryUnbound),
+        typeof(BoundPhylactery), typeof(PhylacteryUnbound), typeof(LunarPastry),
         // Orbs.
         typeof(LightningOrb), typeof(FrostOrb), typeof(GlassOrb),
         // The first turn only.
@@ -212,6 +213,8 @@ internal sealed class TurnReaders
             ),
             powers.Inferno(PowerKeys.Of<InfernoPower>(), id => SelfDamage(map[id].GetPower<InfernoPower>())),
             powers.HitsAllNextTurn(PowerKeys.Of<GodByrdPower>()),
+            powers.GivesStars(PowerKeys.Of<GenesisPower>(), PowerKeys.Of<BlackHolePower>(), false),
+            powers.GivesStars(PowerKeys.Of<StarNextTurnPower>(), PowerKeys.Of<BlackHolePower>(), true),
         ];
     }
 
@@ -390,6 +393,7 @@ internal sealed class TurnReaders
             [
                 owned.HitRandom(RoundStep.PlayerTurnEnd, owner, vars.Damage.BaseValue * hand, source),
             ],
+            LunarPastry => [owned.GivesStars(RoundStep.PlayerAfterTurnEnd, owner, PowerKeys.Of<BlackHolePower>())],
             ParryingShield => [owned.ParryingShield(owner, vars.Block.BaseValue, vars.Damage.BaseValue, source)],
             // These two give block as the second and the third turn start, and declare no number for the turn.
             HornCleat when turn == 1 => [owned.Block(RoundStep.PlayerBlockCleared, owner, vars.Block.BaseValue)],

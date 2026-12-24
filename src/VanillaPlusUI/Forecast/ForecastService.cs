@@ -133,7 +133,7 @@ internal static class ForecastService
         return runner.Start(
             ledger,
             playerTurns.Steps,
-            UnreadEffects.Find(combat),
+            UnreadEffects.Find(combat, played),
             !stages.HeldOpen,
             (step, id) => playerTurns.TakesPart(step, map[id])
         );

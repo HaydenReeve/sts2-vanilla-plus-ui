@@ -10,10 +10,13 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 
+using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Forecast.Cards;
 using VanillaPlusUI.Forecast.Readers;
 
 namespace VanillaPlusUI.Forecast;
@@ -43,8 +46,8 @@ internal static class UnreadEffects
         "AfterSideTurnStartLate", "AfterEnergyReset", "AfterEnergyResetLate", "BeforeHandDraw",
         "BeforeHandDrawLate", "AfterPlayerTurnStartEarly", "AfterPlayerTurnStart", "AfterPlayerTurnStartLate",
         "AfterAutoPrePlayPhaseEnteredEarly", "AfterAutoPrePlayPhaseEntered", "AfterAutoPrePlayPhaseEnteredLate",
-        "BeforeDamageReceived", "AfterDamageReceivedLate", "AfterCurrentHpChanged",
-        "BeforeBlockGained", "AfterBlockGained", "AfterCardDrawnEarly", "AfterShuffle", "AfterDiedToDoom",
+        "BeforeDamageReceived", "AfterDamageReceivedLate", "AfterCurrentHpChanged", "BeforeBlockGained",
+        "AfterBlockGained", "AfterCardDrawnEarly", "AfterCardDrawn", "AfterShuffle", "AfterDiedToDoom",
         "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
     ];
 
@@ -71,7 +74,8 @@ internal static class UnreadEffects
     );
 
     /// <summary>
-    ///     What moves cards or gives powers at a turn boundary, each with what may answer it.
+    ///     What moves cards, or gives powers, stars, or orbs at a turn boundary, each with what may answer
+    ///     it.
     /// </summary>
     private static readonly IReadOnlyList<(OverrideFinder Starts, OverrideFinder Answers)> chains =
     [
@@ -81,18 +85,24 @@ internal static class UnreadEffects
         Chain(typeof(Shiv), nameof(Shiv.CreateInHand), nameof(AbstractModel.AfterCardGeneratedForCombat)),
         Chain(typeof(ForgeCmd), nameof(ForgeCmd.Forge), nameof(AbstractModel.AfterCardGeneratedForCombat)),
         Chain(typeof(PowerCmd), nameof(PowerCmd.Apply), nameof(AbstractModel.AfterPowerAmountChanged)),
+        Chain(typeof(PlayerCmd), nameof(PlayerCmd.GainStars), nameof(AbstractModel.AfterStarsGained)),
+        Chain(typeof(OrbCmd), nameof(OrbCmd.Channel), nameof(AbstractModel.AfterOrbChanneled)),
     ];
 
     /// <summary>
-    ///     Returns the model identifiers of what each creature holds that the forecast can't work out.
+    ///     Returns the model identifiers of what each creature holds that the forecast can't work out,
+    ///     once <paramref name="played"/> has been.
     /// </summary>
-    public static IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Find(ICombatState combat)
+    public static IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Find(
+        ICombatState combat,
+        PlayedCard? played = null
+    )
     {
         Dictionary<CreatureId, IReadOnlyList<string>> found = new();
 
         foreach (Creature creature in combat.Creatures.Where(c => c.IsAlive))
         {
-            IEnumerable<AbstractModel> held = creature.Powers;
+            IEnumerable<AbstractModel> held = creature.Powers.Where(p => MayAct(p, played));
             if (creature.Player is
                 { } player)
                 held = held.Concat(HeldBy(player));
@@ -113,12 +123,50 @@ internal static class UnreadEffects
     }
 
     /// <summary>
+    ///     Whether <paramref name="power"/> may do something before the forecast ends, where its state
+    ///     says more than its code.
+    /// </summary>
+    private static bool MayAct(PowerModel power, PlayedCard? played)
+    {
+        return power switch
+        {
+            SpinnerPower => SpinsForHp(power, played),
+            // It hits once this many more cards are drawn, and no hand holds more than the most.
+            CacophonyPower => power.DynamicVars.Cards.IntValue <= CardPile.MaxCardsInHand,
+            SpeedsterPower => false,
+            _ => true,
+        };
+    }
+
+    /// <summary>
+    ///     Whether the Glass that <paramref name="spinner"/> channels as the next turn starts does
+    ///     anything by then. It needs a full queue, which evokes an orb to make room, or an empty one,
+    ///     where Loop triggers the new orb.
+    /// </summary>
+    private static bool SpinsForHp(PowerModel spinner, PlayedCard? played)
+    {
+        if (spinner.Owner.Player?.PlayerCombatState?.OrbQueue is not
+            { } queue)
+            return false;
+
+        CreatureId owner = CreatureMap.IdOf(spinner.Owner);
+        int orbs = queue.Orbs.Count + (played?.Play.Owner == owner ? played.Channelled.Count : 0);
+        bool loops = spinner.Owner.HasPower<LoopPower>()
+            || played?.Play.Steps?.OfType<CardPower>().Any(p => p.PowerId == PowerKeys.Of<LoopPower>()) == true;
+        // The game adds the first slot for a player who has none.
+        return orbs + spinner.Amount > Math.Max(1, queue.Capacity) || (orbs == 0 && loops);
+    }
+
+    /// <summary>
     ///     Whether a model of <paramref name="type"/> has code that can change HP or block between the end
-    ///     of the players' turn and the start of their next.
+    ///     of the players' turn and the start of their next. Cacophony has 33 cards to go when it is
+    ///     given, and Speedster leaves out the hand that is drawn then.
     /// </summary>
     public static bool MayChangeHpOrBlock(Type type)
     {
-        return finder.Matches(type);
+        return !type.IsAssignableTo(typeof(CacophonyPower))
+            && !type.IsAssignableTo(typeof(SpeedsterPower))
+            && finder.Matches(type);
     }
 
     /// <summary>
@@ -131,7 +179,7 @@ internal static class UnreadEffects
     {
         List<Type> types = held.Distinct().ToList();
         return chains
-            .Where(c => types.Any(c.Starts.Matches))
+            .Where(c => types.Any(t => c.Starts.Matches(t) && !TurnReaders.Reads(t)))
             .SelectMany(c => types.Where(c.Answers.Matches))
             .Concat(sly || types.Any(creates.Starts.Matches) ? types.Where(discards.Starts.Matches) : [])
             .ToHashSet();

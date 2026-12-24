@@ -225,6 +225,23 @@ public sealed class PowerRules
         );
     }
 
+    /// <summary>
+    ///     A power that gives its owner stars as they draw their hand, <paramref name="once"/> or every
+    ///     turn. The stars change no HP, but <paramref name="blackHole"/> hits every enemy for them.
+    /// </summary>
+    public PowerEffect GivesStars(string power, string blackHole, bool once)
+    {
+        return new PowerEffect(
+            TurnPoint.SetUp,
+            power,
+            (owner, _) =>
+            [
+                .. effects.HitsForStars(owner, blackHole),
+                .. once ? [Remove(owner, power)] : Array.Empty<ForecastEffect>(),
+            ]
+        );
+    }
+
     private static ChangePower Remove(CreatureState owner, string power)
     {
         return new ChangePower(owner.Id, power, -owner.PowerAmount(power));

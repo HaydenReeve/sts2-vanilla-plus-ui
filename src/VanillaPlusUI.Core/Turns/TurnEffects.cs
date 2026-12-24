@@ -88,6 +88,15 @@ public sealed class TurnEffects
     }
 
     /// <summary>
+    ///     <paramref name="owner"/> gains stars, for which <paramref name="blackHole"/> hits every
+    ///     opponent for its amount.
+    /// </summary>
+    public IReadOnlyList<ForecastEffect> HitsForStars(CreatureState owner, string blackHole)
+    {
+        return owner.PowerAmount(blackHole) is var amount and > 0 ? [HitAll(owner.Id, amount, blackHole)] : [];
+    }
+
+    /// <summary>
     ///     <paramref name="owner"/> hits back at <paramref name="dealer"/>, even with its last breath.
     /// </summary>
     public ForecastEffect HitBack(CreatureId owner, CreatureId dealer, decimal amount, string source)
