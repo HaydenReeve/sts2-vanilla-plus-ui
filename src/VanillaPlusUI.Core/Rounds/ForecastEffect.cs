@@ -45,6 +45,12 @@ public sealed record ClearBlock(CreatureId Target, int Keep = 0) : ForecastEffec
 public sealed record ChangePower(CreatureId Target, string PowerId, int Delta) : ForecastEffect;
 
 /// <summary>
+///     The target's maximum HP rises, and its HP with it. The breakdown counts the HP as a loss below
+///     zero to <see cref="Source"/>, so the amounts still sum to the HP lost.
+/// </summary>
+public sealed record GainMaxHp(CreatureId Target, int Amount, string? Source = null) : ForecastEffect;
+
+/// <summary>
 ///     The target dies outright, as with Doom, and loses all its HP to <see cref="Source"/>. See
 ///     <see cref="HpLoss.Source"/>.
 /// </summary>
@@ -64,3 +70,11 @@ public sealed record Deferred(Func<Ledger, IReadOnlyList<ForecastEffect>> Resolv
 public sealed record RandomChoice
     (Func<Ledger, IReadOnlyList<CreatureId>> Candidates, Func<CreatureId, IReadOnlyList<ForecastEffect>> Then)
     : ForecastEffect;
+
+/// <summary>
+///     Something happens here that the forecast can't work out, so the run ends with no result.
+/// </summary>
+/// <param name="Source">
+///     The adapter's identifier for the card or the power behind it, which the display can name.
+/// </param>
+public sealed record NotPreviewed(string Source) : ForecastEffect;

@@ -1,12 +1,17 @@
 namespace VanillaPlusUI.Core.Rounds;
 
 /// <summary>
-///     The points in one round, from the players ending their turn to the start of their next turn, in
-///     the order the game runs them. At each step the runner visits every creature in combat order,
-///     allies first, and asks each reader what that creature does.
+///     The points in one round, from a card the players may still play to the start of their next
+///     turn, in the order the game runs them. At each step the runner visits every creature in combat
+///     order, allies first, and asks each reader what that creature does.
 /// </summary>
 public enum RoundStep
 {
+    /// <summary>
+    ///     A player plays the card being previewed. Nothing happens here in a forecast without one.
+    /// </summary>
+    CardPlay,
+
     /// <summary>
     ///     The players' turn-end hook, very early pass.
     /// </summary>

@@ -39,9 +39,16 @@ public sealed class ForecastRun
 
     /// <summary>
     ///     The finished forecast, or <see langword="null"/> while the run has work left or once it has
-    ///     stopped at <see cref="ForecastRunner.MAX_STEPS"/> or <see cref="ForecastRunner.MAX_EFFECTS"/>.
+    ///     stopped at <see cref="ForecastRunner.MAX_STEPS"/>, <see cref="ForecastRunner.MAX_EFFECTS"/>, or
+    ///     something <see cref="NotPreviewed"/>.
     /// </summary>
     public ForecastResult? Result { get; private set; }
+
+    /// <summary>
+    ///     What the run couldn't work out, or <see langword="null"/>. See
+    ///     <see cref="Rounds.NotPreviewed"/>.
+    /// </summary>
+    public string? NotPreviewed { get; private set; }
 
     internal ForecastRun(
         DamageResolver resolver,
@@ -99,6 +106,7 @@ public sealed class ForecastRun
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
         List<Branch> branches = [new(new Ledger(start.Creatures.Select(c => c.WithoutPast())), 1d)];
+        bool canWin = start.Alive(Side.Enemy).Any();
 
         foreach (RoundStep step in steps)
         {
@@ -118,9 +126,11 @@ public sealed class ForecastRun
                         if (PauseAt(i))
                             yield return null;
 
-                        IReadOnlyList<ForecastEffect> effects = Listed(reader.Read(step, actor, branches[i].Ledger));
+                        Ledger ledger = branches[i].Ledger;
+                        IReadOnlyList<ForecastEffect> effects = Listed(reader.Read(step, actor, ledger));
 
-                        if (effects.Count == 0)
+                        // The fight ends with the last enemy, and the rest of the round never comes.
+                        if (effects.Count == 0 || (canWin && !ledger.Alive(Side.Enemy).Any()))
                         {
                             next?.Add(branches[i]);
                             continue;
@@ -355,6 +365,11 @@ public sealed class ForecastRun
                 work.Push(ApplyAll(branch, Listed(deferred.Resolve(ledger)), step, depth + 1, output));
                 return;
 
+            case NotPreviewed unknown:
+                NotPreviewed = unknown.Source;
+                work.Clear();
+                return;
+
             case Hit hit:
                 ledger = resolver.Resolve(ledger, hit.Request, events);
                 break;
@@ -399,6 +414,18 @@ public sealed class ForecastRun
                 {
                     ledger = ledger.With(ledger[change.Target].WithPowerDelta(change.PowerId, change.Delta));
                     events.Add(new PowerChanged(change.Target, change.PowerId, change.Delta));
+                }
+
+                break;
+
+            case GainMaxHp more:
+                if (ledger[more.Target] is
+                    {
+                        IsAlive: true,
+                    } raised)
+                {
+                    raised = raised.WithHpLost(-more.Amount, more.Source);
+                    ledger = ledger.With(raised with { MaxHp = raised.MaxHp + more.Amount });
                 }
 
                 break;

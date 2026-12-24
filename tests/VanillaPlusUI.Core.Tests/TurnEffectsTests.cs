@@ -570,6 +570,17 @@ public class TurnEffectsTests
     }
 
     [Fact]
+    public void ClayAnswersEachHitThatCostsHp()
+    {
+        // 3 block takes the first 3 of 4, then two hits land in full: three losses, 3 block kept for each.
+        Ledger start = new([Player(you, 50, 3), Enemy(enemyA, 30)]);
+
+        Ledger end = End(start, [Attacks(4, 3)], [new ClayReader(POWER, id => id == you ? 3 : 0)]);
+
+        Assert.Equal((41, 9), (end[you].Hp, end[you].PowerAmount(POWER)));
+    }
+
+    [Fact]
     public void ClearingCanKeepSomeBlock()
     {
         StepReader clamp = new(RoundStep.PlayerBlockClear, you, _ => [new ClearBlock(you, 10)]);

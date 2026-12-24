@@ -25,4 +25,9 @@ public enum DamageFlags
     ///     The hit comes from an attack move, such as a monster's intent.
     /// </summary>
     Move = 4,
+
+    /// <summary>
+    ///     The hit comes from the card being previewed, so modifiers that look at the card see it.
+    /// </summary>
+    Card = 8,
 }

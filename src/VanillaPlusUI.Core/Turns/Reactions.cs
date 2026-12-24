@@ -198,6 +198,34 @@ public sealed class GambitReader : IReactiveReader
 }
 
 /// <summary>
+///     Forecasts Self-Forming Clay, which gives its owner a power that keeps block for the next turn
+///     each time they lose HP.
+/// </summary>
+public sealed class ClayReader : IReactiveReader
+{
+    private readonly Func<CreatureId, int> block;
+    private readonly string clay;
+
+    /// <summary>
+    ///     Creates a reader for the power <paramref name="clay"/> names. <paramref name="block"/> returns
+    ///     how much of it a creature gains, or 0 without the relic.
+    /// </summary>
+    public ClayReader(string clay, Func<CreatureId, int> block)
+    {
+        this.clay = clay;
+        this.block = block;
+    }
+
+    /// <inheritdoc/>
+    public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
+    {
+        return change is HpLost && ledger[change.Creature].IsAlive && block(change.Creature) is var amount and > 0
+            ? [new ChangePower(change.Creature, clay, amount)]
+            : [];
+    }
+}
+
+/// <summary>
 ///     Forecasts a sleeping creature that loses HP: Asleep goes at once, and Slumber drops by one. A
 ///     creature that wakes loses its Plating before its turn ends.
 /// </summary>
