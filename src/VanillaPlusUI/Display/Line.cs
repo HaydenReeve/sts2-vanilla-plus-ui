@@ -184,11 +184,6 @@ internal sealed class Line
         return new Rect2(root.Position + cells[index].Icon.Position, cells[index].Icon.Size);
     }
 
-    private static string Signed(int amount)
-    {
-        return amount < 0 ? $"\u2212{-amount}" : $"+{amount}";
-    }
-
     private static Color ColorOf(Change change)
     {
         return change switch
@@ -214,7 +209,7 @@ internal sealed class Line
         popTween?.Kill();
         loss.Scale = Vector2.One;
         equals.Visible = loss.Visible = text.Loss > 0;
-        loss.Text = Signed(-text.Loss);
+        loss.Text = TipText.Signed(-text.Loss);
         Digits.SetColor(loss, ColorOf(text.LossChange));
         mark.Visible = text.InDoubt;
     }
@@ -289,17 +284,9 @@ internal sealed class Line
 
             if (art is
                 { } drawing)
-            {
-                Vector2 full = drawing.SizeFor(ICON * size.Scale);
-                Icon.Texture = drawing.Texture;
-                Icon.FlipH = drawing.Mirrored;
-                Icon.Size = full;
-                ink = new Rect2(drawing.Ink.Position * full, drawing.Ink.Size * full);
-                if (drawing.Mirrored)
-                    ink.Position = ink.Position with { X = full.X - ink.End.X };
-            }
+                ink = drawing.DrawOn(Icon, ICON * size.Scale);
 
-            number.Text = Signed(term.Amount);
+            number.Text = TipText.Signed(term.Amount);
             Digits.SetColor(number, color);
             mark.Visible = term.InDoubt;
             Root.Modulate = term.Stopped ? stopped : Colors.White;
@@ -348,7 +335,7 @@ internal sealed class Line
 
         public void Place(TermPlace place, float middle)
         {
-            Icon.Position = new Vector2(place.Icon, middle) - ink.Position - new Vector2(0f, ink.Size.Y / 2f);
+            Icon.Position = Display.Icon.PlaceOf(ink, place.Icon, middle);
             float low = middle + (NUMBER_DOWN * size.Scale);
             Digits.Place(number, place.Number, low, size.TermFont);
             Digits.Place(mark, place.Mark, low, size.TermFont);

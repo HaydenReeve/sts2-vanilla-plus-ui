@@ -76,12 +76,20 @@ internal static class ForecastDisplay
     /// </summary>
     private static string? card;
 
+    /// <summary>
+    ///     The bar whose creature the player points at, and whether the game's own tooltips for the
+    ///     creature stay beside the forecast's. They do for a controller, which can't point at the powers.
+    /// </summary>
+    private static (BarMarks Marks, bool KeepsGameTips)? pointed;
+
     private static ForecastResult? shown;
 
     /// <summary>
     ///     The round without the hovered card, or <see langword="null"/> when none is hovered.
     /// </summary>
     private static ForecastResult? shownBefore;
+
+    private static ForecastTip? tip;
 
     /// <summary>Whether the mod draws anything.</summary>
     public static bool IsOn { get; private set; } = true;
@@ -131,6 +139,7 @@ internal static class ForecastDisplay
     public static void Remove()
     {
         IsOn = false;
+        pointed = null;
         ModEntry.Failsafe.Attempt(() => Show(null));
         foreach (BarMarks marks in bars.Where(b => GodotObject.IsInstanceValid(b.Bar)))
             ModEntry.Failsafe.Attempt(() => PutBack(marks));
@@ -198,6 +207,42 @@ internal static class ForecastDisplay
 
         foreach (BarMarks marks in bars)
             Draw(marks);
+
+        ShowTip();
+    }
+
+    /// <summary>
+    ///     Opens the tooltip of the creature whose bar is <paramref name="bar"/>, until
+    ///     <see cref="Leave"/>. The game's own tooltips for the creature close, unless
+    ///     <paramref name="keepsGameTips"/> is set.
+    /// </summary>
+    public static void Point(NHealthBar bar, bool keepsGameTips = false)
+    {
+        pointed = bars.Find(b => b.Bar == bar) is
+            { } marks
+            ? (marks, keepsGameTips)
+            : null;
+        ShowTip();
+    }
+
+    /// <summary>
+    ///     Closes the tooltip of the creature whose bar is <paramref name="bar"/>.
+    /// </summary>
+    public static void Leave(NHealthBar bar)
+    {
+        if (pointed?.Marks.Bar != bar)
+            return;
+
+        pointed = null;
+        ShowTip();
+    }
+
+    /// <summary>
+    ///     Keeps the tooltip and the game's own for <paramref name="creature"/> clear of each other.
+    /// </summary>
+    public static void MakeRoom(NCreature creature)
+    {
+        tip?.MakeRoom(creature.Hitbox);
     }
 
     /// <summary>
@@ -251,13 +296,11 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Follows the game as it fades the power icons of <paramref name="display"/>, or brings them
-    ///     back.
+    ///     Follows the game as it fades the power icons under <paramref name="bar"/>, or brings them back.
     /// </summary>
-    public static void FadeRows(NCreatureStateDisplay display, bool faded)
+    public static void FadeRows(NHealthBar bar, bool faded)
     {
-        foreach (BarMarks marks in bars.Where(b => GodotObject.IsInstanceValid(b.Bar) && b.Bar.Owner == display))
-            marks.FadeRows(faded);
+        bars.Find(b => b.Bar == bar)?.FadeRows(faded);
     }
 
     /// <summary>
@@ -414,6 +457,64 @@ internal static class ForecastDisplay
         );
     }
 
+    private static void ShowTip()
+    {
+        (BarMarks? marks, bool keepsGameTips) = pointed.GetValueOrDefault();
+        TipText? text = marks is not null && GodotObject.IsInstanceValid(marks.Bar) ? TipOf(marks) : null;
+        if (text is null)
+        {
+            tip?.Show(null, Change.None, _ => Vector2.Zero);
+            return;
+        }
+
+        tip ??= new ForecastTip();
+        int? before = ForecastOf(marks!.Creature, shownBefore)?.WorstHp;
+        tip.Show(text, ChangeFor(marks.Creature, text.Worst - (before ?? text.Worst)), size => PlaceTip(marks, size));
+        if (NCombatRoom.Instance?.GetCreatureNode(marks.Creature) is not
+            { } creature)
+            return;
+
+        if (keepsGameTips)
+            MakeRoom(creature);
+        else
+            creature.HideHoverTips();
+    }
+
+    private static TipText? TipOf(BarMarks marks)
+    {
+        return marks.Forecast is
+                { } forecast
+            && CreatureMap.TryIdOf(marks.Creature) is
+                { } id
+            ? TipText.Of(
+                forecast,
+                shown?.Worst.GetValueOrDefault(id),
+                marks.Creature.CurrentHp,
+                card is null ? null : (card, Art.NameOf(card))
+            )
+            : null;
+    }
+
+    /// <summary>
+    ///     Returns the corner of a tooltip of <paramref name="size"/>: above the line, past the bar's end,
+    ///     and on the screen. The co-op list is at the top of the screen, so there it goes past the line.
+    /// </summary>
+    private static Vector2 PlaceTip(BarMarks marks, Vector2 size)
+    {
+        const float PAST_BAR = 5.5f;
+        const float ABOVE_BAR = 41f;
+        const float CLEAR = 4f;
+
+        Rect2 bar = AreaOf(marks);
+        Rect2 line = marks.LineArea;
+        line = new Rect2(bar.End + line.Position, line.Size);
+        Vector2 corner = marks.Listed
+            ? new Vector2(line.End.X + PAST_BAR, bar.Position.Y - ABOVE_BAR)
+            : new Vector2(bar.End.X + PAST_BAR, Math.Min(bar.Position.Y - ABOVE_BAR, line.Position.Y - CLEAR) - size.Y);
+        Vector2 room = marks.Bar.GetViewportRect().Size - size - new Vector2(EDGE, EDGE);
+        return corner.Clamp(Vector2.Zero, room);
+    }
+
     /// <summary>
     ///     Writes the line of <paramref name="creature"/>, which loses HP or may lose it.
     /// </summary>
@@ -450,16 +551,24 @@ internal static class ForecastDisplay
             )
         );
 
-        // More block and less damage is good for you, and bad for you on an enemy.
         Change ChangeFrom(int gain)
         {
-            return (creature.Side == CombatSide.Player ? gain : -gain) switch
-            {
-                > 0 => Change.Better,
-                < 0 => Change.Worse,
-                _ => Change.None,
-            };
+            return ChangeFor(creature, gain);
         }
+    }
+
+    /// <summary>
+    ///     Returns what <paramref name="gain"/> more block or HP on <paramref name="creature"/> is to you.
+    ///     It is good on your side, and bad on an enemy.
+    /// </summary>
+    private static Change ChangeFor(Creature creature, int gain)
+    {
+        return (creature.Side == CombatSide.Player ? gain : -gain) switch
+        {
+            > 0 => Change.Better,
+            < 0 => Change.Worse,
+            _ => Change.None,
+        };
     }
 
     /// <summary>

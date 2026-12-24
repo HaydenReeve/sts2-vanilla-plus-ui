@@ -63,6 +63,18 @@ internal sealed class BarMarks
     public MegaLabel HpLabel { get; }
 
     /// <summary>
+    ///     The area of the line on the screen, from the bar's right end and its middle line.
+    /// </summary>
+    public Rect2 LineArea
+    {
+        get
+        {
+            Vector2 scale = Bar.HpBarContainer.GetGlobalTransformWithCanvas().Scale;
+            return new Rect2(line.Area.Position * scale, line.Area.Size * scale);
+        }
+    }
+
+    /// <summary>
     ///     Whether the bar is in the co-op list, and not beside a creature.
     /// </summary>
     public bool Listed => Bar.Owner is NMultiplayerPlayerState;

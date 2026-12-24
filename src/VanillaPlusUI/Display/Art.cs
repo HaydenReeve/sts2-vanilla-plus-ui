@@ -4,6 +4,7 @@ using Godot;
 
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 
 using VanillaPlusUI.Core.Ledgers;
@@ -22,12 +23,26 @@ internal readonly record struct Icon(Texture2D Texture, Rect2 Ink)
     public bool Mirrored { get; init; }
 
     /// <summary>
-    ///     Returns how large to draw the picture so that the drawing in it is <paramref name="height"/>
-    ///     tall.
+    ///     Puts the picture on <paramref name="node"/> so that the drawing in it is
+    ///     <paramref name="height"/> tall. Returns where the drawing is on the node.
     /// </summary>
-    public Vector2 SizeFor(float height)
+    public Rect2 DrawOn(TextureRect node, float height)
     {
-        return Texture.GetSize() * (height / (Ink.Size.Y * Texture.GetHeight()));
+        Vector2 full = Texture.GetSize() * (height / (Ink.Size.Y * Texture.GetHeight()));
+        node.Texture = Texture;
+        node.FlipH = Mirrored;
+        node.Size = full;
+        Rect2 ink = new(Ink.Position * full, Ink.Size * full);
+        return Mirrored ? ink with { Position = ink.Position with { X = full.X - ink.End.X } } : ink;
+    }
+
+    /// <summary>
+    ///     Returns where a node goes for the drawing at <paramref name="ink"/> on it to start at
+    ///     <paramref name="left"/>, with its middle at <paramref name="middle"/>.
+    /// </summary>
+    public static Vector2 PlaceOf(Rect2 ink, float left, float middle)
+    {
+        return new Vector2(left, middle - (ink.Size.Y / 2f)) - ink.Position;
     }
 }
 
@@ -47,6 +62,30 @@ internal static class Art
     public static readonly Color DarkGreen = new("0F2600");
 
     public static readonly Texture2D Skull = Load("ui/emote/skull.png");
+
+    /// <summary>
+    ///     The game's heart, skull, shield, and small arrow, as the tooltip draws them.
+    /// </summary>
+    public static readonly Icon HeartIcon = new(
+        Load("packed/common_ui/top_bar/top_bar_heart.png"),
+        new Rect2(0.08f, 0.05f, 0.85f, 0.8625f)
+    );
+
+    /// <inheritdoc cref="HeartIcon"/>
+    public static readonly Icon SkullIcon = new(Skull, new Rect2(0.042f, 0.014f, 0.93f, 0.944f));
+
+    /// <inheritdoc cref="HeartIcon"/>
+    public static readonly Icon ShieldIcon = new(
+        Load("ui/combat/block.png"),
+        new Rect2(0.148f, 0.164f, 0.711f, 0.75f)
+    );
+
+    /// <inheritdoc cref="HeartIcon"/>
+    public static readonly Icon ArrowIcon = new(
+        Load("atlases/ui_atlas.sprites/settings_tiny_right_arrow.tres"),
+        new Rect2(0.102f, 0.047f, 0.82f, 0.906f)
+    );
+
     public static readonly Texture2D Unknown = Load("atlases/intent_atlas.sprites/intent_unknown.tres");
 
     /// <summary>
@@ -73,10 +112,7 @@ internal static class Art
         if (term.Source == HpLoss.ATTACK)
             return SwordFor(-term.Amount);
 
-        if (term.Source?.Split('.') is not [{ } category, { } entry])
-            return null;
-
-        return ModelDb.GetByIdOrNull<AbstractModel>(new ModelId(category, entry)) switch
+        return ModelOf(term.Source) switch
         {
             PowerModel power => new Icon(power.Icon, powerInk),
             OrbModel orb => new Icon(orb.Icon, new Rect2(0.06f, 0.06f, 0.89f, 0.9f)),
@@ -93,15 +129,58 @@ internal static class Art
     /// </summary>
     public static bool StandsApart(string source)
     {
-        return ModelDb.GetByIdOrNull<AbstractModel>(ModelId.Deserialize(source)) is PowerModel
+        return ModelOf(source) is PowerModel
         {
             Type: PowerType.Debuff,
         };
     }
 
+    /// <summary>
+    ///     Returns the icon of what <paramref name="cause"/> names in the tooltip. It is as
+    ///     <see cref="IconOf"/> gives it, but a sword points as it does in the game, and a card has its own
+    ///     picture.
+    /// </summary>
+    public static Icon? TipIconOf(Term cause)
+    {
+        return ModelOf(cause.Source) is CardModel card
+            ? new Icon(card.Portrait, new Rect2(0f, 0f, 1f, 1f))
+            : IconOf(cause) is
+                { } icon
+                ? icon with { Mirrored = false }
+                : null;
+    }
+
+    /// <summary>
+    ///     Returns the game's own name for what <paramref name="source"/> names. A few of its models have
+    ///     none, and then the identifier has to do.
+    /// </summary>
+    public static string NameOf(string? source)
+    {
+        LocString? name = ModelOf(source) switch
+        {
+            PowerModel power => power.Title,
+            RelicModel relic => relic.Title,
+            OrbModel orb => orb.Title,
+            CardModel card => card.TitleLocString,
+            PotionModel potion => potion.Title,
+            EnchantmentModel enchantment => enchantment.Title,
+            AfflictionModel affliction => affliction.Title,
+            MonsterModel monster => monster.Title,
+            _ => null,
+        };
+        return name?.GetFormattedText() ?? source?.Split('.')[^1].Capitalize() ?? "?";
+    }
+
     public static Texture2D Load(string path)
     {
         return ResourceLoader.Load<Texture2D>(ImageHelper.GetImagePath(path));
+    }
+
+    private static AbstractModel? ModelOf(string? source)
+    {
+        return source?.Split('.') is [{ } category, { } entry]
+            ? ModelDb.GetByIdOrNull<AbstractModel>(new ModelId(category, entry))
+            : null;
     }
 
     private static Icon SwordFor(int damage)

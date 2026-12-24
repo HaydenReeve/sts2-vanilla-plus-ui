@@ -222,7 +222,14 @@ public class LineTests
                     terms == -sum.Loss || terms + sum.Block == -sum.Loss,
                     $"{seed}: {string.Join("; ", worst.Lines.Select(RealRound.Text))} gave {sum}"
                 );
-                Assert.Equal(result.For(CreatureMap.IdOf(creature)).Outcomes.Max(o => o.Loss) > 0, sum.Loss > 0);
+                CreatureForecast forecast = result.For(CreatureMap.IdOf(creature));
+                Assert.Equal(forecast.Outcomes.Max(o => o.Loss) > 0, sum.Loss > 0);
+                if (TipText.Of(forecast, worst, creature.CurrentHp, null)?.Moments is [.., { } last])
+                {
+                    Assert.Equal(forecast.WorstHp, last.Hp);
+                    Assert.Equal(sum.Loss, (creature.CurrentHp - last.Hp) + last.Missing);
+                }
+
                 count += sum.Loss > 0 ? 1 : 0;
             }
         }

@@ -321,8 +321,7 @@ internal static class HeartShader
                """,
     };
 
-    private static readonly Texture2D art = Art.Load("packed/common_ui/top_bar/top_bar_heart.png");
-    private static readonly ImageTexture field = ImageTexture.CreateFromImage(Field(art.GetImage()));
+    private static readonly ImageTexture field = ImageTexture.CreateFromImage(Field(Art.HeartIcon.Texture.GetImage()));
 
     /// <summary>
     ///     The paint for one heart. Its node sets where the heart is and what it shows.
@@ -330,7 +329,7 @@ internal static class HeartShader
     public static ShaderMaterial NewMaterial()
     {
         ShaderMaterial material = new() { Shader = shader };
-        material.SetShaderParameter("art", art);
+        material.SetShaderParameter("art", Art.HeartIcon.Texture);
         material.SetShaderParameter("field", field);
         material.SetShaderParameter("skull", Art.Skull);
         return material;
