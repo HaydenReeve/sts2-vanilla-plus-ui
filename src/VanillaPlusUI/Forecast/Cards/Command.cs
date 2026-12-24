@@ -19,7 +19,9 @@ internal sealed class Command
 {
     private readonly Dictionary<string, object?> named;
 
-    /// <summary>What the command was given under <paramref name="name"/>.</summary>
+    /// <summary>
+    ///     What the command was given under <paramref name="name"/>.
+    /// </summary>
     public object? this[string name] => named.GetValueOrDefault(name);
 
     public string Name { get; }

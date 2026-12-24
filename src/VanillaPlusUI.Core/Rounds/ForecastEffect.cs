@@ -85,8 +85,8 @@ public sealed record ReplaceMove(CreatureId Target, object Move) : ForecastEffec
 
 /// <summary>
 ///     Another enemy joins the fight. It takes no turn before the forecast ends, but it can draw a
-///     random hit away from the others, so the forecast leaves out <see cref="Source"/> for whoever could
-///     take one.
+///     random hit away from the others, so the forecast leaves out <see cref="Source"/> for whoever
+///     could take one.
 /// </summary>
 public sealed record Join(string Source) : ForecastEffect;
 

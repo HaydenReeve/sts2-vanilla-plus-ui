@@ -70,37 +70,6 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     public bool Played { get; set; }
 
-    /// <summary>
-    ///     Reads a call that only shows something, or whose answer is the same throughout a fight,
-    ///     whatever code makes it.
-    /// </summary>
-    public static Call? ReadAnywhere(MethodBase method, IReadOnlyList<object?> arguments)
-    {
-        Type type = method.DeclaringType!;
-        if (OnlyShows(method) || type == typeof(Rng))
-            return new Call(CodeTracer.Unknown);
-
-        if (type == typeof(CombatManager) && method.IsSpecialName)
-        {
-            return method.Name switch
-            {
-                "get_IsInProgress" => new Call(1),
-                "get_IsOverOrEnding" or "get_IsEnding" or "get_IsPaused" => new Call(0),
-                _ => null,
-            };
-        }
-
-        if (method.Name == "CreateCard" && method.IsGenericMethod)
-            return new Call(new Stub(method.GetGenericArguments()[0]));
-
-        // A model's vars stay the same objects for as long as the model does.
-        return type == typeof(DynamicVarSet)
-            && method.IsSpecialName
-            && arguments.All(a => a is DynamicVarSet or string)
-                ? new Call(method.Invoke(arguments[0], arguments.Skip(1).ToArray()))
-                : null;
-    }
-
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         Type type = method.DeclaringType!;
@@ -222,6 +191,35 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     public bool CanWrite(FieldInfo field)
     {
         return CanKeep(field) && !field.DeclaringType!.IsAssignableTo(typeof(MonsterModel));
+    }
+
+    /// <summary>
+    ///     Reads a call that only shows something, or whose answer is the same throughout a fight,
+    ///     whatever code makes it.
+    /// </summary>
+    public static Call? ReadAnywhere(MethodBase method, IReadOnlyList<object?> arguments)
+    {
+        Type type = method.DeclaringType!;
+        if (OnlyShows(method) || type == typeof(Rng))
+            return new Call(CodeTracer.Unknown);
+
+        if (type == typeof(CombatManager) && method.IsSpecialName)
+        {
+            return method.Name switch
+            {
+                "get_IsInProgress" => new Call(1),
+                "get_IsOverOrEnding" or "get_IsEnding" or "get_IsPaused" => new Call(0),
+                _ => null,
+            };
+        }
+
+        if (method.Name == "CreateCard" && method.IsGenericMethod)
+            return new Call(new Stub(method.GetGenericArguments()[0]));
+
+        // A model's vars stay the same objects for as long as the model does.
+        return type == typeof(DynamicVarSet) && method.IsSpecialName && arguments.All(a => a is DynamicVarSet or string)
+            ? new Call(method.Invoke(arguments[0], arguments.Skip(1).ToArray()))
+            : null;
     }
 
     /// <summary>

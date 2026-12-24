@@ -13,14 +13,26 @@ using Xunit.Abstractions;
 namespace VanillaPlusUI.GameCode.Tests;
 
 /// <summary>
-///     Plays a round of each of the game's own encounters, on each of its first turns, so every monster
-///     takes the moves it opens with.
+///     Plays a round of each of the game's own encounters, on each of its first turns, so every
+///     monster takes the moves it opens with.
 /// </summary>
 public class EncounterTests
 {
     private const int TURNS = 7;
 
     private readonly ITestOutputHelper output;
+
+    /// <summary>
+    ///     The encounters a run can hold. The others are leftovers of older versions, or need a room that
+    ///     isn't there.
+    /// </summary>
+    internal static IReadOnlyList<Type> Encounters { get; } = Models
+        .All<EncounterModel>()
+        .Where(e => !e.Name.StartsWith("Deprecated", StringComparison.Ordinal)
+            && !e.Name.Contains("Architect", StringComparison.Ordinal)
+            && !e.Name.Contains("FakeMerchant", StringComparison.Ordinal)
+        )
+        .ToList();
 
     public EncounterTests(ITestOutputHelper output)
     {
@@ -63,8 +75,9 @@ public class EncounterTests
             foreach (Creature enemy in poison == 0 ? [] : fight.Enemies.ToList())
                 fight.Give<PoisonPower>(enemy, poison);
 
-            if (hp > 0 && fight.Enemies.FirstOrDefault(e => e.IsAlive) is
-                { } first)
+            if (hp > 0
+                && fight.Enemies.FirstOrDefault(e => e.IsAlive) is
+                    { } first)
                 Fight.SetHp(first, hp, first.MaxHp);
 
             return fight.Play();
@@ -76,16 +89,4 @@ public class EncounterTests
             }
         }
     }
-
-    /// <summary>
-    ///     The encounters a run can hold. The others are leftovers of older versions, or need a room that
-    ///     isn't there.
-    /// </summary>
-    internal static IReadOnlyList<Type> Encounters { get; } = Models
-        .All<EncounterModel>()
-        .Where(e => !e.Name.StartsWith("Deprecated", StringComparison.Ordinal)
-            && !e.Name.Contains("Architect", StringComparison.Ordinal)
-            && !e.Name.Contains("FakeMerchant", StringComparison.Ordinal)
-        )
-        .ToList();
 }

@@ -25,8 +25,8 @@ namespace VanillaPlusUI.Forecast.Fights;
 /// <summary>
 ///     Knows the fight as the forecast has it, for the code of a monster's move and for what a model
 ///     does when a creature is hit or dies. A step is a <see cref="ForecastEffect"/>, a
-///     <see cref="MoveAttack"/>, or a <see cref="CardBlock"/> or <see cref="CardPower"/> that the game's
-///     modifiers have yet to change.
+///     <see cref="MoveAttack"/>, or a <see cref="CardBlock"/> or <see cref="CardPower"/> that the
+///     game's modifiers have yet to change.
 /// </summary>
 /// <param name="combat">The live combat.</param>
 /// <param name="ledger">
@@ -39,13 +39,8 @@ namespace VanillaPlusUI.Forecast.Fights;
 /// <param name="source">
 ///     What the display shows as the cause of what the code does. See <see cref="HpLoss.Source"/>.
 /// </param>
-internal sealed class FightVocabulary(
-    ICombatState combat,
-    Ledger ledger,
-    LedgerListeners listeners,
-    CombatSide side,
-    string source
-) : ICallReader
+internal sealed class FightVocabulary
+    (ICombatState combat, Ledger ledger, LedgerListeners listeners, CombatSide side, string source) : ICallReader
 {
     /// <summary>
     ///     A note on a creature that has gained block nobody can put a number to, which only matters once
@@ -56,7 +51,8 @@ internal sealed class FightVocabulary(
     private readonly Dictionary<CreatureId, List<PowerModel>> gained = new();
 
     /// <summary>
-    ///     Whether the code asked for something a round can change, so its steps hold for this ledger only.
+    ///     Whether the code asked for something a round can change, so its steps hold for this ledger
+    ///     only.
     /// </summary>
     public bool Asked { get; private set; }
 
@@ -192,10 +188,10 @@ internal sealed class FightVocabulary(
     private Call ReplaceMoveOf(Creature? creature, Lambda? move, bool force)
     {
         if (creature is not
-                {
-                    Monster:
-                    { } monster,
-                }
+            {
+                Monster:
+                { } monster,
+            }
             || StateOf(creature) is not
                 { } state
             || move is null)
@@ -323,9 +319,13 @@ internal sealed class FightVocabulary(
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.Stun)):
                 // Without a move of its own, a stun is followed to the one it gives.
-                return !command.Has("stunMove") ? null :
-                    StateOf(command["creature"] as Creature)?.IsAlive == false ? new Call(null) { KeepsMethods = true } :
-                    ReplaceMoveOf(command["creature"] as Creature, command["stunMove"] as Lambda, false);
+                return !command.Has("stunMove")
+                    ? null
+                    :
+                    StateOf(command["creature"] as Creature)?.IsAlive == false
+                        ?
+                        new Call(null) { KeepsMethods = true }
+                        : ReplaceMoveOf(command["creature"] as Creature, command["stunMove"] as Lambda, false);
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.GainBlock)) when command is
             {
@@ -354,7 +354,9 @@ internal sealed class FightVocabulary(
                 && command["dealer"] is null or Creature:
                 CreatureId? dealer = CreatureMap.TryIdOf(command["dealer"] as Creature);
                 return Together(all =>
-                    [new Hit(all.Select(t => new DamageRequest(t, damage, dealer, props, source)).ToList())]
+                    [
+                        new Hit(all.Select(t => new DamageRequest(t, damage, dealer, props, source)).ToList()),
+                    ]
                 );
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.Heal)) when command.Amount is
@@ -371,7 +373,7 @@ internal sealed class FightVocabulary(
             case (nameof(PowerCmd), nameof(PowerCmd.Apply)) when command.Amount is
                     { } given
                 && (method.IsGenericMethod ? method.GetGenericArguments()[0] : (command["power"] as Stub)?.Type) is
-                    { } kind:
+                { } kind:
                 return Each(t =>
                     new CardPower(t, PowerKeys.Of(PowerKeys.ModelOf(kind)), (int)given) { FromCard = false }
                 );
@@ -398,8 +400,8 @@ internal sealed class FightVocabulary(
                 return Change(command["power"], (int)offset, at);
 
             // None of these changes HP, block, or a power by itself.
-            case (nameof(CardPileCmd) or nameof(CardCmd) or nameof(PlayerCmd) or nameof(RewardsCmd)
-                or nameof(PotionCmd) or nameof(RelicCmd) or nameof(ForgeCmd), _):
+            case (nameof(CardPileCmd) or nameof(CardCmd) or nameof(PlayerCmd) or nameof(RewardsCmd) or nameof(PotionCmd)
+                or nameof(RelicCmd) or nameof(ForgeCmd), _):
                 return new Call(CodeTracer.Unknown);
 
             default:
@@ -413,14 +415,14 @@ internal sealed class FightVocabulary(
 
         Call Together(Func<IReadOnlyList<CreatureId>, IReadOnlyList<object>> steps)
         {
-            bool isNobody = (command["target"] ?? command["targets"] ?? command["creature"] ?? command["creatures"])
-                is Stub or object?[]
+            bool isNobody
+                = (command["target"] ?? command["targets"] ?? command["creature"] ?? command["creatures"]) is Stub
+                or object?[]
                 {
                     Length: 0,
                 };
             return isNobody ? new Call(CodeTracer.Unknown) :
-                command.Targets.Count == 0 ? Call.Unreadable :
-                new Call(
+                command.Targets.Count == 0 ? Call.Unreadable : new Call(
                     CodeTracer.Unknown,
                     steps(command.Targets.Cast<CardTarget.One>().Select(t => t.Id).ToList())
                 );

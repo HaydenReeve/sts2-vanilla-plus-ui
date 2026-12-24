@@ -28,8 +28,8 @@ public sealed record OwnedEffect
 /// </summary>
 public sealed class TurnReader : IEffectReader
 {
-    private readonly IReadOnlyList<OwnedEffect> owned;
     private readonly IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> held;
+    private readonly IReadOnlyList<OwnedEffect> owned;
     private readonly ILookup<TurnPoint, PowerEffect> powers;
 
     /// <summary>

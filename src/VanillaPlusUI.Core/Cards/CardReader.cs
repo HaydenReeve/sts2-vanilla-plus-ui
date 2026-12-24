@@ -61,8 +61,8 @@ public sealed class CardReader : IEffectReader
     }
 
     /// <summary>
-    ///     Applies the step to one creature, unless something before it has killed that creature. Once
-    ///     the fight is won, the game gives no more block or powers.
+    ///     Applies the step to one creature, unless something before it has killed that creature. Once the
+    ///     fight is won, the game gives no more block or powers.
     /// </summary>
     private Deferred On(CreatureId target, CardStep step)
     {

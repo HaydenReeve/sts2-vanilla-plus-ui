@@ -724,7 +724,11 @@ public sealed class CodeTracer(ICallReader reader)
                 if (call is null || !(reads ?? AreHarmless(values)))
                     return false;
             }
-            else if (call is { KeepsMethods: false } && !AreHarmless(values))
+            else if (call is
+                     {
+                         KeepsMethods: false,
+                     }
+                     && !AreHarmless(values))
                 return false;
 
             if (call is null)

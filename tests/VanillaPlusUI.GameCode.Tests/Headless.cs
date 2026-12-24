@@ -78,6 +78,7 @@ internal static class Headless
         Replace(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.MarkRelicAsSeen)), nameof(Nothing));
 
         Replace(AccessTools.PropertyGetter(typeof(NAudioManager), nameof(NAudioManager.Instance)), nameof(Silence));
+
         foreach (MethodInfo play in AccessTools.GetDeclaredMethods(typeof(NAudioManager)))
         {
             if (play.Name == nameof(NAudioManager.PlayOneShot))

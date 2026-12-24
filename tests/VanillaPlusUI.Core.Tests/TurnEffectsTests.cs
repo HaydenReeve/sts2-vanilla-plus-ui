@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
@@ -38,7 +39,9 @@ public class TurnEffectsTests
     private static readonly CreatureId enemyA = new(10);
     private static readonly CreatureId enemyB = new(11);
 
-    private static readonly Dictionary<CreatureId, IReadOnlyList<string>> none = [];
+    private static readonly IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> none
+        = ImmutableDictionary<CreatureId, IReadOnlyList<string>>.Empty;
+
     private static readonly FakeTurnStages stages = new();
     private static readonly TurnEffects effects = new(stages);
     private static readonly PowerRules powers = new(effects);

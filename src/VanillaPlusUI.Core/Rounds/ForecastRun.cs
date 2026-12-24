@@ -23,16 +23,17 @@ public sealed class ForecastRun
     public const int PACE = 32;
 
     private readonly List<LedgerEvent> events = new();
-    private readonly int maxBranches;
-    private readonly IReactiveReader[] reactors;
-    private readonly IEffectReader[] readers;
-    private readonly DamageResolver resolver;
 
     /// <summary>
     ///     What each creature's forecast leaves out: what was known from the start, and what the round has
     ///     met since.
     /// </summary>
     private readonly Dictionary<CreatureId, IReadOnlyList<string>> leftOut;
+
+    private readonly int maxBranches;
+    private readonly IReactiveReader[] reactors;
+    private readonly IEffectReader[] readers;
+    private readonly DamageResolver resolver;
 
     /// <summary>
     ///     The work in progress, innermost last. Each item pauses after every step, and an item that
@@ -71,7 +72,9 @@ public sealed class ForecastRun
         this.readers = readers;
         this.reactors = reactors;
         this.maxBranches = maxBranches;
-        leftOut = new Dictionary<CreatureId, IReadOnlyList<string>>(notPreviewed ?? new Dictionary<CreatureId, IReadOnlyList<string>>());
+        leftOut = new Dictionary<CreatureId, IReadOnlyList<string>>(
+            notPreviewed ?? new Dictionary<CreatureId, IReadOnlyList<string>>()
+        );
         work.Push(Replay(start, steps, canWin && start.Alive(Side.Enemy).Any()));
     }
 
@@ -391,6 +394,7 @@ public sealed class ForecastRun
 
                 // The game takes the dead away last, once everything has answered the hit itself.
                 List<LedgerEvent> deaths = events.FindAll(e => e is Died);
+
                 if (deaths.Count > 0)
                 {
                     events.RemoveAll(e => e is Died);

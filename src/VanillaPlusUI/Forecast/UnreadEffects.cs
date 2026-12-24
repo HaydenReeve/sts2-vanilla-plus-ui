@@ -26,8 +26,8 @@ namespace VanillaPlusUI.Forecast;
 /// <remarks>
 ///     It reads what each type's hooks call, without running them, so it can't tell an effect that
 ///     waits for a condition from one that is about to act. It leaves out powers given to creatures
-///     and summoned pets, and what answers a hit or a death, which <see cref="ReactionReader"/> marks as
-///     it happens.
+///     and summoned pets, and what answers a hit or a death, which <see cref="ReactionReader"/> marks
+///     as it happens.
 /// </remarks>
 internal static class UnreadEffects
 {
@@ -44,8 +44,8 @@ internal static class UnreadEffects
         "BeforeHandDrawLate", "AfterPlayerTurnStartEarly", "AfterPlayerTurnStart", "AfterPlayerTurnStartLate",
         "AfterAutoPrePlayPhaseEnteredEarly", "AfterAutoPrePlayPhaseEntered", "AfterAutoPrePlayPhaseEnteredLate",
         "BeforeDamageReceived", "AfterDamageReceivedLate", "AfterDamageGiven", "AfterCurrentHpChanged",
-        "BeforeBlockGained", "AfterBlockGained", "AfterCardDrawnEarly",
-        "AfterShuffle", "AfterDiedToDoom", "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
+        "BeforeBlockGained", "AfterBlockGained", "AfterCardDrawnEarly", "AfterShuffle", "AfterDiedToDoom",
+        "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
     ];
 
     private static readonly HashSet<string> creatureChanges =

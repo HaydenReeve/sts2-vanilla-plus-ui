@@ -4,9 +4,7 @@ using System.Threading.Tasks;
 
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Encounters;
-using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
@@ -81,9 +79,9 @@ public class ReactionTests
         Fight.SetHp(fight.You, 70, 80);
         Fight.SetHp(fight.Enemies[dead], 3, 200);
         fight.Give<PoisonPower>(fight.Enemies[dead], 5);
-        int damage = fight.Enemies[1 - dead].Monster!.NextMove.Intents.OfType<AttackIntent>().Sum(i =>
-            (int)i.DamageCalc!() * i.Repeats
-        );
+        int damage = fight.Enemies[1 - dead].Monster!
+            .NextMove.Intents.OfType<AttackIntent>()
+            .Sum(i => (int)i.DamageCalc!() * i.Repeats);
 
         AssertRight(fight, 70 - damage - 6);
     }
@@ -93,6 +91,7 @@ public class ReactionTests
     {
         using Fight fight = new(typeof(QueenBoss));
         fight.EndTurn();
+
         while (!fight.Enemies[1].Monster!.NextMove.Intents.OfType<DefendIntent>().Any())
         {
             Fight.SetHp(fight.You, 80, 80);
@@ -143,15 +142,12 @@ public class ReactionTests
             "DEFEND",
             async _ =>
             {
-                await CreatureCmd.GainBlock(enemy, Environment.TickCount % 5 + 1, ValueProp.Move, null);
+                await CreatureCmd.GainBlock(enemy, (Environment.TickCount % 5) + 1, ValueProp.Move, null);
                 if (!isReadable)
                     await (Task)also.DynamicInvoke()!;
             },
             new DefendIntent()
-        )
-        {
-            FollowUpStateId = enemy.Monster!.NextMove.Id,
-        };
+        ) { FollowUpStateId = enemy.Monster!.NextMove.Id };
         enemy.Monster.SetMoveImmediate(move);
         if (isHit)
             fight.GiveRelic(typeof(MercuryHourglass));
@@ -178,7 +174,7 @@ public class ReactionTests
     [InlineData(typeof(WeakPower), 5, 73)]
     public void AnAttackKeepsItsPowersWhenThornsKillTheAttacker(Type power, int amount, int hp)
     {
-        using Fight fight = new(enemies: 2, damage: 10, playerCount: 2);
+        using Fight fight = new(2, 10, 2);
         Fight.SetHp(fight.Enemies[0], 3, 40);
         fight.Give(fight.Enemies[0], power, amount).Give<ThornsPower>(fight.You, 3);
 

@@ -73,15 +73,7 @@ internal sealed class GameCardStages : ICardStages
         PowerModel power = live ?? model.ToMutable();
         ICombatState now = listeners.For(ledger).Combat;
         CardModel? source = fromCard ? card : null;
-        decimal given = Hook.ModifyPowerAmountGiven(
-            now,
-            power,
-            giver,
-            change.Delta,
-            target,
-            source,
-            out _
-        );
+        decimal given = Hook.ModifyPowerAmountGiven(now, power, giver, change.Delta, target, source, out _);
         decimal received = Hook.ModifyPowerAmountReceived(
             now,
             power,

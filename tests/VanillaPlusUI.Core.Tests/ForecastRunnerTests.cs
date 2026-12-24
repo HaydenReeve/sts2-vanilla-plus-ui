@@ -358,9 +358,7 @@ public class ForecastRunnerTests
     public void ARevivalReachesTheDead()
     {
         Ledger start = new(
-            [
-                Player(), new CreatureState(enemyA, Side.Enemy, 20, 30), new CreatureState(enemyB, Side.Enemy, 20, 30),
-            ]
+            [Player(), new CreatureState(enemyA, Side.Enemy, 20, 30), new CreatureState(enemyB, Side.Enemy, 20, 30)]
         );
         StepReader dies = new(RoundStep.EnemyTurnStart, enemyA, _ => [new Kill(enemyA)]);
         StepReader revives = new(

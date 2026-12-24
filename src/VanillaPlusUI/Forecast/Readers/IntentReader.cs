@@ -17,11 +17,11 @@ using VanillaPlusUI.Forecast.Fights;
 namespace VanillaPlusUI.Forecast.Readers;
 
 /// <summary>
-///     Forecasts each monster's move: its attack intents, as the game shows them, and the block, HP, and
-///     powers that the move's own code gives, which no intent puts a number to. A monster attack hits
-///     every living player, never a summon, once per repeat. A player who dies in the forecast still
-///     takes the attacks that follow, so their overkill counts every attack they had to survive. A
-///     monster that died earlier in the round takes no move, and one that dies partway through its
+///     Forecasts each monster's move: its attack intents, as the game shows them, and the block, HP,
+///     and powers that the move's own code gives, which no intent puts a number to. A monster attack
+///     hits every living player, never a summon, once per repeat. A player who dies in the forecast
+///     still takes the attacks that follow, so their overkill counts every attack they had to survive.
+///     A monster that died earlier in the round takes no move, and one that dies partway through its
 ///     attack lands no further hits. The minions of a leader that died earlier take none either,
 ///     because the fight ends with it.
 /// </summary>
@@ -47,6 +47,7 @@ internal sealed class IntentReader : IEffectReader
             return [];
 
         Creature monster = map[actor];
+
         if (ledger[actor].NewMove is Lambda replaced)
         {
             return code.Perform(
@@ -81,8 +82,7 @@ internal sealed class IntentReader : IEffectReader
             ? code.Perform(monster, FightCode.Of(next), _ => Attack(), ledger)
             : null;
 
-        return move is null ? [.. hits, .. Unread(monster, actor)] :
-            attacked ? move : [.. hits, .. move];
+        return move is null ? [.. hits, .. Unread(monster, actor)] : attacked ? move : [.. hits, .. move];
 
         // The intents hold every hit of the move, which all land where its code attacks first.
         IEnumerable<ForecastEffect> Attack()

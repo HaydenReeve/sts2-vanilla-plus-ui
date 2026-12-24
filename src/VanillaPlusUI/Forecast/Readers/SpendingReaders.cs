@@ -47,8 +47,9 @@ internal sealed class BufferReader : IReactiveReader
 
 /// <summary>
 ///     Weak, Vulnerable, Frail, and Intangible each lose a stack after the enemies' turn ends, on
-///     every creature. Nemesis gives its owner an Intangible then, and takes it away a round later. Weak, Vulnerable, and Frail skip that tick when the game has marked them to,
-///     which it does for a debuff an enemy applies to a player during the enemies' turn.
+///     every creature. Nemesis gives its owner an Intangible then, and takes it away a round later.
+///     Weak, Vulnerable, and Frail skip that tick when the game has marked them to, which it does for
+///     a debuff an enemy applies to a player during the enemies' turn.
 /// </summary>
 internal sealed class DurationReader : IEffectReader
 {
@@ -91,7 +92,8 @@ internal sealed class DurationReader : IEffectReader
         int held = state.PowerAmount(intangible);
         bool gives = state.PowerAmount(nemesis) > 0
             && (creature.GetPower<NemesisPower>() is not
-                { } power || !gaveLastRound(power));
+                    { } power
+                || !gaveLastRound(power));
         yield return new ChangePower(actor, intangible, (gives ? 1 : 0) - (held > 0 ? 1 : 0));
     }
 }

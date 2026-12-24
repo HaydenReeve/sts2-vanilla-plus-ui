@@ -14,8 +14,8 @@ namespace VanillaPlusUI.GameCode.Tests;
 public class OrderTests
 {
     /// <summary>
-    ///     Doom kills a player on 10 HP or less. Constrict takes 3 of 12, so it only matters when it
-    ///     comes first.
+    ///     Doom kills a player on 10 HP or less. Constrict takes 3 of 12, so it only matters when it comes
+    ///     first.
     /// </summary>
     [GameTheory]
     [InlineData("DoomPower", "ConstrictPower", 9)]
@@ -32,7 +32,11 @@ public class OrderTests
 
         void Give(string power)
         {
-            fight.Give(fight.You, power == "DoomPower" ? typeof(DoomPower) : typeof(ConstrictPower), power == "DoomPower" ? 10 : 3);
+            fight.Give(
+                fight.You,
+                power == "DoomPower" ? typeof(DoomPower) : typeof(ConstrictPower),
+                power == "DoomPower" ? 10 : 3
+            );
         }
     }
 
@@ -57,7 +61,7 @@ public class OrderTests
     [GameFact]
     public void ConstrictEndsWhenItsGiverDies()
     {
-        using Fight fight = new(enemies: 2, damage: 0);
+        using Fight fight = new(2, 0);
         Fight.SetHp(fight.Enemies[0], 3, 40);
         fight.AddOrb(typeof(GlassOrb), 1).Give<ConstrictPower>(fight.You, 3);
 

@@ -22,8 +22,8 @@ using VanillaPlusUI.Forecast.Cards;
 namespace VanillaPlusUI.Forecast.Fights;
 
 /// <summary>
-///     Turns the game's own code for a monster's move, or for a model's answer to a change, into effects
-///     of the forecast.
+///     Turns the game's own code for a monster's move, or for a model's answer to a change, into
+///     effects of the forecast.
 /// </summary>
 internal sealed class FightCode
 {
@@ -70,6 +70,7 @@ internal sealed class FightCode
     )
     {
         ImmutableDictionary<(object, object), object?> notes = Notes(ledger);
+
         if (notes.Count > 0 || !moves.TryGetValue(move, out Trace? trace))
         {
             object?[] targets = combat.PlayerCreatures.ToArray<object?>();
@@ -144,17 +145,17 @@ internal sealed class FightCode
             {
                 MoveAttack hits => attack(hits),
                 CardStep
-                {
-                    Target: CardTarget.One
                     {
-                        Id: var target,
-                    },
-                } given => [new Deferred(l => l[target].IsAlive && stages.FightContinues(l) ? Give(given, target, l) : [])],
+                        Target: CardTarget.One
+                        {
+                            Id: var target,
+                        },
+                    } given =>
+                    [
+                        new Deferred(l => l[target].IsAlive && stages.FightContinues(l) ? Give(given, target, l) : []),
+                    ],
                 // The game passes over the dead.
-                Hit hit =>
-                [
-                    new Deferred(l => [new Hit(hit.Requests.Where(r => l[r.Target].IsAlive).ToList())]),
-                ],
+                Hit hit => [new Deferred(l => [new Hit(hit.Requests.Where(r => l[r.Target].IsAlive).ToList())])],
                 // One that dies partway through has left, but one that starts out dead comes back.
                 Heal heal => [heal with { Revives = !ledger[heal.Target].IsAlive }],
                 _ => [(ForecastEffect)step],
@@ -165,7 +166,10 @@ internal sealed class FightCode
         {
             return step switch
             {
-                CardBlock block => [new GainBlock(target, modifiers.ModifyBlock(target, block.Amount, block.Flags, now))],
+                CardBlock block =>
+                [
+                    new GainBlock(target, modifiers.ModifyBlock(target, block.Amount, block.Flags, now)),
+                ],
                 CardPower power => modifiers.ModifyPower(
                     new ChangePower(target, power.PowerId, power.Amount),
                     false,
@@ -199,13 +203,17 @@ internal sealed class FightCode
     {
         foreach (((object holder, object name), object? value) in trace.Memory)
         {
-            if (holder is not AbstractModel model || name is not FieldInfo field || HolderOf(model) is not
-                { } creature)
+            if (holder is not AbstractModel model
+                || name is not FieldInfo field
+                || HolderOf(model) is not
+                    { } creature)
                 continue;
 
             CreatureId id = CreatureMap.IdOf(creature);
             string note = PowerKeys.Note(model, field.Name);
-            if (value is int now && Whole(field.GetValue(model)) is int live)
+            if (value is int now
+                && Whole(field.GetValue(model)) is
+                    { } live)
                 yield return new ChangePower(id, note, now - live - ledger[id].PowerAmount(note));
             else if (ModelCode.LookupsOf(model.GetType()).Contains(field))
                 yield return new LeaveOut(id, model.Id.ToString());

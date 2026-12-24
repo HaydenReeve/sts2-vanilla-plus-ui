@@ -27,8 +27,8 @@ public class RandomTests
 
     /// <summary>
     ///     What the forecast doesn't know: Lizard Tail brings you back, and an enemy with Plating gains
-    ///     block again when you take an extra turn in the first round. Chosen Cheese acts once the fight is
-    ///     won, and nothing in the game gives Leadership, which fails when it is asked.
+    ///     block again when you take an extra turn in the first round. Chosen Cheese acts once the fight
+    ///     is won, and nothing in the game gives Leadership, which fails when it is asked.
     /// </summary>
     private static readonly Type[] leftOut =
     [
@@ -74,6 +74,7 @@ public class RandomTests
             ? new Fight(Pick(EncounterTests.Encounters), random.Next(1, 3), character)
             : new Fight(random.Next(1, 4), random.Next(3, 20), 1, character);
         List<string> story = [character.Name];
+
         if (isEncounter)
         {
             story.AddRange(fight.Enemies.Select(e => e.Monster!.GetType().Name));

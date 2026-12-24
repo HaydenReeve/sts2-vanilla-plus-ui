@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -18,10 +17,10 @@ using VanillaPlusUI.Forecast.Fights;
 namespace VanillaPlusUI.Forecast.Readers;
 
 /// <summary>
-///     Forecasts what a power, a relic, or a monster does when a creature dies, or is hit and lives, from
-///     its own code. That covers every enemy that Poison or an orb stuns before it acts, and every one
-///     that a death makes stronger. The readers for one power leave nothing of it here. Where the code
-///     can't be read, anything in the fight may change, so every creature is marked.
+///     Forecasts what a power, a relic, or a monster does when a creature dies, or is hit and lives,
+///     from its own code. That covers every enemy that Poison or an orb stuns before it acts, and
+///     every one that a death makes stronger. The readers for one power leave nothing of it here.
+///     Where the code can't be read, anything in the fight may change, so every creature is marked.
 /// </summary>
 internal sealed class ReactionReader : IEffectReader, IReactiveReader
 {
@@ -64,9 +63,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             .Select(l => (l.l, l.Item2!))
             .ToList();
         onDeath = held.Where(l => deaths.Matches(l.Model.GetType())).ToList();
-        onHit = held
-            .Where(l => hits.Matches(l.Model.GetType()) && !ModelCode.IsForecast(l.Model.GetType()))
-            .ToList();
+        onHit = held.Where(l => hits.Matches(l.Model.GetType()) && !ModelCode.IsForecast(l.Model.GetType())).ToList();
     }
 
     /// <summary>
@@ -101,9 +98,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
                 step,
                 new Dictionary<string, object?>
                 {
-                    ["creature"] = map[died.Creature],
-                    ["target"] = map[died.Creature],
-                    ["wasRemovalPrevented"] = 0,
+                    ["creature"] = map[died.Creature], ["target"] = map[died.Creature], ["wasRemovalPrevented"] = 0,
                 }
             ),
             HitLanded hit when step != RoundStep.CardPlay => AnswerHit(hit, step, ledger),
@@ -130,19 +125,34 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             ["dealer"] = dealer,
             ["cardSource"] = null,
             ["props"] = (int)props,
-            ["result"] = new DamageResult(target, props) { BlockedDamage = hit.Blocked, UnblockedDamage = hit.HpLost },
+            ["result"] = new DamageResult(target, props)
+            {
+                BlockedDamage = hit.Blocked, UnblockedDamage = hit.HpLost,
+            },
         };
 
         if (hit.Blocked > 0 && state.Block == 0)
         {
-            foreach (ForecastEffect effect in Answers(onHit, nameof(AbstractModel.AfterBlockBroken), null, step, arguments))
+            foreach (ForecastEffect effect in Answers(
+                         onHit,
+                         nameof(AbstractModel.AfterBlockBroken),
+                         null,
+                         step,
+                         arguments
+                     ))
                 yield return effect;
         }
 
         if (!state.IsAlive)
             yield break;
 
-        foreach (ForecastEffect effect in Answers(onHit, nameof(AbstractModel.AfterDamageReceived), null, step, arguments))
+        foreach (ForecastEffect effect in Answers(
+                     onHit,
+                     nameof(AbstractModel.AfterDamageReceived),
+                     null,
+                     step,
+                     arguments
+                 ))
             yield return effect;
     }
 
@@ -161,17 +171,19 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         return listeners
             .Where(l => ModelCode.Answers(l.Model.GetType(), hook))
             .Select(l => new Deferred(ledger =>
-                {
-                    CreatureId holder = CreatureMap.IdOf(l.Holder);
-                    if (!ledger[holder].IsAlive && holder != dead)
-                        return [];
+                    {
+                        CreatureId holder = CreatureMap.IdOf(l.Holder);
+                        if (!ledger[holder].IsAlive && holder != dead)
+                            return [];
 
-                    if (l.Model is PowerModel power && ledger[holder].PowerAmount(PowerKeys.Of(power)) == 0)
-                        return [];
+                        if (l.Model is PowerModel power && ledger[holder].PowerAmount(PowerKeys.Of(power)) == 0)
+                            return [];
 
-                    return code.React(l.Model, hook, l.Holder, SideAt(step), arguments, ledger) ?? Unknown(l.Model, step, ledger);
-                }
-            ));
+                        return code.React(l.Model, hook, l.Holder, SideAt(step), arguments, ledger)
+                            ?? Unknown(l.Model, step, ledger);
+                    }
+                )
+            );
     }
 
     private static CombatSide SideAt(RoundStep step)

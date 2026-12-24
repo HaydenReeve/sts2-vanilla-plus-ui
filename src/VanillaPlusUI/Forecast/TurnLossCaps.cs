@@ -25,14 +25,13 @@ namespace VanillaPlusUI.Forecast;
 internal static class TurnLossCaps
 {
     private static readonly string shell = PowerKeys.Of<HardenedShellPower>();
+
     private static readonly string lostToShell = PowerKeys.Note(
         ModelDb.Power<HardenedShellPower>(),
         "HP lost this turn"
     );
-    private static readonly string lostToRemnant = PowerKeys.Note(
-        ModelDb.Relic<BeatingRemnant>(),
-        "HP lost this turn"
-    );
+
+    private static readonly string lostToRemnant = PowerKeys.Note(ModelDb.Relic<BeatingRemnant>(), "HP lost this turn");
 
     private static readonly AccessTools.FieldRef<BeatingRemnant, decimal> remnantCountRef
         = AccessTools.FieldRefAccess<BeatingRemnant, decimal>("_damageReceivedThisTurn");
