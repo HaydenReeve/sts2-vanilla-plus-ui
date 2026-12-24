@@ -369,11 +369,12 @@ internal sealed class Fight : IDisposable
 
     /// <summary>
     ///     Forecasts the round with the receipt of <paramref name="creature"/>, or returns
-    ///     <see langword="null"/> when it can't.
+    ///     <see langword="null"/> when it can't. The receipt is that of the worst way when
+    ///     <paramref name="worst"/> is set.
     /// </summary>
-    public ForecastResult? Forecast(Creature creature)
+    public ForecastResult? Forecast(Creature creature, bool worst = false)
     {
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, CreatureMap.IdOf(creature), []);
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, CreatureMap.IdOf(creature), [], worst);
         run.Advance(TimeSpan.MaxValue);
         return run.Result;
     }

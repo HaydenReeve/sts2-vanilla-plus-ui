@@ -201,7 +201,6 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
                      AccessTools.Method(typeof(ForecastFeed), "WarmUp"),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Add)),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Refresh)),
-                     AccessTools.Method(typeof(BoardConsoleCmd), nameof(BoardConsoleCmd.Hover)),
                  })
         {
             harmony.Patch(

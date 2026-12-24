@@ -27,6 +27,8 @@ param(
     [switch] $Vanilla,
     # Off by default for the measuring scenarios. 30 keeps a copy light while the PC is in use.
     [int] $FpsLimit = 0,
+    # How large the window is, as a multiple of 1920 x 1080. 2 shows the game as a 4K screen does.
+    [int] $Scale = 1,
     [int] $TimeoutSeconds = 300
 )
 
@@ -45,7 +47,7 @@ function Start-Game([string] $AppData, [int] $NetId, [bool] $WithMod, [string[]]
         schema_version          = 8
         language                = 'eng'
         fullscreen              = $false
-        window_size             = @{ X = 1920; Y = 1080 }
+        window_size             = @{ X = 1920 * $Scale; Y = 1080 * $Scale }
         vsync                   = 'off'
         fps_limit               = $FpsLimit
         limit_fps_in_background = $false

@@ -2,9 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Orbs;
+using MegaCrit.Sts2.Core.Models.Powers;
+
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Display;
+using VanillaPlusUI.Forecast;
 
 using Xunit;
 
@@ -163,6 +171,58 @@ public class LineTests
 
         Assert.True(line.SlotHeight > 38f);
         Assert.Equal(60f - 0.76f, line.SlotWidth, 2);
+    }
+
+    /// <summary>
+    ///     Makes rounds at random out of what can hurt a creature, block for it, or change a hit, and adds
+    ///     up the worst way each can go for everyone in it.
+    /// </summary>
+    [GameFact]
+    public void TheLineOfEveryRoundIsATrueSum()
+    {
+        Type[] powers =
+        [
+            typeof(PlatingPower), typeof(PoisonPower), typeof(VulnerablePower), typeof(WeakPower),
+            typeof(BufferPower), typeof(RegenPower), typeof(ConstrictPower), typeof(DoomPower), typeof(ThornsPower),
+            typeof(IntangiblePower),
+        ];
+        int count = 0;
+
+        for (int seed = 0; seed < 300; seed++)
+        {
+            Random random = new(seed);
+            using Fight fight = new(2, random.Next(1, 15), random.Next(1, 3));
+
+            foreach (Creature creature in (Creature[])[fight.You, .. fight.Others, .. fight.Enemies])
+            {
+                Fight.SetHp(creature, random.Next(1, 40), 80);
+                creature.GainBlockInternal(random.Next(0, 2) * random.Next(1, 20));
+                foreach (Type power in powers.Where(_ => random.Next(0, 4) == 0))
+                    fight.Give(creature, power, random.Next(1, 9));
+            }
+
+            if (random.Next(0, 2) == 0)
+                fight.Add(PileType.Hand, typeof(Burn));
+            if (random.Next(0, 2) == 0)
+                fight.AddOrb(typeof(LightningOrb), 3);
+
+            foreach (Creature creature in (Creature[])[fight.You, .. fight.Others, .. fight.Enemies])
+            {
+                ForecastResult result = fight.Forecast(creature, true)!;
+                Receipt worst = result.Receipt!;
+                Sum sum = Sum.Of(worst, null, PowerKeys.Of<PoisonPower>(), Art.StandsApart);
+                int terms = sum.Terms.Sum(t => t.Amount);
+
+                Assert.True(
+                    terms == -sum.Loss || terms + sum.Block == -sum.Loss,
+                    $"{seed}: {string.Join("; ", worst.Lines.Select(RealRound.Text))} gave {sum}"
+                );
+                Assert.Equal(result.For(CreatureMap.IdOf(creature)).Outcomes.Max(o => o.Loss) > 0, sum.Loss > 0);
+                count += sum.Loss > 0 ? 1 : 0;
+            }
+        }
+
+        Assert.InRange(count, 500, int.MaxValue);
     }
 
     private static bool Close(TermPlace first, TermPlace second)

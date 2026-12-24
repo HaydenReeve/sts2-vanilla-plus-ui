@@ -1,53 +1,5 @@
-# The solo boards that show how the display looks, each in the plain game and with the display on. Boards 6 and 9 are co-op.
-# The wait after each board lets the game's own orange trail fade. The wait after the display
-# comes on lets the shield finish filling.
-fight NIBBITS_WEAK 7
-wait combat-started
-wait 6
-board 0
-wait 3
-layout vanilla
-wait 1
-screenshot board-0-vanilla
-layout a
-wait 2
-screenshot board-0-a
-
-fight NIBBITS_WEAK 7
-wait combat-started
-wait 6
-board 1
-wait 3
-layout vanilla
-wait 1
-screenshot board-1-vanilla
-layout a
-wait 2
-screenshot board-1-a
-
-card STRIKE_IRONCLAD
-wait 1
-board 8
-wait 3
-layout vanilla
-wait 1
-screenshot board-8-vanilla
-layout a
-wait 2
-screenshot board-8-a
-
-fight NIBBITS_WEAK 7
-wait combat-started
-power STRENGTH_POWER 6 1
-wait 6
-board 5
-wait 3
-layout vanilla
-wait 1
-screenshot board-5-vanilla
-layout a
-wait 2
-screenshot board-5-a
+# The boards that show how the display looks, with the powers of the mockups they are compared with. Each has a
+# hand-written forecast. The wait after a board lets the game's own orange trail fade and every change settle.
 
 # Strength on the enemy makes its attack read 12x2 against your Vulnerable. Blur does nothing this round.
 fight MAWLER_NORMAL 7
@@ -59,7 +11,7 @@ power VULNERABLE_POWER 2 0
 power WEAK_POWER 1 0
 power FRAIL_POWER 2 0
 power BUFFER_POWER 1 0
-power PLATING_POWER 6 0
+power PLATING_POWER 4 0
 power REGEN_POWER 4 0
 power THORNS_POWER 3 0
 power BLUR_POWER 1 0
@@ -67,17 +19,33 @@ power POISON_POWER 3 0
 power VIGOR_POWER 5 0
 power ARTIFACT_POWER 1 0
 power POISON_POWER 9 1
-wait 6
-board 2
+wait 5
+board mixed
 wait 3
-layout vanilla
+screenshot mixed
+switch
 wait 1
-screenshot board-2-vanilla
-layout a
+screenshot mixed-plain
+switch
 wait 2
-screenshot board-2-a
+board defend
+wait 2
+screenshot defend
+board dies
+wait 3
+screenshot dies
+board saved
+wait 2
+screenshot saved
 
-# As in screenshots.txt, only the second fight reaches five enemies.
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 5
+board weak
+wait 3
+screenshot weak
+
+# Only the second fight reaches five enemies, with the run seed in run.ps1.
 fight FABRICATOR_NORMAL 1
 wait combat-started
 block 99
@@ -97,34 +65,23 @@ endturn
 wait turn-started
 power POISON_POWER 7 2
 power DOOM_POWER 17 4
-wait 6
-board 3
+wait 5
+board might
 wait 3
-layout vanilla
-wait 1
-screenshot board-3-vanilla
-layout a
-wait 2
-screenshot board-3-a
-board 4
+screenshot might
+board strike
 wait 3
-layout vanilla
-wait 1
-screenshot board-4-vanilla
-layout a
-wait 2
-screenshot board-4-a
+screenshot strike
+board lost
+wait 3
+screenshot lost
 
-fight NIBBITS_WEAK 7
+# The teammates are made up, so one copy of the game is enough.
+fight EXOSKELETONS_WEAK 7
 wait combat-started
-relic add SCREAMING_FLAGON
-power RITUAL_POWER 3 1
-wait 6
-board 7
+power VULNERABLE_POWER 2 0
+power WEAK_POWER 2 1
+wait 5
+board coop
 wait 3
-layout vanilla
-wait 1
-screenshot board-7-vanilla
-layout a
-wait 2
-screenshot board-7-a
+screenshot coop

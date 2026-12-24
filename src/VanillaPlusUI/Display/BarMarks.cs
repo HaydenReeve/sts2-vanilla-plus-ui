@@ -6,40 +6,29 @@ using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 
 using VanillaPlusUI.Core.Odds;
 
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     What the mod draws on one health bar, on the battlefield or in the co-op list. It marks the HP
-///     that will go, and holds the nodes a layout fills and places.
+///     What the mod draws on one health bar, beside a creature or in the co-op list: the HP that will
+///     go, the shield at the bar's right end, the HP number, and the line.
 /// </summary>
 internal sealed class BarMarks
 {
     private const float ALIVE_WIDTH = 12f;
     private const float FILL_INSET = 10f;
 
-    /// <summary>
-    ///     The game's field for where the shield rests, which its animation for new block ends on.
-    /// </summary>
-    public static readonly StringName ShieldRest = "_originalBlockPosition";
-
-    /// <summary>
-    ///     The game's field for its animation for new block.
-    /// </summary>
-    private static readonly StringName shieldTween = "_blockTween";
-
     private readonly NinePatchRect certain;
     private readonly ChangeStrip change;
     private readonly NinePatchRect fill;
-    private readonly Vector2 gameHpOffsets;
-    private readonly MegaLabel hpNumber;
+    private readonly HpNumber hpNumber;
+    private readonly Line line;
     private readonly NinePatchRect possible;
-    private readonly Control shield;
-
-    private float gameShieldX;
-    private float movedShieldX = float.NaN;
+    private readonly Shield shield;
+    private readonly LineSize size;
 
     private float FullWidth => Bar.HpBarContainer.Size.X - FILL_INSET;
 
@@ -55,14 +44,14 @@ internal sealed class BarMarks
     public CreatureForecast? Forecast { get; private set; }
 
     /// <summary>
-    ///     The fill of the game's shield, and the block still to come above it.
+    ///     The game's HP number, whose font every other number takes.
     /// </summary>
-    public ShieldFill Shield { get; }
+    public MegaLabel HpLabel { get; }
 
     /// <summary>
-    ///     A row beside the bar for the layout to fill and place.
+    ///     Whether the bar is in the co-op list, and not beside a creature.
     /// </summary>
-    public IconRow Row { get; }
+    public bool Listed => Bar.Owner is NMultiplayerPlayerState;
 
     public BarMarks(NHealthBar bar, Creature creature)
     {
@@ -75,14 +64,11 @@ internal sealed class BarMarks
         possible = NewSlice();
         possible.Material = Art.Stripes;
 
-        hpNumber = bar.GetNode<MegaLabel>("%HpLabel");
-        gameHpOffsets = new Vector2(hpNumber.OffsetLeft, hpNumber.OffsetTop);
-        shield = bar.GetNode<Control>("%BlockContainer");
-
-        Shield = new ShieldFill(bar, creature);
-
-        Row = new IconRow(hpNumber);
-        bar.HpBarContainer.AddChild(Row.Node);
+        size = Listed ? LineSize.Listed : LineSize.Beside;
+        HpLabel = bar.GetNode<MegaLabel>("%HpLabel");
+        hpNumber = new HpNumber(HpLabel, Listed);
+        shield = new Shield(bar, creature);
+        line = new Line(bar.HpBarContainer, HpLabel, size);
     }
 
     /// <summary>
@@ -100,85 +86,57 @@ internal sealed class BarMarks
         Cover(certain, Forecast?.BestHp, filled);
 
         LightChange(before?.Likeliest.Hp, Forecast?.Likeliest.Hp, filled);
-        Shield.Refresh();
     }
 
     /// <summary>
-    ///     Moves the game's HP number to the bar's left end, <paramref name="inset"/> from it, and
-    ///     <paramref name="lift"/> above where the game puts it.
+    ///     Sets out everything beside the bar, after <see cref="Draw"/>. <paramref name="block"/> is what
+    ///     the shield says, <paramref name="hold"/> is the share of it that keeps its colours, and
+    ///     <paramref name="room"/> is how far past the bar's right end the line can reach.
     /// </summary>
-    public void MoveHpNumber(float inset, float lift)
+    public void Place(LineText? text, int block, bool blockFromCard, float hold, float room)
     {
-        hpNumber.HorizontalAlignment = HorizontalAlignment.Left;
-        SetHpOffsets(gameHpOffsets + new Vector2(inset, -lift));
+        Control bar = Bar.HpBarContainer;
+        float middle = bar.Size.Y / 2f;
+        bool hasShield = shield.Show(
+            block,
+            blockFromCard,
+            hold,
+            bar.Position + new Vector2(bar.Size.X + size.ShieldOut, middle + 0.5f)
+        );
+        hpNumber.Show(
+            Forecast is
+            {
+                WorstHp: > 0 and var worst,
+            }
+            && worst < Creature.CurrentHp
+                ? EndOf(worst)
+                : null
+        );
+        line.Show(text, new Vector2(bar.Size.X, middle), hasShield, room);
     }
 
     /// <summary>
-    ///     Moves the middle of the game's shield to <paramref name="middle"/>, at the height the game
-    ///     gives it. Returns where the middle rests, because the shield can still be dropping in.
-    /// </summary>
-    public Vector2 MoveShield(float middle)
-    {
-        Vector2 rest = Bar.Get(ShieldRest).AsVector2();
-        // The game writes its own place back when it sets the creature's bounds.
-        // ReSharper disable once CompareOfFloatsByEqualityOperator
-        if (rest.X != movedShieldX)
-            gameShieldX = rest.X;
-
-        movedShieldX = middle - (shield.Size.X / 2f);
-        SetShieldX(movedShieldX);
-        return new Vector2(middle, rest.Y + (shield.Size.Y / 2f));
-    }
-
-    /// <summary>
-    ///     Puts the game's own shield and bar back at once, wherever a layout has them.
-    /// </summary>
-    public void StopMotion()
-    {
-        change.PutBack();
-        Shield.PutBack();
-    }
-
-    /// <summary>
-    ///     Puts the game's HP number and shield back where the game has them.
+    ///     Puts back at once everything of the game's that moved, and hides the rest.
     /// </summary>
     public void PutBack()
     {
-        hpNumber.HorizontalAlignment = HorizontalAlignment.Center;
-        SetHpOffsets(gameHpOffsets);
-
-        if (float.IsNaN(movedShieldX))
-            return;
-
-        SetShieldX(gameShieldX);
-        movedShieldX = float.NaN;
-    }
-
-    private void SetHpOffsets(Vector2 offsets)
-    {
-        hpNumber.OffsetBottom += offsets.Y - hpNumber.OffsetTop;
-        hpNumber.OffsetTop = offsets.Y;
-        hpNumber.OffsetLeft = offsets.X;
+        change.PutBack();
+        shield.PutBack();
+        hpNumber.PutBack();
+        line.Show(null, Vector2.Zero, false, 0f);
     }
 
     /// <summary>
-    ///     Rests the shield at <paramref name="x"/>. The game's animation for new block carries it to
-    ///     where it rested when the animation began, so a new place ends the animation there at once.
+    ///     Returns where <paramref name="hp"/> ends on the bar, from its left end. What stays is never too
+    ///     short to see, and neither is what goes.
     /// </summary>
-    private void SetShieldX(float x)
+    private float EndOf(int hp)
     {
-        Vector2 last = Bar.Get(ShieldRest).AsVector2();
-        Vector2 rest = last with { X = x };
-        Bar.Set(ShieldRest, rest);
-        shield.Position = shield.Position with { X = x };
-
-        Tween? tween = Bar.Get(shieldTween).As<Tween?>();
-        if (rest == last || tween?.IsValid() != true)
-            return;
-
-        tween.Kill();
-        shield.Position = rest;
-        shield.Modulate = shield.Modulate with { A = 1f };
+        const float LEFT = FILL_INSET / 2f;
+        const float LEAST_LOSS = 6f;
+        float now = LEFT + WidthOf(Creature.CurrentHp);
+        float kept = Math.Max(Math.Min(ALIVE_WIDTH, now - LEFT), LEFT + ((FullWidth * hp) / Creature.MaxHp));
+        return Math.Min(kept, now - LEAST_LOSS);
     }
 
     /// <summary>
