@@ -66,20 +66,36 @@ internal static class ForecastService
     }
 
     /// <summary>
+    ///     Starts a forecast as <see cref="Start(IEffectReader[])"/> does, which also writes the receipt
+    ///     of the worst way the round can go for <paramref name="creature"/>.
+    /// </summary>
+    public static ForecastRun? StartWorst(CreatureId creature)
+    {
+        return Start(null, null, creature, [], true);
+    }
+
+    /// <summary>
     ///     Starts a forecast as if <paramref name="card"/> had been played on <paramref name="target"/>,
     ///     on the same terms as <see cref="Start(IEffectReader[])"/>. It also returns
     ///     <see langword="null"/> when the card can't be played, or needs a target and has several to
-    ///     choose from. The run ends with no result when the card can't be read.
+    ///     choose from. The run ends with no result when the card can't be read. It writes the receipt of
+    ///     the worst way the round can go for <paramref name="worstFor"/>, if there is one.
     /// </summary>
-    public static ForecastRun? StartPreview(CardModel card, Creature? target)
+    public static ForecastRun? StartPreview(CardModel card, Creature? target, CreatureId? worstFor = null)
     {
         List<Creature> targets = card.CombatState?.Creatures.Where(c => c.IsHittable && card.IsValidTarget(c)).ToList()
             ?? [];
         Creature? aim = targets is [var only] ? only : targets.Find(c => c == target);
-        return card.CanPlayTargeting(aim) ? Start(card, aim, null, []) : null;
+        return card.CanPlayTargeting(aim) ? Start(card, aim, worstFor, [], true) : null;
     }
 
-    private static ForecastRun? Start(CardModel? card, Creature? target, CreatureId? hovered, IEffectReader[] extra)
+    private static ForecastRun? Start(
+        CardModel? card,
+        Creature? target,
+        CreatureId? hovered,
+        IEffectReader[] extra,
+        bool worst = false
+    )
     {
         if (!NGame.IsMainThread() || CombatManager.Instance.ShouldSkipCombatEffect)
             return null;
@@ -89,7 +105,7 @@ internal static class ForecastService
         {
             CurrentSide: CombatSide.Player,
         } combat
-            ? WithPurityCheck(() => Start(me.RunState, combat, card, target, hovered, extra))
+            ? WithPurityCheck(() => Start(me.RunState, combat, card, target, hovered, extra, worst))
             : null;
     }
 
@@ -111,7 +127,8 @@ internal static class ForecastService
         CardModel? card,
         Creature? target,
         CreatureId? hovered,
-        IEffectReader[] extra
+        IEffectReader[] extra,
+        bool worst = false
     )
     {
         OtherMods.Refresh(combat);
@@ -135,7 +152,7 @@ internal static class ForecastService
         GameDamageStages damage = new(map, listeners, card);
         ReceiptRecorder? recorder = hovered is
             { } creature
-            ? new ReceiptRecorder(creature, damage, new ModifierReader(listeners, damage, stages))
+            ? new ReceiptRecorder(creature, damage, new ModifierReader(listeners, damage, stages), worst)
             : null;
         ForecastRunner runner = new(
             new DamageResolver(recorder ?? (IDamageStages)damage),

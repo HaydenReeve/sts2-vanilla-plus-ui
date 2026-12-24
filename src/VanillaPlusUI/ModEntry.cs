@@ -88,6 +88,8 @@ public static class ModEntry
 
     private static void PutBack()
     {
+        // The key must not bring back a card that you have let go of since, or one that caused the error.
+        Failsafe.Attempt(ForecastFeed.EndPreview);
         Failsafe.Attempt(ForecastFeed.Detach);
         Failsafe.Attempt(ForecastDisplay.Remove);
     }

@@ -14,8 +14,9 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
+using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
-using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast.Readers;
 
@@ -40,13 +41,18 @@ internal static class ForecastFeed
 
     private static bool listening;
     private static (CardModel Card, Creature? Target)? preview;
-    private static ForecastRun? run;
+    private static RoundWork? work;
 
     /// <summary>
     ///     The last finished forecast of the round as it stands, without a card, or <see langword="null"/>
     ///     once the combat has changed since.
     /// </summary>
     public static ForecastResult? Last { get; private set; }
+
+    /// <summary>
+    ///     The card whose preview was last asked for, or <see langword="null"/> when none is.
+    /// </summary>
+    public static CardModel? Previewed => preview?.Card;
 
     public static void Attach()
     {
@@ -98,7 +104,7 @@ internal static class ForecastFeed
 
     private static void Work()
     {
-        run = null;
+        work = null;
         if (listening)
             return;
 
@@ -134,25 +140,31 @@ internal static class ForecastFeed
     /// </summary>
     private static void WarmUp()
     {
-        if (ForecastDisplay.Layout is null)
+        if (!ForecastDisplay.IsOn)
             return;
 
-        ForecastResult? forecast = ForecastService.TryForecast(warmUp, new WarmUpReader());
-        ForecastDisplay.Show(forecast?.Creatures);
-        ForecastDisplay.Show(null);
+        if (ForecastService.TryForecast(warmUp, new WarmUpReader()) is not
+            { } forecast)
+            return;
 
-        if (forecast is not null
-            && ForecastService.StartReceipt(forecast.Creatures.Keys.First(), new WarmUpReader()) is
+        CreatureId first = forecast.Creatures.Keys.First();
+        if (ForecastService.StartReceipt(first, new WarmUpReader()) is
+                { } run
+            && ForecastService.Advance(run, warmUp)
+            && run.Result?.Receipt is
                 { } receipt)
-            ForecastService.Advance(receipt, warmUp);
+            forecast = forecast with { Worst = new Dictionary<CreatureId, Receipt> { [first] = receipt } };
+
+        ForecastDisplay.Show(forecast);
+        ForecastDisplay.Show(null);
     }
 
     private static void OnFrame()
     {
-        if (ForecastDisplay.Layout is null || !PlayersCanAct())
+        if (!ForecastDisplay.IsOn || !PlayersCanAct())
         {
             Last = null;
-            Finish(null);
+            Finish(null, null);
             return;
         }
 
@@ -161,12 +173,16 @@ internal static class ForecastFeed
 
         if (Last is null)
         {
-            run ??= ForecastService.Start();
-            if (run is not null && !ForecastService.Advance(run, slice))
+            work ??= new RoundWork(id => id is
+                    { } creature
+                    ? ForecastService.StartWorst(creature)
+                    : ForecastService.Start()
+            );
+            if (!work.Advance(slice))
                 return;
 
-            Last = run?.Result;
-            run = null;
+            Last = work.Result;
+            work = null;
             // A preview takes its first slice on the next frame, and the display waits for it.
             if (Last is not null && preview is not null)
                 return;
@@ -178,32 +194,36 @@ internal static class ForecastFeed
                 Card.Pile.Type: PileType.Hand,
             } hovered)
         {
-            run ??= ForecastService.StartPreview(hovered.Card, hovered.Target);
-            if (run is not null && !ForecastService.Advance(run, slice))
+            work ??= new RoundWork(id => ForecastService.StartPreview(hovered.Card, hovered.Target, id));
+            if (!work.Advance(slice))
                 return;
+
+            Finish(work, hovered.Card.Id.ToString());
+            return;
         }
 
-        Finish(run);
+        Finish(null, null);
     }
 
     /// <summary>
-    ///     Shows the round after a card, or the round as it stands when <paramref name="card"/> is
-    ///     <see langword="null"/> or was refused, which is the closest thing that is still right.
+    ///     Shows the round after the card that <paramref name="cardId"/> names, or the round as it stands
+    ///     when <paramref name="afterCard"/> is <see langword="null"/> or was refused, which is the
+    ///     closest thing that is still right.
     /// </summary>
-    private static void Finish(ForecastRun? card)
+    private static void Finish(RoundWork? afterCard, string? cardId)
     {
-        if (card?.Result is
-            { } afterCard)
-            ForecastDisplay.Show(afterCard.Creatures, Last?.Creatures);
+        if (afterCard?.Result is
+            { } result)
+            ForecastDisplay.Show(result, Last, cardId);
         else
-            ForecastDisplay.Show(Last?.Creatures, refused: card?.Refused);
+            ForecastDisplay.Show(Last, refused: afterCard?.Refused);
 
         StopWork();
     }
 
     private static void StopWork()
     {
-        run = null;
+        work = null;
         if (!listening)
             return;
 

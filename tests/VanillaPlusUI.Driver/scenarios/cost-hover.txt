@@ -1,0 +1,60 @@
+# What pointing at bars and hovering cards costs each frame, with four enemies.
+cost start
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+power POISON_POWER 8 1
+power DOOM_POWER 12 2
+power PLATING_POWER 5 0
+power VULNERABLE_POWER 2 0
+wait 5
+cost settling
+point at 0 -60 8
+wait 0.5
+point at 1 -60 8
+wait 0.5
+point at 0 -60 8
+wait 0.5
+point at 1 -60 8
+wait 0.5
+point at 0 -60 8
+wait 0.5
+point at 1 -60 8
+wait 0.5
+point away
+wait 0.5
+cost tooltips
+point card 0
+wait 0.5
+point card 1
+wait 0.5
+point card 2
+wait 0.5
+point card 3
+wait 0.5
+point card 4
+wait 0.5
+point card 0
+wait 0.5
+point card 1
+wait 0.5
+point card 2
+wait 0.5
+point card 3
+wait 0.5
+point card 4
+wait 0.5
+point card 0
+wait 0.5
+point card 1
+wait 0.5
+point card 2
+wait 0.5
+point card 3
+wait 0.5
+point card 4
+wait 0.5
+point away
+wait 1
+cost hovering
+wait 5
+cost idle

@@ -1,103 +1,57 @@
-# The shield's fill and the bar's lit strip, caught partway by slowing the game down. At 5% speed, a wait of 1 is 0.05 s.
+# The heart, the skull, and the shield, caught partway by slowing the game down. At 10% speed, a wait of 1 is 0.1 s.
 fight MAWLER_NORMAL 7
 wait combat-started
-power STRENGTH_POWER 4 1
-power STRENGTH_POWER 3 0
 power VULNERABLE_POWER 2 0
 power PLATING_POWER 4 0
 power POISON_POWER 3 0
-power POISON_POWER 9 1
-wait 4
-layout vanilla
-wait 1
+wait 5
+board mixed
+wait 2
 pace normal 10
-board 2
+board dies
+wait 1.5
+screenshot death-1
+wait 1.5
+screenshot death-2
 wait 1
-screenshot motion-0-plain
-layout a
+screenshot death-3
 wait 1
-screenshot motion-1-fill-a
-wait 3
-screenshot motion-1-fill-b
-pace normal
+screenshot death-4
 wait 2
-screenshot motion-1-fill-end
-
-pace normal 5
-hover block 5
-screenshot motion-2-block-5-a
-wait 0.5
-screenshot motion-2-block-5-b
+screenshot death-5
+pace normal
 wait 1
-screenshot motion-2-block-5-c
-wait 6
-screenshot motion-2-block-5-d
-pace normal
-wait 2
-screenshot motion-2-block-5-end
-pace normal 5
-hover off
-screenshot motion-3-let-go-a
-wait 0.3
-screenshot motion-3-let-go-b
-pace normal
-wait 2
-
+screenshot death-6
 pace normal 10
-hover block 14
+board saved
 wait 1
-screenshot motion-4-covered-a
-wait 4
-screenshot motion-4-covered-b
-wait 1
-screenshot motion-4-covered-c
+screenshot save-1
+wait 1.5
+screenshot save-2
+wait 1.5
+screenshot save-3
 pace normal
-wait 2
-screenshot motion-4-covered-end
-hover off
-wait 2
-
-pace normal 5
-hover cost 5
-screenshot motion-5-cost-a
 wait 1
-screenshot motion-5-cost-b
-pace normal
-wait 2
-screenshot motion-5-cost-end
-hover off
-wait 2
-hover hit 12
-wait 2
-screenshot motion-6-hit-end
-hover off
-wait 2
+screenshot save-4
 
+# The same forecast again, which must not play again.
+pace normal 10
+board saved
+wait 1.5
+screenshot save-again
 pace instant
-hover block 5
-screenshot motion-7-instant
-hover off
+board dies
+wait 0.2
+screenshot instant
 pace normal
+wait 1
 
-switch
-screenshot motion-8-switched-off
+# An error must give back the plain game, and the key the forecast.
+fault on
+block 1
+wait 2
+screenshot after-a-fault
+fault off
 switch
 wait 3
-screenshot motion-8-switched-on-again
-
-# The real end of the turn: Plating gives 4 block, and the enemy hits for 12 twice.
-pace normal 10
-endturn
-wait 2
-screenshot motion-9-lands-a
-wait 1
-screenshot motion-9-lands-b
-wait 1
-screenshot motion-9-lands-c
-pace normal 30
-wait 2
-screenshot motion-9-lands-end
-pace normal
-wait turn-started
-wait 2
-screenshot motion-10-next-turn
+screenshot after-the-key

@@ -1,47 +1,50 @@
 using System;
+using System.Collections.Generic;
 
 using Godot;
 
 using MegaCrit.Sts2.addons.mega_text;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 
 using VanillaPlusUI.Core.Odds;
 
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     What the mod draws on one health bar, on the battlefield or in the co-op list. It marks the HP
-///     that will go, and holds the nodes a layout fills and places.
+///     What the mod draws on one health bar, beside a creature or in the co-op list: the paint on the
+///     bar, the shield at its right end, the HP number, the line, and the powers under it.
 /// </summary>
 internal sealed class BarMarks
 {
-    private const float ALIVE_WIDTH = 12f;
-    private const float FILL_INSET = 10f;
+    /// <summary>
+    ///     How far around the bar the mouse still points at it.
+    /// </summary>
+    private const float REACH = 5f;
 
     /// <summary>
-    ///     The game's field for where the shield rests, which its animation for new block ends on.
+    ///     How far past the bar's end the shield reaches.
     /// </summary>
-    public static readonly StringName ShieldRest = "_originalBlockPosition";
+    private const float SHIELD = 30f;
 
-    /// <summary>
-    ///     The game's field for its animation for new block.
-    /// </summary>
-    private static readonly StringName shieldTween = "_blockTween";
+    private readonly Control blockOutline;
+    private readonly Control doom;
+    private readonly DrainedBar drained;
+    private readonly Control fill;
+    private readonly HitArea? hitArea;
+    private readonly HpNumber hpNumber;
+    private readonly Line line;
+    private readonly PowerRows? powers;
+    private readonly Shield shield;
+    private readonly LineSize size;
 
-    private readonly NinePatchRect certain;
-    private readonly ChangeStrip change;
-    private readonly NinePatchRect fill;
-    private readonly Vector2 gameHpOffsets;
-    private readonly MegaLabel hpNumber;
-    private readonly NinePatchRect possible;
-    private readonly Control shield;
+    private IReadOnlySet<PowerModel> said = new HashSet<PowerModel>();
 
-    private float gameShieldX;
-    private float movedShieldX = float.NaN;
-
-    private float FullWidth => Bar.HpBarContainer.Size.X - FILL_INSET;
+    private BarShape Shape => new(Bar.HpBarContainer.Size.X, Creature.CurrentHp, Creature.MaxHp);
 
     /// <summary>The game's health bar.</summary>
     public NHealthBar Bar { get; }
@@ -55,34 +58,62 @@ internal sealed class BarMarks
     public CreatureForecast? Forecast { get; private set; }
 
     /// <summary>
-    ///     The fill of the game's shield, and the block still to come above it.
+    ///     The game's HP number, whose font every other number takes.
     /// </summary>
-    public ShieldFill Shield { get; }
+    public MegaLabel HpLabel { get; }
 
     /// <summary>
-    ///     A row beside the bar for the layout to fill and place.
+    ///     The area of the line on the screen, from the bar's right end and its middle line.
     /// </summary>
-    public IconRow Row { get; }
+    public Rect2 LineArea
+    {
+        get
+        {
+            Vector2 scale = Bar.HpBarContainer.GetGlobalTransformWithCanvas().Scale;
+            return new Rect2(line.Area.Position * scale, line.Area.Size * scale);
+        }
+    }
 
+    /// <summary>
+    ///     Whether the bar is in the co-op list, and not beside a creature.
+    /// </summary>
+    public bool Listed => Bar.Owner is NMultiplayerPlayerState;
+
+    /// <summary>
+    ///     Adds the marks to <paramref name="bar"/>, which the game has given to
+    ///     <paramref name="creature"/>. They <see cref="Fit"/> it.
+    /// </summary>
     public BarMarks(NHealthBar bar, Creature creature)
     {
         Bar = bar;
         Creature = creature;
 
-        fill = bar.GetNode<NinePatchRect>("%HpForeground");
-        change = new ChangeStrip(bar, fill);
-        certain = NewSlice();
-        possible = NewSlice();
-        possible.Material = Art.Stripes;
+        blockOutline = bar.GetNode<Control>("%BlockOutline");
+        doom = bar.GetNode<Control>("%DoomForeground");
+        fill = bar.GetNode<Control>("%HpForeground");
 
-        hpNumber = bar.GetNode<MegaLabel>("%HpLabel");
-        gameHpOffsets = new Vector2(hpNumber.OffsetLeft, hpNumber.OffsetTop);
-        shield = bar.GetNode<Control>("%BlockContainer");
+        size = Listed ? LineSize.Listed : LineSize.Beside;
+        HpLabel = bar.GetNode<MegaLabel>("%HpLabel");
+        drained = new DrainedBar(bar.HpBarContainer, HpLabel);
+        hpNumber = new HpNumber(HpLabel, Listed);
+        shield = new Shield(bar, creature);
+        line = new Line(bar.HpBarContainer, HpLabel, size);
+        // A row of the co-op list has no powers, and the mouse points at the whole of it.
+        if (Listed)
+            return;
 
-        Shield = new ShieldFill(bar, creature);
+        hitArea = new HitArea(bar);
+        powers = new PowerRows(bar, bar.Owner.GetNode<NPowerContainer>("%PowerContainer"));
+    }
 
-        Row = new IconRow(hpNumber);
-        bar.HpBarContainer.AddChild(Row.Node);
+    /// <summary>
+    ///     Whether <paramref name="bar"/> is where the game puts one: beside a creature or in the co-op
+    ///     list. Another mod can put the game's bar on a panel of its own, without the power icons and the
+    ///     room that the marks need, and such a bar stays as it is.
+    /// </summary>
+    public static bool Fit(NHealthBar bar)
+    {
+        return bar.Owner is NCreatureStateDisplay or NMultiplayerPlayerState;
     }
 
     /// <summary>
@@ -94,146 +125,99 @@ internal sealed class BarMarks
     {
         Forecast = Creature.IsAlive && !Creature.HpDisplay.IsInfinite() ? forecast : null;
 
-        // The game takes its Poison mark off the fill, and hides the fill when Poison or Doom kills.
-        int filled = Creature.CurrentHp - (Creature.GetPower<PoisonPower>()?.CalculateTotalDamageNextTurn() ?? 0);
-        Cover(possible, Forecast?.WorstHp, filled);
-        Cover(certain, Forecast?.BestHp, filled);
-
-        LightChange(before?.Likeliest.Hp, Forecast?.Likeliest.Hp, filled);
-        Shield.Refresh();
+        drained.Show(Forecast is not null && Forecast.WorstHp < Creature.CurrentHp ? StateOf(Forecast, before) : null);
     }
 
     /// <summary>
-    ///     Moves the game's HP number to the bar's left end, <paramref name="inset"/> from it, and
-    ///     <paramref name="lift"/> above where the game puts it.
+    ///     Sets out everything beside the bar and under it, after <see cref="Draw"/>.
+    ///     <paramref name="block"/> is what the shield says, <paramref name="hold"/> is the share of it
+    ///     that keeps its colours, and <paramref name="room"/> is how far past the bar's right end the
+    ///     line can reach. The icons of <paramref name="saidPowers"/> lie on the line.
     /// </summary>
-    public void MoveHpNumber(float inset, float lift)
+    public void Place(
+        LineText? text,
+        IReadOnlySet<PowerModel> saidPowers,
+        int block,
+        bool blockFromCard,
+        float hold,
+        float room
+    )
     {
-        hpNumber.HorizontalAlignment = HorizontalAlignment.Left;
-        SetHpOffsets(gameHpOffsets + new Vector2(inset, -lift));
+        Control bar = Bar.HpBarContainer;
+        float middle = bar.Size.Y / 2f;
+        bool hasShield = shield.Show(
+            block,
+            blockFromCard,
+            hold,
+            bar.Position + new Vector2(bar.Size.X + size.ShieldOut, middle + 0.5f)
+        );
+        hpNumber.Show(
+            Forecast is
+            {
+                WorstHp: > 0 and var worst,
+            }
+            && worst < Creature.CurrentHp
+                ? Shape.EndOf(worst)
+                : null
+        );
+        Vector2 end = new(bar.Size.X, middle);
+        line.Show(text, end, hasShield, room);
+        said = saidPowers;
+        powers?.Arrange(said, line);
+
+        // Without a line, its area is a point on the bar.
+        hitArea?.Show(
+            new Rect2(bar.Position, bar.Size)
+                .GrowIndividual(REACH, REACH, hasShield ? SHIELD : 0f, REACH)
+                .Merge(new Rect2(bar.Position + end + line.Area.Position, line.Area.Size))
+        );
     }
 
     /// <summary>
-    ///     Moves the middle of the game's shield to <paramref name="middle"/>, at the height the game
-    ///     gives it. Returns where the middle rests, because the shield can still be dropping in.
+    ///     Follows the game as it fades the power icons, or brings them back.
     /// </summary>
-    public Vector2 MoveShield(float middle)
+    public void FadeRows(bool faded)
     {
-        Vector2 rest = Bar.Get(ShieldRest).AsVector2();
-        // The game writes its own place back when it sets the creature's bounds.
-        // ReSharper disable once CompareOfFloatsByEqualityOperator
-        if (rest.X != movedShieldX)
-            gameShieldX = rest.X;
-
-        movedShieldX = middle - (shield.Size.X / 2f);
-        SetShieldX(movedShieldX);
-        return new Vector2(middle, rest.Y + (shield.Size.Y / 2f));
+        line.FadeRows(faded);
     }
 
     /// <summary>
-    ///     Puts the game's own shield and bar back at once, wherever a layout has them.
+    ///     Sets the power icons out again if they are in <paramref name="container"/>.
     /// </summary>
-    public void StopMotion()
+    public void Arrange(NPowerContainer container)
     {
-        change.PutBack();
-        Shield.PutBack();
+        if (powers?.Container == container)
+            powers.Arrange(said, line);
     }
 
     /// <summary>
-    ///     Puts the game's HP number and shield back where the game has them.
+    ///     Puts back at once everything of the game's that moved, and hides the rest. A part that fails
+    ///     doesn't stop the others.
     /// </summary>
     public void PutBack()
     {
-        hpNumber.HorizontalAlignment = HorizontalAlignment.Center;
-        SetHpOffsets(gameHpOffsets);
-
-        if (float.IsNaN(movedShieldX))
-            return;
-
-        SetShieldX(gameShieldX);
-        movedShieldX = float.NaN;
+        Action[] parts =
+        [
+            () => powers?.PutBack(), () => hitArea?.PutBack(), shield.PutBack, hpNumber.PutBack,
+            () => drained.Show(null), () => line.Show(null, Vector2.Zero, false, 0f),
+        ];
+        foreach (Action part in parts)
+            ModEntry.Failsafe.Attempt(part);
     }
 
-    private void SetHpOffsets(Vector2 offsets)
+    private DrainedBarState StateOf(CreatureForecast forecast, CreatureForecast? before)
     {
-        hpNumber.OffsetBottom += offsets.Y - hpNumber.OffsetTop;
-        hpNumber.OffsetTop = offsets.Y;
-        hpNumber.OffsetLeft = offsets.X;
-    }
-
-    /// <summary>
-    ///     Rests the shield at <paramref name="x"/>. The game's animation for new block carries it to
-    ///     where it rested when the animation began, so a new place ends the animation there at once.
-    /// </summary>
-    private void SetShieldX(float x)
-    {
-        Vector2 last = Bar.Get(ShieldRest).AsVector2();
-        Vector2 rest = last with { X = x };
-        Bar.Set(ShieldRest, rest);
-        shield.Position = shield.Position with { X = x };
-
-        Tween? tween = Bar.Get(shieldTween).As<Tween?>();
-        if (rest == last || tween?.IsValid() != true)
-            return;
-
-        tween.Kill();
-        shield.Position = rest;
-        shield.Modulate = shield.Modulate with { A = 1f };
-    }
-
-    /// <summary>
-    ///     Covers the part of the fill above <paramref name="hp"/>, where the fill stands for
-    ///     <paramref name="filled"/> HP. It compares HP and not widths, which round differently from the
-    ///     game's and are all the same at the lowest HP.
-    /// </summary>
-    private void Cover(Control slice, int? hp, int filled)
-    {
-        slice.Visible = fill.Visible && hp < filled;
-        if (!slice.Visible)
-            return;
-
-        slice.OffsetLeft = WidthOf(hp!.Value);
-        slice.OffsetRight = fill.OffsetRight;
-    }
-
-    /// <summary>
-    ///     Lights up the part of the fill between the HP the creature would end on without the hovered
-    ///     card and with it.
-    /// </summary>
-    private void LightChange(int? from, int? to, int filled)
-    {
-        // The game's Poison mark covers what is above the fill.
-        int first = Math.Min(from ?? 0, filled);
-        int last = Math.Min(to ?? 0, filled);
-
-        if (fill.Visible && from is not null && to is not null && first != last)
-            change.Light((first, WidthOf(first)), (last, WidthOf(last)));
-        else
-            change.GoBack();
-    }
-
-    /// <summary>
-    ///     How far the game fills the bar for <paramref name="hp"/>.
-    /// </summary>
-    private float WidthOf(int hp)
-    {
-        return hp > 0 ? Math.Max(ALIVE_WIDTH, (FullWidth * hp) / Creature.MaxHp) : 0f;
-    }
-
-    /// <summary>
-    ///     Creates a slice in the shape of the game's fill, which is flat on the left and pointed on the
-    ///     right. It goes straight above the fill, under any slice made before it.
-    /// </summary>
-    private NinePatchRect NewSlice()
-    {
-        NinePatchRect slice = (NinePatchRect)fill.Duplicate();
-        slice.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
-        slice.SelfModulate = Art.Orange;
-        slice.Visible = false;
-        // The slice for a small loss is no wider than its point, and grows over the HP that stays.
-        slice.PatchMarginLeft = 0;
-        slice.GrowHorizontal = Control.GrowDirection.Begin;
-        fill.AddSibling(slice);
-        return slice;
+        // Only an effect that kills hides the game's own fill, and Poison that kills hides Doom too.
+        Lethal lethal = fill.Visible ? Lethal.None : doom.Visible ? Lethal.Doom : Lethal.Poison;
+        bool saves = Creature.Side == CombatSide.Player && before?.WorstHp < forecast.WorstHp;
+        return new DrainedBarState(
+            Shape,
+            forecast.WorstHp,
+            forecast.BestHp,
+            saves ? before!.WorstHp : null,
+            Creature.GetPower<PoisonPower>()?.CalculateTotalDamageNextTurn() ?? 0,
+            blockOutline.Visible,
+            lethal
+        );
     }
 }

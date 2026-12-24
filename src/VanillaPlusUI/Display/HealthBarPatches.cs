@@ -45,11 +45,15 @@ internal static class HealthBarPatches
         ModEntry.Failsafe.Run(() => ForecastDisplay.Refresh(__instance));
     }
 
+    /// <summary>
+    ///     The game hides the HP number to clear a bar that the mouse is over, and in the co-op list until
+    ///     then. With the forecast on, the number is beside the bar, and always on show in the list.
+    /// </summary>
     [HarmonyPrefix]
     [HarmonyPatch(nameof(NHealthBar.FadeOutHpLabel))]
     private static void BeforeFadeOutHpLabel(NHealthBar __instance, ref float finalAlpha)
     {
-        if (ModEntry.Failsafe.Ask(() => ForecastDisplay.KeepsHpNumber(__instance)))
+        if (ForecastDisplay.IsOn && BarMarks.Fit(__instance))
             finalAlpha = 1f;
     }
 }

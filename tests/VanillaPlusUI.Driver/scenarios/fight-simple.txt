@@ -1,0 +1,26 @@
+# One enemy, for two turns, and then won.
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 3
+screenshot simple-1a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot simple-1b-your-tooltip
+point away
+playhand
+wait 1.5
+screenshot simple-1d-hand-played
+endturn
+wait turn-started
+wait 3
+screenshot simple-2a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot simple-2b-your-tooltip
+point away
+playhand
+wait 1.5
+screenshot simple-2d-hand-played
+damage 999
+wait 4
+screenshot simple-won

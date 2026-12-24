@@ -20,6 +20,7 @@ public sealed class ReceiptRecorder : IDamageStages
     private readonly List<(CreatureId Receiver, decimal Amount, HpLossPhase Phase)> hpLosses = new();
     private readonly IModifierReader modifiers;
     private readonly IDamageStages stages;
+    private readonly bool worst;
 
     /// <summary>
     ///     The state the hit in progress reads. A hit after the creature's death reads it as alive.
@@ -35,11 +36,13 @@ public sealed class ReceiptRecorder : IDamageStages
 
     /// <summary>
     ///     Creates a recorder for one forecast, over the game's damage stages and what it tells about its
-    ///     modifiers.
+    ///     modifiers. The receipt tells the worst way the round can go for the creature when
+    ///     <paramref name="worst"/> is set, and the likeliest otherwise.
     /// </summary>
-    public ReceiptRecorder(CreatureId creature, IDamageStages stages, IModifierReader modifiers)
+    public ReceiptRecorder(CreatureId creature, IDamageStages stages, IModifierReader modifiers, bool worst = false)
     {
         Creature = creature;
+        this.worst = worst;
         this.stages = stages;
         this.modifiers = modifiers;
     }
@@ -156,8 +159,8 @@ public sealed class ReceiptRecorder : IDamageStages
     }
 
     /// <summary>
-    ///     Writes the receipt of the outcome <paramref name="shown"/> into <see cref="Receipt"/>, and
-    ///     pauses as the forecast does.
+    ///     Writes the receipt of the outcome <paramref name="shown"/>, or of the worst way when the
+    ///     recorder was asked for that, into <see cref="Receipt"/>. It pauses as the forecast does.
     /// </summary>
     internal IEnumerator Write(CreatureState start, IReadOnlyList<Branch> outcomes, HpOutcome shown)
     {
@@ -171,7 +174,7 @@ public sealed class ReceiptRecorder : IDamageStages
             outcomes[i].Trails!.Add(trails, outcomes[i].Probability);
         }
 
-        ReceiptWriter writer = new(start, trails, shown);
+        ReceiptWriter writer = new(start, trails, worst ? null : shown);
         int seen = 0;
 
         foreach ((Trail trail, double weight) in trails)

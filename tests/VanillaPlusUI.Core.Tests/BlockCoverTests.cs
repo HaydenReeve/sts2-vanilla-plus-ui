@@ -18,7 +18,6 @@ public class BlockCoverTests
         BlockCover cover = BlockCover.Of(14, 4, [Ends(71, (HpLoss.ATTACK, 6), (POISON, 3))]);
 
         Assert.Equal(6, cover.Through);
-        Assert.Equal((0.8f * 14) / 24, cover.Held, 5);
         Assert.Equal((0.8f * 18) / 24, cover.Level, 5);
         Assert.Equal(1f, BlockCover.Of(24, 0, [Ends(77, (POISON, 3))]).Level);
     }
@@ -27,28 +26,6 @@ public class BlockCoverTests
     public void OnePointShortStillLeavesAGap()
     {
         Assert.InRange(BlockCover.Of(999, 0, [Ends(79, (HpLoss.ATTACK, 1))]).Level, 0.75f, 0.8f);
-    }
-
-    [Fact]
-    public void BlockThatIsAllStillToComeHoldsNothingYet()
-    {
-        BlockCover cover = BlockCover.Of(0, 5, [Ends(80)]);
-
-        Assert.Equal(0f, cover.Held);
-        Assert.Equal(1f, cover.Level);
-        Assert.Equal(1f, cover.Land(5).Held);
-    }
-
-    [Fact]
-    public void BlockThatArrivesFillsTheShieldTowardsTheSameLevel()
-    {
-        BlockCover cover = BlockCover.Of(14, 9, [Ends(76, (HpLoss.ATTACK, 1))]);
-
-        BlockCover landed = cover.Land(4);
-
-        Assert.Equal(new BlockCover(18, 5, 1), landed);
-        Assert.Equal(cover.Level, landed.Level);
-        Assert.True(landed.Held > cover.Held);
     }
 
     [Fact]

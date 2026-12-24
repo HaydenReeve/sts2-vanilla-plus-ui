@@ -27,13 +27,7 @@ public readonly record struct BlockCover(int Now, int Coming, int Through)
     ///     How far up the shield the block reaches once <see cref="Coming"/> has arrived. It is 1 only
     ///     when nothing gets through.
     /// </summary>
-    public float Level => HeightOf(Now + Coming);
-
-    /// <summary>
-    ///     How far up the shield the block the creature has now reaches. It is 0 when all of it is still
-    ///     to come.
-    /// </summary>
-    public float Held => Now == 0 && Coming > 0 ? 0f : HeightOf(Now);
+    public float Level => Through == 0 ? 1f : (SHORT * (Now + Coming)) / (Now + Coming + Through);
 
     /// <summary>
     ///     Measures <paramref name="now"/> and <paramref name="coming"/> against the attacks on
@@ -43,14 +37,6 @@ public readonly record struct BlockCover(int Now, int Coming, int Through)
     public static BlockCover Of(int now, int coming, IEnumerable<CreatureForecast> behind)
     {
         return new BlockCover(now, coming, behind.Sum(ThroughTo));
-    }
-
-    /// <summary>
-    ///     Returns the cover after <paramref name="gained"/> block has arrived, against the same attacks.
-    /// </summary>
-    public BlockCover Land(int gained)
-    {
-        return this with { Now = Now + gained, Coming = Coming - gained };
     }
 
     /// <summary>
@@ -66,10 +52,5 @@ public readonly record struct BlockCover(int Now, int Coming, int Through)
     private static int ThroughIn(HpOutcome outcome)
     {
         return outcome.HpLosses.Where(l => l.Source == HpLoss.ATTACK).Sum(l => l.Amount) + outcome.AttackOverkill;
-    }
-
-    private float HeightOf(int block)
-    {
-        return Through == 0 ? 1f : (SHORT * block) / (Now + Coming + Through);
     }
 }

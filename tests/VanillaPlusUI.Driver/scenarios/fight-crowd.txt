@@ -1,0 +1,38 @@
+# Four enemies with Poison and Doom, for two turns, and then won.
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+power POISON_POWER 8 1
+power POISON_POWER 5 3
+power DOOM_POWER 12 2
+power DOOM_POWER 20 4
+power POISON_POWER 2 0
+power PLATING_POWER 5 0
+wait 3
+screenshot crowd-1a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot crowd-1b-your-tooltip
+point at 1 -60 8
+wait 0.7
+screenshot crowd-1c-enemy-tooltip
+point away
+playhand
+wait 1.5
+screenshot crowd-1d-hand-played
+endturn
+wait turn-started
+wait 3
+screenshot crowd-2a-turn-starts
+point at 0 -100 8
+wait 0.7
+screenshot crowd-2b-your-tooltip
+point at 1 -60 8
+wait 0.7
+screenshot crowd-2c-enemy-tooltip
+point away
+playhand
+wait 1.5
+screenshot crowd-2d-hand-played
+damage 999
+wait 4
+screenshot crowd-won

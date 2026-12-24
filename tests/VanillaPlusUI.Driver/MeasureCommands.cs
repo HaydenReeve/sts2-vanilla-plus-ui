@@ -150,14 +150,17 @@ public sealed class ForecastConsoleCmd : MeasureConsoleCmd
 
 /// <summary>
 ///     Logs what the display cost the main thread in each frame since the last call, which can cover a
-///     load, cards being played, or a wait. The first call starts the count.
+///     load, cards being played, or a wait. It also says how much of that went on drawing a finished
+///     forecast. The first call starts the count.
 /// </summary>
 public sealed class CostConsoleCmd : AbstractConsoleCmd
 {
+    private static readonly List<double> draws = new(10_000);
     private static readonly List<(double Milliseconds, long Bytes)> frames = new(200_000);
     private static readonly List<(double Cpu, double Gpu)> renders = new(200_000);
 
     private static long bytesBefore;
+    private static long drawnAt;
     private static (double Milliseconds, long Bytes) frame;
     private static long startedAt;
 
@@ -184,6 +187,7 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
         else if (frames.Count > 0)
             Report(args[0]);
 
+        draws.Clear();
         frames.Clear();
         renders.Clear();
         return new CmdResult(true, $"Counting from {args[0]}.");
@@ -201,7 +205,10 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
                      AccessTools.Method(typeof(ForecastFeed), "WarmUp"),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Add)),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Refresh)),
-                     AccessTools.Method(typeof(BoardConsoleCmd), nameof(BoardConsoleCmd.Hover)),
+                     AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Arrange)),
+                     AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Point)),
+                     AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Leave)),
+                     AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.FadeRows)),
                  })
         {
             harmony.Patch(
@@ -210,6 +217,12 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
                 new HarmonyMethod(typeof(CostConsoleCmd), nameof(After))
             );
         }
+
+        harmony.Patch(
+            AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Show)),
+            new HarmonyMethod(typeof(CostConsoleCmd), nameof(BeforeDraw)),
+            new HarmonyMethod(typeof(CostConsoleCmd), nameof(AfterDraw))
+        );
 
         startedAt = Stopwatch.GetTimestamp();
         SceneTree tree = (SceneTree)Engine.GetMainLoop();
@@ -238,6 +251,16 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
         frame.Bytes += GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
     }
 
+    private static void BeforeDraw()
+    {
+        drawnAt = Stopwatch.GetTimestamp();
+    }
+
+    private static void AfterDraw()
+    {
+        draws.Add(Stopwatch.GetElapsedTime(drawnAt).TotalMilliseconds);
+    }
+
     private static void Report(string label)
     {
         List<(double Milliseconds, long Bytes)> busy = frames.Where(f => f.Milliseconds > 0d).ToList();
@@ -250,5 +273,7 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
 
         MeasureConsoleCmd.Report($"{label}, working frames", busy.Select(f => f.Milliseconds).ToArray(), "ms");
         MeasureConsoleCmd.Report($"{label}, working frames", busy.Select(f => (double)f.Bytes).ToArray(), "bytes");
+        if (draws.Count > 0)
+            MeasureConsoleCmd.Report($"{label}, drawing a forecast", draws.ToArray(), "ms");
     }
 }
