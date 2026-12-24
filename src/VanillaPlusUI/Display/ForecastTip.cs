@@ -314,7 +314,7 @@ internal sealed class ForecastTip
         y = WriteName("Not counted", y);
         float x = 0f;
 
-        foreach (string name in text.NotCounted.Select(Art.NameOf))
+        foreach (string name in text.NotCounted.Select(n => Fit(Art.NameOf(n), WIDTH - SPACE - WidthOf("?"))))
         {
             float wide = WidthOf(name) + SPACE + WidthOf("?");
 
@@ -364,7 +364,7 @@ internal sealed class ForecastTip
             if (i > 0)
                 x += TIGHT;
 
-            x += WriteCause(cause, i == 0 ? ICON : SMALL_ICON, left + x, middle);
+            x += WriteCause(cause, i == 0 ? ICON : SMALL_ICON, WIDTH - WidthOf(figure), left + x, middle);
             Color color = tone switch
             {
                 TipColor.Loss => StsColors.red,
@@ -379,9 +379,10 @@ internal sealed class ForecastTip
 
     /// <summary>
     ///     Draws the icon of <paramref name="cause"/>, or writes its name in gold when it has none.
-    ///     Returns how far from <paramref name="left"/> its figure starts.
+    ///     Returns how far from <paramref name="left"/> its figure starts, which is
+    ///     <paramref name="room"/> at most.
     /// </summary>
-    private float WriteCause(Term? cause, float height, float? left, float middle)
+    private float WriteCause(Term? cause, float height, float room, float? left, float middle)
     {
         const float PAST_ICON = 4f;
         const float PAST_NAME = 7f;
@@ -396,7 +397,7 @@ internal sealed class ForecastTip
         if (Art.TipIconOf(named) is not
             { } icon)
         {
-            string name = Art.NameOf(named.Source);
+            string name = Fit(Art.NameOf(named.Source), room - PAST_NAME);
             if (left is not null)
                 Write(name, left.Value, middle, StsColors.gold);
 
@@ -450,6 +451,21 @@ internal sealed class ForecastTip
         label.SelfModulate = color;
         label.Position = new Vector2(left, middle - (ROW / 2f));
         return WidthOf(text, isBold);
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="name"/>, or as much of its start as is <paramref name="room"/> wide.
+    /// </summary>
+    private string Fit(string name, float room)
+    {
+        if (WidthOf(name) <= room)
+            return name;
+
+        int kept = name.Length - 1;
+        while (kept > 0 && WidthOf($"{name[..kept]}\u2026") > room)
+            kept--;
+
+        return $"{name[..kept]}\u2026";
     }
 
     private float WidthOf(string text, bool isBold = false)
