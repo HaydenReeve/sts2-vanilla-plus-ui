@@ -114,8 +114,8 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     private IEnumerable<ForecastEffect> AnswerHit(HitLanded hit, RoundStep step, Ledger ledger)
     {
         CreatureState state = ledger[hit.Creature];
-        if (state.PowerAmount(IntentReader.UNKNOWN_BLOCK) > 0 && !hit.Flags.HasFlag(DamageFlags.Unblockable))
-            yield return new LeaveOut(hit.Creature, map[hit.Creature].Monster!.Id.ToString());
+        if (state.PowerAmount(FightVocabulary.UNKNOWN_BLOCK) > 0 && !hit.Flags.HasFlag(DamageFlags.Unblockable))
+            yield return new LeaveOut(hit.Creature, map[hit.Creature].ModelId.ToString());
 
         Creature target = map[hit.Creature];
         Creature? dealer = hit.Dealer is

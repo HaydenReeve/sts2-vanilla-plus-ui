@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Encounters;
@@ -9,6 +11,8 @@ using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using MegaCrit.Sts2.Core.ValueProps;
 
 using Xunit;
 
@@ -119,6 +123,40 @@ public class ReactionTests
 
         Assert.Empty(fight.Play().Differences);
         Assert.Equal(hp, nibbit.CurrentHp);
+    }
+
+    /// <summary>
+    ///     Nobody can tell a random amount of block, and it only matters when something hits the enemy
+    ///     later in the round. An enemy whose move can't be read at all still shows that it defends.
+    /// </summary>
+    [GameTheory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void UnknownBlockMarksAnEnemyOnlyOnceSomethingHitsIt(bool isReadable, bool isHit)
+    {
+        using Fight fight = new();
+        Creature enemy = fight.Enemies[0];
+        Func<Task> also = () => Task.CompletedTask;
+        MoveState move = new(
+            "DEFEND",
+            async _ =>
+            {
+                await CreatureCmd.GainBlock(enemy, Environment.TickCount % 5 + 1, ValueProp.Move, null);
+                if (!isReadable)
+                    await (Task)also.DynamicInvoke()!;
+            },
+            new DefendIntent()
+        )
+        {
+            FollowUpStateId = enemy.Monster!.NextMove.Id,
+        };
+        enemy.Monster.SetMoveImmediate(move);
+        if (isHit)
+            fight.GiveRelic(typeof(MercuryHourglass));
+
+        Assert.Equal(isHit ? ["MONSTER.MOCK_ATTACK_MONSTER"] : [], fight.Play().Unread);
     }
 
     /// <summary>

@@ -47,6 +47,12 @@ internal sealed class FightVocabulary(
     string source
 ) : ICallReader
 {
+    /// <summary>
+    ///     A note on a creature that has gained block nobody can put a number to, which only matters once
+    ///     something hits it.
+    /// </summary>
+    public const string UNKNOWN_BLOCK = "unknown block";
+
     private readonly Dictionary<CreatureId, List<PowerModel>> gained = new();
 
     /// <summary>
@@ -329,6 +335,9 @@ internal sealed class FightVocabulary(
                 { } flags,
             }:
                 return Each(t => new CardBlock(t, block, flags) { FromCard = false });
+
+            case (nameof(CreatureCmd), nameof(CreatureCmd.GainBlock)):
+                return Each(t => new ChangePower(t, UNKNOWN_BLOCK, 1));
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.LoseBlock)) when command.Amount is
                     { } lost

@@ -27,11 +27,6 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </summary>
 internal sealed class IntentReader : IEffectReader
 {
-    /// <summary>
-    ///     A note on a monster that has gained block nobody can put a number to.
-    /// </summary>
-    public const string UNKNOWN_BLOCK = "unknown block";
-
     private static readonly AccessTools.FieldRef<NIntent, AbstractIntent?> intentRef
         = AccessTools.FieldRefAccess<NIntent, AbstractIntent?>("_intent");
 
@@ -102,7 +97,7 @@ internal sealed class IntentReader : IEffectReader
 
     /// <summary>
     ///     Returns what the intents of <paramref name="monster"/> still say when the code of its move
-    ///     can't be read. Block of an unknown amount only matters once something hits it.
+    ///     can't be read.
     /// </summary>
     private static IEnumerable<ForecastEffect> Unread(Creature monster, CreatureId actor)
     {
@@ -110,7 +105,7 @@ internal sealed class IntentReader : IEffectReader
             yield return new LeaveOut(actor, SourceOf(monster));
 
         if (Has<DefendIntent>(monster))
-            yield return new ChangePower(actor, UNKNOWN_BLOCK, 1);
+            yield return new ChangePower(actor, FightVocabulary.UNKNOWN_BLOCK, 1);
 
         if (Has<DeathBlowIntent>(monster))
             yield return new Kill(actor);
