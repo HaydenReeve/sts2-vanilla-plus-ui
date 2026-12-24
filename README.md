@@ -39,6 +39,7 @@ A debug build logs the forecast when the turn ends, then the result once the gam
 - `hover <block|cost|hit|off> [amount]` shows a board as if a card were hovered, and `pace <normal|fast|instant> [percent]` sets the game's fast mode and speed. `motion` and `motion-fight` use both to catch the animations partway.
 - `frames <count>` logs frame times, and `forecast <count>` logs what a forecast costs.
 - `cost <label>` logs what the display cost the main thread each frame since the last call, and what the whole screen cost to draw.
+- `preview <card> [creature]` shows the round as if you had played a card, and logs the forecast. It takes the card's place in your hand and the creature's place in the fight, both from 0. `preview end` goes back.
 - `diverge <net-id>` breaks a co-op run on purpose.
 
 A scenario that starts with `players <CHARACTER> <CHARACTER>` is co-op, with two to four players. `run.ps1` starts one copy of the game per player and connects them on this machine, with Vanilla+ UI on in the host only. Every other line then starts with `host:`, `client1:`, `client2:`, `client3:`, or `all:`, and `expect in-sync` compares the state of every copy. Send console commands from one player only, and play cards with `play <card> [target]`. A run fails if any copy's state diverges, which `coop-diverge` does on purpose.
