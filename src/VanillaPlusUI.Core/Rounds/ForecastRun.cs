@@ -59,6 +59,13 @@ public sealed class ForecastRun
     /// </summary>
     public string? NotPreviewed { get; private set; }
 
+    /// <summary>
+    ///     Why the run ended without a <see cref="Result"/>, or <see langword="null"/> when it has one or
+    ///     still has work left.
+    /// </summary>
+    public Refusal? Refused => work.Count > 0 || Result is not null ? null :
+        NotPreviewed is null ? Refusal.TooMuchWork : Refusal.Unreadable;
+
     internal ForecastRun(
         DamageResolver resolver,
         IEffectReader[] readers,

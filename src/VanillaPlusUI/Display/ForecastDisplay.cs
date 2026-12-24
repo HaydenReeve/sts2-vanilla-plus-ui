@@ -17,6 +17,7 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast;
 
 namespace VanillaPlusUI.Display;
@@ -49,6 +50,13 @@ internal static class ForecastDisplay
     ///     The layout in use, or <see langword="null"/> for the plain game.
     /// </summary>
     public static Layout? Layout { get; private set; } = new();
+
+    /// <summary>
+    ///     Why the hovered card has no preview, or <see langword="null"/> when it has one, when it can't
+    ///     be played as it is aimed, and when no card is hovered. Without it, a refused card looks like
+    ///     one that changes nothing.
+    /// </summary>
+    public static Refusal? Refused { get; private set; }
 
     /// <summary>
     ///     Switches to <paramref name="layout"/>, or to the plain game when it is <see langword="null"/>.
@@ -112,13 +120,16 @@ internal static class ForecastDisplay
     ///     Shows <paramref name="forecasts"/>, or clears the marks when it is <see langword="null"/>. For
     ///     a hovered card, <paramref name="forecasts"/> is the round after the card and
     ///     <paramref name="withoutCard"/> is the round before it, and each bar lights up the HP that
-    ///     differs. The next call without it lets go of the card.
+    ///     differs. The next call without it lets go of the card. <paramref name="refused"/> says why a
+    ///     hovered card has no forecast of its own.
     /// </summary>
     public static void Show(
         IReadOnlyDictionary<CreatureId, CreatureForecast>? forecasts,
-        IReadOnlyDictionary<CreatureId, CreatureForecast>? withoutCard = null
+        IReadOnlyDictionary<CreatureId, CreatureForecast>? withoutCard = null,
+        Refusal? refused = null
     )
     {
+        Refused = refused;
         shown = forecasts;
         shownBefore = withoutCard;
 

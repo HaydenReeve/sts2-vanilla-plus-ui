@@ -177,19 +177,20 @@ internal static class ForecastFeed
                 return;
         }
 
-        Finish(run?.Result);
+        Finish(run);
     }
 
     /// <summary>
-    ///     Shows the round after a card, or the round as it stands when <paramref name="afterCard"/> is
-    ///     <see langword="null"/>, which is the closest thing that is still right.
+    ///     Shows the round after a card, or the round as it stands when <paramref name="card"/> is
+    ///     <see langword="null"/> or was refused, which is the closest thing that is still right.
     /// </summary>
-    private static void Finish(ForecastResult? afterCard)
+    private static void Finish(ForecastRun? card)
     {
-        if (afterCard is null)
-            ForecastDisplay.Show(Last?.Creatures);
-        else
+        if (card?.Result is
+            { } afterCard)
             ForecastDisplay.Show(afterCard.Creatures, Last?.Creatures);
+        else
+            ForecastDisplay.Show(Last?.Creatures, refused: card?.Refused);
 
         StopWork();
     }

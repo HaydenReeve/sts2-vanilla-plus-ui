@@ -270,7 +270,7 @@ internal sealed class Fight : IDisposable
 
         if (run.Result is not
             { } result)
-            return new Comparison(run.NotPreviewed ?? "too much work", []);
+            return new Comparison(run.NotPreviewed ?? $"{run.Refused}", []);
 
         List<string> differences = [];
         List<string> unread = result.Creatures.Values.SelectMany(c => c.NotPreviewed).Distinct().ToList();

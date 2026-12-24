@@ -41,6 +41,7 @@ public class ForecastRunTests
         while (!run.Advance(TimeSpan.Zero))
         {
             Assert.Null(run.Result);
+            Assert.Null(run.Refused);
             slices++;
         }
 
@@ -200,6 +201,7 @@ public class ForecastRunTests
 
         Assert.True(run.Advance(TimeSpan.MaxValue));
         Assert.Null(run.Result);
+        Assert.Equal(Refusal.TooMuchWork, run.Refused);
         Assert.True(run.Advance(TimeSpan.MaxValue));
     }
 

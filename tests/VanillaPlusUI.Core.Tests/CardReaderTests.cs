@@ -210,6 +210,7 @@ public class CardReaderTests
         run.Advance(TimeSpan.MaxValue);
 
         Assert.Equal(CARD, run.NotPreviewed);
+        Assert.Equal(Refusal.Unreadable, run.Refused);
         Assert.Null(run.Result);
     }
 
