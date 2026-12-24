@@ -36,13 +36,13 @@ internal sealed class ReceiptWriter
     private readonly ILookup<ReceiptLine, ReceiptLine> told;
 
     /// <summary>
-    ///     Creates a writer for the outcome <paramref name="shown"/>, out of <paramref name="ways"/> with
-    ///     the weight of each.
+    ///     Creates a writer for the outcome <paramref name="shown"/>, or for the worst way when it is
+    ///     <see langword="null"/>, out of <paramref name="ways"/> with the weight of each.
     /// </summary>
-    public ReceiptWriter(CreatureState start, IReadOnlyDictionary<Trail, double> ways, HpOutcome shown)
+    public ReceiptWriter(CreatureState start, IReadOnlyDictionary<Trail, double> ways, HpOutcome? shown)
     {
         this.start = start;
-        Trail way = Told(start, ways, shown);
+        Trail way = shown is null ? Worst(start, ways) : Told(start, ways, shown);
         told = way.Lines.ToLookup(l => l, SameThing.Rule);
         lines = Joined(way.Lines);
         needed = lines
@@ -90,7 +90,7 @@ internal sealed class ReceiptWriter
     private static Trail Told(CreatureState start, IReadOnlyDictionary<Trail, double> ways, HpOutcome shown)
     {
         List<Trail> likeliest = ways
-            .Where(w => (w.Key.Lines.LastOrDefault()?.HpAfter ?? start.Hp) == shown.Hp)
+            .Where(w => EndOf(start, w.Key) == shown.Hp)
             .OrderByDescending(w => w.Value)
             .Select(w => w.Key)
             .ToList();
@@ -99,6 +99,25 @@ internal sealed class ReceiptWriter
                 && bar.HasBreakdownOf(w.Past with { Aftermath = default(Aftermath) })
             )
             ?? likeliest[0];
+    }
+
+    /// <summary>
+    ///     Returns the way that leaves the least HP. Among those that kill, it is the one that would take
+    ///     the most HP or block to live through, and among those that are as bad, the likeliest.
+    /// </summary>
+    private static Trail Worst(CreatureState start, IReadOnlyDictionary<Trail, double> ways)
+    {
+        return ways
+            .OrderBy(w => EndOf(start, w.Key))
+            .ThenByDescending(w => w.Key.Past.Aftermath.Overkill)
+            .ThenByDescending(w => w.Value)
+            .First()
+            .Key;
+    }
+
+    private static int EndOf(CreatureState start, Trail way)
+    {
+        return way.Lines.LastOrDefault()?.HpAfter ?? start.Hp;
     }
 
     /// <summary>

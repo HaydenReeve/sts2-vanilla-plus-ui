@@ -370,6 +370,29 @@ public class ReceiptTests
     }
 
     [Fact]
+    public void TheWorstReceiptTellsWhatMayNotHappen()
+    {
+        // One Lightning hits this enemy one time in three, and the likeliest receipt leaves it out.
+        Ledger start = new([Player(80), Enemy(enemyA, 4), Enemy(enemyB, 40), Enemy(enemyC, 40)]);
+        ReceiptRecorder recorder = new(enemyA, game, game, true);
+        ForecastRun run = new ForecastRunner(
+            new DamageResolver(recorder),
+            [Orbs(Lightning(3)), Poison(enemyA, 3)],
+            []
+        ).Start(start, Steps, recorder: recorder);
+        run.Advance(TimeSpan.MaxValue);
+
+        IReadOnlyList<ReceiptLine> lines = run.Result!.Receipt!.Lines;
+        Assert.Equal(
+            ["Hit Lightning 3: -3 HP +0 block = 1/0", "Hit Poison 3: -1 HP +0 block = 0/0"],
+            Text(lines)
+        );
+        Assert.Equal(1d / 3d, lines[0].Chance, 9);
+        Assert.True(lines[1].Certain);
+        Assert.Equal(2, lines[1].Overkill);
+    }
+
+    [Fact]
     public void AnotherAmountFromTheSameCauseIsListedApart()
     {
         // Two times in three the orb leaves the attacker Weak.
