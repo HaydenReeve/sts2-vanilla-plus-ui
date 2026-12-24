@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
@@ -310,6 +311,34 @@ public class ForecastRunnerTests
         StepReader sharedFrost = new(RoundStep.PlayerTurnEndActions, ally, _ => [new GainBlock(you, 2)]);
 
         Assert.Equal(48, Run(start, [sharedFrost, burn]).For(you).Likeliest.Hp);
+    }
+
+    [Fact]
+    public void NothingAnswersAHitBeforeItHasLandedOnEveryone()
+    {
+        Ledger start = new([Player(), new CreatureState(ally, Side.Player, 10, 10)]);
+        StepReader hit = new(
+            RoundStep.EnemyActions,
+            you,
+            _ => [new Hit([new DamageRequest(you, 70), new DamageRequest(ally, 3)])]
+        );
+        List<string> seen = [];
+        LambdaReactor watch = new((change, ledger) =>
+            {
+                seen.Add($"{change.GetType().Name} {change.Creature.Value}, ally on {ledger[ally].Hp}");
+                return [];
+            }
+        );
+
+        Run(start, [hit], [watch]);
+
+        Assert.Equal(
+            [
+                "HpLost 1, ally on 7", "HitLanded 1, ally on 7", "HpLost 2, ally on 7", "HitLanded 2, ally on 7",
+                "Died 1, ally on 7",
+            ],
+            seen
+        );
     }
 
     private static CreatureState Player()

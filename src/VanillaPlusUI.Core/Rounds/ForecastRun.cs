@@ -372,7 +372,17 @@ public sealed class ForecastRun
                 return;
 
             case Hit hit:
-                ledger = resolver.Resolve(ledger, hit.Request, events);
+                foreach (DamageRequest request in hit.Requests)
+                    ledger = resolver.Resolve(ledger, request, events);
+
+                // The game takes the dead away last, once everything has answered the hit itself.
+                List<LedgerEvent> deaths = events.FindAll(e => e is Died);
+                if (deaths.Count > 0)
+                {
+                    events.RemoveAll(e => e is Died);
+                    events.AddRange(deaths);
+                }
+
                 break;
 
             case GainBlock gain:

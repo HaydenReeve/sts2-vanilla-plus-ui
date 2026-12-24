@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
@@ -17,9 +18,26 @@ public abstract record ForecastEffect
 }
 
 /// <summary>
-///     One hit of damage, resolved through the game's damage stages.
+///     One hit of damage, resolved through the game's damage stages. A hit can land on several
+///     creatures at once, and nothing answers it before it has landed on them all.
 /// </summary>
-public sealed record Hit(DamageRequest Request) : ForecastEffect;
+public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
+{
+    /// <summary>Creates a hit on one creature.</summary>
+    public Hit(DamageRequest request) : this([request]) { }
+
+    /// <inheritdoc/>
+    public bool Equals(Hit? other)
+    {
+        return other is not null && Requests.SequenceEqual(other.Requests);
+    }
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        return Requests.Count;
+    }
+}
 
 /// <summary>
 ///     The target gains block. The reader has already applied the game's block modifiers.

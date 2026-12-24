@@ -45,7 +45,9 @@ public sealed class CardReader : IEffectReader
     private IReadOnlyList<ForecastEffect> Aim(CardStep step, Ledger ledger)
     {
         return step.Target is CardTarget.One one ? [On(one.Id, step)] :
-            step.Target == CardTarget.EveryEnemy ? Enemies(ledger).Select(e => On(e, step)).ToList() :
+            step.Target == CardTarget.EveryEnemy ? step is CardDamage damage
+                ? [Hit(damage, Enemies(ledger))]
+                : Enemies(ledger).Select(e => On(e, step)).ToList() :
             [
                 new RandomChoice(Enemies, target => [On(target, step)]),
             ];
@@ -65,18 +67,7 @@ public sealed class CardReader : IEffectReader
         return new Deferred(ledger => step switch
             {
                 _ when !ledger[target].IsAlive => [],
-                CardDamage damage =>
-                [
-                    new Hit(
-                        new DamageRequest(
-                            target,
-                            damage.Amount,
-                            damage.Dealer ?? play.Owner,
-                            Flags(step, damage.Flags),
-                            play.CardId
-                        )
-                    ),
-                ],
+                CardDamage damage => [Hit(damage, [target])],
                 _ when !ledger.Alive(Side.Enemy).Any() => [],
                 CardBlock block =>
                 [
@@ -91,6 +82,13 @@ public sealed class CardReader : IEffectReader
                 _ => throw new InvalidOperationException($"There is no rule for {step}."),
             }
         );
+    }
+
+    private Hit Hit(CardDamage damage, IEnumerable<CreatureId> targets)
+    {
+        CreatureId dealer = damage.Dealer ?? play.Owner;
+        DamageFlags flags = Flags(damage, damage.Flags);
+        return new Hit(targets.Select(t => new DamageRequest(t, damage.Amount, dealer, flags, play.CardId)).ToList());
     }
 
     private static DamageFlags Flags(CardStep step, DamageFlags flags)

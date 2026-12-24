@@ -59,9 +59,14 @@ public sealed class TurnEffects
     {
         return While(
             owner,
-            ledger => Opponents(owner, ledger)
-                .Select(t => new Hit(new DamageRequest(t, amount, owner, flags, source)))
-                .ToList()
+            ledger =>
+            [
+                new Hit(
+                    Opponents(owner, ledger)
+                        .Select(t => new DamageRequest(t, amount, owner, flags, source))
+                        .ToList()
+                ),
+            ]
         );
     }
 
