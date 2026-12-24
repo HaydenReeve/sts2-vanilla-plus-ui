@@ -250,7 +250,7 @@ public class ReceiptTests
             ],
             Text(receipt.Lines)
         );
-        Assert.Equal([(1, 22), (1, 6)], receipt.Lines.Select(l => (l.TimesAfterDeath, l.Overkill)));
+        Assert.Equal([22, 6], receipt.Lines.Select(l => l.Overkill));
         Assert.All(receipt.Lines, l => Assert.True(l.Certain));
     }
 
@@ -310,8 +310,8 @@ public class ReceiptTests
         ReceiptLine yours = Assert.Single(game.Receipt(you, start, [Attack(enemyA, 12)]).Lines);
         ReceiptLine pets = Assert.Single(game.Receipt(pet, start, [Attack(enemyA, 12)]).Lines);
 
-        Assert.Equal((0, -5, pet), (yours.HpChange, yours.BlockChange, yours.SharedWith));
-        Assert.Equal((-7, 0, you), (pets.HpChange, pets.BlockChange, pets.SharedWith));
+        Assert.Equal((0, -5), (yours.HpChange, yours.BlockChange));
+        Assert.Equal((-7, 0), (pets.HpChange, pets.BlockChange));
         Assert.Equal((12, 12), (yours.Amount, pets.Amount));
     }
 
@@ -329,7 +329,7 @@ public class ReceiptTests
             game.Receipt(you, new Ledger([Player(80, 5), summon, Enemy(enemyA, 40)]), [Attack(enemyA, 12)]).Lines
         );
 
-        Assert.Equal((-yourLoss, -5, pet), (yours.HpChange, yours.BlockChange, yours.SharedWith));
+        Assert.Equal((-yourLoss, -5), (yours.HpChange, yours.BlockChange));
         Assert.Equal(cancelled, yours.HpModifiers.Sum(m => m.Share));
     }
 
@@ -714,8 +714,8 @@ public class ReceiptTests
         int dealt = (line.Times * (line.Amount + line.Modifiers.Sum(m => m.Share)))
             + line.HpModifiers.Sum(m => m.Share);
         int cost = line.Overkill - line.HpChange - line.BlockChange;
-        // A hit on a dead summon counts its owner's block and leaves it unspent, so nobody has shared that one.
-        bool shared = line.SharedWith is not null || (creature.OwnerId is not null && line.TimesAfterDeath > 0);
+        // The summon and its owner can each bear part of a hit on the other.
+        bool shared = creature.Id == you || creature.OwnerId == you;
         Assert.InRange(cost, shared ? 0 : dealt, dealt);
     }
 

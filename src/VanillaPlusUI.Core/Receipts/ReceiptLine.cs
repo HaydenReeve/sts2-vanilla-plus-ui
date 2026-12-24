@@ -133,12 +133,6 @@ public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, strin
     public int Times { get; init; } = 1;
 
     /// <summary>
-    ///     How many of <see cref="Times"/> are hits that come after the creature has died. The game never
-    ///     deals them, and they show what the creature had to survive.
-    /// </summary>
-    public int TimesAfterDeath { get; init; }
-
-    /// <summary>
     ///     The damage past zero HP, from the hit that kills and every hit after it. Over all lines it adds
     ///     up to <see cref="HpOutcome.Overkill"/>.
     /// </summary>
@@ -146,17 +140,10 @@ public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, strin
 
     /// <summary>
     ///     What changed the HP lost to the hits once block had taken its part, such as Buffer, with one
-    ///     entry for each source. It holds what changed the part of <see cref="SharedWith"/> too.
+    ///     entry for each source. When a summon stands in for its owner, it holds what changed the
+    ///     summon's part too.
     /// </summary>
     public IReadOnlyList<Modifier> HpModifiers { get; init; } = [];
-
-    /// <summary>
-    ///     The other creature in the same hit, if there was one: a summon that stands in for its owner, or
-    ///     the owner whose block a hit on the summon spends. Its part is the damage of the whole line,
-    ///     less what <see cref="HpModifiers"/> took off, what this creature lost, and
-    ///     <see cref="Overkill"/>.
-    /// </summary>
-    public CreatureId? SharedWith { get; init; }
 
     /// <summary>
     ///     The chance that this happens as many times as the line says, with the same <see cref="Amount"/>

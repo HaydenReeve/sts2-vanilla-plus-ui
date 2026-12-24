@@ -418,9 +418,8 @@ public sealed class ForecastRun
                 foreach (DamageRequest request in hit.Requests)
                 {
                     Ledger before = ledger;
-                    int known = events.Count;
                     ledger = resolver.Resolve(ledger, request, events);
-                    trails = recorder?.Record(trails!, request, step, before, ledger, events.Skip(known));
+                    trails = recorder?.Record(trails!, request, step, before, ledger);
                 }
 
                 // The game takes the dead away last, once everything has answered the hit itself.

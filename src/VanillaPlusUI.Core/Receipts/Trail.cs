@@ -66,7 +66,6 @@ internal sealed class Trail : IEquatable<Trail>
                 .All(pair => pair.First.HpChange == pair.Second.HpChange
                     && pair.First.BlockChange == pair.Second.BlockChange
                     && pair.First.Overkill == pair.Second.Overkill
-                    && pair.First.SharedWith == pair.Second.SharedWith
                     && SameThing.Rule.Equals(pair.First, pair.Second)
                     && pair.First.HpModifiers.SequenceEqual(pair.Second.HpModifiers)
                 );

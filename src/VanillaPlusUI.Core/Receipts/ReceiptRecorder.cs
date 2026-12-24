@@ -27,11 +27,6 @@ public sealed class ReceiptRecorder : IDamageStages
     private Ledger? read;
 
     /// <summary>
-    ///     The creature that took damage of the hit in progress in place of its target.
-    /// </summary>
-    private CreatureId? standIn;
-
-    /// <summary>
     ///     The finished receipt, or <see langword="null"/> until the forecast finishes.
     /// </summary>
     internal Receipt? Receipt { get; private set; }
@@ -53,7 +48,6 @@ public sealed class ReceiptRecorder : IDamageStages
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
         hpLosses.Clear();
-        standIn = null;
         read = ledger;
         return stages.ModifyDamage(request, ledger);
     }
@@ -61,21 +55,13 @@ public sealed class ReceiptRecorder : IDamageStages
     /// <inheritdoc/>
     public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger)
     {
-        CreatureId? shield = stages.RedirectBeforeBlock(request, amount, ledger);
-        if (amount >= 1m)
-            standIn = shield;
-
-        return shield;
+        return stages.RedirectBeforeBlock(request, amount, ledger);
     }
 
     /// <inheritdoc/>
     public CreatureId RedirectUnblocked(DamageRequest request, decimal amount, Ledger ledger)
     {
-        CreatureId receiver = stages.RedirectUnblocked(request, amount, ledger);
-        if (amount >= 1m && receiver != request.Target)
-            standIn = receiver;
-
-        return receiver;
+        return stages.RedirectUnblocked(request, amount, ledger);
     }
 
     /// <inheritdoc/>
@@ -97,14 +83,7 @@ public sealed class ReceiptRecorder : IDamageStages
     ///     for did to the creature, if it did anything. A hit that changed nothing still shows, and one
     ///     for nothing, as from Doubt, doesn't.
     /// </summary>
-    internal Trails Record(
-        Trails trails,
-        DamageRequest request,
-        RoundStep step,
-        Ledger before,
-        Ledger after,
-        IEnumerable<LedgerEvent> events
-    )
+    internal Trails Record(Trails trails, DamageRequest request, RoundStep step, Ledger before, Ledger after)
     {
         CreatureState was = before[Creature];
         CreatureState now = after[Creature];
@@ -120,10 +99,6 @@ public sealed class ReceiptRecorder : IDamageStages
                 HpModifiers = Totals(
                     hpLosses.SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, read!))
                 ),
-                TimesAfterDeath = was.IsAlive ? 0 : 1,
-                SharedWith = request.Target != Creature
-                    ? request.Target
-                    : standIn ?? events.FirstOrDefault(e => e is BlockLost && e.Creature != Creature)?.Creature,
             }
         );
     }
@@ -270,12 +245,10 @@ public sealed class ReceiptRecorder : IDamageStages
             Times = first.Times + next.Times,
             HpChange = first.HpChange + next.HpChange,
             BlockChange = first.BlockChange + next.BlockChange,
-            TimesAfterDeath = first.TimesAfterDeath + next.TimesAfterDeath,
             Overkill = first.Overkill + next.Overkill,
             HpAfter = next.HpAfter,
             BlockAfter = next.BlockAfter,
             HpModifiers = Totals(first.HpModifiers.Concat(next.HpModifiers)),
-            SharedWith = first.SharedWith ?? next.SharedWith,
         };
     }
 
