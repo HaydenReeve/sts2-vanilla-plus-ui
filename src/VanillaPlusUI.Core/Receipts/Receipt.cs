@@ -16,7 +16,8 @@ namespace VanillaPlusUI.Core.Receipts;
 /// <param name="Hp">The creature's HP now.</param>
 /// <param name="Block">Its block now.</param>
 /// <param name="Lines">
-///     What happens to it. Changes in block after its death are left out.
+///     What happens to it. After its death, only the hits it would still have taken are here, so the
+///     damage adds up to <see cref="HpOutcome.Loss"/>.
 /// </param>
 /// <param name="Possible">
 ///     What can happen beyond <paramref name="Lines"/> when chance goes another way, likeliest first,

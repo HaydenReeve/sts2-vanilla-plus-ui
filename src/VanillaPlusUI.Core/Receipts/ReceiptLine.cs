@@ -100,7 +100,7 @@ public sealed record Modifier(string? Source, int Share);
 ///     that nothing used.
 /// </param>
 /// <param name="HpAfter">
-///     The creature's HP after this line. At zero the creature is dead, and no line follows.
+///     The creature's HP after this line. At zero the creature is dead, and only hits follow.
 /// </param>
 /// <param name="BlockAfter">The creature's block after this line.</param>
 public sealed record ReceiptLine
@@ -120,6 +120,18 @@ public sealed record ReceiptLine
     ///     are for each one, and every other number covers them all.
     /// </summary>
     public int Times { get; init; } = 1;
+
+    /// <summary>
+    ///     How many of <see cref="Times"/> are hits that come after the creature has died. The game never
+    ///     deals them, and they show what the creature had to survive.
+    /// </summary>
+    public int TimesAfterDeath { get; init; }
+
+    /// <summary>
+    ///     The damage past zero HP, from the hit that kills and every hit after it. Over all lines it adds
+    ///     up to <see cref="HpOutcome.Overkill"/>.
+    /// </summary>
+    public int Overkill { get; init; }
 
     /// <summary>
     ///     The whole damage, healing, or block before any modifier, the HP cap, or anything it is spent on.

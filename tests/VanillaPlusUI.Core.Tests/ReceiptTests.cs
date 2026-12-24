@@ -54,6 +54,10 @@ internal static class FakeGameReceipts
             plain.For(creature).Likeliest.Hp,
             run.Result.Receipt!.Lines.LastOrDefault()?.HpAfter ?? start[creature].Hp
         );
+        Assert.Equal(
+            plain.For(creature).Likeliest.Loss,
+            run.Result.Receipt.Lines.Sum(l => l.Overkill - l.HpChange)
+        );
         return run.Result.Receipt;
     }
 }
@@ -236,14 +240,35 @@ public class ReceiptTests
     }
 
     [Fact]
-    public void HitsAfterDeathLeaveNoLines()
+    public void AnAttackThatKillsYouShowsAllItsHits()
     {
-        Ledger start = new([Player(10), Enemy(enemyA, 40)]);
+        // 4 block and 10 HP take the first hit and 2 of the second. The bar shows 37 more than the block.
+        Ledger start = new([Player(10, 4, (FakeGame.VULNERABLE, 1)), Enemy(enemyA, 40), Enemy(enemyB, 40)]);
+
+        Receipt receipt = game.Receipt(you, start, [Attack(enemyA, 8, 3), Attack(enemyB, 4)]);
 
         Assert.Equal(
-            ["Hit ATTACK by 10 12: -10 HP +0 block = 0/0"],
-            Text(game.Receipt(you, start, [Attack(enemyA, 12, 3), YourPoison(3)]).Lines)
+            [
+                "Hit ATTACK by 10 8 +4 Vulnerable x3: -10 HP -4 block = 0/0",
+                "Hit ATTACK by 11 4 +2 Vulnerable: +0 HP +0 block = 0/0",
+            ],
+            Text(receipt.Lines)
         );
+        Assert.Equal([(1, 22), (1, 6)], receipt.Lines.Select(l => (l.TimesAfterDeath, l.Overkill)));
+        Assert.All(receipt.Lines, l => Assert.True(l.Certain));
+    }
+
+    [Fact]
+    public void AnAttackIsCertainWhenChanceDecidesWhichHitKills()
+    {
+        // The orb may shield you, and the attack kills you either way.
+        Ledger start = new([Player(10), Enemy(enemyA, 40)]);
+        RandomChoice frost = new(_ => [you, enemyA], t => t == you ? [new GainBlock(you, 5, Source: "Frost")] : []);
+
+        Receipt receipt = game.Receipt(you, start, [Orbs(frost), Attack(enemyA, 12, 3)]);
+
+        ReceiptLine attack = Assert.Single(receipt.Lines, l => l.Event == ReceiptEvent.Hit);
+        Assert.Equal((3, true), (attack.Times, attack.Certain));
     }
 
     [Fact]
@@ -563,11 +588,12 @@ public class ReceiptTests
 
                 foreach (ReceiptLine line in receipt.Lines)
                 {
+                    // A hit after the death finds the block that has cleared since.
+                    block = hp == 0 ? line.BlockAfter : block + line.BlockChange;
                     hp += line.HpChange;
-                    block += line.BlockChange;
                     Assert.Equal((line.HpAfter, line.BlockAfter), (hp, block));
                     Assert.InRange(line.Chance, 0d, 1d + 1e-9);
-                    AssertAddsUp(line);
+                    AssertAddsUp(line, creature);
                 }
 
                 IEnumerable<CreatureState> ends = Outcomes(start, readers).Select(o => o[creature.Id]);
@@ -664,17 +690,17 @@ public class ReceiptTests
             .Outcomes.Select(o => o.Ledger);
     }
 
-    private static void AssertAddsUp(ReceiptLine line)
+    private static void AssertAddsUp(ReceiptLine line, CreatureState creature)
     {
-        // What a hit costs is its whole damage, unless a summon shares it or it takes the last HP.
-        if (line is
-            {
-                Event: ReceiptEvent.Hit, HpAfter: > 0, SharedWith: null,
-            })
-        {
-            int dealt = line.Times * (line.Amount + line.Modifiers.Sum(m => m.Share));
-            Assert.Equal(dealt + line.HpModifiers.Sum(m => m.Share), -line.HpChange - line.BlockChange);
-        }
+        if (line.Event != ReceiptEvent.Hit)
+            return;
+
+        int dealt = (line.Times * (line.Amount + line.Modifiers.Sum(m => m.Share)))
+            + line.HpModifiers.Sum(m => m.Share);
+        int cost = line.Overkill - line.HpChange - line.BlockChange;
+        // A hit on a dead summon counts its owner's block and leaves it unspent, so nobody has shared that one.
+        bool shared = line.SharedWith is not null || (creature.OwnerId is not null && line.TimesAfterDeath > 0);
+        Assert.InRange(cost, shared ? 0 : dealt, dealt);
     }
 
     /// <summary>

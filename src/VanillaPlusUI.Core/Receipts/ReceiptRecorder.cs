@@ -26,6 +26,11 @@ public sealed class ReceiptRecorder : IDamageStages
     private CreatureId? standIn;
 
     /// <summary>
+    ///     The state the hit in progress reads. A hit after the creature's death reads it as alive.
+    /// </summary>
+    private Ledger? read;
+
+    /// <summary>
     ///     The finished receipt, or <see langword="null"/> until the forecast finishes.
     /// </summary>
     internal Receipt? Receipt { get; private set; }
@@ -48,6 +53,7 @@ public sealed class ReceiptRecorder : IDamageStages
     {
         hpLosses.Clear();
         standIn = null;
+        read = ledger;
         return stages.ModifyDamage(request, ledger);
     }
 
@@ -100,11 +106,11 @@ public sealed class ReceiptRecorder : IDamageStages
     {
         CreatureState was = before[Creature];
         CreatureState now = applied.Ledger[Creature];
-        bool changed = was.Hp != now.Hp || was.Block != now.Block;
+        bool changed = was.IsAlive && (was.Hp != now.Hp || was.Block != now.Block);
         // A hit or a heal that changed nothing still shows. One for nothing, as from Doubt, doesn't.
         bool aimedHere = effect is Hit { Request.Amount: > 0m } hit && hit.Request.Target == Creature
-            || effect is Heal { Amount: > 0 } heal && heal.Target == Creature;
-        if (!was.IsAlive || !(changed || aimedHere))
+            || effect is Heal { Amount: > 0 } heal && heal.Target == Creature && was.IsAlive;
+        if (!changed && !aimedHere)
             return applied;
 
         return applied with { Trails = applied.Trails!.With(Line(MomentOf(step), effect, was, now, before, events)) };
@@ -211,6 +217,8 @@ public sealed class ReceiptRecorder : IDamageStages
             Times = first.Times + next.Times,
             HpChange = first.HpChange + next.HpChange,
             BlockChange = first.BlockChange + next.BlockChange,
+            TimesAfterDeath = first.TimesAfterDeath + next.TimesAfterDeath,
+            Overkill = first.Overkill + next.Overkill,
             HpAfter = next.HpAfter,
             BlockAfter = next.BlockAfter,
             HpModifiers = first
@@ -269,10 +277,15 @@ public sealed class ReceiptRecorder : IDamageStages
             now.Block - was.Block,
             now.Hp,
             now.Block
-        );
+        )
+        {
+            TimesAfterDeath = was.IsAlive ? 0 : 1,
+            // The effect adds the same to every history the creature has.
+            Overkill = now.Histories[0].Overkill - was.Histories[0].Overkill,
+        };
         return effect switch
         {
-            Hit hit => Detailed(line, hit.Request, before, events),
+            Hit hit => Detailed(line, hit.Request, events),
             GainBlock
             {
                 Unmodified:
@@ -287,7 +300,6 @@ public sealed class ReceiptRecorder : IDamageStages
     private ReceiptLine Detailed(
         ReceiptLine line,
         DamageRequest request,
-        Ledger before,
         IReadOnlyList<LedgerEvent> events
     )
     {
@@ -295,9 +307,9 @@ public sealed class ReceiptRecorder : IDamageStages
         {
             Dealer = request.Dealer,
             Amount = (int)request.Amount,
-            Modifiers = modifiers.OfDamage(request, before),
+            Modifiers = modifiers.OfDamage(request, read!),
             HpModifiers = hpLosses
-                .SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, before))
+                .SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, read!))
                 .ToList(),
             SharedWith = request.Target != Creature
                 ? request.Target

@@ -63,6 +63,7 @@ internal sealed class Trail : IEquatable<Trail>
                 .Zip(other.Lines)
                 .All(pair => pair.First.HpChange == pair.Second.HpChange
                     && pair.First.BlockChange == pair.Second.BlockChange
+                    && pair.First.Overkill == pair.Second.Overkill
                     && pair.First.SharedWith == pair.Second.SharedWith
                     && SameThing.Rule.Equals(pair.First, pair.Second)
                     && pair.First.HpModifiers.SequenceEqual(pair.Second.HpModifiers)
@@ -76,7 +77,7 @@ internal sealed class Trail : IEquatable<Trail>
     {
         return new Trail(
             Lines.Add(line),
-            HashCode.Combine(hash, SameThing.Rule.GetHashCode(line), line.HpChange, line.BlockChange)
+            HashCode.Combine(hash, SameThing.Rule.GetHashCode(line), line.HpChange, line.BlockChange, line.Overkill)
         );
     }
 
