@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -33,7 +34,10 @@ namespace VanillaPlusUI.GameCode.Tests;
 /// </summary>
 internal sealed class Fight : IDisposable
 {
+    private const string DEAD = "dead";
+
     private readonly CombatState combat;
+    private readonly Later later = new();
     private readonly IReadOnlyList<Player> players;
 
     public Creature You => players[0].Creature;
@@ -46,16 +50,27 @@ internal sealed class Fight : IDisposable
     public IReadOnlyList<Creature> Enemies => combat.Enemies;
 
     /// <summary>
-    ///     Starts a fight against enemies that each attack once a turn for <paramref name="damage"/>, on
-    ///     the players' first turn, with 80 HP a player, 40 HP an enemy, 10 energy, and no cards or
-    ///     relics.
+    ///     Whether the fight is won or lost, or a card has ended your turn.
     /// </summary>
-    public Fight(int enemies = 1, int damage = 10, int playerCount = 1)
+    public bool IsOver => CombatManager.Instance.IsOverOrEnding || CombatManager.Instance.IsPlayerReadyToEndTurn(Me);
+
+    /// <summary>
+    ///     Starts a fight against enemies that each attack once a turn for <paramref name="damage"/>, on
+    ///     the players' first turn, with 80 HP a player, 40 HP an enemy, and 10 energy. The players have
+    ///     no cards or relics, or those <paramref name="character"/> starts a run with.
+    /// </summary>
+    public Fight(int enemies = 1, int damage = 10, int playerCount = 1, Type? character = null)
     {
         Headless.Start();
+        SynchronizationContext.SetSynchronizationContext(later);
         players = Enumerable
             .Range(1, playerCount)
-            .Select(id => Player.CreateForNewRun<Deprived>(UnlockState.all, (ulong)id))
+            .Select(id => Player.CreateForNewRun(
+                    ModelDb.GetById<CharacterModel>(ModelDb.GetId(character ?? typeof(Deprived))),
+                    UnlockState.all,
+                    (ulong)id
+                )
+            )
             .ToList();
         RunState run = RunState.CreateForTest(players, seed: "FORECAST");
         RunManager.Instance.SetUpTest(run, new NetSingleplayerGameService());
@@ -87,6 +102,9 @@ internal sealed class Fight : IDisposable
     public void Dispose()
     {
         RunManager.Instance.CleanUp();
+        // What the game still had to do must not reach the next fight.
+        later.Run();
+        SynchronizationContext.SetSynchronizationContext(null);
     }
 
     public static void SetHp(Creature creature, int hp, int maxHp)
@@ -97,7 +115,9 @@ internal sealed class Fight : IDisposable
 
     public Fight Give(Creature creature, Type power, int amount)
     {
-        ModelDb.GetById<PowerModel>(ModelDb.GetId(power)).ToMutable().ApplyInternal(creature, amount, true);
+        PowerModel given = ModelDb.GetById<PowerModel>(ModelDb.GetId(power)).ToMutable();
+        Creature applier = creature.IsPlayer ? Enemies[0] : You;
+        Run(c => PowerCmd.Apply(c, given, creature, amount, applier, null, true));
         return this;
     }
 
@@ -144,6 +164,34 @@ internal sealed class Fight : IDisposable
     {
         if (!card.TryManualPlay(target))
             throw new InvalidOperationException($"{card.Id} can't be played.");
+
+        later.Run();
+        if (HasStopped())
+            Stop();
+    }
+
+    /// <summary>
+    ///     Compares a round with <paramref name="card"/> as <see cref="Play"/> does, on the first enemy or
+    ///     the first other player if it needs a target. It returns <see langword="null"/> when the card
+    ///     can't be played.
+    /// </summary>
+    public Comparison? TryPlay(CardModel card)
+    {
+        Creature? target = TargetFor(card);
+        return card.CanPlayTargeting(target) ? Play(card, target) : null;
+    }
+
+    /// <summary>
+    ///     Returns the first creature that <paramref name="card"/> can be aimed at, if it needs one.
+    /// </summary>
+    public Creature? TargetFor(CardModel card)
+    {
+        return card.TargetType switch
+        {
+            TargetType.AnyEnemy => Enemies.FirstOrDefault(),
+            TargetType.AnyAlly => Others.FirstOrDefault(),
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -153,6 +201,8 @@ internal sealed class Fight : IDisposable
     /// </summary>
     public Comparison Play(CardModel? card = null, Creature? target = null)
     {
+        // The game works out the card's numbers to draw it, and remembers some of what it finds.
+        card?.UpdateDynamicVarPreview(CardPreviewMode.Normal, target, card.DynamicVars);
         byte[] before = SyncedState();
         AfterCard spy = new();
         ForecastRun run = ForecastService.Start(Me.RunState, combat, card, target, [spy]);
@@ -165,17 +215,22 @@ internal sealed class Fight : IDisposable
             return new Comparison(run.NotPreviewed ?? "too much work", []);
 
         List<string> differences = [];
+        List<string> unread = result.Creatures.Values.SelectMany(c => c.NotPreviewed).Distinct().ToList();
         IReadOnlyList<Creature> creatures = combat.Creatures.ToList();
+        // The game brings Osty back as the next turn starts, and the forecast leaves it dead.
+        HashSet<Creature> died = creatures.Where(c => c.IsDead).ToHashSet();
+        foreach (Creature creature in creatures)
+            creature.Died += c => died.Add(c);
         List<Ledger> ends = result.Outcomes.Select(o => o.Ledger).ToList();
 
         if (card is not null)
         {
             PlayNow(card, target);
-            Compare("after the card", spy.Seen.Count > 0 ? spy.Seen : ends, true);
+            // The forecast asks nobody anything more once every enemy is dead.
+            Compare("after the card", [.. spy.Seen, .. ends.Where(l => !l.Alive(Side.Enemy).Any())], true);
         }
 
-        string[] unread = result.Creatures.Values.SelectMany(c => c.NotPreviewed).Distinct().ToArray();
-        if (unread.Length > 0 || CombatManager.Instance.IsOverOrEnding)
+        if (unread.Count > 0 || IsOver)
             return new Comparison(null, differences) { Unread = unread };
 
         int turn = Me.PlayerCombatState!.TurnNumber;
@@ -187,50 +242,67 @@ internal sealed class Fight : IDisposable
 
         WaitForTurn(turn + 1);
         Compare("at the next turn", ends, false);
-        return new Comparison(null, differences);
+        return new Comparison(null, differences) { Unread = unread };
 
+        // The game stops when you die, and the forecast goes on to count how far short you fall.
         void Compare(string when, IEnumerable<Ledger> forecasts, bool withPowers)
         {
-            string real = string.Join(", ", creatures.Select(c => Text(c, withPowers)));
+            CreatureId you = CreatureMap.IdOf(You);
+            string real = Me.Creature.IsDead
+                ? DEAD
+                : string.Join(", ", creatures.Select(c => died.Contains(c) ? DEAD : Text(c, withPowers)));
             List<string> expected = forecasts
-                .Select(l => string.Join(", ", l.Creatures.Select(c => Text(c, withPowers))))
+                .Select(l => !l[you].IsAlive ? DEAD : string.Join(", ", l.Creatures.Select(c => Text(c, withPowers))))
                 .Distinct()
                 .ToList();
-            if (!expected.Contains(real))
+            if (expected.Contains(real))
+                return;
+
+            // A truncated forecast leaves out its least likely outcomes, which the game can still pick.
+            if (result.Truncated)
+                unread.Add("the least likely outcomes");
+            else
                 differences.Add($"{when}: forecast {string.Join(" or ", expected)}, but the game has {real}");
         }
     }
 
     /// <summary>
-    ///     Waits until the game has started your turn, because it gives other work a chance to run between
-    ///     the two sides' turns.
+    ///     Runs what the game put off until it has started your turn, because it gives other work a chance
+    ///     to run between the two sides' turns.
     /// </summary>
     private void WaitForTurn(int turn)
     {
-        bool started = SpinWait.SpinUntil(
-            () => CombatManager.Instance.ShouldSkipCombatEffect
-                || HasStopped()
-                || (Me.PlayerCombatState?.TurnNumber == turn
-                    && RunManager.Instance.ActionQueueSynchronizer.CombatState
-                    == ActionSynchronizerCombatState.PlayPhase),
-            TimeSpan.FromSeconds(10)
-        );
-
+        later.Run();
+        bool started = CombatManager.Instance.ShouldSkipCombatEffect
+            || (Me.PlayerCombatState?.TurnNumber == turn
+                && RunManager.Instance.ActionQueueSynchronizer.CombatState == ActionSynchronizerCombatState.PlayPhase);
         if (!started || HasStopped())
-        {
-            Dispose();
-            throw new GameStoppedException(string.Join("\n", Headless.Problems));
-        }
+            Stop();
     }
 
+    private void Stop()
+    {
+        Dispose();
+        throw new GameStoppedException(string.Join("\n", Headless.Problems));
+    }
+
+    /// <summary>
+    ///     Whether the game's code has failed. It always does once it has won the fight, because there is
+    ///     no room to leave.
+    /// </summary>
     private static bool HasStopped()
     {
-        return Headless.Problems.Any(p => p.Contains("turn loop died", StringComparison.Ordinal));
+        return !CombatManager.Instance.IsOverOrEnding
+            && Headless.Problems.Any(p => p.Contains("Exception", StringComparison.Ordinal));
     }
 
     private static void Run(Func<PlayerChoiceContext, Task> command)
     {
-        if (!command(new BlockingPlayerChoiceContext()).IsCompletedSuccessfully)
+        Task task = command(new BlockingPlayerChoiceContext());
+        if (task.Exception is not null)
+            throw new GameStoppedException($"{task.Exception.InnerException}");
+
+        if (!task.IsCompletedSuccessfully)
             throw new InvalidOperationException("The set-up didn't finish at once.");
     }
 
@@ -244,14 +316,19 @@ internal sealed class Fight : IDisposable
 
     private static string Text(CreatureState creature, bool withPowers)
     {
-        return Text(creature.Hp, creature.MaxHp, creature.Block, withPowers ? creature.Powers : []);
+        return Text(
+            creature.Hp,
+            creature.MaxHp,
+            creature.Block,
+            withPowers ? creature.Powers.Where(p => !TurnLossCaps.IsCount(p.Key)) : []
+        );
     }
 
     private static string Text(int hp, int maxHp, int block, IEnumerable<KeyValuePair<string, int>> powers)
     {
         // Nothing reads the block or powers of the dead.
         if (hp <= 0)
-            return "dead";
+            return DEAD;
 
         IEnumerable<string> held = powers
             .Where(p => p.Value != 0)
@@ -272,6 +349,25 @@ internal sealed class Fight : IDisposable
     }
 
     /// <summary>
+    ///     Keeps the work that the game puts off, so that all of it runs on the test's own thread.
+    /// </summary>
+    private sealed class Later : SynchronizationContext
+    {
+        private readonly ConcurrentQueue<(SendOrPostCallback Work, object? State)> work = new();
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            work.Enqueue((d, state));
+        }
+
+        public void Run()
+        {
+            while (work.TryDequeue(out (SendOrPostCallback Work, object? State) next))
+                next.Work(next.State);
+        }
+    }
+
+    /// <summary>
     ///     Keeps each state the fight may be in once the card has been played.
     /// </summary>
     private sealed class AfterCard : IEffectReader
@@ -280,7 +376,8 @@ internal sealed class Fight : IDisposable
 
         public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
         {
-            if (step == RoundStep.PlayerTurnEndVeryEarly && actor == ledger.Creatures.First(c => c.IsAlive).Id)
+            // The player with the card always comes before the last creature.
+            if (step == RoundStep.CardPlay && actor == ledger.Creatures.Last(c => c.IsAlive).Id)
                 Seen.Add(ledger);
 
             return [];
@@ -289,7 +386,7 @@ internal sealed class Fight : IDisposable
 }
 
 /// <summary>
-///     The game's own turn failed, as it does when a player holds a power made for one monster.
+///     The game's own code failed, as it does when a player holds a power made for one monster.
 /// </summary>
 internal sealed class GameStoppedException(string message) : Exception(message);
 

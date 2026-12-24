@@ -64,8 +64,10 @@ internal static class Headless
             AccessTools.PropertyGetter(typeof(ReflectionHelper), nameof(ReflectionHelper.ModTypes)),
             nameof(NoTypes)
         );
+        Replace(AccessTools.Method(typeof(GodotFileIo), nameof(GodotFileIo.FileExists)), nameof(No));
         Replace(AccessTools.PropertyGetter(typeof(SaveManager), nameof(SaveManager.PrefsSave)), nameof(Preferences));
         Replace(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.SeenFtue)), nameof(Yes));
+        Replace(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.MarkRelicAsSeen)), nameof(Nothing));
 
         foreach (MethodInfo text in AccessTools.GetDeclaredMethods(typeof(LocString)))
         {

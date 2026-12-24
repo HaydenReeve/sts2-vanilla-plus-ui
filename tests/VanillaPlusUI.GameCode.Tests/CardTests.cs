@@ -1,11 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 
@@ -38,68 +38,59 @@ public class CardTests
     [InlineData("upgraded cards", 1)]
     public void EveryPreviewIsRight(string scene, int players)
     {
-        List<string> wrong = [];
-        int previewed = 0;
-        int refused = 0;
-
-        foreach (Type type in Models.All<CardModel>())
-        {
-            using Fight fight = new(scene == "one enemy close to death" ? 1 : 2, 12, players);
-            SetUp(fight, scene);
-            CardModel card = fight.Add(PileType.Hand, type);
-
-            if (scene == "upgraded cards")
+        Sweep.Check(
+            output,
+            Models.All<CardModel>(),
+            type =>
             {
-                if (!card.IsUpgradable)
-                    continue;
+                using Fight fight = new(scene == "one enemy close to death" ? 1 : 2, 12, players);
+                SetUp(fight, scene);
+                CardModel card = fight.Add(PileType.Hand, type);
 
-                card.UpgradeInternal();
-                card.FinalizeUpgradeInternal();
+                if (scene == "upgraded cards")
+                {
+                    if (!card.IsUpgradable)
+                        return null;
+
+                    card.UpgradeInternal();
+                    card.FinalizeUpgradeInternal();
+                }
+
+                return fight.TryPlay(card);
             }
+        );
+    }
 
-            Creature? target = card.TargetType switch
+    /// <summary>
+    ///     Plays each card of a character's own, and of the deck they start with, beside that deck and the
+    ///     relic that comes with it.
+    /// </summary>
+    [GameTheory]
+    [InlineData(nameof(Ironclad))]
+    [InlineData(nameof(Silent))]
+    [InlineData(nameof(Defect))]
+    [InlineData(nameof(Regent))]
+    [InlineData(nameof(Necrobinder))]
+    [InlineData(nameof(Fool))]
+    public void EveryCardOfACharacter(string name)
+    {
+        Type character = Models.All<CharacterModel>().Single(c => c.Name == name);
+        Headless.Start();
+        CharacterModel model = ModelDb.GetById<CharacterModel>(ModelDb.GetId(character));
+        Sweep.Check(
+            output,
+            model
+                .StartingDeck.Concat(model.CardPool.AllCards)
+                .Select(c => c.GetType())
+                .Distinct()
+                .OrderBy(c => c.Name, StringComparer.Ordinal),
+            type =>
             {
-                TargetType.AnyEnemy => fight.Enemies[0],
-                TargetType.AnyAlly => fight.Others.FirstOrDefault(),
-                _ => null,
-            };
-
-            if (!card.CanPlayTargeting(target))
-            {
-                output.WriteLine($"{card.Pool.Title} {type.Name}: unplayable");
-                continue;
+                using Fight fight = new(2, 12, 1, character);
+                fight.Me.PlayerCombatState!.GainStars(10);
+                return fight.TryPlay(fight.Add(PileType.Hand, type));
             }
-
-            Comparison comparison;
-
-            try
-            {
-                comparison = fight.Play(card, target);
-            }
-            catch (GameStoppedException e)
-            {
-                output.WriteLine($"{type.Name}: the game stopped, {e.Message.Split('\n')[0]}");
-                continue;
-            }
-            catch (Exception e)
-            {
-                wrong.Add($"{type.Name}: {e.Message}");
-                continue;
-            }
-
-            if (comparison.Refused is null)
-                previewed++;
-            else
-                refused++;
-
-            output.WriteLine(
-                $"{card.Pool.Title} {type.Name}: {(comparison.Refused is null ? "previewed" : "not previewed")} {string.Join(", ", comparison.Unread)}"
-            );
-            wrong.AddRange(comparison.Differences.Select(d => $"{type.Name} {d}"));
-        }
-
-        output.WriteLine($"{previewed} previewed, {refused} not");
-        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+        );
     }
 
     private static void SetUp(Fight fight, string scene)

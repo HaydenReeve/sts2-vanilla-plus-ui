@@ -20,6 +20,25 @@ public class EffectTests
 {
     private readonly ITestOutputHelper output;
 
+    /// <summary>
+    ///     The powers the game never gives to a player.
+    /// </summary>
+    internal static IReadOnlyList<Type> ForEnemies =>
+    [
+        typeof(FlankingPower), typeof(KnockdownPower), typeof(NemesisPower), typeof(SlowPower),
+        typeof(CrabRagePower),
+    ];
+
+    /// <summary>
+    ///     The powers the game never gives to an enemy.
+    /// </summary>
+    internal static IReadOnlyList<Type> ForPlayers =>
+    [
+        typeof(DemonFormPower), typeof(EnvenomPower), typeof(PrepTimePower), typeof(RollingBoulderPower),
+        typeof(TheBombPower), typeof(InfernoPower), typeof(NeurosurgePower), typeof(NoxiousFumesPower),
+        typeof(RupturePower), typeof(MagicBombPower), typeof(InsatiableDominionPower),
+    ];
+
     public EffectTests(ITestOutputHelper output)
     {
         this.output = output;
@@ -28,20 +47,13 @@ public class EffectTests
     [GameFact]
     public void EveryPowerOnYou()
     {
-        // The game never gives these to a player.
-        Type[] forEnemies = [typeof(FlankingPower), typeof(KnockdownPower), typeof(NemesisPower)];
-        Check(Models.All<PowerModel>().Except(forEnemies), (fight, power) => fight.Give(fight.You, power, 3));
+        Check(Models.All<PowerModel>().Except(ForEnemies), (fight, power) => fight.Give(fight.You, power, 3));
     }
 
     [GameFact]
     public void EveryPowerOnAnEnemy()
     {
-        // The game never gives these to an enemy.
-        Type[] forPlayers =
-        [
-            typeof(DemonFormPower), typeof(EnvenomPower), typeof(PrepTimePower), typeof(RollingBoulderPower),
-        ];
-        Check(Models.All<PowerModel>().Except(forPlayers), (fight, power) => fight.Give(fight.Enemies[0], power, 3));
+        Check(Models.All<PowerModel>().Except(ForPlayers), (fight, power) => fight.Give(fight.Enemies[0], power, 3));
     }
 
     [GameFact]
@@ -51,13 +63,41 @@ public class EffectTests
     }
 
     [GameFact]
+    public void EveryRelicWithADoomedEnemy()
+    {
+        Check(
+            Models.All<RelicModel>(),
+            (fight, relic) =>
+            {
+                fight.GiveRelic(relic);
+                fight.Give(fight.Enemies[0], typeof(DoomPower), 99);
+            }
+        );
+    }
+
+    [GameFact]
     public void EveryOrb()
     {
         Check(Models.All<OrbModel>(), (fight, orb) => fight.AddOrb(orb, 1));
     }
 
+    [GameFact]
+    public void EveryOrbWhileFocusIsLost()
+    {
+        Check(
+            Models.All<OrbModel>(),
+            (fight, orb) =>
+            {
+                fight.AddOrb(orb, 1);
+                fight.Give(fight.You, typeof(LoopPower), 1);
+                fight.Give(fight.You, typeof(HyperbeamFocusDownPower), 3);
+            }
+        );
+    }
+
     [GameTheory]
     [InlineData("Hand")]
+    [InlineData("Draw")]
     [InlineData("Discard")]
     [InlineData("Exhaust")]
     public void EveryCardInAPile(string pile)
@@ -67,33 +107,19 @@ public class EffectTests
 
     private void Check(IEnumerable<Type> held, Action<Fight, Type> give)
     {
-        List<string> wrong = [];
-
-        foreach (Type type in held)
-        {
-            using Fight fight = new(2, 6);
-            fight.Add(PileType.Hand, typeof(StrikeIronclad));
-            for (int i = 0; i < 10; i++)
-                fight.Add(PileType.Draw, typeof(DefendIronclad));
-
-            try
+        Sweep.Check(
+            output,
+            held,
+            type =>
             {
+                using Fight fight = new(2, 6);
+                fight.Add(PileType.Hand, typeof(StrikeIronclad));
+                for (int i = 0; i < 10; i++)
+                    fight.Add(PileType.Draw, typeof(DefendIronclad));
+
                 give(fight, type);
-                Comparison comparison = fight.Play();
-                wrong.AddRange(comparison.Differences.Select(d => $"{type.Name} {d}"));
-                if (comparison.Unread.Count > 0)
-                    output.WriteLine($"{type.Name}: left out");
+                return fight.Play();
             }
-            catch (GameStoppedException e)
-            {
-                output.WriteLine($"{type.Name}: the game stopped, {e.Message.Split('\n')[0]}");
-            }
-            catch (Exception e)
-            {
-                wrong.Add($"{type.Name}: {e.Message}");
-            }
-        }
-
-        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+        );
     }
 }
