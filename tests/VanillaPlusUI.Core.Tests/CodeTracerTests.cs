@@ -147,6 +147,12 @@ public class CodeTracerTests
         Assert.Equal([4, 7], pile.Damages);
     }
 
+    [Fact]
+    public void CodeThatSetsAFieldOfSomethingUnknownCannotBeRead()
+    {
+        Assert.Null(Trace(nameof(Cards.SetsAField)));
+    }
+
     /// <summary>
     ///     The reader says that the code which can't be read only keeps notes, and it can't know what that
     ///     code is given to run.
@@ -353,6 +359,12 @@ public class CodeTracerTests
 
             foreach (int damage in pile.Damages)
                 await Hit(damage);
+        }
+
+        public static async Task SetsAField(object pile)
+        {
+            Pile.Fields[0].SetValue(pile, null);
+            await Hit(6);
         }
 
         public static async Task RunsNothing()

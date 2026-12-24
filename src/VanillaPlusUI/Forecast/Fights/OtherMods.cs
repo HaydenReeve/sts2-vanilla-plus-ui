@@ -198,13 +198,14 @@ internal static class OtherMods
     }
 
     /// <summary>
-    ///     Returns <paramref name="method"/> with the others of its name, and when it is one of the
-    ///     game's commands or turns, everything of the game's own that it runs.
+    ///     Returns <paramref name="method"/>, and when it is one of the game's commands or turns,
+    ///     everything of the game's own that it runs. A hook of a model comes with the model's others,
+    ///     because a patch on one can write down what a patch on the next reads.
     /// </summary>
     private static IReadOnlyList<MethodBase> Behind(MethodBase method)
     {
         Type own = method.DeclaringType!;
-        HashSet<MethodBase> found = [method];
+        HashSet<MethodBase> found = [method, .. IsHook(method) ? AccessTools.GetDeclaredMethods(own).Where(IsHook) : []];
 
         if (own.Namespace == typeof(CreatureCmd).Namespace || own == typeof(CombatManager) || own == typeof(AttackCommand) || engine.Contains(own) || method.Name == nameof(CardModel.OnPlayWrapper))
         {
@@ -227,6 +228,12 @@ internal static class OtherMods
         }
 
         return found.SelectMany(m => new[] { m, Instruction.BodyOf(m) }).Distinct().ToList();
+
+        static bool IsHook(MethodBase called)
+        {
+            return called is MethodInfo { IsVirtual: true } hook
+                && hook.GetBaseDefinition().DeclaringType == typeof(AbstractModel);
+        }
 
         // Harmony patches a generic method by its definition.
         static MethodBase Definition(MethodBase called)

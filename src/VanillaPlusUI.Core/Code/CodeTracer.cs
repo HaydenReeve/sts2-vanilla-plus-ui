@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Threading;
 
 namespace VanillaPlusUI.Core.Code;
 
@@ -717,9 +718,7 @@ public sealed class CodeTracer(ICallReader reader)
             }
 
             if (method.DeclaringType?.Namespace == typeof(MemberInfo).Namespace
-                && values is [MemberInfo member, { } on, ..]
-                && on != Unknown
-                && Reflect(path, next, member, on, values) is
+                && Reflect(path, next, method, values) is
                     { } known)
                 return known;
 
@@ -877,21 +876,23 @@ public sealed class CodeTracer(ICallReader reader)
 
         /// <summary>
         ///     Follows a call that reads or writes a field, or empties a collection, through reflection, as if
-        ///     the code had named the <paramref name="member"/>. It returns <see langword="null"/> for any other.
+        ///     the code had named the member. Any other that writes or runs something can't be read, and it
+        ///     returns <see langword="null"/> for the rest.
         /// </summary>
-        private bool? Reflect(Path path, Path next, MemberInfo member, object on, object?[] values)
+        private bool? Reflect(Path path, Path next, MethodBase method, object?[] values)
         {
-            switch (member)
+            object? on = values.Length > 1 && values[1] != Unknown ? values[1] : null;
+            switch (values[0])
             {
-                case FieldInfo { IsStatic: false } field when values.Length == 2:
+                case FieldInfo { IsStatic: false } field when values.Length == 2 && on is not null:
                     open.Push(next.Push(Load(path, on, field)));
                     return true;
 
-                case FieldInfo { IsStatic: false } field when values.Length == 3 && on is not Stub:
+                case FieldInfo { IsStatic: false } field when values.Length == 3 && on is not (null or Stub):
                     open.Push(next.Store((on, field), values[2]));
                     return tracer.calls.CanWrite(field);
 
-                case MethodInfo { Name: "Clear" } clear when values is [_, _, null] && SystemCalls.Owns(clear):
+                case MethodInfo { Name: "Clear" } clear when values is [_, not null, null] && SystemCalls.Owns(clear):
                     if (!FollowCall(path, next.Push(on), clear, "callvirt"))
                         return false;
 
@@ -899,7 +900,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 default:
-                    return null;
+                    return method.Name is "SetValue" or "Invoke" ? false : null;
             }
         }
 
@@ -1089,6 +1090,10 @@ public sealed class CodeTracer(ICallReader reader)
                 return Unknown;
 
             value = SystemCalls.Plain(field.GetValue(live));
+            // What code keeps for the length of a call says nothing about the next one.
+            if (value?.GetType() is { IsGenericType: true } kept && kept.GetGenericTypeDefinition() == typeof(AsyncLocal<>))
+                return new Stub(kept);
+
             if (value is not null && SystemCalls.Holds(value.GetType()) && tracer.calls.CanWrite(field))
                 tracer.keepers[value] = (holder, name);
 
