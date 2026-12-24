@@ -96,7 +96,7 @@ public sealed class ReceiptRecorder : IDamageStages
             {
                 Dealer = request.Dealer,
                 Modifiers = modifiers.OfDamage(request, read!),
-                HpModifiers = Totals(
+                HpModifiers = Modifier.Totals(
                     hpLosses.SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, read!))
                 ),
             }
@@ -159,22 +159,7 @@ public sealed class ReceiptRecorder : IDamageStages
         }
 
         double total = trails.Values.Sum();
-        List<Trail> ways = trails
-            .Where(t => (t.Key.Lines.LastOrDefault()?.HpAfter ?? start.Hp) == shown.Hp)
-            .OrderByDescending(t => t.Value)
-            .Select(t => t.Key)
-            .ToList();
-        History bar = new([.. shown.HpLosses], shown.BlockArriving, shown.Overkill, 1d);
-        Trail told = ways.Find(w => w.Breakdown().HasBreakdownOf(bar)) ?? ways[0];
-        ILookup<ReceiptLine, ReceiptLine> toldThings = told.Lines.ToLookup(l => l, SameThing.Rule);
-        List<ReceiptLine> lines = Joined(told.Lines);
-        // How many times the same thing must happen for the round to have each line.
-        int[] needed = lines
-            .Select((line, i) => lines.Take(i + 1).Where(l => SameThing.Rule.Equals(l, line)).Sum(l => l.Times))
-            .ToArray();
-        // The last line of each line's moment, which holds the HP and block the moment ends on.
-        ReceiptLine[] ends = lines.Select(line => lines.Last(l => l.Moment == line.Moment)).ToArray();
-        Dictionary<ReceiptLine, (ReceiptLine Line, double Chance, double Best)> others = new(SameThing.Rule);
+        ReceiptWriter writer = new(start, trails, shown);
         int seen = 0;
 
         foreach ((Trail trail, double weight) in trails)
@@ -182,82 +167,10 @@ public sealed class ReceiptRecorder : IDamageStages
             if (ForecastRun.PauseAt(seen++))
                 yield return null;
 
-            double chance = weight / total;
-            ILookup<ReceiptLine, ReceiptLine> things = trail.Lines.ToLookup(l => l, SameThing.Rule);
-
-            for (int i = 0; i < lines.Count; i++)
-            {
-                ReceiptLine line = lines[i];
-                ReceiptLine? last = trail.Lines.LastOrDefault(l => l.Moment <= line.Moment);
-                lines[i] = line with
-                {
-                    Chance = things[line].Count() >= needed[i] ? line.Chance + chance : line.Chance,
-                    HpCertain = line.HpCertain && (last?.HpAfter ?? start.Hp) == ends[i].HpAfter,
-                    BlockCertain = line.BlockCertain && (last?.BlockAfter ?? start.Block) == ends[i].BlockAfter,
-                };
-            }
-
-            foreach (IGrouping<ReceiptLine, ReceiptLine> thing in things)
-            {
-                List<ReceiptLine> more = thing.Skip(toldThings[thing.Key].Count()).ToList();
-                if (more.Count == 0)
-                    continue;
-
-                (ReceiptLine? line, double sum, double best) = others.GetValueOrDefault(thing.Key);
-                others[thing.Key] = chance > best
-                    ? (more.Aggregate(Join), sum + chance, chance)
-                    : (line!, sum + chance, best);
-            }
+            writer.Add(trail, weight / total);
         }
 
-        Receipt = new Receipt(
-            start.Hp,
-            start.Block,
-            lines,
-            others.Values.OrderByDescending(o => o.Chance).Select(o => o.Line with { Chance = o.Chance }).ToList(),
-            !HpOutcome.IsCertain(total)
-        );
-    }
-
-    /// <summary>
-    ///     Returns <paramref name="lines"/> with each run of the same thing as one line, ready to add up
-    ///     the chances of.
-    /// </summary>
-    private static List<ReceiptLine> Joined(IEnumerable<ReceiptLine> lines)
-    {
-        List<ReceiptLine> joined = [];
-
-        foreach (ReceiptLine line in lines)
-        {
-            if (joined is [.., { } last] && SameThing.Rule.Equals(last, line))
-                joined[^1] = Join(last, line);
-            else
-                joined.Add(line with { Chance = 0d, HpCertain = true, BlockCertain = true });
-        }
-
-        return joined;
-    }
-
-    private static ReceiptLine Join(ReceiptLine first, ReceiptLine next)
-    {
-        return first with
-        {
-            Times = first.Times + next.Times,
-            HpChange = first.HpChange + next.HpChange,
-            BlockChange = first.BlockChange + next.BlockChange,
-            Overkill = first.Overkill + next.Overkill,
-            HpAfter = next.HpAfter,
-            BlockAfter = next.BlockAfter,
-            HpModifiers = Totals(first.HpModifiers.Concat(next.HpModifiers)),
-        };
-    }
-
-    /// <summary>
-    ///     Returns one modifier for each source in <paramref name="modifiers"/>, with its shares added up.
-    /// </summary>
-    private static List<Modifier> Totals(IEnumerable<Modifier> modifiers)
-    {
-        return modifiers.GroupBy(m => m.Source).Select(m => new Modifier(m.Key, m.Sum(e => e.Share))).ToList();
+        Receipt = writer.Finish(!HpOutcome.IsCertain(total));
     }
 
     private static ReceiptMoment MomentOf(RoundStep step)

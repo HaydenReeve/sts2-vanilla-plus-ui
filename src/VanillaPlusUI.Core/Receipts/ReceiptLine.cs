@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
@@ -78,7 +79,16 @@ public enum ReceiptMoment
 ///     below zero counts as zero, although the game goes on from below zero: 5 damage that loses 8 and
 ///     then gains 5 comes to 2, and its shares read -5 and +2.
 /// </param>
-public sealed record Modifier(string? Source, int Share);
+public sealed record Modifier(string? Source, int Share)
+{
+    /// <summary>
+    ///     Returns one modifier for each source in <paramref name="modifiers"/>, with its shares added up.
+    /// </summary>
+    internal static List<Modifier> Totals(IEnumerable<Modifier> modifiers)
+    {
+        return modifiers.GroupBy(m => m.Source).Select(m => new Modifier(m.Key, m.Sum(e => e.Share))).ToList();
+    }
+}
 
 /// <summary>
 ///     One thing that happened to the creature, or several alike in a row.
