@@ -28,7 +28,14 @@ internal enum Change
 /// <param name="InDoubt">Whether the loss may be another.</param>
 /// <param name="Heart">What the heart shows.</param>
 internal sealed record LineText
-    (IReadOnlyList<(Term Term, Change Change)> Terms, int Loss, Change LossChange, bool InDoubt, HeartState Heart);
+    (IReadOnlyList<(Term Term, Change Change)> Terms, int Loss, Change LossChange, bool InDoubt, HeartState Heart)
+{
+    /// <summary>
+    ///     Nothing the forecast knows of costs HP, but it can't tell what one of the creature's effects
+    ///     does.
+    /// </summary>
+    public static readonly LineText Unknown = new([], 0, Change.None, true, default(HeartState));
+}
 
 /// <summary>
 ///     The line beside a health bar: each term as the game draws a power, an equals sign, and the
@@ -108,6 +115,14 @@ internal sealed class Line
         if (!ReferenceEquals(next, last))
             Fill(next);
 
+        if (next.Loss == 0)
+        {
+            // Only the question mark is left, where the first term would be.
+            heart.Clear();
+            Digits.Place(mark, hasShield ? size.PastShield : size.PastBar, 0f, size.ResultFont);
+            return;
+        }
+
         LineLayout layout = Arrange(next, hasShield, room);
         if (ReferenceEquals(next, last))
             return;
@@ -165,6 +180,7 @@ internal sealed class Line
                 cells[i].Show(text.Terms[i].Term, ColorOf(text.Terms[i].Change));
         }
 
+        equals.Visible = loss.Visible = text.Loss > 0;
         bool dies = text.Heart.Dead > 0f;
         loss.Text = Signed(-text.Loss);
         // Green on a skull reads as good news.

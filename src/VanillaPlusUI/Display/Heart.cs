@@ -79,6 +79,7 @@ internal sealed class Heart
 
         HeartState last = shown ?? new HeartState(next.Had, next.Had, next.Had, 0f, 0f);
         shown = next;
+        node.Visible = true;
         material.SetShaderParameter("share", new Vector2(last.Worst, next.Worst));
         material.SetShaderParameter("dead", new Vector2(last.Dead, next.Dead));
         material.SetShaderParameter("had", next.Had);
@@ -99,11 +100,12 @@ internal sealed class Heart
     }
 
     /// <summary>
-    ///     Forgets what the heart showed, because its line is gone.
+    ///     Hides the heart and forgets what it showed, because nothing is lost.
     /// </summary>
     public void Clear()
     {
         tween?.Kill();
         shown = null;
+        node.Visible = false;
     }
 }

@@ -179,9 +179,10 @@ internal static class ForecastDisplay
 
         foreach (Creature creature in bars.Select(b => b.Creature).Distinct())
         {
-            if (SumOf(creature, shown, card) is
-                { } sum)
-                texts[creature] = (sum.Block, sum.Loss > 0 ? TextOf(creature, sum) : null);
+            Sum? sum = SumOf(creature, shown, card);
+            LineText? line = sum?.Loss > 0 ? TextOf(creature, sum) :
+                ForecastOf(creature)?.NotPreviewed.Count > 0 ? LineText.Unknown : null;
+            texts[creature] = (sum?.Block ?? creature.Block, line);
         }
 
         foreach (BarMarks marks in bars)
@@ -353,7 +354,7 @@ internal static class ForecastDisplay
 
         (int block, LineText? line) = texts.GetValueOrDefault(creature, (creature.Block, null));
         marks.Place(
-            HasLine(marks) && creature.IsAlive ? line : null,
+            HasLine(marks) && marks.Forecast is not null ? line : null,
             block,
             block != creature.Block,
             HoldOf(creature),
