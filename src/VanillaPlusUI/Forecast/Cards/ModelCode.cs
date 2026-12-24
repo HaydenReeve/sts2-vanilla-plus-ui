@@ -74,25 +74,13 @@ internal static class ModelCode
     ];
 
     /// <summary>
-    ///     The hooks the game runs only as a player's next turn starts, where the forecast ends.
-    /// </summary>
-    private static readonly HashSet<string> nextTurn =
-    [
-        nameof(AbstractModel.AfterEnergyReset), nameof(AbstractModel.AfterEnergyResetLate),
-        nameof(AbstractModel.BeforeHandDraw), nameof(AbstractModel.BeforeHandDrawLate),
-        nameof(AbstractModel.AfterPlayerTurnStartEarly), nameof(AbstractModel.AfterPlayerTurnStart),
-        nameof(AbstractModel.AfterPlayerTurnStartLate), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredEarly),
-        nameof(AbstractModel.AfterAutoPrePlayPhaseEntered), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredLate),
-    ];
-
-    /// <summary>
     ///     What a reader forecasts apart from the turn effects, wherever it changes HP or block.
     /// </summary>
     private static readonly HashSet<Type> forecast =
     [
-        typeof(PoisonPower), typeof(DoomPower), typeof(WeakPower), typeof(VulnerablePower), typeof(FrailPower),
-        typeof(IntangiblePower), typeof(BufferPower), typeof(SlipperyPower), typeof(ArtifactPower),
-        typeof(HardenedShellPower), typeof(BeatingRemnant), typeof(AsleepPower), typeof(SlumberPower),
+        typeof(WeakPower), typeof(VulnerablePower), typeof(FrailPower), typeof(IntangiblePower), typeof(BufferPower),
+        typeof(SlipperyPower), typeof(ArtifactPower), typeof(HardenedShellPower), typeof(BeatingRemnant),
+        typeof(AsleepPower), typeof(SlumberPower),
     ];
 
     /// <summary>
@@ -123,6 +111,18 @@ internal static class ModelCode
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<object>> lookups = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<FieldInfo>> written = new();
+
+    /// <summary>
+    ///     The hooks the game runs only as a player's next turn starts, where the forecast ends.
+    /// </summary>
+    public static IReadOnlyList<string> NextTurn { get; } =
+    [
+        nameof(AbstractModel.AfterEnergyReset), nameof(AbstractModel.AfterEnergyResetLate),
+        nameof(AbstractModel.BeforeHandDraw), nameof(AbstractModel.BeforeHandDrawLate),
+        nameof(AbstractModel.AfterPlayerTurnStartEarly), nameof(AbstractModel.AfterPlayerTurnStart),
+        nameof(AbstractModel.AfterPlayerTurnStartLate), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredEarly),
+        nameof(AbstractModel.AfterAutoPrePlayPhaseEntered), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredLate),
+    ];
 
     /// <summary>
     ///     Stands for the number a hook is given and may change.
@@ -405,7 +405,7 @@ internal static class ModelCode
     /// </summary>
     private static bool WaitsForNextTurn(MethodInfo hook, Type type, Creature owner)
     {
-        if (nextTurn.Contains(hook.Name))
+        if (NextTurn.Contains(hook.Name))
             return owner.IsPlayer;
 
         ParameterInfo[] parameters = hook.GetParameters();

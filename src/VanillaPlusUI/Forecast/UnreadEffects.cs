@@ -44,12 +44,9 @@ internal static class UnreadEffects
         "AfterAutoPostPlayPhaseEntered", "BeforeSideTurnEndVeryEarly", "BeforeSideTurnEndEarly",
         "BeforeSideTurnEnd", "BeforeFlush", "BeforeFlushLate", "AfterFlush", "AfterSideTurnEnd",
         "AfterSideTurnEndLate", "BeforeSideTurnStart", "AfterBlockCleared", "AfterSideTurnStart",
-        "AfterSideTurnStartLate", "AfterEnergyReset", "AfterEnergyResetLate", "BeforeHandDraw",
-        "BeforeHandDrawLate", "AfterPlayerTurnStartEarly", "AfterPlayerTurnStart", "AfterPlayerTurnStartLate",
-        "AfterAutoPrePlayPhaseEnteredEarly", "AfterAutoPrePlayPhaseEntered", "AfterAutoPrePlayPhaseEnteredLate",
-        "BeforeDamageReceived", "AfterDamageReceivedLate", "AfterCurrentHpChanged", "BeforeBlockGained",
-        "AfterBlockGained", "AfterCardDrawnEarly", "AfterCardDrawn", "AfterShuffle", "AfterDiedToDoom",
-        "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
+        "AfterSideTurnStartLate", .. ModelCode.NextTurn, "BeforeDamageReceived", "AfterDamageReceivedLate",
+        "AfterCurrentHpChanged", "BeforeBlockGained", "AfterBlockGained", "AfterCardDrawnEarly", "AfterCardDrawn",
+        "AfterShuffle", "AfterDiedToDoom", "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
     ];
 
     private static readonly HashSet<string> creatureChanges =
