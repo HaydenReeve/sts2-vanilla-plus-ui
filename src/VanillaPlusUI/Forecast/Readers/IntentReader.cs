@@ -76,6 +76,11 @@ internal sealed class IntentReader : IEffectReader
         List<ForecastEffect> hits = MonsterAttack
             .Hits(actor, Attacks(Shown(monster)), Attacks(Planned(monster)), CanBeHit)
             .ToList();
+
+        // A move that does more than attack shows an intent for that too, so its code has nothing to add.
+        if (Planned(monster).All(i => i is AttackIntent and not DeathBlowIntent))
+            return hits;
+
         bool attacked = false;
         IReadOnlyList<ForecastEffect>? move = monster.Monster?.NextMove is
             { } next

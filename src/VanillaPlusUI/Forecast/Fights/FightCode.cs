@@ -211,10 +211,15 @@ internal sealed class FightCode
 
             CreatureId id = CreatureMap.IdOf(creature);
             string note = PowerKeys.Note(model, field.Name);
+
             if (value is int now
                 && Whole(field.GetValue(model)) is
                     { } live)
-                yield return new ChangePower(id, note, now - live - ledger[id].PowerAmount(note));
+            {
+                int change = now - live - ledger[id].PowerAmount(note);
+                if (change != 0)
+                    yield return new ChangePower(id, note, change);
+            }
             else if (ModelCode.LookupsOf(model.GetType()).Contains(field))
                 yield return new LeaveOut(id, model.Id.ToString());
         }
