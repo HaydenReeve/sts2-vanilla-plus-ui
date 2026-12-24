@@ -795,6 +795,7 @@ internal static class OtherMods
                 creature is null ? CodeTracer.Unknown :
                 type == typeof(MonsterModel) ? creature.Monster :
                 type == typeof(Player) ? creature.Player :
+                type == typeof(OrbQueue) ? creature.Player?.PlayerCombatState?.OrbQueue :
                 type == typeof(MoveState) ? creature.Monster?.NextMove :
                 type.IsInstanceOfType(creature.CombatState) ? creature.CombatState :
                 type.IsInstanceOfType(creature.CombatState?.RunState) ? creature.CombatState!.RunState : CodeTracer.Unknown;

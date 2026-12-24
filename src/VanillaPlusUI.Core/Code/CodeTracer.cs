@@ -274,7 +274,7 @@ public sealed class CodeTracer(ICallReader reader)
         /// </summary>
         public object? Result { get; init; }
 
-        public ImmutableList<object?> Stack { get; init; } = [];
+        public ImmutableArray<object?> Stack { get; init; } = [];
         public ImmutableList<object> Steps { get; init; } = [];
 
         public Path Push(object? value)
@@ -282,10 +282,10 @@ public sealed class CodeTracer(ICallReader reader)
             return this with { Stack = Stack.Add(value) };
         }
 
-        public Path Pop(int count, out ImmutableList<object?> values)
+        public Path Pop(int count, out ImmutableArray<object?> values)
         {
-            values = Stack.GetRange(Stack.Count - count, count);
-            return this with { Stack = Stack.RemoveRange(Stack.Count - count, count) };
+            values = Stack[^count..];
+            return this with { Stack = Stack[..^count] };
         }
 
         public Path Store((object, object) place, object? value)
@@ -300,7 +300,7 @@ public sealed class CodeTracer(ICallReader reader)
         {
             return this with
             {
-                Stack = Stack.ConvertAll(v => ReferenceEquals(v, was) ? now : v),
+                Stack = [.. Stack.Select(v => ReferenceEquals(v, was) ? now : v)],
                 Memory = Memory.SetItems(
                     Memory.Where(m => ReferenceEquals(m.Value, was)).Select(m => KeyValuePair.Create(m.Key, now))
                 ),
@@ -456,12 +456,12 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "starg":
-                    next = next.Pop(1, out ImmutableList<object?> argument);
+                    next = next.Pop(1, out ImmutableArray<object?> argument);
                     open.Push(next.Store((frame, operand!), argument[0]));
                     return true;
 
                 case "stloc":
-                    next = next.Pop(1, out ImmutableList<object?> local);
+                    next = next.Pop(1, out ImmutableArray<object?> local);
                     open.Push(next.Store((frame, ~Index(name, operand)), local[0]));
                     return true;
 
@@ -486,7 +486,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "ldfld" or "ldflda":
-                    next = next.Pop(1, out ImmutableList<object?> source);
+                    next = next.Pop(1, out ImmutableArray<object?> source);
                     object? holder = Value(path, source[0]);
 
                     // Reading a field of nothing throws.
@@ -504,7 +504,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "stfld":
-                    next = next.Pop(2, out ImmutableList<object?> stored);
+                    next = next.Pop(2, out ImmutableArray<object?> stored);
                     if (stored[0] is null)
                         return true;
 
@@ -529,7 +529,7 @@ public sealed class CodeTracer(ICallReader reader)
 
                 case "stsfld":
                     FieldInfo target = (FieldInfo)operand!;
-                    next = next.Pop(1, out ImmutableList<object?> kept);
+                    next = next.Pop(1, out ImmutableArray<object?> kept);
                     bool generated = IsGenerated(target.DeclaringType!);
                     open.Push(generated ? next : next.Store((target.DeclaringType!, target), kept[0]));
                     return generated || tracer.calls.CanWrite(target);
@@ -539,7 +539,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "initobj":
-                    next = next.Pop(1, out ImmutableList<object?> cleared);
+                    next = next.Pop(1, out ImmutableArray<object?> cleared);
                     bool empty = operand is Type
                     {
                         IsValueType: false,
@@ -552,12 +552,12 @@ public sealed class CodeTracer(ICallReader reader)
                     return cleared[0] is Address or Allocation;
 
                 case "ldobj" or "ldind":
-                    next = next.Pop(1, out ImmutableList<object?> pointer);
+                    next = next.Pop(1, out ImmutableArray<object?> pointer);
                     open.Push(next.Push(Value(path, pointer[0])));
                     return true;
 
                 case "stobj" or "stind":
-                    next = next.Pop(2, out ImmutableList<object?> written);
+                    next = next.Pop(2, out ImmutableArray<object?> written);
                     open.Push(written[0] is Address there ? next.Store(there.Place, written[1]) : next);
                     return written[0] is Address
                     {
@@ -568,12 +568,12 @@ public sealed class CodeTracer(ICallReader reader)
                     return false;
 
                 case "ldlen":
-                    next = next.Pop(1, out ImmutableList<object?> measured);
+                    next = next.Pop(1, out ImmutableArray<object?> measured);
                     open.Push(next.Push(measured[0] is Array whole ? whole.Length : Unknown));
                     return true;
 
                 case "ldelem":
-                    next = next.Pop(2, out ImmutableList<object?> indexed);
+                    next = next.Pop(2, out ImmutableArray<object?> indexed);
 
                     // Reading past the end throws.
                     if (indexed is not [Array items, int place])
@@ -584,7 +584,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "stelem":
-                    open.Push(next.Pop(3, out ImmutableList<object?> element));
+                    open.Push(next.Pop(3, out ImmutableArray<object?> element));
                     return element[0] is Allocation;
 
                 case "newarr":
@@ -592,7 +592,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "isinst":
-                    next = next.Pop(1, out ImmutableList<object?> tested);
+                    next = next.Pop(1, out ImmutableArray<object?> tested);
                     open.Push(next.Push(Cast(tested[0], (Type)operand!)));
                     return true;
 
@@ -605,12 +605,12 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "neg" or "not":
-                    next = next.Pop(1, out ImmutableList<object?> turned);
+                    next = next.Pop(1, out ImmutableArray<object?> turned);
                     open.Push(next.Push(turned[0] is not int number ? Unknown : name[0] == "neg" ? -number : ~number));
                     return true;
 
                 case "add" or "sub" or "mul" or "div" or "rem" or "and" or "or" or "xor":
-                    next = next.Pop(2, out ImmutableList<object?> terms);
+                    next = next.Pop(2, out ImmutableArray<object?> terms);
                     if (terms is not [int left, int right])
                         open.Push(next.Push(Unknown));
                     else if (right != 0 || name[0] is not ("div" or "rem"))
@@ -619,7 +619,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "ceq" or "cgt" or "clt":
-                    next = next.Pop(2, out ImmutableList<object?> compared);
+                    next = next.Pop(2, out ImmutableArray<object?> compared);
                     open.Push(
                         next.Push(
                             Test(name[0], compared, op.Name!.Contains(".un")) switch
@@ -639,13 +639,13 @@ public sealed class CodeTracer(ICallReader reader)
                 case "brtrue" or "brfalse" or "beq" or "bne" or "bge" or "bgt" or "ble" or "blt":
                     next = next.Pop(
                         op.StackBehaviourPop == StackBehaviour.Popi ? 1 : 2,
-                        out ImmutableList<object?> sides
+                        out ImmutableArray<object?> sides
                     );
                     Choose(path, next, Test(name[0], sides, op.Name!.Contains(".un")), (int)operand!);
                     return true;
 
                 case "switch":
-                    next = next.Pop(1, out ImmutableList<object?> choice);
+                    next = next.Pop(1, out ImmutableArray<object?> choice);
                     int[] targets = (int[])operand!;
 
                     if (choice[0] is int picked)
@@ -675,7 +675,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "ldvirtftn":
-                    next = next.Pop(1, out ImmutableList<object?> owner);
+                    next = next.Pop(1, out ImmutableArray<object?> owner);
                     open.Push(
                         next.Push(
                             TypeOf(owner[0]) is
@@ -701,7 +701,7 @@ public sealed class CodeTracer(ICallReader reader)
             ParameterInfo[] parameters = method.GetParameters();
             bool creates = kind == "newobj";
             int self = method.IsStatic || creates ? 0 : 1;
-            next = next.Pop(parameters.Length + self, out ImmutableList<object?> raw);
+            next = next.Pop(parameters.Length + self, out ImmutableArray<object?> raw);
 
             if (creates && typeof(Delegate).IsAssignableFrom(method.DeclaringType))
             {
@@ -847,7 +847,7 @@ public sealed class CodeTracer(ICallReader reader)
             if (call.Changes)
                 next = next.Replace(values[0]!, call.Result);
 
-            for (int i = 0; i < raw.Count; i++)
+            for (int i = 0; i < raw.Length; i++)
             {
                 // A getter leaves the value it is called on alone, and any other call through a reference may not.
                 if (raw[i] is Address address && (i >= self || (!isGetter && method.DeclaringType!.IsValueType)))

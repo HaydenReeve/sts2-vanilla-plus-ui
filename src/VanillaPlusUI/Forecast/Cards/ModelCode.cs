@@ -172,7 +172,11 @@ internal static class ModelCode
 
             foreach (MethodInfo hook in round)
             {
-                foreach (CombatSide side in new[] { CombatSide.Player, CombatSide.Enemy })
+                // Most hooks don't say whose turn it is.
+                CombatSide[] sides = Array.Exists(hook.GetParameters(), p => p.ParameterType == typeof(CombatSide))
+                    ? [CombatSide.Player, CombatSide.Enemy]
+                    : [CombatSide.Player];
+                foreach (CombatSide side in sides)
                 {
                     if (Pass(hook, side) is not
                         { } trace)
@@ -256,7 +260,7 @@ internal static class ModelCode
     /// </summary>
     public static IReadOnlySet<object> LookupsOf(AbstractModel listener, ICombatState combat)
     {
-        if (LedgerListeners.IsFromGame(listener) || FightCode.HolderOf(listener) is not null)
+        if (listener is PowerModel || LedgerListeners.IsFromGame(listener) || FightCode.HolderOf(listener) is not null)
             return LookupsOf(listener.GetType());
 
         AnyMoment moment = new(combat.PlayerCreatures[0], null, false);
