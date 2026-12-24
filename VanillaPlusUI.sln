@@ -17,6 +17,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VanillaPlusUI.Core.Benchmar
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VanillaPlusUI.Driver", "tests\VanillaPlusUI.Driver\VanillaPlusUI.Driver.csproj", "{7009EFDC-FCA3-47E6-941F-0FD4862E47A9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VanillaPlusUI.GameCode.Tests", "tests\VanillaPlusUI.GameCode.Tests\VanillaPlusUI.GameCode.Tests.csproj", "{FF28F768-84A9-4D22-ACD6-81200B50FA14}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -87,6 +89,18 @@ Global
 		{7009EFDC-FCA3-47E6-941F-0FD4862E47A9}.Release|x64.Build.0 = Release|Any CPU
 		{7009EFDC-FCA3-47E6-941F-0FD4862E47A9}.Release|x86.ActiveCfg = Release|Any CPU
 		{7009EFDC-FCA3-47E6-941F-0FD4862E47A9}.Release|x86.Build.0 = Release|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Debug|x64.Build.0 = Debug|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Debug|x86.Build.0 = Debug|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Release|x64.ActiveCfg = Release|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Release|x64.Build.0 = Release|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Release|x86.ActiveCfg = Release|Any CPU
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -97,5 +111,6 @@ Global
 		{889A9DC5-118F-4968-8E89-9B36A6954A90} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{3CD53E25-AF70-401C-A431-D69EB4FC3F14} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{7009EFDC-FCA3-47E6-941F-0FD4862E47A9} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{FF28F768-84A9-4D22-ACD6-81200B50FA14} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal

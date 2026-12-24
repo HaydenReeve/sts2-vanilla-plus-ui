@@ -1,5 +1,8 @@
 <Project>
   <PropertyGroup>
+    <!-- Your game. A build copies the mod into its mods folder. -->
     <Sts2GameDir>path/to/Slay the Spire 2</Sts2GameDir>
+    <!-- The game whose code the comparison tests run, when it isn't the one above. They only read it. -->
+    <Sts2GameCodeDir>path/to/Slay the Spire 2</Sts2GameCodeDir>
   </PropertyGroup>
 </Project>

@@ -14,6 +14,7 @@ Press F9 to switch the forecast off or on during play. If the mod runs into an e
 - `src/VanillaPlusUI/` holds the mod's entry point, project file, manifest, adapter to the game, and display.
 - `src/VanillaPlusUI.Core/` holds the forecast engine, which has no game references.
 - `tests/VanillaPlusUI.Core.Tests/` holds the engine's unit tests.
+- `tests/VanillaPlusUI.GameCode.Tests/` holds tests that play each round in the game's own code, with no window, and compare it with the forecast.
 - `tests/VanillaPlusUI.Core.Benchmarks/` holds the engine's speed and allocation benchmarks.
 - `tests/VanillaPlusUI.Driver/` holds a second mod that plays scripted fights, for testing in the game.
 - `artifacts/` holds build output and is git-ignored.
@@ -23,6 +24,10 @@ Press F9 to switch the forecast off or on during play. If the mod runs into an e
 ## Building
 
 Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder. For a play test, `dotnet build src/VanillaPlusUI -c Release -p:Uat=true` keeps the log of each forecast against its result. Run the engine's tests with `dotnet test`, and its benchmarks with `dotnet run -c Release --project tests/VanillaPlusUI.Core.Benchmarks -- --filter '*' --artifacts artifacts/benchmarks`.
+
+## Testing against the game's code
+
+The comparison tests load the game's assemblies into the test process, play each card, power, relic, and orb for real, and fail when the forecast said otherwise. They open no window, write nothing to the game's folder, and touch no save. `dotnet test` runs them when `Sts2GameCodeDir`, or `Sts2GameDir` without it, names a folder with the game in it, and skips them otherwise. To add a comparison, set up a `Fight` and assert that `Play` finds no differences, as `RoundTests` does.
 
 ## Testing in the game
 
