@@ -302,12 +302,10 @@ internal sealed class Fight : IDisposable
         List<string> differences = [];
         List<string> unread = result.Creatures.Values.SelectMany(c => c.NotPreviewed).Distinct().ToList();
         IReadOnlyList<Creature> creatures = combat.Creatures.ToList();
-        // The game brings Osty back as the next turn starts, and the forecast leaves it dead. A player who
-        // dies comes back with 1 HP once the others win.
-        List<Creature> party = creatures.Where(c => c.IsPlayer || c.Monster is Osty).ToList();
-        HashSet<Creature> died = party.Where(c => c.IsDead).ToHashSet();
-        foreach (Creature brief in party)
-            brief.Died += c => died.Add(c);
+        // A player who dies comes back with 1 HP once the others win.
+        HashSet<Creature> died = creatures.Where(c => c.IsPlayer && c.IsDead).ToHashSet();
+        foreach (Player player in players)
+            player.Creature.Died += c => died.Add(c);
 
         List<Ledger> ends = result.Outcomes.Select(o => o.Ledger).ToList();
 

@@ -89,8 +89,7 @@ internal sealed class RealRound : IDisposable
             }
         }
 
-        // The forecast leaves a dead Osty dead, and the game brings it back.
-        return at == states.Count - 1 || states[at].Hp == 0 ? null : $"ends, and the game goes on to {states[at + 1]}";
+        return at == states.Count - 1 ? null : $"ends, and the game goes on to {states[at + 1]}";
     }
 
     private string? Ends(bool isCut)

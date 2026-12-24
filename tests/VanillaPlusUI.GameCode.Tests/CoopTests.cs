@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -75,6 +76,24 @@ public class CoopTests
         Assert.True(fight.You.IsDead);
         Assert.True(fight.Me.Osty!.IsDead);
         Assert.Equal(50, fight.Others.Single().CurrentHp);
+    }
+
+    /// <summary>
+    ///     What summons one each turn brings back one that has died, with only that much HP.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(BoundPhylactery), 6, 1)]
+    [InlineData(typeof(BoundPhylactery), 0, 1)]
+    [InlineData(typeof(PhylacteryUnbound), 6, 2)]
+    public void AnOstyThatDiedComesBackAsTheNextTurnStarts(Type relic, int hp, int back)
+    {
+        using Fight fight = new();
+        fight.GiveRelic(relic).SummonOsty(6);
+        Creature osty = fight.Me.Osty!;
+        Fight.SetHp(osty, hp, 6);
+
+        AssertRight(fight);
+        Assert.Equal((back, back), (osty.CurrentHp, osty.MaxHp));
     }
 
     [GameFact]

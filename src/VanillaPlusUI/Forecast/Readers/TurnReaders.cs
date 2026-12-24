@@ -417,12 +417,8 @@ internal sealed class TurnReaders
 
     private IEnumerable<OwnedEffect> Summons(RoundStep step, Player? player, int amount, string source)
     {
-        return player is
-        {
-            IsOstyAlive: true,
-            Osty:
-            { } osty,
-        }
+        return player?.Osty is
+            { } osty
             ? [owned.Summon(step, CreatureMap.IdOf(player.Creature), CreatureMap.IdOf(osty), amount, source)]
             : [];
     }

@@ -210,8 +210,8 @@ public class TurnEffectsTests
 
     [Theory]
     [InlineData(5, 6)]
-    [InlineData(0, 0)]
-    public void ASummonGrowsOnlyWhileItLives(int hp, int grown)
+    [InlineData(0, 1)]
+    public void ASummonGrowsOrComesBack(int hp, int grown)
     {
         Ledger start = new([Player(you, 50), Summon(hp), Enemy(enemyA, 30)]);
 
