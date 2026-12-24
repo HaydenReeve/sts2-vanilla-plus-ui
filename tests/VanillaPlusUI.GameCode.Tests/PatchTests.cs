@@ -24,8 +24,12 @@ using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.ValueProps;
 
+using Shouldly;
+
+using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Forecast;
+using VanillaPlusUI.Forecast.Fights;
 
 using Xunit;
 
@@ -191,6 +195,21 @@ public sealed class PatchTests : IDisposable
         }
     }
 
+    /// <summary>
+    ///     A list of all there is belongs to nobody, and is asked for with nothing.
+    /// </summary>
+    [GameFact]
+    public void APatchOnAMethodThatTakesNothingCanBeAskedAbout()
+    {
+        using Fight fight = new();
+        OtherMod.Changes = "characters";
+        CodeTracer tracer = new(new AnyMoment(fight.You, null, false));
+
+        tracer
+            .IsChanged(AccessTools.PropertyGetter(typeof(ModelDb), nameof(ModelDb.AllCharacters)), [], Trace.Empty)
+            .ShouldBeTrue();
+    }
+
     [GameFact]
     public void ARelicWhoseCodeIsPatchedIsMarked()
     {
@@ -226,7 +245,7 @@ internal static class OtherMod
                      typeof(Defend), typeof(Strike), typeof(MoreHits), typeof(Wave), typeof(CountHits),
                      typeof(Attacks), typeof(Losses), typeof(Turns), typeof(Amounts), typeof(FreeBlock),
                      typeof(Repeats), typeof(Listeners), typeof(Lists), typeof(Blocks), typeof(Reduces),
-                     typeof(Consumes), typeof(Hands), typeof(Orbs),
+                     typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -473,6 +492,16 @@ internal static class OtherMod
         {
             if (Changes == "hand")
                 cardsRef(new CardPile(PileType.Hand)).Clear();
+        }
+    }
+
+    [HarmonyPatch(typeof(ModelDb), nameof(ModelDb.AllCharacters), MethodType.Getter)]
+    private static class Characters
+    {
+        private static void Postfix(ref IEnumerable<CharacterModel> __result)
+        {
+            if (Changes == "characters")
+                __result = [];
         }
     }
 
