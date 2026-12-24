@@ -180,6 +180,9 @@ internal static class ForecastDisplay
                 MarkSources(creature, own.NotPreviewed);
         }
 
+        if (refused is not null)
+            MarkCard();
+
         texts.Clear();
 
         foreach (Creature creature in bars.Select(b => b.Creature).Distinct())
@@ -340,6 +343,27 @@ internal static class ForecastDisplay
             if (sources.Contains(holder.Relic.Model.Id.ToString()))
                 AddBadge(holder);
         }
+    }
+
+    /// <summary>
+    ///     Puts a <c>?</c> on the upper right corner of the hovered card, which has no forecast. It goes on
+    ///     the card's holder, because the game uses the card's own node again for another card.
+    /// </summary>
+    private static void MarkCard()
+    {
+        const int FONT = 48;
+
+        if (ForecastFeed.Previewed is not
+                { } hovered
+            || NPlayerHand.Instance?.GetCardHolder(hovered) is not
+                { } holder
+            || bars.FirstOrDefault()?.HpLabel is not
+                { } like)
+            return;
+
+        MegaLabel mark = Digits.AddMark(holder, like, FONT);
+        Digits.Place(mark, 128f, -192f, FONT);
+        badges.Add(mark);
     }
 
     private static void AddBadge(Control icon)

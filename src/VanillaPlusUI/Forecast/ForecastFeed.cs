@@ -49,6 +49,11 @@ internal static class ForecastFeed
     /// </summary>
     public static ForecastResult? Last { get; private set; }
 
+    /// <summary>
+    ///     The card whose preview was last asked for, or <see langword="null"/> when none is.
+    /// </summary>
+    public static CardModel? Previewed => preview?.Card;
+
     public static void Attach()
     {
         CombatManager.Instance.StateTracker.CombatStateChanged += OnStateChanged;
