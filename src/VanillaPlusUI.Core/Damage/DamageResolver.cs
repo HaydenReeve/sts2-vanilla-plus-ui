@@ -40,8 +40,10 @@ public sealed class DamageResolver
             return ledger.With((target with { Block = after.Block }).WithOverkill(standing.Hp - after.Hp));
         }
 
-        // The game reads every stage against the state before the hit, then applies the results.
+        // The game reads every stage against the state before the hit, then applies the results. It answers for
+        // the target first, then for whoever stood in for it.
         Ledger before = ledger;
+        List<LedgerEvent> redirected = [];
         decimal remaining = stages.ModifyDamage(request, before);
 
         if (stages.RedirectBeforeBlock(request, remaining, before) is
@@ -55,7 +57,7 @@ public sealed class DamageResolver
                 before,
                 out _
             );
-            (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, request.Source, events);
+            (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, request.Source, redirected);
         }
 
         CreatureId blockHolder = target.OwnerId ?? target.Id;
@@ -86,7 +88,14 @@ public sealed class DamageResolver
             before,
             out IReadOnlyList<PowerRef> modifiers
         );
-        (ledger, decimal overkill) = LoseHp(ledger, receiver, unblocked, request.Dealer, request.Source, events);
+        (ledger, decimal overkill) = LoseHp(
+            ledger,
+            receiver,
+            unblocked,
+            request.Dealer,
+            request.Source,
+            receiver == request.Target ? events : redirected
+        );
 
         if (receiver != request.Target)
         {
@@ -109,6 +118,7 @@ public sealed class DamageResolver
         events.AddRange(modifiers.Select(m => new HpLossModified(m.Owner, m.PowerId)));
         int lost = target.Hp - ledger[target.Id].Hp;
         events.Add(new HitLanded(target.Id, request.Dealer, request.Flags, (int)blocked, lost));
+        events.AddRange(redirected);
         return ledger;
     }
 
