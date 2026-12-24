@@ -47,25 +47,30 @@ public class EffectTests
     [GameFact]
     public void EveryPowerOnYou()
     {
-        Check(Models.All<PowerModel>().Except(ForEnemies), (fight, power) => fight.Give(fight.You, power, 3));
+        Check(280, Models.All<PowerModel>().Except(ForEnemies), (fight, power) => fight.Give(fight.You, power, 3));
     }
 
     [GameFact]
     public void EveryPowerOnAnEnemy()
     {
-        Check(Models.All<PowerModel>().Except(ForPlayers), (fight, power) => fight.Give(fight.Enemies[0], power, 3));
+        Check(
+            268,
+            Models.All<PowerModel>().Except(ForPlayers),
+            (fight, power) => fight.Give(fight.Enemies[0], power, 3)
+        );
     }
 
     [GameFact]
     public void EveryRelic()
     {
-        Check(Models.All<RelicModel>(), (fight, relic) => fight.GiveRelic(relic));
+        Check(310, Models.All<RelicModel>(), (fight, relic) => fight.GiveRelic(relic));
     }
 
     [GameFact]
     public void EveryRelicWithADoomedEnemy()
     {
         Check(
+            310,
             Models.All<RelicModel>(),
             (fight, relic) =>
             {
@@ -78,13 +83,14 @@ public class EffectTests
     [GameFact]
     public void EveryOrb()
     {
-        Check(Models.All<OrbModel>(), (fight, orb) => fight.AddOrb(orb, 1));
+        Check(7, Models.All<OrbModel>(), (fight, orb) => fight.AddOrb(orb, 1));
     }
 
     [GameFact]
     public void EveryOrbWhileFocusIsLost()
     {
         Check(
+            7,
             Models.All<OrbModel>(),
             (fight, orb) =>
             {
@@ -102,13 +108,14 @@ public class EffectTests
     [InlineData("Exhaust")]
     public void EveryCardInAPile(string pile)
     {
-        Check(Models.All<CardModel>(), (fight, card) => fight.Add(Enum.Parse<PileType>(pile), card));
+        Check(714, Models.All<CardModel>(), (fight, card) => fight.Add(Enum.Parse<PileType>(pile), card));
     }
 
-    private void Check(IEnumerable<Type> held, Action<Fight, Type> give)
+    private void Check(int minimum, IEnumerable<Type> held, Action<Fight, Type> give)
     {
         Sweep.Check(
             output,
+            minimum,
             held,
             type =>
             {

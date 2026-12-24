@@ -50,7 +50,7 @@ public class AnswerTests
     [MemberData(nameof(Plays))]
     public void EveryRelic(string card, int before)
     {
-        Check(Models.All<RelicModel>(), (fight, relic) => fight.GiveRelic(relic), card, before);
+        Check(288, Models.All<RelicModel>(), (fight, relic) => fight.GiveRelic(relic), card, before);
     }
 
     [GameTheory]
@@ -58,6 +58,7 @@ public class AnswerTests
     public void EveryPowerOnYou(string card, int before)
     {
         Check(
+            214,
             Models.All<PowerModel>().Except(EffectTests.ForEnemies),
             (fight, power) => fight.Give(fight.You, power, 3),
             card,
@@ -70,6 +71,7 @@ public class AnswerTests
     public void EveryPowerOnAnEnemy(string card, int before)
     {
         Check(
+            217,
             Models.All<PowerModel>().Except(EffectTests.ForPlayers),
             (fight, power) => fight.Give(fight.Enemies[0], power, 3),
             card,
@@ -91,11 +93,12 @@ public class AnswerTests
         Assert.Equal("CARD.BASH", fight.TryPlay(fight.Add(PileType.Hand, typeof(Bash)))!.Refused);
     }
 
-    private void Check(IEnumerable<Type> held, Action<Fight, Type> give, string card, int before)
+    private void Check(int minimum, IEnumerable<Type> held, Action<Fight, Type> give, string card, int before)
     {
         Type played = Models.All<CardModel>().Single(c => c.Name == card);
         Sweep.Check(
             output,
+            minimum,
             held,
             type =>
             {

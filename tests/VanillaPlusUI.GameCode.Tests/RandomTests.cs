@@ -6,7 +6,6 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
-using MegaCrit.Sts2.Core.Models.Monsters.Mocks;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 
@@ -27,16 +26,13 @@ public class RandomTests
     ];
 
     /// <summary>
-    ///     What the forecast doesn't know: Lizard Tail brings you back, Adaptable brings an enemy back,
-    ///     Nemesis gives one Intangible as its turn ends, and the dummy's time limit ends the fight.
-    ///     Chosen Cheese acts once the fight is won, and nothing in the game gives Leadership, which fails
-    ///     when it is asked. An enemy with Plating gains block again when you take an extra turn in the
-    ///     first round.
+    ///     What the forecast doesn't know: Lizard Tail brings you back, and an enemy with Plating gains
+    ///     block again when you take an extra turn in the first round. Chosen Cheese acts once the fight is
+    ///     won, and nothing in the game gives Leadership, which fails when it is asked.
     /// </summary>
     private static readonly Type[] leftOut =
     [
-        typeof(LizardTail), typeof(AdaptablePower), typeof(NemesisPower), typeof(BattlewornDummyTimeLimitPower),
-        typeof(ChosenCheese), typeof(LeadershipPower), typeof(ExtraTurnPower),
+        typeof(LizardTail), typeof(ChosenCheese), typeof(LeadershipPower), typeof(ExtraTurnPower),
     ];
 
     private readonly ITestOutputHelper output;
@@ -47,28 +43,58 @@ public class RandomTests
     }
 
     [GameTheory]
-    [InlineData(0)]
-    [InlineData(1000)]
-    [InlineData(2000)]
-    [InlineData(3000)]
-    public void ACardInARandomFight(int first)
+    [InlineData(0, 340)]
+    [InlineData(1000, 350)]
+    [InlineData(2000, 365)]
+    [InlineData(3000, 355)]
+    public void ACardInARandomFight(int first, int minimum)
     {
-        Sweep.Check(output, Enumerable.Range(first, 1000), Play);
+        Sweep.Check(output, minimum, Enumerable.Range(first, 1000), seed => Play(seed, false));
     }
 
-    internal static Comparison? Play(int seed)
+    /// <summary>
+    ///     The same against the game's own encounters, up to three turns in, and sometimes with a second
+    ///     player.
+    /// </summary>
+    [GameTheory]
+    [InlineData(0, 290)]
+    [InlineData(1000, 305)]
+    [InlineData(2000, 293)]
+    [InlineData(3000, 270)]
+    public void ACardInARandomEncounter(int first, int minimum)
+    {
+        Sweep.Check(output, minimum, Enumerable.Range(first, 1000), seed => Play(seed, true));
+    }
+
+    internal static Comparison? Play(int seed, bool isEncounter)
     {
         Random random = new(seed);
         Type character = Pick(characters);
-        using Fight fight = new(random.Next(1, 4), random.Next(3, 20), 1, character);
+        using Fight fight = isEncounter
+            ? new Fight(Pick(EncounterTests.Encounters), random.Next(1, 3), character)
+            : new Fight(random.Next(1, 4), random.Next(3, 20), 1, character);
         List<string> story = [character.Name];
+        if (isEncounter)
+        {
+            story.AddRange(fight.Enemies.Select(e => e.Monster!.GetType().Name));
+            story.Add($"{1 + fight.Others.Count()} players");
+        }
+
+        for (int i = isEncounter ? random.Next(0, 4) : 0; i > 0; i--)
+        {
+            Fight.SetHp(fight.You, 80, 80);
+            fight.EndTurn();
+            story.Add("a turn");
+            if (fight.IsOver)
+                return null;
+        }
 
         Fight.SetHp(fight.You, random.Next(10, 81), 80);
         fight.You.GainBlockInternal(random.Next(0, 2) * random.Next(1, 12));
 
         foreach (Creature enemy in fight.Enemies)
         {
-            Fight.SetHp(enemy, random.Next(4, 60), 60);
+            Fight.SetHp(enemy, random.Next(4, 60), isEncounter ? Math.Max(60, enemy.MaxHp) : 60);
             enemy.GainBlockInternal(random.Next(0, 2) * random.Next(1, 12));
         }
 
@@ -79,7 +105,8 @@ public class RandomTests
         for (int i = random.Next(0, 3); i > 0; i--)
             fight.Give(fight.You, Held(Models.All<PowerModel>().Except(EffectTests.ForEnemies)), random.Next(1, 5));
 
-        if (random.Next(0, 2) == 0)
+        // A dummy leaves when its time is up, whatever would hold the fight open for another monster.
+        if (random.Next(0, 2) == 0 && !fight.Enemies[0].HasPower<BattlewornDummyTimeLimitPower>())
         {
             fight.Give(
                 fight.Enemies[0],
@@ -109,8 +136,7 @@ public class RandomTests
         }
 
         CardModel card = Deal(PileType.Hand);
-        // An enemy that joined may gain block, and its intent doesn't say how much.
-        if (fight.IsOver || fight.Enemies.Count == 0 || fight.Enemies.Any(e => e.Monster is not MockAttackMonster))
+        if (fight.IsOver || fight.Enemies.Count == 0)
             return null;
 
         Comparison? comparison = fight.TryPlay(card);

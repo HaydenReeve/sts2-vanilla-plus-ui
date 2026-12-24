@@ -16,9 +16,15 @@ internal static class Sweep
     /// <summary>
     ///     Compares a round for each of <paramref name="held"/>, and writes down what the forecast refused
     ///     or left out. <paramref name="compare"/> returns <see langword="null"/> where there is nothing
-    ///     to compare.
+    ///     to compare. It fails when fewer than <paramref name="minimum"/> rounds were, because a forecast
+    ///     that refuses everything is never wrong.
     /// </summary>
-    public static void Check<T>(ITestOutputHelper output, IEnumerable<T> held, Func<T, Comparison?> compare)
+    public static void Check<T>(
+        ITestOutputHelper output,
+        int minimum,
+        IEnumerable<T> held,
+        Func<T, Comparison?> compare
+    )
     {
         List<string> wrong = [];
         Dictionary<string, int> counts = new();
@@ -67,5 +73,6 @@ internal static class Sweep
 
         output.WriteLine($"TOTAL {string.Join(", ", counts.Select(c => $"{c.Value} {c.Key}"))}");
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+        Assert.InRange(counts.GetValueOrDefault("compared"), minimum, int.MaxValue);
     }
 }

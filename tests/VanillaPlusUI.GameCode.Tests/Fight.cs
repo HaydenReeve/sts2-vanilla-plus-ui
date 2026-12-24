@@ -265,8 +265,9 @@ internal sealed class Fight : IDisposable
         // The game brings Osty back as the next turn starts, and the forecast leaves it dead.
         List<Creature> osties = creatures.Where(c => c.Monster is Osty).ToList();
         HashSet<Creature> died = osties.Where(o => o.IsDead).ToHashSet();
-        foreach (Creature osty in osties)
-            osty.Died += c => died.Add(c);
+        // A player who dies comes back with 1 HP once the others win.
+        foreach (Creature brief in osties.Append(You))
+            brief.Died += c => died.Add(c);
 
         List<Ledger> ends = result.Outcomes.Select(o => o.Ledger).ToList();
 
@@ -281,6 +282,11 @@ internal sealed class Fight : IDisposable
             return new Comparison(null, differences) { Unread = unread };
 
         EndTurn();
+
+        // Every turn ends itself once a player is dead, because the game takes this for a fight alone.
+        if (Others.Any(o => o.IsDead))
+            return new Comparison(null, differences) { Unread = ["the death of another player"] };
+
         Compare("at the next turn", ends, false);
         return new Comparison(null, differences) { Unread = unread };
 
@@ -288,7 +294,7 @@ internal sealed class Fight : IDisposable
         void Compare(string when, IEnumerable<Ledger> forecasts, bool withPowers)
         {
             CreatureId you = CreatureMap.IdOf(You);
-            string real = Me.Creature.IsDead
+            string real = died.Contains(You)
                 ? DEAD
                 : string.Join(", ", creatures.Select(c => died.Contains(c) ? DEAD : Text(c, withPowers)));
             List<string> expected = forecasts
@@ -417,7 +423,7 @@ internal sealed class Fight : IDisposable
         public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
         {
             // The player with the card always comes before the last creature.
-            if (step == RoundStep.CardPlay && actor == ledger.Creatures.Last(c => c.IsAlive).Id)
+            if (step == RoundStep.CardPlay && actor == ledger.Creatures[^1].Id)
                 Seen.Add(ledger);
 
             return [];

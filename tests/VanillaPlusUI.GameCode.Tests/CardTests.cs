@@ -41,6 +41,7 @@ public class CardTests
     {
         Sweep.Check(
             output,
+            440,
             Models.All<CardModel>(),
             type =>
             {
@@ -67,19 +68,20 @@ public class CardTests
     ///     relic that comes with it.
     /// </summary>
     [GameTheory]
-    [InlineData(nameof(Ironclad))]
-    [InlineData(nameof(Silent))]
-    [InlineData(nameof(Defect))]
-    [InlineData(nameof(Regent))]
-    [InlineData(nameof(Necrobinder))]
-    [InlineData(nameof(Fool))]
-    public void EveryCardOfACharacter(string name)
+    [InlineData(nameof(Ironclad), 62)]
+    [InlineData(nameof(Silent), 64)]
+    [InlineData(nameof(Defect), 64)]
+    [InlineData(nameof(Regent), 70)]
+    [InlineData(nameof(Necrobinder), 66)]
+    [InlineData(nameof(Fool), 36)]
+    public void EveryCardOfACharacter(string name, int minimum)
     {
         Type character = Models.All<CharacterModel>().Single(c => c.Name == name);
         Headless.Start();
         CharacterModel model = ModelDb.GetById<CharacterModel>(ModelDb.GetId(character));
         Sweep.Check(
             output,
+            minimum,
             model
                 .StartingDeck.Concat(model.CardPool.AllCards)
                 .Select(c => c.GetType())
