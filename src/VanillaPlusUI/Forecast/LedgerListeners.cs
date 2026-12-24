@@ -94,6 +94,9 @@ internal sealed class LedgerListeners
     private Ledger? lastLedger;
     private HookStates lastStates;
 
+    /// <summary>
+    ///     Creates the listeners of one forecast, which starts from <paramref name="baseline"/>.
+    /// </summary>
     public LedgerListeners(IRunState run, ICombatState combat, CreatureMap map, Ledger baseline)
     {
         this.run = run;

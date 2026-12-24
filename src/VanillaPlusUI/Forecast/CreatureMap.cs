@@ -14,8 +14,14 @@ internal sealed class CreatureMap
 {
     private readonly Dictionary<CreatureId, Creature> creatures = new();
 
+    /// <summary>
+    ///     The creature that <paramref name="id"/> names.
+    /// </summary>
     public Creature this[CreatureId id] => creatures[id];
 
+    /// <summary>
+    ///     Creates a map of <paramref name="creatures"/>.
+    /// </summary>
     public CreatureMap(IEnumerable<Creature> creatures)
     {
         foreach (Creature creature in creatures)

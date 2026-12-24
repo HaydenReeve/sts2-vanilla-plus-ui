@@ -87,6 +87,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     public bool Played { get; set; }
 
+    /// <inheritdoc/>
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         Type type = method.DeclaringType!;
@@ -177,11 +178,13 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         return type.Namespace == typeof(CreatureCmd).Namespace ? ReadCommand(method, arguments, at) : null;
     }
 
+    /// <inheritdoc/>
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         return IsChanged(method, arguments, card, at);
     }
 
+    /// <inheritdoc/>
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
     {
         // Without a card this never looks at the fight, but a creature stays who it is for good.
@@ -216,11 +219,13 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         };
     }
 
+    /// <inheritdoc/>
     public bool CanWrite(FieldInfo field)
     {
         return CanKeep(field) && !field.DeclaringType!.IsAssignableTo(typeof(MonsterModel));
     }
 
+    /// <inheritdoc/>
     public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
     {
         return OtherMods.NotesOf(method);
@@ -620,7 +625,12 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     private sealed record Attack(object? Amount)
     {
+        /// <summary>
+        ///     How many times it hits, which may be unknown.
+        /// </summary>
         public object? Hits { get; init; } = 1;
+
+        /// <summary>How block and modifiers treat the hits.</summary>
         public ValueProp Props { get; init; } = ValueProp.Move;
 
         /// <summary>
@@ -628,7 +638,14 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         /// </summary>
         public object? Target { get; init; }
 
+        /// <summary>
+        ///     Who deals the damage, or <see langword="null"/> for the card's owner.
+        /// </summary>
         public Creature? Dealer { get; init; }
+
+        /// <summary>
+        ///     Whether the code has said that the card makes the attack.
+        /// </summary>
         public bool FromCard { get; init; }
     }
 }

@@ -61,6 +61,7 @@ internal sealed class FightVocabulary
     private readonly Dictionary<CreatureId, List<PowerModel>> gained = new();
     private readonly string source = model.Id.ToString();
 
+    /// <inheritdoc/>
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         Type type = method.DeclaringType!;
@@ -166,21 +167,25 @@ internal sealed class FightVocabulary
             : null;
     }
 
+    /// <inheritdoc/>
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         return CardVocabulary.IsChanged(method, arguments, null, at, FightCode.HolderOf(model));
     }
 
+    /// <inheritdoc/>
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
     {
         return AnyMoment.IsFixed(field, holder);
     }
 
+    /// <inheritdoc/>
     public bool CanWrite(FieldInfo field)
     {
         return CardVocabulary.CanKeep(field);
     }
 
+    /// <inheritdoc/>
     public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
     {
         return OtherMods.NotesOf(method);

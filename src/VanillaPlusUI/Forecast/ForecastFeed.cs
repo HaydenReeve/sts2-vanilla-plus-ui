@@ -66,6 +66,9 @@ internal static class ForecastFeed
     /// </summary>
     public static CardModel? Previewed => preview?.Card;
 
+    /// <summary>
+    ///     Starts to listen for changes to the fight.
+    /// </summary>
     public static void Attach()
     {
         CombatManager.Instance.StateTracker.CombatStateChanged += OnStateChanged;
@@ -73,6 +76,9 @@ internal static class ForecastFeed
         CombatManager.Instance.CombatEnded += OnEnded;
     }
 
+    /// <summary>
+    ///     Stops listening and drops every forecast.
+    /// </summary>
     public static void Detach()
     {
         CombatManager.Instance.StateTracker.CombatStateChanged -= OnStateChanged;

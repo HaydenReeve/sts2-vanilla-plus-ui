@@ -14,6 +14,7 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </summary>
 internal sealed class WarmUpReader : IEffectReader
 {
+    /// <inheritdoc/>
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         if (step != RoundStep.EnemyActions || ledger[actor].Side != Side.Enemy)

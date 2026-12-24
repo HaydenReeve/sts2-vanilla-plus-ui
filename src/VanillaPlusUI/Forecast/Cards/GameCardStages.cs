@@ -51,6 +51,7 @@ internal sealed class GameCardStages : ICardStages
         this.listeners = listeners;
     }
 
+    /// <inheritdoc/>
     public int ModifyBlock(CreatureId target, decimal amount, DamageFlags flags, Ledger ledger)
     {
         return (int)Hook.ModifyBlock(
@@ -64,6 +65,7 @@ internal sealed class GameCardStages : ICardStages
         );
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<ForecastEffect> ModifyPower(ChangePower change, bool fromCard, Ledger ledger)
     {
         Creature target = map[change.Target];

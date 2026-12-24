@@ -73,6 +73,7 @@ internal sealed class DeathReader : IReactiveReader
             .ToList();
     }
 
+    /// <inheritdoc/>
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
         if (change is not Died died)

@@ -16,10 +16,12 @@ namespace VanillaPlusUI.Core.Receipts;
 /// </summary>
 internal sealed class SameThing : IEqualityComparer<ReceiptLine>
 {
+    /// <summary>The one instance of the rule.</summary>
     public static readonly SameThing Rule = new();
 
     private SameThing() { }
 
+    /// <inheritdoc/>
     public bool Equals(ReceiptLine? first, ReceiptLine? second)
     {
         return first!.Moment == second!.Moment
@@ -30,6 +32,7 @@ internal sealed class SameThing : IEqualityComparer<ReceiptLine>
             && first.Modifiers.SequenceEqual(second.Modifiers);
     }
 
+    /// <inheritdoc/>
     public int GetHashCode(ReceiptLine line)
     {
         return HashCode.Combine(line.Moment, line.Event, line.Source, line.Dealer, line.Amount);
@@ -41,6 +44,9 @@ internal sealed class SameThing : IEqualityComparer<ReceiptLine>
 /// </summary>
 internal sealed class Trail : IEquatable<Trail>
 {
+    /// <summary>
+    ///     The trail of a creature that nothing has happened to.
+    /// </summary>
     public static readonly Trail Empty = new([], default(Aftermath), 0);
 
     private readonly int hash;
@@ -62,6 +68,7 @@ internal sealed class Trail : IEquatable<Trail>
         this.hash = hash;
     }
 
+    /// <inheritdoc/>
     public bool Equals(Trail? other)
     {
         return other is not null
@@ -96,11 +103,13 @@ internal sealed class Trail : IEquatable<Trail>
             );
     }
 
+    /// <inheritdoc/>
     public override bool Equals(object? obj)
     {
         return Equals(obj as Trail);
     }
 
+    /// <inheritdoc/>
     public override int GetHashCode()
     {
         return hash;
@@ -118,6 +127,9 @@ internal sealed class Trails
     /// </summary>
     private const int MOST = 32;
 
+    /// <summary>
+    ///     The one way a creature has come to the start of the round.
+    /// </summary>
     public static readonly Trails Start = new([(Trail.Empty, 1d)]);
 
     /// <summary>Each trail, with its weight.</summary>

@@ -23,6 +23,7 @@ internal static class ForecastLog
 {
     private static PendingForecast? pending;
 
+    /// <summary>Starts to listen for the turns to log.</summary>
     [Conditional("DEBUG")]
     [Conditional("UAT")]
     public static void Attach()

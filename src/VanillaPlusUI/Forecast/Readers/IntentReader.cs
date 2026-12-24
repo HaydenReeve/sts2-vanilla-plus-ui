@@ -34,6 +34,7 @@ internal sealed class IntentReader : IEffectReader
     private readonly CreatureMap map;
     private readonly ITurnStages stages;
 
+    /// <summary>Creates a reader for one forecast.</summary>
     public IntentReader(CreatureMap map, ITurnStages stages, FightCode code)
     {
         this.code = code;
@@ -41,6 +42,7 @@ internal sealed class IntentReader : IEffectReader
         this.stages = stages;
     }
 
+    /// <inheritdoc/>
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         if (step != RoundStep.EnemyActions || ledger[actor].Side != Side.Enemy || !stages.FightContinues(ledger))

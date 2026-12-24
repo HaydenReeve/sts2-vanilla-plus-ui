@@ -10,11 +10,17 @@ namespace VanillaPlusUI.Forecast;
 /// </summary>
 internal static class PowerKeys
 {
+    /// <summary>
+    ///     Returns the key of <paramref name="power"/>.
+    /// </summary>
     public static string Of(PowerModel power)
     {
         return power.Id.ToString();
     }
 
+    /// <summary>
+    ///     Returns the key of the power <typeparamref name="T"/>.
+    /// </summary>
     public static string Of<T>() where T : PowerModel
     {
         return Known<T>.Key;
@@ -57,6 +63,9 @@ internal static class PowerKeys
     /// </summary>
     private static class Known<T> where T : PowerModel
     {
+        /// <summary>
+        ///     The identifier of <typeparamref name="T"/>.
+        /// </summary>
         public static readonly string Key = ModelDb.GetId<T>().ToString();
     }
 }

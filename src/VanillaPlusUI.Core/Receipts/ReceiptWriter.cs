@@ -49,6 +49,9 @@ internal sealed class ReceiptWriter
         }
     }
 
+    /// <summary>
+    ///     Returns the receipt, once every way has been added.
+    /// </summary>
     public Receipt Finish()
     {
         return new Receipt(start.Hp, start.Block, lines.Select((l, i) => l with { Chance = chances[i] }).ToList());

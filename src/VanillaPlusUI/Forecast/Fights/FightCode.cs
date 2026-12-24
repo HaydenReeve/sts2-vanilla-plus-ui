@@ -42,6 +42,9 @@ internal sealed class FightCode
 
     private readonly ITurnStages stages;
 
+    /// <summary>
+    ///     Creates a reader of the code in one fight.
+    /// </summary>
     public FightCode(ICombatState combat, CreatureMap map, LedgerListeners listeners, ITurnStages stages)
     {
         this.combat = combat;

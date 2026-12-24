@@ -19,12 +19,14 @@ internal sealed class BlockClearReader : IEffectReader
     private readonly LedgerListeners listeners;
     private readonly CreatureMap map;
 
+    /// <summary>Creates a reader for one forecast.</summary>
     public BlockClearReader(CreatureMap map, LedgerListeners listeners)
     {
         this.map = map;
         this.listeners = listeners;
     }
 
+    /// <inheritdoc/>
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         CreatureState creature = ledger[actor];

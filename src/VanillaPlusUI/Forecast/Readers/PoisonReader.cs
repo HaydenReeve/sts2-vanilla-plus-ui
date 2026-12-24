@@ -19,6 +19,7 @@ internal sealed class PoisonReader : IEffectReader
     private static readonly string poison = PowerKeys.Of<PoisonPower>();
     private static readonly string accelerant = PowerKeys.Of<AccelerantPower>();
 
+    /// <inheritdoc/>
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         CreatureState owner = ledger[actor];

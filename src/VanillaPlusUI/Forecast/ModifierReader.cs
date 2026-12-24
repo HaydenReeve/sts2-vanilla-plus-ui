@@ -34,6 +34,9 @@ internal sealed class ModifierReader : IModifierReader
     private HookStates? cut;
     private HookStates? whole;
 
+    /// <summary>
+    ///     Creates a reader for one forecast, over the stages it asks.
+    /// </summary>
     public ModifierReader(LedgerListeners listeners, GameDamageStages damage, GameTurnStages turns)
     {
         this.listeners = listeners;
@@ -41,6 +44,7 @@ internal sealed class ModifierReader : IModifierReader
         this.turns = turns;
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<Modifier> OfDamage(DamageRequest request, Ledger ledger)
     {
         return Read(
@@ -51,6 +55,7 @@ internal sealed class ModifierReader : IModifierReader
         );
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<Modifier> OfHpLost(
         DamageRequest request,
         CreatureId receiver,
@@ -69,6 +74,7 @@ internal sealed class ModifierReader : IModifierReader
         );
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<Modifier> OfBlock(CreatureId target, decimal amount, Ledger ledger)
     {
         return Read(

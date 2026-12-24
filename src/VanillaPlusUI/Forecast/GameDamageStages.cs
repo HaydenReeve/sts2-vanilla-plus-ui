@@ -49,6 +49,7 @@ internal sealed class GameDamageStages : IDamageStages
         ledgerListeners = listeners;
     }
 
+    /// <inheritdoc/>
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
         HookStates states = ledgerListeners.ForDamage(ledger);
@@ -58,6 +59,7 @@ internal sealed class GameDamageStages : IDamageStages
         return known;
     }
 
+    /// <inheritdoc/>
     public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger)
     {
         Creature? shield = Hook.ModifyPreBlockDamageTarget(
@@ -70,6 +72,7 @@ internal sealed class GameDamageStages : IDamageStages
         return Known(shield, ledger);
     }
 
+    /// <inheritdoc/>
     public CreatureId RedirectUnblocked(DamageRequest request, decimal amount, Ledger ledger)
     {
         Creature receiver = Hook.ModifyUnblockedDamageTarget(
@@ -82,6 +85,7 @@ internal sealed class GameDamageStages : IDamageStages
         return Known(receiver, ledger) ?? request.Target;
     }
 
+    /// <inheritdoc/>
     public decimal ModifyHpLost(
         DamageRequest request,
         CreatureId receiver,

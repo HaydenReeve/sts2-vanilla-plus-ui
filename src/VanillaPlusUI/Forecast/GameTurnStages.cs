@@ -28,6 +28,7 @@ internal sealed class GameTurnStages : ITurnStages
     /// </summary>
     public bool HeldOpen { get; }
 
+    /// <summary>Creates the stages for one forecast.</summary>
     public GameTurnStages(ICombatState combat, CreatureMap map, LedgerListeners listeners)
     {
         this.map = map;
@@ -37,17 +38,20 @@ internal sealed class GameTurnStages : ITurnStages
             .Any(l => LedgerListeners.IsFromGame(l) && l.ShouldStopCombatFromEnding());
     }
 
+    /// <inheritdoc/>
     public decimal ModifyBlock(CreatureId target, decimal amount, Ledger ledger)
     {
         return ModifyBlock(target, amount, listeners.For(ledger), out _);
     }
 
+    /// <inheritdoc/>
     public bool CanBeHit(CreatureId target, Ledger ledger)
     {
         // One that has come back in the round is done with what kept it from being hit.
         return map[target].IsDead || Hook.ShouldAllowHitting(listeners.For(ledger).Combat, map[target]);
     }
 
+    /// <inheritdoc/>
     public bool FightContinues(Ledger ledger)
     {
         return ledger.Alive(Side.Enemy).Any(e => map[e.Id].IsPrimaryEnemy) || HeldOpen;

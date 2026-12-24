@@ -105,6 +105,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             : [];
     }
 
+    /// <inheritdoc/>
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
         return change is HitLanded hit && step != RoundStep.CardPlay ? AnswerHit(hit, step, ledger) : [];
@@ -215,6 +216,9 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             );
     }
 
+    /// <summary>
+    ///     Returns whose turn it is at <paramref name="step"/>.
+    /// </summary>
     public static CombatSide SideAt(RoundStep step)
     {
         return step is >= RoundStep.EnemyTurnStartBefore and < RoundStep.PlayerTurnStartBefore

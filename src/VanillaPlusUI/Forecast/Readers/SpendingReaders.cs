@@ -18,6 +18,7 @@ internal sealed class SlipperyReader : IReactiveReader
 {
     private static readonly string slippery = PowerKeys.Of<SlipperyPower>();
 
+    /// <inheritdoc/>
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
         return change is HpLost
@@ -37,6 +38,7 @@ internal sealed class BufferReader : IReactiveReader
 {
     private static readonly string buffer = PowerKeys.Of<BufferPower>();
 
+    /// <inheritdoc/>
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
         return change is HpLossModified used && used.PowerId == buffer && ledger[used.Creature].PowerAmount(buffer) > 0
@@ -61,11 +63,13 @@ internal sealed class DurationReader : IEffectReader
 
     private readonly CreatureMap map;
 
+    /// <summary>Creates a reader for one forecast.</summary>
     public DurationReader(CreatureMap map)
     {
         this.map = map;
     }
 
+    /// <inheritdoc/>
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         CreatureState state = ledger[actor];
