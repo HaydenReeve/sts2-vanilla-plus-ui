@@ -10,7 +10,8 @@ namespace VanillaPlusUI.Core.Tests;
 
 /// <summary>
 ///     A small copy of how the game applies modifiers: every power on every creature listens, and each
-///     kind of modifier walks the listeners once. The redirects are those of <see cref="FakeStages"/>.
+///     kind of modifier walks the listeners once. None changes an unpowered hit. The redirects are
+///     those of <see cref="FakeStages"/>.
 /// </summary>
 internal sealed class FakeGame : IDamageStages, IModifierReader
 {
@@ -22,12 +23,17 @@ internal sealed class FakeGame : IDamageStages, IModifierReader
     public const string BUFFER = "Buffer";
     public const string SHADOWMELD = "Shadowmeld";
 
+    private readonly decimal patch;
     private readonly FakeStages redirects = new();
 
     /// <summary>
-    ///     What another mod's patch adds to each hit, outside the listeners.
+    ///     Creates the game. Another mod's patch adds <paramref name="patch"/> to each hit, outside the
+    ///     listeners.
     /// </summary>
-    public decimal Patch { get; init; }
+    public FakeGame(decimal patch = 0m)
+    {
+        this.patch = patch;
+    }
 
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
@@ -85,6 +91,9 @@ internal sealed class FakeGame : IDamageStages, IModifierReader
 
     private (decimal Result, int Count) Damage(DamageRequest request, IEnumerable<Listener> listeners)
     {
+        if (request.Flags.HasFlag(DamageFlags.Unpowered))
+            return (request.Amount, 0);
+
         // ReSharper disable PossibleMultipleEnumeration
         // The game walks its listeners once for each kind of modifier, and the trace counts on it.
         (decimal added, int adders) = Walk(
@@ -104,7 +113,7 @@ internal sealed class FakeGame : IDamageStages, IModifierReader
             (l, now) => l.Is(INTANGIBLE, request.Target) ? Math.Min(now, 1m) : now
         );
         // ReSharper restore PossibleMultipleEnumeration
-        return (Math.Max(0m, capped + Patch), adders + scalers + caps);
+        return (Math.Max(0m, capped + patch), adders + scalers + caps);
     }
 
     private static (decimal Result, int Count) HpLost(

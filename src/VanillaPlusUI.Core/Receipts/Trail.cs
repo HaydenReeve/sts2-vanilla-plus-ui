@@ -33,7 +33,13 @@ internal sealed class Trail : IEquatable<Trail>
         return other is not null
             && hash == other.hash
             && Lines.Length == other.Lines.Length
-            && Lines.Zip(other.Lines).All(pair => ReadsAs(pair.First, pair.Second));
+            && Lines
+                .Zip(other.Lines)
+                .All(pair => pair.First.HpChange == pair.Second.HpChange
+                    && pair.First.BlockChange == pair.Second.BlockChange
+                    && pair.First.Times == pair.Second.Times
+                    && Alike(pair.First, pair.Second)
+                );
     }
 
     /// <summary>
@@ -42,7 +48,7 @@ internal sealed class Trail : IEquatable<Trail>
     /// </summary>
     public Trail With(ReceiptLine line)
     {
-        if (Lines is not [.., { } last] || !Repeats(last, line))
+        if (Lines is not [.., { } last] || !Alike(last, line))
             return new Trail(Lines.Add(line));
 
         ReceiptLine joined = line with
@@ -55,30 +61,16 @@ internal sealed class Trail : IEquatable<Trail>
     }
 
     /// <summary>
-    ///     Whether two lines show the player the same thing. The HP and block after them can differ,
-    ///     because those depend on the lines before.
-    /// </summary>
-    public static bool ReadsAs(ReceiptLine first, ReceiptLine second)
-    {
-        return first.HpChange == second.HpChange
-            && first.BlockChange == second.BlockChange
-            && first.Times == second.Times
-            && Repeats(first, second);
-    }
-
-    /// <summary>
     ///     Whether two lines have the same cause and the same amounts. What each cost can differ, as when
     ///     block runs out partway through an attack.
     /// </summary>
-    private static bool Repeats(ReceiptLine first, ReceiptLine second)
+    public static bool Alike(ReceiptLine first, ReceiptLine second)
     {
         return first.Moment == second.Moment
             && first.Event == second.Event
             && first.Source == second.Source
             && first.Dealer == second.Dealer
-            && first.AimedAt == second.AimedAt
-            && first.TakenBy == second.TakenBy
-            && first.IgnoresBlock == second.IgnoresBlock
+            && first.SharedWith == second.SharedWith
             && first.Unmodified == second.Unmodified
             && first.Amount == second.Amount
             && first.Modifiers.SequenceEqual(second.Modifiers)

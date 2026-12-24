@@ -79,17 +79,17 @@ public class ReceiptTests
     [Fact]
     public void TheRoundReadsInTheOrderTheGameRunsIt()
     {
-        Ledger start = new([Player(80, 14, (PLATING, 4)), Enemy(enemyA, 40)]);
+        Ledger start = new([Player(80, 14, (PLATING, 4), (FakeGame.VULNERABLE, 2)), Enemy(enemyA, 40)]);
         TurnReader plating = new(new PowerRules(new TurnEffects(new PlainStages())).Plating(PLATING, _ => 1), []);
 
-        Receipt receipt = game.Receipt(you, start, [plating, Attack(enemyA, 12, 2), Clear(you), YourPoison(3)]);
+        Receipt receipt = game.Receipt(you, start, [plating, Attack(enemyA, 8, 2), Clear(you), YourPoison(3)]);
 
         // The attack uses up all 18 block, so none is left to clear.
         Assert.Equal((80, 14), (receipt.Hp, receipt.Block));
         Assert.Equal(
             [
-                "BlockGained Plating 4: +0 HP +4 block = 80/18", "Hit ATTACK by 10 12 x2: -6 HP -18 block = 74/0",
-                "Hit Poison 3: -3 HP +0 block = 71/0",
+                "BlockGained Plating 4: +0 HP +4 block = 80/18",
+                "Hit ATTACK by 10 8 +4 Vulnerable x2: -6 HP -18 block = 74/0", "Hit Poison 3: -3 HP +0 block = 71/0",
             ],
             Text(receipt.Lines)
         );
@@ -97,7 +97,6 @@ public class ReceiptTests
             [ReceiptMoment.PlayerTurnEnd, ReceiptMoment.EnemyActions, ReceiptMoment.PlayerTurnStart],
             receipt.Lines.Select(l => l.Moment)
         );
-        Assert.Equal([false, false, true], receipt.Lines.Select(l => l.IgnoresBlock));
         Assert.All(receipt.Lines, l => Assert.True(l.Certain));
         Assert.Empty(receipt.Possible);
     }
@@ -119,8 +118,6 @@ public class ReceiptTests
     }
 
     [Theory]
-    // 8 becomes 12 with Vulnerable, which so adds 4 to each hit.
-    [InlineData(8, 0, 0, new[] { 4 }, 12)]
     // 10, 13, 19.5, and 14.625 drop their fractions to 10, 13, 19, and 14.
     [InlineData(10, 3, 1, new[] { 3, 6, -5 }, 14)]
     // 7, 10.5, and 7.875 drop theirs to 7, 10, and 7.
@@ -194,7 +191,7 @@ public class ReceiptTests
     {
         Ledger start = new([Player(80, 0, (FakeGame.INTANGIBLE, 1)), Enemy(enemyA, 40, (FakeGame.STRENGTH, 3))]);
 
-        Receipt receipt = new FakeGame { Patch = 2m }.Receipt(you, start, [Attack(enemyA, 10)]);
+        Receipt receipt = new FakeGame(2m).Receipt(you, start, [Attack(enemyA, 10)]);
 
         Assert.Equal(
             [
@@ -227,10 +224,7 @@ public class ReceiptTests
         Ledger start = new([Player(80), Enemy(enemyA, 6)]);
         IEffectReader[] readers = [Poison(enemyA, 6), Attack(enemyA, 12)];
 
-        Assert.Equal(
-            ["Hit Poison 6: -6 HP +0 block = 0/0", "Died Poison 0: +0 HP +0 block = 0/0"],
-            Text(game.Receipt(enemyA, start, readers).Lines)
-        );
+        Assert.Equal(["Hit Poison 6: -6 HP +0 block = 0/0"], Text(game.Receipt(enemyA, start, readers).Lines));
         Assert.Empty(game.Receipt(you, start, readers).Lines);
     }
 
@@ -241,10 +235,7 @@ public class ReceiptTests
         StepReader doom = new(RoundStep.EnemyTurnEnd, enemyA, _ => [new Kill(enemyA, DOOM)]);
 
         Assert.Equal(
-            [
-                "Hit Poison 6: -6 HP +0 block = 14/0", "Killed Doom 14: -14 HP +0 block = 0/0",
-                "Died Doom 0: +0 HP +0 block = 0/0",
-            ],
+            ["Hit Poison 6: -6 HP +0 block = 14/0", "Killed Doom 14: -14 HP +0 block = 0/0"],
             Text(game.Receipt(enemyA, start, [Poison(enemyA, 6), doom]).Lines)
         );
     }
@@ -255,7 +246,7 @@ public class ReceiptTests
         Ledger start = new([Player(10), Enemy(enemyA, 40)]);
 
         Assert.Equal(
-            ["Hit ATTACK by 10 12: -10 HP +0 block = 0/0", "Died ATTACK by 10 0: +0 HP +0 block = 0/0"],
+            ["Hit ATTACK by 10 12: -10 HP +0 block = 0/0"],
             Text(game.Receipt(you, start, [Attack(enemyA, 12, 3), YourPoison(3)]).Lines)
         );
     }
@@ -269,6 +260,13 @@ public class ReceiptTests
             ["Hit ATTACK by 10 12 x2: +0 HP -24 block = 80/26"],
             Text(game.Receipt(you, start, [Attack(enemyA, 12, 2)]).Lines)
         );
+    }
+
+    [Fact]
+    public void AHitForNothingLeavesNoLine()
+    {
+        // A card such as Doubt acts as the turn ends, and declares no damage.
+        Assert.Empty(game.Receipt(you, new Ledger([Player(80)]), [Orbs(Strike(you, 0, "Doubt"))]).Lines);
     }
 
     [Fact]
@@ -303,8 +301,8 @@ public class ReceiptTests
         ReceiptLine yours = Assert.Single(game.Receipt(you, start, [Attack(enemyA, 12)]).Lines);
         ReceiptLine pets = Assert.Single(game.Receipt(pet, start, [Attack(enemyA, 12)]).Lines);
 
-        Assert.Equal((0, -5, you, pet), (yours.HpChange, yours.BlockChange, yours.AimedAt, yours.TakenBy));
-        Assert.Equal((-7, 0, you, null), (pets.HpChange, pets.BlockChange, pets.AimedAt, pets.TakenBy));
+        Assert.Equal((0, -5, pet), (yours.HpChange, yours.BlockChange, yours.SharedWith));
+        Assert.Equal((-7, 0, you), (pets.HpChange, pets.BlockChange, pets.SharedWith));
         Assert.Equal((12m, 12m), (yours.Amount, pets.Amount));
     }
 
@@ -322,8 +320,70 @@ public class ReceiptTests
         ReceiptLine lightning = Assert.Single(receipt.Possible);
         Assert.Equal((LIGHTNING, -3), (lightning.Source, lightning.HpChange));
         Assert.Equal(1d / 3d, lightning.Chance, 9);
-        Assert.Equal(2d / 3d, receipt.Chance, 9);
         Assert.False(receipt.Approximate);
+    }
+
+    [Fact]
+    public void AnAttackerThatAnOrbMayKillHasTheChanceItSurvives()
+    {
+        // The orb kills the second enemy one time in three.
+        Ledger start = new([Player(20), Enemy(enemyA, 40), Enemy(enemyB, 3, (FakeGame.STRENGTH, 2))]);
+        IEffectReader[] readers =
+        [
+            Orbs(new RandomChoice(_ => [enemyA, enemyA, enemyB], t => [Strike(t, 3, LIGHTNING)])),
+            Attack(enemyA, 11), Attack(enemyB, 14),
+        ];
+
+        Receipt receipt = game.Receipt(you, start, readers);
+
+        Assert.Equal(
+            ["Hit ATTACK by 10 11: -11 HP +0 block = 9/0", "Hit ATTACK by 11 14 +2 Strength: -9 HP +0 block = 0/0"],
+            Text(receipt.Lines)
+        );
+        Assert.True(receipt.Lines[0].Certain);
+        Assert.Equal(2d / 3d, receipt.Lines[1].Chance, 9);
+        Assert.Empty(receipt.Possible);
+    }
+
+    [Fact]
+    public void AnAttackerThatAnOrbProbablyKillsIsListedApart()
+    {
+        Ledger start = new([Player(20), Enemy(enemyA, 40), Enemy(enemyB, 3, (FakeGame.STRENGTH, 2))]);
+        IEffectReader[] readers =
+        [
+            Orbs(new RandomChoice(_ => [enemyA, enemyB, enemyB], t => [Strike(t, 3, LIGHTNING)])),
+            Attack(enemyA, 11), Attack(enemyB, 14),
+        ];
+
+        Receipt receipt = game.Receipt(you, start, readers);
+
+        Assert.Equal(["Hit ATTACK by 10 11: -11 HP +0 block = 9/0"], Text(receipt.Lines));
+        Assert.True(receipt.Lines[0].Certain);
+        Assert.Equal(["Hit ATTACK by 11 14 +2 Strength: -9 HP +0 block = 0/0"], Text(receipt.Possible));
+        Assert.Equal(1d / 3d, receipt.Possible[0].Chance, 9);
+    }
+
+    [Fact]
+    public void ACertainHitStaysCertainWhenChanceDecidesWhatItCosts()
+    {
+        // The orb hits one enemy or the other, so the burn finds either 5 block or 2. It hits for 4 every time.
+        Ledger start = new([Player(80), Enemy(enemyA, 40) with { Block = 5 }, Enemy(enemyB, 40)]);
+
+        Receipt receipt = game.Receipt(enemyA, start, [Orbs(Lightning(3), Strike(enemyA, 4, BURN))]);
+
+        ReceiptLine burn = Assert.Single(receipt.Lines, l => l.Source == BURN);
+        Assert.True(burn.Certain);
+    }
+
+    [Fact]
+    public void ACertainHitStaysCertainWhenChancePutsAnotherBetweenTheTwo()
+    {
+        // Two burns in a row are one line, and an orb that lands between them makes them two.
+        Ledger start = new([Player(80), Enemy(enemyA, 40), Enemy(enemyB, 40), Enemy(enemyC, 40)]);
+        StepReader orbs = Orbs(Strike(enemyA, 4, BURN), Lightning(3), Strike(enemyA, 4, BURN));
+
+        Assert.Equal(["Hit Burn 4 x2: -8 HP +0 block = 32/0"], Text(game.Receipt(enemyA, start, [orbs]).Lines));
+        Assert.True(game.Receipt(enemyA, start, [orbs]).Lines[0].Certain);
     }
 
     [Fact]
@@ -409,8 +469,8 @@ public class ReceiptTests
                     hp += line.HpChange;
                     block += line.BlockChange;
                     Assert.Equal((line.HpAfter, line.BlockAfter), (hp, block));
-                    Assert.InRange(line.Chance, receipt.Chance - 1e-9, 1d + 1e-9);
-                    AssertAddsUp(creature.Id, line);
+                    Assert.InRange(line.Chance, 0d, 1d + 1e-9);
+                    AssertAddsUp(line);
                 }
 
                 IEnumerable<CreatureState> ends = Outcomes(start, readers).Select(o => o[creature.Id]);
@@ -437,19 +497,45 @@ public class ReceiptTests
             {
                 picks.Begin(script);
                 IReadOnlyList<ReceiptLine> lines = One(creature, start, readers);
-                foreach (string line in Numbered(lines))
-                    chances[line] = chances.GetValueOrDefault(line) + picks.Chance;
+                foreach (string happened in lines
+                             .SelectMany((_, i) => Each(lines, i))
+                             .Concat(lines.Select(Cause))
+                             .Distinct())
+                    chances[happened] = chances.GetValueOrDefault(happened) + picks.Chance;
             }
 
-            foreach ((string line, ReceiptLine told) in Numbered(receipt.Lines).Zip(receipt.Lines))
-                Assert.Equal(chances[line], told.Chance, 9);
+            for (int i = 0; i < receipt.Lines.Count; i++)
+                Assert.Equal(chances[Each(receipt.Lines, i).Last()], receipt.Lines[i].Chance, 9);
+
+            Assert.Equal(
+                chances
+                    .Keys.Where(c => c.StartsWith("cause", StringComparison.Ordinal))
+                    .Except(receipt.Lines.Select(Cause))
+                    .Order(),
+                receipt.Possible.Select(Cause).Order()
+            );
+            foreach (ReceiptLine possible in receipt.Possible)
+                Assert.Equal(chances[Cause(possible)], possible.Chance, 9);
         }
 
-        // The HP and block after a line depend on the lines before it, so they aren't part of what repeats.
-        static List<string> Numbered(IReadOnlyList<ReceiptLine> lines)
+        static string Cause(ReceiptLine line)
         {
-            List<string> texts = lines.Select(l => $"{l.Moment} {l.IgnoresBlock} {Text(l).Split(" = ")[0]}").ToList();
-            return texts.Select((t, i) => $"{t} #{texts.Take(i).Count(o => o == t)}").ToList();
+            return $"cause {line.Moment} {line.Event} {line.Source} {line.Dealer}";
+        }
+
+        // Names each time the line at an index happens, with how many alike came before it. What it costs depends
+        // on the lines before, so that isn't part of the name.
+        static IEnumerable<string> Each(IReadOnlyList<ReceiptLine> lines, int index)
+        {
+            string name = Name(lines[index]);
+            int before = lines.Take(index).Where(l => Name(l) == name).Sum(l => l.Times);
+            return Enumerable.Range(before, lines[index].Times).Select(n => $"{name} #{n}");
+        }
+
+        static string Name(ReceiptLine line)
+        {
+            return
+                $"{line.Moment} {line.SharedWith} {string.Join(",", line.HpModifiers)} {Text(line with { Times = 1 }).Split(": ")[0]}";
         }
     }
 
@@ -472,7 +558,7 @@ public class ReceiptTests
             .Outcomes.Select(o => o.Ledger);
     }
 
-    private static void AssertAddsUp(CreatureId creature, ReceiptLine line)
+    private static void AssertAddsUp(ReceiptLine line)
     {
         decimal amount = line.Unmodified;
 
@@ -486,7 +572,10 @@ public class ReceiptTests
         Assert.Equal((int)line.Amount, (int)line.Unmodified + line.Modifiers.Sum(m => m.Share));
 
         // What a hit costs is its whole damage, unless a summon shares it or it takes the last HP.
-        if (line is { Event: ReceiptEvent.Hit, HpAfter: > 0, TakenBy: null } && line.AimedAt == creature)
+        if (line is
+            {
+                Event: ReceiptEvent.Hit, HpAfter: > 0, SharedWith: null,
+            })
         {
             int each = (int)line.Amount + line.HpModifiers.Sum(m => m.Share);
             Assert.Equal(line.Times * each, -line.HpChange - line.BlockChange);
@@ -503,7 +592,11 @@ public class ReceiptTests
         Picks? picks = null
     )
     {
-        string[] powers = [FakeGame.STRENGTH, FakeGame.WEAK, FakeGame.VULNERABLE, FakeGame.SHELL, FakeGame.INTANGIBLE];
+        string[] powers =
+        [
+            FakeGame.STRENGTH, FakeGame.WEAK, FakeGame.VULNERABLE, FakeGame.SHELL, FakeGame.INTANGIBLE,
+            FakeGame.BUFFER,
+        ];
         CreatureId[] ids = [you, pet, enemyA, enemyB, enemyC];
         Ledger start = new(
             ids.Select(id =>
@@ -519,8 +612,10 @@ public class ReceiptTests
                     if (id == pet && random.Next(2) == 0)
                         state = state.WithPowerDelta(random.Next(2) == 0 ? FakeStages.GUARD : FakeStages.WALL, 1);
 
+                    // No Buffer on the summon, because its owner's receipt doesn't say that it cancelled a hit.
+                    int choices = id == pet ? powers.Length - 1 : powers.Length;
                     return random.Next(2) == 0
-                        ? state.WithPowerDelta(powers[random.Next(powers.Length)], random.Next(1, 4))
+                        ? state.WithPowerDelta(powers[random.Next(choices)], random.Next(1, 4))
                         : state;
                 }
             )
@@ -573,10 +668,11 @@ public class ReceiptTests
 
     private static StepReader YourPoison(int amount)
     {
+        const DamageFlags hpLoss = DamageFlags.Unblockable | DamageFlags.Unpowered;
         return new StepReader(
             RoundStep.PlayerTurnStart,
             you,
-            _ => [new Hit(new DamageRequest(you, amount, Flags: DamageFlags.Unblockable, Source: POISON))]
+            _ => [new Hit(new DamageRequest(you, amount, Flags: hpLoss, Source: POISON))]
         );
     }
 
@@ -601,9 +697,10 @@ public class ReceiptTests
             { } by
             ? $" by {by.Value}"
             : "";
+        string added = string.Concat(line.Modifiers.Select(m => $" {m.Share:+0;-0;+0} {m.Source}"));
         string times = line.Times > 1 ? $" x{line.Times}" : "";
         return
-            $"{line.Event} {line.Source ?? "-"}{dealer} {line.Amount:0.###}{times}: {line.HpChange:+0;-0;+0} HP {line.BlockChange:+0;-0;+0} block = {line.HpAfter}/{line.BlockAfter}";
+            $"{line.Event} {line.Source ?? "-"}{dealer} {line.Unmodified:0.###}{added}{times}: {line.HpChange:+0;-0;+0} HP {line.BlockChange:+0;-0;+0} block = {line.HpAfter}/{line.BlockAfter}";
     }
 
     /// <summary>

@@ -30,11 +30,6 @@ public enum ReceiptEvent
     ///     An effect such as Doom took all the HP the creature had left.
     /// </summary>
     Killed,
-
-    /// <summary>
-    ///     The creature died. It follows the line that took its last HP, and nothing follows it.
-    /// </summary>
-    Died,
 }
 
 /// <summary>
@@ -97,9 +92,7 @@ public sealed record Modifier(string? Source, CreatureId? Owner, decimal Before,
 /// <summary>
 ///     One thing that happened to the creature, or several alike in a row.
 /// </summary>
-/// <param name="Moment">
-///     The part of the round it happened in.
-/// </param>
+/// <param name="Moment">The part of the round it happened in.</param>
 /// <param name="Event">What happened.</param>
 /// <param name="Source">
 ///     What caused it, named as <see cref="HpLoss.Source"/> names it. <see langword="null"/> when the
@@ -115,7 +108,9 @@ public sealed record Modifier(string? Source, CreatureId? Owner, decimal Before,
 ///     The change in block, below zero when it is spent on a hit or clears. What clears is the block
 ///     that nothing used.
 /// </param>
-/// <param name="HpAfter">The creature's HP after this line.</param>
+/// <param name="HpAfter">
+///     The creature's HP after this line. At zero the creature is dead, and no line follows.
+/// </param>
 /// <param name="BlockAfter">The creature's block after this line.</param>
 public sealed record ReceiptLine
 (
@@ -160,24 +155,15 @@ public sealed record ReceiptLine
     public IReadOnlyList<Modifier> HpModifiers { get; init; } = [];
 
     /// <summary>
-    ///     Whether block does nothing against the hit, as with Poison.
+    ///     The other creature that lost HP or block to the same hit, if one did: a summon that takes a hit
+    ///     for its owner, or the owner whose block takes one for a summon.
     /// </summary>
-    public bool IgnoresBlock { get; init; }
+    public CreatureId? SharedWith { get; init; }
 
     /// <summary>
-    ///     The creature a hit was aimed at. It isn't this creature when a summon takes a hit for its
-    ///     owner, or an owner's block takes one for a summon.
-    /// </summary>
-    public CreatureId? AimedAt { get; init; }
-
-    /// <summary>
-    ///     The creature that lost HP or block to a hit aimed at this one, if any did, such as a summon.
-    /// </summary>
-    public CreatureId? TakenBy { get; init; }
-
-    /// <summary>
-    ///     The chance the round has this line, with the amounts it shows. When the same line comes twice
-    ///     in a receipt, the second has the chance that it comes at least twice.
+    ///     The chance that this happens as many times as the line says, with the same <see cref="Amount"/>
+    ///     and modifiers. How it splits between block and HP can differ, because that depends on the lines
+    ///     before it. When a later line says the same again, it has the chance that both happen.
     /// </summary>
     public double Chance { get; init; } = 1d;
 

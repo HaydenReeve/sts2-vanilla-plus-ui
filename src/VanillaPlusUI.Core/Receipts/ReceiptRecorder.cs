@@ -89,17 +89,12 @@ public sealed class ReceiptRecorder : IDamageStages
         CreatureState was = before[Creature];
         CreatureState now = applied.Ledger[Creature];
         bool changed = was.Hp != now.Hp || was.Block != now.Block;
-        if (!was.IsAlive || !(changed || events.Any(e => e is HitLanded && e.Creature == Creature)))
+        // A hit that a modifier or a summon took whole still shows. One for nothing, as from Doubt, doesn't.
+        bool aimedHere = effect is Hit hit && hit.Request.Target == Creature && hit.Request.Amount > 0m;
+        if (!was.IsAlive || !(changed || aimedHere))
             return applied;
 
-        ReceiptLine line = Line(MomentOf(step), effect, was, now, before, events);
-        Trails trails = applied.Trails!.With(line);
-        if (!now.IsAlive)
-            trails = trails.With(
-                new ReceiptLine(line.Moment, ReceiptEvent.Died, line.Source, line.Dealer, 0, 0, 0, now.Block)
-            );
-
-        return applied with { Trails = trails };
+        return applied with { Trails = applied.Trails!.With(Line(MomentOf(step), effect, was, now, before, events)) };
     }
 
     /// <summary>
@@ -119,17 +114,19 @@ public sealed class ReceiptRecorder : IDamageStages
         }
 
         double total = trails.Values.Sum();
-        (Trail told, double weight) = trails
+        Trail told = trails
             .Where(t => (t.Key.Lines.LastOrDefault()?.HpAfter ?? start.Hp) == shown.Hp)
             .OrderByDescending(t => Costs(t.Key, shown.HpLosses))
             .ThenByDescending(t => t.Value)
-            .First();
+            .First()
+            .Key;
 
-        // How many lines like each one come before it.
-        int[] before = told.Lines.Select((line, i) => told.Lines.Take(i).Count(l => Trail.ReadsAs(l, line))).ToArray();
+        // How many times each line's like must happen for the round to have the line.
+        int[] needed = told.Lines.Select((line, i) => TimesLike(line, told.Lines.Take(i + 1))).ToArray();
         double[] chances = new double[told.Lines.Length];
         HashSet<(ReceiptMoment, ReceiptEvent, string?, CreatureId?)> toldCauses = [.. told.Lines.Select(Cause)];
-        Dictionary<(ReceiptMoment, ReceiptEvent, string?, CreatureId?), (ReceiptLine Line, double Chance, double Best)> others = new();
+        Dictionary<(ReceiptMoment, ReceiptEvent, string?, CreatureId?), (ReceiptLine Line, double Chance, double Best)>
+            others = new();
         int read = 0;
 
         foreach ((Trail trail, double chance) in trails)
@@ -139,7 +136,7 @@ public sealed class ReceiptRecorder : IDamageStages
 
             for (int i = 0; i < chances.Length; i++)
             {
-                if (trail.Lines.Count(l => Trail.ReadsAs(l, told.Lines[i])) > before[i])
+                if (TimesLike(told.Lines[i], trail.Lines) >= needed[i])
                     chances[i] += chance;
             }
 
@@ -153,7 +150,6 @@ public sealed class ReceiptRecorder : IDamageStages
         }
 
         Receipt = new Receipt(
-            Creature,
             start.Hp,
             start.Block,
             told.Lines.Select((line, i) => line with { Chance = chances[i] / total }).ToList(),
@@ -161,7 +157,6 @@ public sealed class ReceiptRecorder : IDamageStages
                 .Values.OrderByDescending(o => o.Chance)
                 .Select(o => o.Line with { Chance = o.Chance / total })
                 .ToList(),
-            weight / total,
             !HpOutcome.IsCertain(total)
         );
     }
@@ -173,6 +168,11 @@ public sealed class ReceiptRecorder : IDamageStages
     private static bool Costs(Trail trail, IReadOnlyList<HpLoss> losses)
     {
         return losses.All(loss => trail.Lines.Where(l => l.Source == loss.Source).Sum(l => -l.HpChange) == loss.Amount);
+    }
+
+    private static int TimesLike(ReceiptLine line, IEnumerable<ReceiptLine> lines)
+    {
+        return lines.Where(l => Trail.Alike(l, line)).Sum(l => l.Times);
     }
 
     private static (ReceiptMoment, ReceiptEvent, string?, CreatureId?) Cause(ReceiptLine line)
@@ -236,7 +236,6 @@ public sealed class ReceiptRecorder : IDamageStages
     )
     {
         bool aimedHere = request.Target == Creature;
-        CreatureId? takenBy = events.FirstOrDefault(e => e is HpLost or BlockLost && e.Creature != Creature)?.Creature;
         return line with
         {
             Dealer = request.Dealer,
@@ -252,9 +251,7 @@ public sealed class ReceiptRecorder : IDamageStages
                 )
                 .SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, before))
                 .ToList(),
-            IgnoresBlock = request.Flags.HasFlag(DamageFlags.Unblockable),
-            AimedAt = request.Target,
-            TakenBy = aimedHere ? takenBy : null,
+            SharedWith = events.FirstOrDefault(e => e is HpLost or BlockLost && e.Creature != Creature)?.Creature,
         };
     }
 }
