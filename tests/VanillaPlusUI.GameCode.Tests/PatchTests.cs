@@ -159,6 +159,7 @@ public sealed class PatchTests : IDisposable
     public void APatchOnAPlayersOrbsLooksAtTheOrbsThere(int players, int orbs, bool isMarked)
     {
         using Fight fight = new(playerCount: players);
+        OtherMod.Changes = "orbs";
         for (int i = 0; i < orbs; i++)
             fight.AddOrb(typeof(FrostOrb), 1);
 
@@ -207,9 +208,7 @@ internal static class OtherMod
     public static string Changes { get; set; } = "";
     public static int Hits { get; private set; }
 
-    /// <summary>
-    ///     The creature that gains more block.
-    /// </summary>
+    /// <summary>The creature that gains more block.</summary>
     public static Creature? Chosen { get; set; }
 
     /// <summary>
@@ -485,9 +484,10 @@ internal static class OtherMod
         private static async Task Finish(Task before, OrbQueue queue)
         {
             await before;
+
             foreach (OrbModel orb in queue.Orbs.ToArray())
             {
-                if (orb is FrostOrb)
+                if (Changes == "orbs")
                     await CreatureCmd.Heal(orb.Owner.Creature, 0m);
             }
         }
@@ -496,7 +496,7 @@ internal static class OtherMod
     [HarmonyPatch(typeof(Creature), nameof(Creature.TakeTurn))]
     public static class Late
     {
-        private static bool Prefix(ref Task __result)
+        private static bool Prefix(out Task __result)
         {
             __result = Task.CompletedTask;
             return false;

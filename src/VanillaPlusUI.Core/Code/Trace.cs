@@ -63,9 +63,7 @@ public sealed record Trace
         return this with
         {
             Result = Equals(Result, other.Result) ? Result : CodeTracer.Unknown,
-            Memory = Memory.SetItems(
-                disputed.ToList().Select(k => KeyValuePair.Create(k, (object?)Lost(k.Item2)))
-            ),
+            Memory = Memory.SetItems(disputed.ToList().Select(k => KeyValuePair.Create(k, (object?)Lost(k.Item2)))),
         };
     }
 
@@ -94,14 +92,18 @@ public sealed record Trace
     }
 
     /// <summary>
-    ///     Returns what stands in a field once nobody can say what it holds. A list that nothing can replace
-    ///     is still a list, whatever is in it.
+    ///     Returns what stands in a field once nobody can say what it holds. A list that nothing can
+    ///     replace is still a list, whatever is in it.
     /// </summary>
     private static object Lost(object name)
     {
-        return name is FieldInfo { IsInitOnly: true } field && SystemCalls.Holds(field.FieldType)
-            ? new Stub(field.FieldType)
-            : CodeTracer.Unknown;
+        return name is FieldInfo
+            {
+                IsInitOnly: true,
+            } field
+            && SystemCalls.Holds(field.FieldType)
+                ? new Stub(field.FieldType)
+                : CodeTracer.Unknown;
     }
 
     /// <summary>

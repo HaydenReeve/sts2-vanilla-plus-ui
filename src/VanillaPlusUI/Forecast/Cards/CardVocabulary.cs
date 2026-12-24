@@ -57,8 +57,9 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     private static readonly HashSet<string> showingCalls =
     [
-        "PlayPowerCardFlyVfx", nameof(DynamicVar.UpdateCardPreview), "Flash", "InvokeDisplayAmountChanged", nameof(MelodyCmd.PlayMelodyVfx), "StartPulsing", "StopPulsing",
-        "set_Status", nameof(CreatureCmd.TriggerAnim), nameof(CardCmd.Preview), nameof(CardCmd.PreviewCardPileAdd),
+        "PlayPowerCardFlyVfx", nameof(DynamicVar.UpdateCardPreview), "Flash", "InvokeDisplayAmountChanged",
+        nameof(MelodyCmd.PlayMelodyVfx), "StartPulsing", "StopPulsing", "set_Status",
+        nameof(CreatureCmd.TriggerAnim), nameof(CardCmd.Preview), nameof(CardCmd.PreviewCardPileAdd),
         nameof(AbstractModel.InvokeExecutionFinished),
     ];
 
@@ -221,8 +222,8 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
     /// <summary>
     ///     Whether another mod changes what a call does, where the game doesn't answer it itself.
-    ///     <paramref name="card"/> is the card being played, if there is one, and
-    ///     <paramref name="about"/> the creature to ask about when the call names none.
+    ///     <paramref name="card"/> is the card being played, if there is one, and <paramref name="about"/>
+    ///     the creature to ask about when the call names none.
     /// </summary>
     public static bool IsChanged(
         MethodBase method,

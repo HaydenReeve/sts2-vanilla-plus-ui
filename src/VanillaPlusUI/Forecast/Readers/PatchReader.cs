@@ -28,7 +28,10 @@ internal sealed class PatchReader : IReactiveReader
 {
     private static readonly MethodInfo apply = AccessTools.FirstMethod(
         typeof(PowerCmd),
-        m => m is { Name: nameof(PowerCmd.Apply), IsGenericMethod: false }
+        m => m is
+        {
+            Name: nameof(PowerCmd.Apply), IsGenericMethod: false,
+        }
     );
 
     private static readonly MethodInfo block = OnOne(nameof(CreatureCmd.GainBlock));
@@ -66,8 +69,10 @@ internal sealed class PatchReader : IReactiveReader
         Question? asked = change switch
         {
             HitLanded hit => new Question(damage, change.Creature) { Dealer = hit.Dealer },
-            BlockGained or PowerChanged { PowerId: FightVocabulary.UNKNOWN_BLOCK } =>
-                new Question(block, change.Creature) { Lives = true },
+            BlockGained or PowerChanged
+            {
+                PowerId: FightVocabulary.UNKNOWN_BLOCK,
+            } => new Question(block, change.Creature) { Lives = true },
             Healed healed => new Question(heal, change.Creature) { Amount = healed.Amount, Lives = !healed.Revived },
             Died => new Question(kill, change.Creature),
             PowerChanged given when !PowerKeys.IsNote(given.PowerId) => new Question(apply, change.Creature)
@@ -163,20 +168,15 @@ internal sealed class PatchReader : IReactiveReader
             .Select(l => l.Model.Id.ToString())
             .ToList();
         return combat
-            .Creatures.Select(c => (
-                Id: CreatureMap.IdOf(c),
+            .Creatures.Select(c => (Id: CreatureMap.IdOf(c),
                 Changed: (IReadOnlyList<string>)
                 [
                     .. models,
                     .. turns
-                        .Where(t => Changes(
-                                t,
-                                c,
-                                Enumerable.Repeat(CodeTracer.Unknown, t.GetParameters().Length + 1)
-                            )
-                        )
+                        .Where(t => Changes(t, c, Enumerable.Repeat(CodeTracer.Unknown, t.GetParameters().Length + 1)))
                         .Select(t => t.Name),
-                ]))
+                ])
+            )
             .Where(c => c.Changed.Count > 0)
             .ToDictionary(c => c.Id, c => c.Changed);
     }
@@ -190,7 +190,11 @@ internal sealed class PatchReader : IReactiveReader
         Trace? before = null
     )
     {
-        return new CodeTracer(new AnyMoment(about, card, lives)).IsChanged(method, arguments.ToList(), before ?? Trace.Empty);
+        return new CodeTracer(new AnyMoment(about, card, lives)).IsChanged(
+            method,
+            arguments.ToList(),
+            before ?? Trace.Empty
+        );
     }
 
     private static MethodInfo OnOne(string command)

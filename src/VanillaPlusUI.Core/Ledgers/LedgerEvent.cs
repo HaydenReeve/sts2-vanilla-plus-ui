@@ -24,8 +24,8 @@ public sealed record Died(CreatureId Creature, bool Forced = false) : LedgerEven
 public sealed record BlockGained(CreatureId Creature, int Amount, bool Shared = false) : LedgerEvent(Creature);
 
 /// <summary>
-///     The creature was healed for <paramref name="Amount"/>, whether or not it had room for that much.
-///     <paramref name="Revived"/> says that this brought it back.
+///     The creature was healed for <paramref name="Amount"/>, whether or not it had room for that
+///     much. <paramref name="Revived"/> says that this brought it back.
 /// </summary>
 public sealed record Healed(CreatureId Creature, int Amount, bool Revived) : LedgerEvent(Creature);
 

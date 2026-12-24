@@ -11,7 +11,6 @@ using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
-using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using Xunit;
@@ -146,9 +145,8 @@ public sealed class RuleTests : IDisposable
     /// </summary>
     private sealed class CharmRule : ModifierModel
     {
-        public static Charm[] Charms { get; set; } = [];
-
         public readonly HashSet<Creature> Landed = [];
+        public static Charm[] Charms { get; set; } = [];
 
         public override async Task BeforeSideTurnStart(
             PlayerChoiceContext choiceContext,
@@ -174,7 +172,11 @@ public sealed class RuleTests : IDisposable
         )
         {
             Walk walk = new(Charms);
-            while (dealer is { IsEnemy: true } && walk.Next(out Charm? charm))
+            while (dealer is
+                   {
+                       IsEnemy: true,
+                   }
+                   && walk.Next(out Charm? charm))
                 charm!.OnHit(this, dealer);
 
             return Task.CompletedTask;
@@ -191,7 +193,11 @@ public sealed class RuleTests : IDisposable
         {
             decimal strength = 1m;
             Walk walk = new(Charms);
-            while (dealer is { IsEnemy: true } && walk.Next(out Charm? charm))
+            while (dealer is
+                   {
+                       IsEnemy: true,
+                   }
+                   && walk.Next(out Charm? charm))
                 strength *= charm!.Strengthen(dealer);
 
             return strength;

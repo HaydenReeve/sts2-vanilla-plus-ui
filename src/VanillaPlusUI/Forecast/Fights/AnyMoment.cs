@@ -15,7 +15,8 @@ namespace VanillaPlusUI.Forecast.Fights;
 /// <summary>
 ///     Knows of the fight only what holds until the round is over, to find out whether another mod's
 ///     code would do anything to <paramref name="about"/> at any moment of it, or while
-///     <paramref name="card"/> is played. <paramref name="lives"/> says that the creature is alive then.
+///     <paramref name="card"/> is played. <paramref name="lives"/> says that the creature is alive
+///     then.
 /// </summary>
 internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : ICallReader
 {

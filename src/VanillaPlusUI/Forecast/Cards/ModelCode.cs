@@ -141,7 +141,10 @@ internal static class ModelCode
             type,
             static t => t
                 .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .Where(m => m is { IsSpecialName: false, DeclaringType.IsAbstract: false }
+                .Where(m => m is
+                    {
+                        IsSpecialName: false, DeclaringType.IsAbstract: false,
+                    }
                     && (t.IsAssignableTo(typeof(PowerModel))
                         || t.IsAssignableTo(typeof(RelicModel))
                         || t.IsAssignableTo(typeof(OrbModel)))
@@ -176,6 +179,7 @@ internal static class ModelCode
                 CombatSide[] sides = Array.Exists(hook.GetParameters(), p => p.ParameterType == typeof(CombatSide))
                     ? [CombatSide.Player, CombatSide.Enemy]
                     : [CombatSide.Player];
+
                 foreach (CombatSide side in sides)
                 {
                     if (Pass(hook, side) is not
@@ -202,8 +206,8 @@ internal static class ModelCode
     }
 
     /// <summary>
-    ///     Returns what the game gives a <paramref name="hook"/> of <paramref name="listener"/> in the turn of
-    ///     <paramref name="side"/>, as far as that is sure.
+    ///     Returns what the game gives a <paramref name="hook"/> of <paramref name="listener"/> in the
+    ///     turn of <paramref name="side"/>, as far as that is sure.
     /// </summary>
     private static object?[] ArgumentsOf(MethodInfo hook, AbstractModel listener, ICombatState combat, CombatSide side)
     {

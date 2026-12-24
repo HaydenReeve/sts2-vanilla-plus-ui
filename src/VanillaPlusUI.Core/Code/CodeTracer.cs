@@ -37,8 +37,8 @@ public sealed class CodeTracer(ICallReader reader)
     private readonly Dictionary<MethodBase, bool> harmless = new();
 
     /// <summary>
-    ///     The field that each of .NET's own live objects was read from, such as a list, where the code can
-    ///     keep a write to the field aside.
+    ///     The field that each of .NET's own live objects was read from, such as a list, where the code
+    ///     can keep a write to the field aside.
     /// </summary>
     private readonly Dictionary<object, (object, object)> keepers = new(ReferenceEqualityComparer.Instance);
 
@@ -52,7 +52,7 @@ public sealed class CodeTracer(ICallReader reader)
     /// <summary>
     ///     Stands for every object that has a field, where a trace has lost track of what the field holds.
     /// </summary>
-    public static Stub Anything { get; } = new((Type?)null);
+    public static Stub Anything { get; } = new(null);
 
     /// <summary>
     ///     Returns what <paramref name="method"/> does after <paramref name="before"/>, or
@@ -74,7 +74,11 @@ public sealed class CodeTracer(ICallReader reader)
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> values, Trace before)
     {
         spent = 0;
-        return calls.IsChanged(method, values, new Point(this, new Path { Memory = before.Memory, Steps = before.Steps }, 0));
+        return calls.IsChanged(
+            method,
+            values,
+            new Point(this, new Path { Memory = before.Memory, Steps = before.Steps }, 0)
+        );
     }
 
     private Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Path from, int depth)
@@ -783,6 +787,7 @@ public sealed class CodeTracer(ICallReader reader)
                         return result;
                     }
                 );
+
                 if (call is null && self == 1 && tracer.keepers.TryGetValue(values[0]!, out (object, object) keeper))
                 {
                     // Nobody can say what a list holds once the code has changed it, unless it took everything out.
@@ -882,17 +887,27 @@ public sealed class CodeTracer(ICallReader reader)
         private bool? Reflect(Path path, Path next, MethodBase method, object?[] values)
         {
             object? on = values.Length > 1 && values[1] != Unknown ? values[1] : null;
+
             switch (values.FirstOrDefault())
             {
-                case FieldInfo { IsStatic: false } field when values.Length == 2 && on is not null:
+                case FieldInfo
+                {
+                    IsStatic: false,
+                } field when values.Length == 2 && on is not null:
                     open.Push(next.Push(Load(path, on, field)));
                     return true;
 
-                case FieldInfo { IsStatic: false } field when values.Length == 3 && on is not (null or Stub):
+                case FieldInfo
+                {
+                    IsStatic: false,
+                } field when values.Length == 3 && on is not (null or Stub):
                     open.Push(next.Store((on, field), values[2]));
                     return tracer.calls.CanWrite(field);
 
-                case MethodInfo { Name: "Clear" } clear when values is [_, not null, null] && SystemCalls.Owns(clear):
+                case MethodInfo
+                {
+                    Name: "Clear",
+                } clear when values is [_, not null, null] && SystemCalls.Owns(clear):
                     if (!FollowCall(path, next.Push(on), clear, "callvirt"))
                         return false;
 
@@ -984,7 +999,10 @@ public sealed class CodeTracer(ICallReader reader)
         /// </summary>
         private Path Rewrite(Path path, Address address, FieldInfo field, object? value, int at)
         {
-            if (address.Place.Holder is Allocation { Type.IsValueType: true, Position: >= 0 })
+            if (address.Place.Holder is Allocation
+                {
+                    Type.IsValueType: true, Position: >= 0,
+                })
                 return path.Store(address.Place, Unknown);
 
             object? was = Load(path, address.Place.Holder, address.Place.Name);
@@ -1091,7 +1109,11 @@ public sealed class CodeTracer(ICallReader reader)
 
             value = SystemCalls.Plain(field.GetValue(live));
             // What code keeps for the length of a call says nothing about the next one.
-            if (value?.GetType() is { IsGenericType: true } kept && kept.GetGenericTypeDefinition() == typeof(AsyncLocal<>))
+            if (value?.GetType() is
+                {
+                    IsGenericType: true,
+                } kept
+                && kept.GetGenericTypeDefinition() == typeof(AsyncLocal<>))
                 return new Stub(kept);
 
             if (value is not null && SystemCalls.Holds(value.GetType()) && tracer.calls.CanWrite(field))

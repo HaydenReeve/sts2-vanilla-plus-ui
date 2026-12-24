@@ -413,9 +413,7 @@ public class CodeTracerTests
         }
     }
 
-    /// <summary>
-    ///     A row of numbers to go along.
-    /// </summary>
+    /// <summary>A row of numbers to go along.</summary>
     private struct Row(int[] numbers)
     {
         private readonly int[] numbers = numbers;

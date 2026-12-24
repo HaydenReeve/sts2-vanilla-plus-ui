@@ -46,10 +46,7 @@ internal static class OtherMods
     /// <summary>
     ///     What the game's commands and turns run, beside the methods of their own classes.
     /// </summary>
-    private static readonly HashSet<Type> engine =
-    [
-        typeof(Hook), typeof(Creature), typeof(OrbQueue), typeof(OrbCmd),
-    ];
+    private static readonly HashSet<Type> engine = [typeof(Hook), typeof(Creature), typeof(OrbQueue), typeof(OrbCmd)];
 
     /// <summary>
     ///     What the forecast runs itself, with every patch on it, or asks about by itself wherever it
@@ -134,8 +131,10 @@ internal static class OtherMods
                 .GetOrAdd(method, Behind)
                 .SelectMany(m => patches
                     .GetOrAdd(m, PatchesOn)
-                    .SelectMany(p => p.ReturnType != typeof(IEnumerable<CodeInstruction>) ? [new Patch(m, p, p.Module)] :
-                        CallsAdded(m)?.Select(c => new Patch(m, c, c.Module)) ?? [new Patch(m, null, p.Module)]
+                    .SelectMany(p =>
+                        p.ReturnType != typeof(IEnumerable<CodeInstruction>)
+                            ? [new Patch(m, p, p.Module)]
+                            : CallsAdded(m)?.Select(c => new Patch(m, c, c.Module)) ?? [new Patch(m, null, p.Module)]
                     )
                 )
                 .Distinct()
@@ -147,7 +146,9 @@ internal static class OtherMods
         catch (Exception ex)
         {
             // A patch made for another version of the game can name members this one lacks.
-            Log.Warn($"[VanillaPlusUI] Couldn't read the patches on {method.DeclaringType.Name}.{method.Name}: {ex.Message}");
+            Log.Warn(
+                $"[VanillaPlusUI] Couldn't read the patches on {method.DeclaringType.Name}.{method.Name}: {ex.Message}"
+            );
             return [[new Patch(method, null, method.Module)]];
         }
     }
@@ -205,11 +206,19 @@ internal static class OtherMods
     private static IReadOnlyList<MethodBase> Behind(MethodBase method)
     {
         Type own = method.DeclaringType!;
-        HashSet<MethodBase> found = [method, .. IsHook(method) ? AccessTools.GetDeclaredMethods(own).Where(IsHook) : []];
+        HashSet<MethodBase> found =
+        [
+            method, .. IsHook(method) ? AccessTools.GetDeclaredMethods(own).Where(IsHook) : [],
+        ];
 
-        if (own.Namespace == typeof(CreatureCmd).Namespace || own == typeof(CombatManager) || own == typeof(AttackCommand) || engine.Contains(own) || method.Name == nameof(CardModel.OnPlayWrapper))
+        if (own.Namespace == typeof(CreatureCmd).Namespace
+            || own == typeof(CombatManager)
+            || own == typeof(AttackCommand)
+            || engine.Contains(own)
+            || method.Name == nameof(CardModel.OnPlayWrapper))
         {
             Queue<MethodBase> unread = new(found);
+
             while (unread.TryDequeue(out MethodBase? next))
             {
                 foreach (MethodBase called in Instruction
@@ -231,7 +240,10 @@ internal static class OtherMods
 
         static bool IsHook(MethodBase called)
         {
-            return called is MethodInfo { IsVirtual: true } hook
+            return called is MethodInfo
+                {
+                    IsVirtual: true,
+                } hook
                 && hook.GetBaseDefinition().DeclaringType == typeof(AbstractModel);
         }
 
@@ -289,9 +301,9 @@ internal static class OtherMods
     {
         return KnowsGame(method.DeclaringType!.Assembly)
             && CodeOf(method) is
-                {
-                    IsRead: true, Acts: false,
-                } code
+            {
+                IsRead: true, Acts: false,
+            } code
                 ? code.Notes
                 : null;
     }
@@ -353,9 +365,14 @@ internal static class OtherMods
         bool isAccessor = method.IsDefined(typeof(UnsafeAccessorAttribute))
             && method.GetParameters().Any(p => BelongsToFight(p.ParameterType));
         // Whoever filled the field in knows what it runs.
-        bool runs = code.Any(i => i.Operand is MethodInfo { Name: "Invoke", DeclaringType: var kind }
+        bool runs = code.Any(i => i.Operand is MethodInfo
+            {
+                Name: "Invoke", DeclaringType: var kind,
+            }
             && kind!.IsAssignableTo(typeof(Delegate))
-            && code.Any(f => f.Operand is FieldInfo field && field.FieldType == kind && !field.DeclaringType!.Name.StartsWith('<'))
+            && code.Any(f =>
+                f.Operand is FieldInfo field && field.FieldType == kind && !field.DeclaringType!.Name.StartsWith('<')
+            )
         );
         return isAccessor
             || (runs && !ReflectsOnShow(code))
@@ -482,14 +499,16 @@ internal static class OtherMods
         List<object> before = PatchProcessor.GetOriginalInstructions(method).Select(Essence).OfType<object>().ToList();
         List<object> after = PatchProcessor.GetCurrentInstructions(method).Select(Essence).OfType<object>().ToList();
         List<object> added = Without(after, before)
-            .Where(o => o is MethodInfo call ? !CardVocabulary.OnlyShows(call) && (!tells || BelongsToFight(call) || KnowsGame(call.DeclaringType!.Assembly)) : !tells)
+            .Where(o => o is MethodInfo call
+                ? !CardVocabulary.OnlyShows(call)
+                && (!tells || BelongsToFight(call) || KnowsGame(call.DeclaringType!.Assembly))
+                : !tells
+            )
             .ToList();
 
         // How a player's next hand and energy come about reaches no number, unless a command is behind it.
         if (method.DeclaringType!.Name.StartsWith("<SetupPlayerTurn>", StringComparison.Ordinal))
-        {
             return Without(before, after).Concat(added).OfType<MethodBase>().Any(Commands) ? null : [];
-        }
 
         return Without(before, after).All(o => o is MethodBase gone && CardVocabulary.OnlyShows(gone))
             && added.All(o => o is MethodInfo call
@@ -639,10 +658,7 @@ internal static class OtherMods
             if (notes.Count == 0)
                 return true;
 
-            from = last with
-            {
-                Memory = last.Memory.SetItems(notes),
-            };
+            from = last with { Memory = last.Memory.SetItems(notes) };
         }
 
         object? Before(object holder, FieldInfo field)
@@ -650,8 +666,7 @@ internal static class OtherMods
             return from?.Memory.TryGetValue((holder, field), out object? noted) == true
                 || now.At.Memory.TryGetValue((holder, field), out noted) ? noted :
                 ReferenceEquals(holder, CodeTracer.Anything) ? null :
-                holder is Stub ? CodeTracer.Unknown :
-                SystemCalls.Plain(field.GetValue(field.IsStatic ? null : holder));
+                holder is Stub ? CodeTracer.Unknown : SystemCalls.Plain(field.GetValue(field.IsStatic ? null : holder));
         }
     }
 
@@ -674,11 +689,16 @@ internal static class OtherMods
             && patch.ReturnType != typeof(Exception)
             && patch.ReturnType == parameters.FirstOrDefault()?.ParameterType;
         object?[] before = parameters
-            .Select((p, i) => passesOn && i == 0 ? ModelCode.Given :
-                p.Name == "__state" ? states.GetValueOrDefault(owner) :
-                now.ValueOf(p, method) is var value && p.ParameterType.IsByRef && value == CodeTracer.Unknown
-                    ? ModelCode.Given
-                    : value
+            .Select((p, i) => passesOn && i == 0
+                ? ModelCode.Given
+                :
+                p.Name == "__state"
+                    ? states.GetValueOrDefault(owner)
+                    :
+                    now.ValueOf(p, method) is var value && p.ParameterType.IsByRef && value == CodeTracer.Unknown
+                        ?
+                        ModelCode.Given
+                        : value
             )
             .ToArray();
         object?[] values = parameters
@@ -686,6 +706,7 @@ internal static class OtherMods
             .ToArray();
 
         Trace? read = now.At.Follow(patch, values, last);
+
         if (read is null && IsHarmless(patch))
         {
             states[owner] = CodeTracer.Unknown;
@@ -716,9 +737,9 @@ internal static class OtherMods
     }
 
     /// <summary>
-    ///     What the code of a mod's method, and of all it may lead to in the mods, does. <see cref="Notes"/>
-    ///     are those of its <paramref name="Fields"/> that it can write to. When not all of it
-    ///     <paramref name="IsRead"/>, it may do anything.
+    ///     What the code of a mod's method, and of all it may lead to in the mods, does.
+    ///     <see cref="Notes"/> are those of its <paramref name="Fields"/> that it can write to. When not
+    ///     all of it <paramref name="IsRead"/>, it may do anything.
     /// </summary>
     private sealed record Code(bool IsRead, bool Acts, IReadOnlySet<FieldInfo> Fields, IReadOnlySet<FieldInfo> Notes);
 
@@ -731,13 +752,8 @@ internal static class OtherMods
     /// <summary>
     ///     A call to one of the game's methods, for <paramref name="Creature"/>.
     /// </summary>
-    private sealed record Situation(
-        MethodBase Called,
-        IReadOnlyList<object?> Arguments,
-        object? Creature,
-        CardModel? Card,
-        ITracePoint At
-    )
+    private sealed record Situation
+        (MethodBase Called, IReadOnlyList<object?> Arguments, object? Creature, CardModel? Card, ITracePoint At)
     {
         /// <summary>
         ///     Returns what Harmony would hand to <paramref name="parameter"/> of a patch on
@@ -788,7 +804,10 @@ internal static class OtherMods
         /// </summary>
         private static object OrbsAround(Creature creature)
         {
-            List<OrbQueue> queues = (creature.Player is { } own ? [own] : creature.CombatState?.Players ?? [])
+            List<OrbQueue> queues = (creature.Player is
+                    { } own
+                    ? [own]
+                    : creature.CombatState?.Players ?? [])
                 .Select(p => p.PlayerCombatState?.OrbQueue)
                 .OfType<OrbQueue>()
                 .OrderByDescending(q => q.Orbs.Count)
@@ -802,16 +821,28 @@ internal static class OtherMods
         private object? OfType(Type type, string name)
         {
             Creature? creature = Creature as Creature;
-            return type == typeof(Creature) ? name is "target" or "creature" or "__instance" ? Creature : CodeTracer.Unknown :
-                type == typeof(CardModel) ? Card :
-                type == typeof(CardPlay) && Card is null ? null :
-                creature is null ? CodeTracer.Unknown :
-                type == typeof(MonsterModel) ? creature.Monster :
-                type == typeof(Player) ? creature.Player :
-                type == typeof(OrbQueue) ? OrbsAround(creature) :
-                type == typeof(MoveState) ? creature.Monster?.NextMove :
-                type.IsInstanceOfType(creature.CombatState) ? creature.CombatState :
-                type.IsInstanceOfType(creature.CombatState?.RunState) ? creature.CombatState!.RunState : CodeTracer.Unknown;
+            return type == typeof(Creature)
+                ?
+                name is "target" or "creature" or "__instance" ? Creature : CodeTracer.Unknown
+                : type == typeof(CardModel)
+                    ? Card
+                    : type == typeof(CardPlay) && Card is null
+                        ? null
+                        : creature is null
+                            ? CodeTracer.Unknown
+                            : type == typeof(MonsterModel)
+                                ? creature.Monster
+                                : type == typeof(Player)
+                                    ? creature.Player
+                                    : type == typeof(OrbQueue)
+                                        ? OrbsAround(creature)
+                                        : type == typeof(MoveState)
+                                            ? creature.Monster?.NextMove
+                                            : type.IsInstanceOfType(creature.CombatState)
+                                                ? creature.CombatState
+                                                : type.IsInstanceOfType(creature.CombatState?.RunState)
+                                                    ? creature.CombatState!.RunState
+                                                    : CodeTracer.Unknown;
         }
     }
 }

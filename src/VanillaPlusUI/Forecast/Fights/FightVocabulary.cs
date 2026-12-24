@@ -41,7 +41,8 @@ namespace VanillaPlusUI.Forecast.Fights;
 /// </param>
 /// <param name="side">Whose turn it is.</param>
 /// <param name="model">
-///     The model whose code it is, which the display shows as the cause. See <see cref="HpLoss.Source"/>.
+///     The model whose code it is, which the display shows as the cause. See
+///     <see cref="HpLoss.Source"/>.
 /// </param>
 internal sealed class FightVocabulary
     (ICombatState combat, Ledger ledger, LedgerListeners listeners, CombatSide side, AbstractModel model) : ICallReader

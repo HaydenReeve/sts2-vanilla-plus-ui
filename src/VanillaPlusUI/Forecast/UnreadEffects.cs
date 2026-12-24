@@ -60,10 +60,7 @@ internal static class UnreadEffects
         nameof(CreatureCmd.LoseMaxHp),
     ];
 
-    private static readonly OverrideFinder finder = new(
-        typeof(AbstractModel).Assembly,
-        hooks,
-        ChangesHpOrBlock);
+    private static readonly OverrideFinder finder = new(typeof(AbstractModel).Assembly, hooks, ChangesHpOrBlock);
 
     /// <summary>
     ///     What gives a power while the enemies' turn is still to come. The readers know what each of the
@@ -72,7 +69,8 @@ internal static class UnreadEffects
     private static readonly OverrideFinder givers = new(
         typeof(AbstractModel).Assembly,
         [.. hooks.TakeWhile(h => h != nameof(AbstractModel.AfterBlockCleared))],
-        m => m.DeclaringType == typeof(PowerCmd) && m.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount));
+        m => m.DeclaringType == typeof(PowerCmd) && m.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount)
+    );
 
     private static readonly (OverrideFinder Starts, OverrideFinder Answers) discards = Chain(
         typeof(CardCmd),
@@ -100,11 +98,13 @@ internal static class UnreadEffects
         new OverrideFinder(
             typeof(AbstractModel).Assembly,
             [.. hooks, nameof(AbstractModel.AfterDamageReceived), nameof(AbstractModel.AfterDeath)],
-            m => m.DeclaringType == typeof(CardPileCmd) && m.Name == nameof(CardPileCmd.Draw)),
+            m => m.DeclaringType == typeof(CardPileCmd) && m.Name == nameof(CardPileCmd.Draw)
+        ),
         new OverrideFinder(
             typeof(AbstractModel).Assembly,
             [nameof(AbstractModel.AfterCardDrawn)],
-            m => ChangesHpOrBlock(m) || (m.DeclaringType == typeof(PowerCmd) && m.Name == nameof(PowerCmd.Apply))));
+            m => ChangesHpOrBlock(m) || (m.DeclaringType == typeof(PowerCmd) && m.Name == nameof(PowerCmd.Apply))
+        ));
 
     /// <summary>
     ///     What moves cards, or gives powers, stars, or orbs at a turn boundary, each with what may answer
@@ -280,7 +280,8 @@ internal static class UnreadEffects
             new OverrideFinder(
                 game,
                 hooks,
-                m => m.DeclaringType == commands && m.Name.StartsWith(start, StringComparison.Ordinal)), new OverrideFinder(game, [answer], ChangesHpOrBlock));
+                m => m.DeclaringType == commands && m.Name.StartsWith(start, StringComparison.Ordinal)
+            ), new OverrideFinder(game, [answer], ChangesHpOrBlock));
     }
 
     private static IEnumerable<AbstractModel> HeldBy(Player player)

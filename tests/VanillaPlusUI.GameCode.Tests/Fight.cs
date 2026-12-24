@@ -70,27 +70,22 @@ internal sealed class Fight : IDisposable
     ///     no cards or relics, or those <paramref name="character"/> starts a run with, and
     ///     <paramref name="rule"/> is a modifier of the run.
     /// </summary>
-    public Fight(
-        int enemies = 1,
-        int damage = 10,
-        int playerCount = 1,
-        Type? character = null,
-        Type? rule = null
-    ) : this(
-        typeof(MockMonsterEncounter),
-        playerCount,
-        character,
-        combat =>
-        {
-            for (int i = 0; i < enemies; i++)
+    public Fight(int enemies = 1, int damage = 10, int playerCount = 1, Type? character = null, Type? rule = null) :
+        this(
+            typeof(MockMonsterEncounter),
+            playerCount,
+            character,
+            combat =>
             {
-                MockAttackMonster monster = (MockAttackMonster)ModelDb.Monster<MockAttackMonster>().ToMutable();
-                monster.DamageToDeal = damage;
-                combat.AddCreature(combat.CreateCreature(monster, CombatSide.Enemy, null));
-            }
-        },
-        rule
-    )
+                for (int i = 0; i < enemies; i++)
+                {
+                    MockAttackMonster monster = (MockAttackMonster)ModelDb.Monster<MockAttackMonster>().ToMutable();
+                    monster.DamageToDeal = damage;
+                    combat.AddCreature(combat.CreateCreature(monster, CombatSide.Enemy, null));
+                }
+            },
+            rule
+        )
     {
         foreach (Creature enemy in Enemies)
             SetHp(enemy, 40, 40);
