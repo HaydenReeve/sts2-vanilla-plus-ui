@@ -144,8 +144,8 @@ internal static class ForecastFeed
 
     /// <summary>
     ///     Forecasts and draws once before each fight's first turn, behind the fade into its room. The
-    ///     first of each in a session waits for its code to compile, which would show as a hitch during
-    ///     a turn.
+    ///     first of each in a session waits for its code to compile, which would show as a hitch during a
+    ///     turn.
     /// </summary>
     private static void Rehearse()
     {

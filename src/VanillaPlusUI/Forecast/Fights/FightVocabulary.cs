@@ -61,15 +61,6 @@ internal sealed class FightVocabulary
     private readonly Dictionary<CreatureId, List<PowerModel>> gained = new();
     private readonly string source = model.Id.ToString();
 
-    /// <summary>
-    ///     Whether the code that was read takes the same steps in <paramref name="other"/>, because
-    ///     everything it asked has the same answer there.
-    /// </summary>
-    public bool Holds(Ledger other)
-    {
-        return answers.TrueForAll(a => a(other));
-    }
-
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         Type type = method.DeclaringType!;
@@ -166,9 +157,7 @@ internal sealed class FightVocabulary
                 arguments.Skip(1).ToArray()
             )!;
             // A dead player stays in the combat, as does an enemy that was dead already.
-            return new Call(
-                creatures.Where(c => c.IsPlayer || c.IsDead || IsAlive(c) != false).ToArray<object?>()
-            );
+            return new Call(creatures.Where(c => c.IsPlayer || c.IsDead || IsAlive(c) != false).ToArray<object?>());
         }
 
         // The types inside a command's hold what the compiler makes of its lambdas.
@@ -195,6 +184,15 @@ internal sealed class FightVocabulary
     public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
     {
         return OtherMods.NotesOf(method);
+    }
+
+    /// <summary>
+    ///     Whether the code that was read takes the same steps in <paramref name="other"/>, because
+    ///     everything it asked has the same answer there.
+    /// </summary>
+    public bool Holds(Ledger other)
+    {
+        return answers.TrueForAll(a => a(other));
     }
 
     /// <summary>
@@ -475,13 +473,9 @@ internal sealed class FightVocabulary
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.Stun)):
                 // Without a move of its own, a stun is followed to the one it gives.
-                return !command.Has("stunMove")
-                    ? null
-                    :
-                    IsAlive(command["creature"] as Creature) == false
-                        ?
-                        new Call(null) { KeepsMethods = true }
-                        : ReplaceMoveOf(command["creature"] as Creature, command["stunMove"] as Lambda, false);
+                return !command.Has("stunMove") ? null :
+                    IsAlive(command["creature"] as Creature) == false ? new Call(null) { KeepsMethods = true } :
+                    ReplaceMoveOf(command["creature"] as Creature, command["stunMove"] as Lambda, false);
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.GainBlock)) when command is
             {

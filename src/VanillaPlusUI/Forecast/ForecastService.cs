@@ -71,6 +71,7 @@ internal static class ForecastService
         foreach (CardModel card in me?.PlayerCombatState?.AllCards ?? [])
         {
             TimeSpan left = budget - Stopwatch.GetElapsedTime(began);
+
             if (left > TimeSpan.Zero && rehearsed.Add(card.GetType()))
             {
                 Creature? target = card.CombatState?.Creatures.FirstOrDefault(c => card.IsValidTarget(c));

@@ -73,14 +73,6 @@ internal sealed class DeathReader : IReactiveReader
             .ToList();
     }
 
-    /// <summary>
-    ///     Reads everything here about <paramref name="type"/>, so that later calls find it.
-    /// </summary>
-    public static void ReadAhead(Type type)
-    {
-        potionAnswers.Matches(type);
-    }
-
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
         if (change is not Died died)
@@ -94,6 +86,14 @@ internal sealed class DeathReader : IReactiveReader
             || doubt is not null
                 ? [new NotPreviewed(card!)]
                 : Follow(died, step, ledger);
+    }
+
+    /// <summary>
+    ///     Reads everything here about <paramref name="type"/>, so that later calls find it.
+    /// </summary>
+    public static void ReadAhead(Type type)
+    {
+        potionAnswers.Matches(type);
     }
 
     /// <summary>

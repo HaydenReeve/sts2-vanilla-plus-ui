@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Shouldly;
 
@@ -23,7 +24,7 @@ public class ReadAheadTests
         WaitFor(ahead, "Strike", "Bash", "Strike");
         WaitFor(ahead, "Bash", "Weak");
 
-        read.ShouldBe(["Strike", "Bash", "Weak"], ignoreOrder: true);
+        read.ShouldBe(["Strike", "Bash", "Weak"], true);
     }
 
     [Fact]
@@ -45,13 +46,13 @@ public class ReadAheadTests
     [Fact]
     public void AskingNeverWaitsForTheRead()
     {
-        using ManualResetEventSlim gate = new();
-        ReadAhead<string> ahead = new(_ => gate.Wait(longEnough));
+        TaskCompletionSource gate = new();
+        ReadAhead<string> ahead = new(_ => gate.Task.Wait(longEnough));
 
         ahead.Has(["Strike"]).ShouldBeFalse();
         ahead.Has(["Strike"]).ShouldBeFalse();
 
-        gate.Set();
+        gate.SetResult();
         WaitFor(ahead, "Strike");
     }
 

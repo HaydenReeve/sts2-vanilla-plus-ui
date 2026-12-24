@@ -32,8 +32,8 @@ public sealed class CodeTracer(ICallReader reader)
 
     /// <summary>
     ///     How many different ways a search may come to a choice it can't make. The game's own code needs
-    ///     up to eight. A loop over a number of things that nobody knows needs one more for each pass,
-    ///     and never ends.
+    ///     up to eight. A loop over a number of things that nobody knows needs one more for each pass, and
+    ///     never ends.
     /// </summary>
     private const int MAX_WAYS = 16;
 
@@ -319,8 +319,8 @@ public sealed class CodeTracer(ICallReader reader)
         }
 
         /// <summary>
-        ///     Returns a number that is the same for any two paths that <see cref="Matches"/>. It counts
-        ///     the plain values alone, such as how far a loop has come, which is what tells most paths apart.
+        ///     Returns a number that is the same for any two paths that <see cref="Matches"/>. It counts the
+        ///     plain values alone, such as how far a loop has come, which is what tells most paths apart.
         /// </summary>
         public int Outline()
         {

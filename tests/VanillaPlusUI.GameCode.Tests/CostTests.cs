@@ -30,7 +30,9 @@ namespace VanillaPlusUI.GameCode.Tests;
 /// </summary>
 public class CostTests
 {
-    /// <summary>The model the tests add to the game's own.</summary>
+    /// <summary>
+    ///     The model the tests add to the game's own.
+    /// </summary>
     public static Type Added => typeof(CountingPower);
 
     /// <summary>
@@ -96,11 +98,7 @@ public class CostTests
         Lambda move = FightCode.Of(monster.NextMove);
 
         ModelCode
-            .Follow(
-                new CodeTracer(vocabulary),
-                move.Method,
-                [move.Target, combat.PlayerCreatures.ToArray<object?>()]
-            )
+            .Follow(new CodeTracer(vocabulary), move.Method, [move.Target, combat.PlayerCreatures.ToArray<object?>()])
             .ShouldNotBeNull();
 
         CreatureId other = CreatureMap.IdOf(fight.Enemies[0]);

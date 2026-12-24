@@ -52,7 +52,8 @@ internal static class PowerKeys
     }
 
     /// <summary>
-    ///     The game writes an identifier out from the class's name each time it is asked, so this keeps it.
+    ///     The game writes an identifier out from the class's name each time it is asked, so this keeps
+    ///     it.
     /// </summary>
     private static class Known<T> where T : PowerModel
     {

@@ -32,12 +32,13 @@ internal sealed record HookStates(IRunState Run, ICombatState Combat)
 
 /// <summary>
 ///     Hands the game's own dispatchers the hook listeners as the forecast has them. The run and the
-///     combat each get a <see cref="StandIn"/> that lists the game's listeners in the game's order. Once
-///     a creature's powers or life differ from the start of the round, it swaps each changed power for a
-///     detached clone with the forecast's amount, adds one for each power a creature has gained since,
-///     after those it had, and leaves out each spent power and each power of a creature the forecast has
-///     killed, unless the game keeps that power after its owner's death. A power from another mod goes with its owner. A dead enemy's monster leaves the
-///     list too, as the game removes the enemy from the combat.
+///     combat each get a <see cref="StandIn"/> that lists the game's listeners in the game's order.
+///     Once a creature's powers or life differ from the start of the round, it swaps each changed
+///     power for a detached clone with the forecast's amount, adds one for each power a creature has
+///     gained since, after those it had, and leaves out each spent power and each power of a creature
+///     the forecast has killed, unless the game keeps that power after its owner's death. A power from
+///     another mod goes with its owner. A dead enemy's monster leaves the list too, as the game
+///     removes the enemy from the combat.
 /// </summary>
 /// <remarks>
 ///     The dispatchers run with every mod's patches on them, so a mod that changes their result

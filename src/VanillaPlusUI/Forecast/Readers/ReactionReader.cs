@@ -141,8 +141,8 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     /// </summary>
     private IEnumerable<(AbstractModel Model, Creature Holder)> Gained(Func<Type, bool> answers, Ledger ledger)
     {
-        return ledger
-            .Creatures.SelectMany(c => listeners.Gained(c, answers).Select(p => ((AbstractModel)p, map[c.Id])));
+        return ledger.Creatures.SelectMany(c => listeners.Gained(c, answers).Select(p => ((AbstractModel)p, map[c.Id]))
+        );
     }
 
     private IEnumerable<ForecastEffect> AnswerHit(HitLanded hit, RoundStep step, Ledger ledger)

@@ -5,7 +5,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
-using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
@@ -22,8 +21,8 @@ namespace VanillaPlusUI.Forecast;
 ///     first read of one type can take longer than a frame, and every later one takes next to nothing.
 /// </summary>
 /// <remarks>
-///     The background thread gets types alone, never the models of the fight, and only fills caches that
-///     any thread may use.
+///     The background thread gets types alone, never the models of the fight, and only fills caches
+///     that any thread may use.
 /// </remarks>
 internal static class ModelReader
 {
@@ -43,7 +42,7 @@ internal static class ModelReader
     {
         RunState? run = RunManager.Instance.DebugOnlyGetState();
         return run?.Players.Select(p => p.Creature.CombatState).FirstOrDefault(c => c is not null) is not
-            { } combat
+                { } combat
             || types.Has(run.IterateHookListeners(combat).Select(l => l.GetType()).ToList());
     }
 

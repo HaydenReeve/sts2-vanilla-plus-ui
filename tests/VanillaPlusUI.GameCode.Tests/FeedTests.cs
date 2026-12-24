@@ -80,8 +80,8 @@ public class FeedTests
     }
 
     /// <summary>
-    ///     Leaves the feed as it is once the game has said that <paramref name="card"/> is hovered, without
-    ///     the frames that only a running game has.
+    ///     Leaves the feed as it is once the game has said that <paramref name="card"/> is hovered,
+    ///     without the frames that only a running game has.
     /// </summary>
     private static void Hover(CardModel? card, Creature? target)
     {

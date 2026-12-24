@@ -377,25 +377,25 @@ public class ReceiptTests
     {
         Ledger start = new([Player(80, 5), Enemy(enemyA, 4), Enemy(enemyB, 40), Enemy(enemyC, 40)]);
         CreatureId[] all = [you, enemyA, enemyB, enemyC];
-        int reads = 0;
+        List<CreatureId> reads = [];
         StepReader counter = new(
             RoundStep.EnemyTurnEnd,
             you,
             _ =>
             {
-                reads++;
+                reads.Add(you);
                 return [];
             }
         );
 
         ForecastResult together = Forecast(all);
-        int once = reads;
+        int once = reads.Count;
 
         foreach (CreatureId creature in all)
         {
-            reads = 0;
+            reads.Clear();
             Read(Forecast(creature), creature).ShouldBe(Read(together, creature));
-            reads.ShouldBe(once);
+            reads.Count.ShouldBe(once);
         }
 
         ForecastResult Forecast(params CreatureId[] creatures)

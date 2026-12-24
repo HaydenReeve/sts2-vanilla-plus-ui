@@ -46,8 +46,8 @@ public class CodeTracerTests
     }
 
     /// <summary>
-    ///     Each pass through the loop costs as much as a call, so the tracer has to see early that the loop
-    ///     has no end.
+    ///     Each pass through the loop costs as much as a call, so the tracer has to see early that the
+    ///     loop has no end.
     /// </summary>
     [Fact]
     public void ALoopWithAnUnknownCountIsGivenUpAfterAFewPasses()
