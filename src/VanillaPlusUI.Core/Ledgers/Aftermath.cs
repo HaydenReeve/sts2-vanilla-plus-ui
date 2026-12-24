@@ -18,8 +18,8 @@ namespace VanillaPlusUI.Core.Ledgers;
 internal readonly record struct Aftermath(int Overkill, int Hp, int Attacks)
 {
     /// <summary>
-    ///     Returns the aftermath of <paramref name="lost"/> more HP lost to <paramref name="source"/>.
-    ///     The creature needs more than <paramref name="above"/> HP then, as when Doom counts it.
+    ///     Returns the aftermath of <paramref name="lost"/> more HP lost to <paramref name="source"/>. The
+    ///     creature needs more than <paramref name="above"/> HP then, as when Doom counts it.
     /// </summary>
     public Aftermath After(int lost, string? source, int above = 0)
     {

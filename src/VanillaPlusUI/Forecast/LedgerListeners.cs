@@ -64,7 +64,7 @@ internal sealed class LedgerListeners
     private static readonly AccessTools.FieldRef<Creature, List<PowerModel>> powersRef
         = AccessTools.FieldRefAccess<Creature, List<PowerModel>>("_powers");
 
-    private static readonly Func<object, object> clone
+    private static readonly Func<object, object> memberwiseClone
         = AccessTools.MethodDelegate<Func<object, object>>(AccessTools.Method(typeof(object), nameof(MemberwiseClone)));
 
     /// <summary>What copying a power runs.</summary>
@@ -223,7 +223,7 @@ internal sealed class LedgerListeners
 
         Creature Copy(CreatureState state)
         {
-            Creature copy = (Creature)clone(map[state.Id]);
+            Creature copy = (Creature)memberwiseClone(map[state.Id]);
             hpRef(copy) = state.Hp;
             powersRef(copy) = new List<PowerModel>();
             return copy;

@@ -21,12 +21,8 @@ namespace VanillaPlusUI.Core.Ledgers;
 ///     The chance of this history. The weights of one creature's histories in one branch sum to one,
 ///     less the histories dropped to stay within <see cref="MOST"/>.
 /// </param>
-internal readonly record struct History(
-    ImmutableArray<HpLoss> HpLosses,
-    int BlockArriving,
-    Aftermath Aftermath,
-    double Weight
-)
+internal readonly record struct History
+    (ImmutableArray<HpLoss> HpLosses, int BlockArriving, Aftermath Aftermath, double Weight)
 {
     /// <summary>
     ///     How many histories one creature carries from one effect, or one reader, to the next. Past it,

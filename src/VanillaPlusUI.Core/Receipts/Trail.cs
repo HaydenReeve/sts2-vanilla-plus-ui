@@ -41,7 +41,7 @@ internal sealed class SameThing : IEqualityComparer<ReceiptLine>
 /// </summary>
 internal sealed class Trail : IEquatable<Trail>
 {
-    public static readonly Trail Empty = new([], new History([], 0, default, 1d), 0);
+    public static readonly Trail Empty = new([], new History([], 0, default(Aftermath), 1d), 0);
 
     private readonly int hash;
 
@@ -80,7 +80,8 @@ internal sealed class Trail : IEquatable<Trail>
 
     /// <summary>
     ///     Returns this trail with <paramref name="line"/> at its end, unless the line is for a kill after
-    ///     the death that asks for no more HP. <paramref name="change"/> says what became of the aftermath.
+    ///     the death that asks for no more HP. <paramref name="change"/> says what became of the
+    ///     aftermath.
     /// </summary>
     public Trail With(ReceiptLine? line, Func<Aftermath, Aftermath> change)
     {

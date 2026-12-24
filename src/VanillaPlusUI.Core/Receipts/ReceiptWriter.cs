@@ -28,8 +28,9 @@ internal sealed class ReceiptWriter
     /// </summary>
     private readonly int[] needed;
 
-    private readonly Dictionary<ReceiptLine, (ReceiptLine Line, double Chance, double Best)> others
-        = new(SameThing.Rule);
+    private readonly Dictionary<ReceiptLine, (ReceiptLine Line, double Chance, double Best)> others = new(
+        SameThing.Rule
+    );
 
     private readonly CreatureState start;
     private readonly ILookup<ReceiptLine, ReceiptLine> told;
@@ -93,9 +94,9 @@ internal sealed class ReceiptWriter
             .OrderByDescending(w => w.Value)
             .Select(w => w.Key)
             .ToList();
-        History bar = new([.. shown.HpLosses], shown.BlockArriving, default, 1d);
+        History bar = new([.. shown.HpLosses], shown.BlockArriving, default(Aftermath), 1d);
         return likeliest.Find(w => w.Past.Aftermath.Overkill == shown.Overkill
-                && bar.HasBreakdownOf(w.Past with { Aftermath = default })
+                && bar.HasBreakdownOf(w.Past with { Aftermath = default(Aftermath) })
             )
             ?? likeliest[0];
     }
@@ -107,8 +108,9 @@ internal sealed class ReceiptWriter
     {
         for (int i = 0; i < lines.Count; i++)
         {
-            ReceiptLine? last = way.Lines.LastOrDefault(l => l.Moment <= lines[i].Moment);
-            if (things[lines[i]].Count() >= needed[i])
+            ReceiptLine line = lines[i];
+            ReceiptLine? last = way.Lines.LastOrDefault(l => l.Moment <= line.Moment);
+            if (things[line].Count() >= needed[i])
                 chances[i] += chance;
 
             if ((last?.HpAfter ?? start.Hp) == ends[i].HpAfter)

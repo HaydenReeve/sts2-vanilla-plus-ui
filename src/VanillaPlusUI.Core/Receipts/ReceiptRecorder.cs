@@ -136,13 +136,13 @@ public sealed class ReceiptRecorder : IDamageStages
             effect switch
             {
                 GainBlock
-                    {
-                        Unmodified:
-                        { } unmodified,
-                    } gain => Line(ReceiptEvent.BlockGained, gain.Source, unmodified, step, was, now) with
-                    {
-                        Modifiers = modifiers.OfBlock(Creature, unmodified, before),
-                    },
+                {
+                    Unmodified:
+                    { } unmodified,
+                } gain => Line(ReceiptEvent.BlockGained, gain.Source, unmodified, step, was, now) with
+                {
+                    Modifiers = modifiers.OfBlock(Creature, unmodified, before),
+                },
                 GainBlock gain => Line(ReceiptEvent.BlockGained, gain.Source, gain.Amount, step, was, now),
                 Heal heal => Line(ReceiptEvent.Healed, heal.Source, heal.Amount, step, was, now),
                 GainMaxHp more => Line(ReceiptEvent.Healed, more.Source, more.Amount, step, was, now),

@@ -40,7 +40,7 @@ internal sealed class CreatureTally
         foreach (History history in state.Histories)
         {
             // Breakdowns that differ only in what follows a death count as one, so that doesn't decide the likeliest.
-            History.Add(seen, history with { Aftermath = default }, outcome.Probability);
+            History.Add(seen, history with { Aftermath = default(Aftermath) }, outcome.Probability);
             if (state.Hp == 0)
                 History.Add(deaths, history, outcome.Probability);
         }
@@ -64,9 +64,9 @@ internal sealed class CreatureTally
     {
         History breakdown = breakdowns[hp].MaxBy(h => h.Weight);
         Aftermath aftermath = hp > 0
-            ? default
+            ? default(Aftermath)
             : deaths
-                .Where(h => breakdown.HasBreakdownOf(h with { Aftermath = default }))
+                .Where(h => breakdown.HasBreakdownOf(h with { Aftermath = default(Aftermath) }))
                 .MaxBy(h => h.Weight)
                 .Aftermath;
         return new HpOutcome(hp, chance, breakdown.HpLosses, breakdown.BlockArriving, aftermath.Overkill)

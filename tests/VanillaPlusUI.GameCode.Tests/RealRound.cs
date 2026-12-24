@@ -60,7 +60,7 @@ internal sealed class RealRound : IDisposable
             yield return Wrong($"costs {loss} where the bar shows {forecast.Likeliest.Loss}");
 
         if ((isWhole ? Step(isCut) : Ends(isCut)) is
-                { } difference)
+            { } difference)
             yield return Wrong(difference);
     }
 
@@ -123,8 +123,8 @@ internal sealed class RealRound : IDisposable
     }
 
     /// <summary>
-    ///     Returns the moment that <see cref="State.Moment"/> has for <paramref name="moment"/>. Nothing in
-    ///     the game says when the enemies' last move is over.
+    ///     Returns the moment that <see cref="State.Moment"/> has for <paramref name="moment"/>. Nothing
+    ///     in the game says when the enemies' last move is over.
     /// </summary>
     private static ReceiptMoment Phase(ReceiptMoment moment)
     {
@@ -146,7 +146,8 @@ internal sealed class RealRound : IDisposable
     private State Now()
     {
         ReceiptMoment moment = combat.CurrentSide == CombatSide.Enemy
-            ? CombatManager.Instance.IsEnemyTurnStarted ? ReceiptMoment.EnemyTurnEnd : ReceiptMoment.EnemyTurnStart
+            ?
+            CombatManager.Instance.IsEnemyTurnStarted ? ReceiptMoment.EnemyTurnEnd : ReceiptMoment.EnemyTurnStart
             : isNextTurn
                 ? ReceiptMoment.PlayerTurnStart
                 : ReceiptMoment.PlayerTurnEnd;

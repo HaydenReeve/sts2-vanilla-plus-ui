@@ -24,7 +24,7 @@ namespace VanillaPlusUI.Core.Ledgers;
 public sealed record CreatureState
     (CreatureId Id, Side Side, int Hp, int MaxHp, int Block = 0, CreatureId? OwnerId = null)
 {
-    private static readonly ImmutableArray<History> untouched = [new([], 0, default, 1d)];
+    private static readonly ImmutableArray<History> untouched = [new([], 0, default(Aftermath), 1d)];
 
     /// <summary>
     ///     Power amounts keyed by the adapter's power identifier, in ordinal order.

@@ -88,29 +88,6 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Returns what does something when a creature dies.
-    /// </summary>
-    public IEnumerable<(AbstractModel Model, Creature Holder)> OnDeath(Ledger ledger)
-    {
-        return onDeath.Concat(Gained(deaths.Matches, ledger));
-    }
-
-    private static bool AnswersHits(Type type)
-    {
-        return hits.Matches(type) && !ModelCode.IsForecast(type);
-    }
-
-    /// <summary>
-    ///     Returns the powers creatures have gained in the round whose type <paramref name="answers"/>.
-    /// </summary>
-    private IEnumerable<(AbstractModel Model, Creature Holder)> Gained(Func<Type, bool> answers, Ledger ledger)
-    {
-        return ledger
-            .Creatures.SelectMany(c => listeners.Gained(c).Select(p => ((AbstractModel)p, map[c.Id])))
-            .Where(g => answers(g.Item1.GetType()));
-    }
-
-    /// <summary>
     ///     Returns what the models here do as a side's turn starts, which is how one that acts once a turn
     ///     gets ready again.
     /// </summary>
@@ -137,6 +114,29 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             HitLanded hit when step != RoundStep.CardPlay => AnswerHit(hit, step, ledger),
             _ => [],
         };
+    }
+
+    /// <summary>
+    ///     Returns what does something when a creature dies.
+    /// </summary>
+    public IEnumerable<(AbstractModel Model, Creature Holder)> OnDeath(Ledger ledger)
+    {
+        return onDeath.Concat(Gained(deaths.Matches, ledger));
+    }
+
+    private static bool AnswersHits(Type type)
+    {
+        return hits.Matches(type) && !ModelCode.IsForecast(type);
+    }
+
+    /// <summary>
+    ///     Returns the powers creatures have gained in the round whose type <paramref name="answers"/>.
+    /// </summary>
+    private IEnumerable<(AbstractModel Model, Creature Holder)> Gained(Func<Type, bool> answers, Ledger ledger)
+    {
+        return ledger
+            .Creatures.SelectMany(c => listeners.Gained(c).Select(p => ((AbstractModel)p, map[c.Id])))
+            .Where(g => answers(g.Item1.GetType()));
     }
 
     private IEnumerable<ForecastEffect> AnswerHit(HitLanded hit, RoundStep step, Ledger ledger)

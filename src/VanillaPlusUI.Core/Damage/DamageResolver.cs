@@ -25,8 +25,8 @@ public sealed class DamageResolver
 
     /// <summary>
     ///     Applies the hit, adds the events it caused to <paramref name="events"/> in order, and returns
-    ///     the new ledger. A dead creature takes the hit as if it still stood, and the hit changes only its
-    ///     block and its aftermath.
+    ///     the new ledger. A dead creature takes the hit as if it still stood, and the hit changes only
+    ///     its block and its aftermath.
     /// </summary>
     public Ledger Resolve(Ledger ledger, DamageRequest request, List<LedgerEvent> events)
     {
@@ -37,11 +37,12 @@ public sealed class DamageResolver
             Ledger standing = ledger.WithStanding(target.Id, int.MaxValue);
             Ledger after = Resolve(standing, request, events);
 
-            foreach (CreatureState struck in after.Creatures.Where(c => !ledger[c.Id].IsAlive))
+            foreach (CreatureState fallen in ledger.Creatures.Where(c => !c.IsAlive))
             {
+                CreatureState struck = after[fallen.Id];
                 ledger = ledger.With(
-                    (ledger[struck.Id] with { Block = struck.Block }).WithAftermath(
-                        standing[struck.Id].Hp - struck.Hp,
+                    (fallen with { Block = struck.Block }).WithAftermath(
+                        standing[fallen.Id].Hp - struck.Hp,
                         request.Source
                     )
                 );

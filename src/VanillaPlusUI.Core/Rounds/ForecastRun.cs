@@ -446,7 +446,10 @@ public sealed class ForecastRun
 
                 return;
 
-            case Outlived { Hit: var landed }:
+            case Outlived
+            {
+                Hit: var landed,
+            }:
                 output.Add(
                     HasFallen(landed.Creature, ledger)
                         ? Endure(branch, landed.Creature, Answers(landed, step, branch), step, depth)
@@ -513,7 +516,7 @@ public sealed class ForecastRun
                 {
                     // What it took to kill the creature no longer matters once it is back.
                     if (!healed.IsAlive)
-                        healed = healed.WithHistories(h => h with { Aftermath = default });
+                        healed = healed.WithHistories(h => h with { Aftermath = default(Aftermath) });
 
                     ledger = ledger.With(healed.WithHpLost(-regained, heal.Source));
                 }
@@ -598,8 +601,8 @@ public sealed class ForecastRun
                     if (players.Contains(killed.Id))
                         killed = killed.WithAftermath(-left, null, kill.Above ?? left);
                     else if (killed.OwnerId is
-                            { } owner
-                        && HasFallen(owner, ledger))
+                                 { } owner
+                             && HasFallen(owner, ledger))
                         killed = killed.WithAftermath(-left, null, left);
 
                     ledger = ledger.With(killed);
@@ -634,9 +637,7 @@ public sealed class ForecastRun
         foreach (HitLanded killer in events.OfType<HitLanded>().Where(e => HasFallen(e.Creature, ledger)))
         {
             int past = ledger[killer.Creature].Histories[0].Aftermath.Overkill;
-            (reactions ??= new List<ForecastEffect>()).Add(
-                new Outlived(killer with { HpLost = killer.HpLost + past })
-            );
+            (reactions ??= new List<ForecastEffect>()).Add(new Outlived(killer with { HpLost = killer.HpLost + past }));
         }
 
         if (reactions is null)
@@ -662,7 +663,10 @@ public sealed class ForecastRun
         CreatureId? target = effect switch
         {
             GainBlock gain => gain.Target,
-            Heal { Revives: false } heal => heal.Target,
+            Heal
+            {
+                Revives: false,
+            } heal => heal.Target,
             ClearBlock clear => clear.Target,
             ChangePower change => change.Target,
             Kill kill => kill.Target,
@@ -676,8 +680,8 @@ public sealed class ForecastRun
     }
 
     /// <summary>
-    ///     Returns <paramref name="ledger"/> with a player who has died back on their feet, for a reader to
-    ///     say what they would still go through.
+    ///     Returns <paramref name="ledger"/> with a player who has died back on their feet, for a reader
+    ///     to say what they would still go through.
     /// </summary>
     private static Ledger Standing(CreatureId player, Ledger ledger)
     {
@@ -685,8 +689,8 @@ public sealed class ForecastRun
     }
 
     /// <summary>
-    ///     Puts a player who has died through what <paramref name="effects"/> would still do to them. Nobody
-    ///     else feels any of it.
+    ///     Puts a player who has died through what <paramref name="effects"/> would still do to them.
+    ///     Nobody else feels any of it.
     /// </summary>
     private Branch Endure(
         Branch branch,
@@ -705,13 +709,7 @@ public sealed class ForecastRun
             switch (effect)
             {
                 case Deferred deferred:
-                    branch = Endure(
-                        branch,
-                        player,
-                        deferred.Resolve(Standing(player, branch.Ledger)),
-                        step,
-                        depth + 1
-                    );
+                    branch = Endure(branch, player, deferred.Resolve(Standing(player, branch.Ledger)), step, depth + 1);
                     break;
 
                 case Hit hit:
@@ -730,8 +728,9 @@ public sealed class ForecastRun
 
                     break;
 
-                case Kill kill when kill.Target == player && kill.Above is
-                    { } above:
+                case Kill kill when kill.Target == player
+                    && kill.Above is
+                        { } above:
                     Change(fallen.WithAftermath(0, null, above));
                     break;
 
@@ -757,8 +756,7 @@ public sealed class ForecastRun
                 Ledger after = branch.Ledger.With(now);
                 branch = branch with
                 {
-                    Ledger = after,
-                    Trails = recorder?.Record(branch.Trails!, effect, step, branch.Ledger, after),
+                    Ledger = after, Trails = recorder?.Record(branch.Trails!, effect, step, branch.Ledger, after),
                 };
             }
         }
@@ -771,9 +769,7 @@ public sealed class ForecastRun
     /// </summary>
     private List<ForecastEffect> Answers(LedgerEvent change, RoundStep step, Branch branch)
     {
-        return reactors
-            .SelectMany(r => r.React(change, step, Standing(change.Creature, branch.Ledger)))
-            .ToList();
+        return reactors.SelectMany(r => r.React(change, step, Standing(change.Creature, branch.Ledger))).ToList();
     }
 
     private static void CheckDepth(int depth, RoundStep step)

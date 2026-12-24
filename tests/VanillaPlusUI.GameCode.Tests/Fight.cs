@@ -373,14 +373,7 @@ internal sealed class Fight : IDisposable
     /// </summary>
     public ForecastResult? Forecast(Creature creature)
     {
-        ForecastRun run = ForecastService.Start(
-            Me.RunState,
-            combat,
-            null,
-            null,
-            CreatureMap.IdOf(creature),
-            []
-        );
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, CreatureMap.IdOf(creature), []);
         run.Advance(TimeSpan.MaxValue);
         return run.Result;
     }
