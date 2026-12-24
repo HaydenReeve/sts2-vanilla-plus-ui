@@ -213,6 +213,24 @@ public class EffectTests
     }
 
     /// <summary>
+    ///     Coolant counts the kinds of orb you have, with the Glass that Spinner has just channelled.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(LightningOrb), 6)]
+    [InlineData(typeof(GlassOrb), 3)]
+    public void CoolantCountsTheGlassFromSpinner(Type orb, int block)
+    {
+        using Fight fight = new();
+        fight.AddOrb(orb, 3).Give<SpinnerPower>(fight.You, 1).Give<CoolantPower>(fight.You, 3);
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Empty(comparison.Unread);
+        Assert.Equal(block, fight.You.Block);
+    }
+
+    /// <summary>
     ///     An illusion that was dead comes back in the enemies' turn, in time for what your next turn
     ///     starts with.
     /// </summary>
@@ -230,6 +248,39 @@ public class EffectTests
         Assert.Empty(comparison.Differences);
         Assert.Empty(comparison.Unread);
         Assert.Equal(illusion.MaxHp - 3, illusion.CurrentHp);
+    }
+
+    /// <summary>
+    ///     Centennial Puzzle draws cards when you are first hurt, which Corrosive Wave answers with
+    ///     poison. Speedster answers only cards you draw in your own turn, apart from your next hand.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhatAnswersADrawIsMarkedWhenSomethingDraws(bool puzzle)
+    {
+        using Fight fight = new();
+        fight.Give<CorrosiveWavePower>(fight.You, 3).Give<SpeedsterPower>(fight.You, 2);
+        if (puzzle)
+            fight.GiveRelic(typeof(CentennialPuzzle));
+
+        Assert.Equal(puzzle ? ["POWER.CORROSIVE_WAVE_POWER", "POWER.SPEEDSTER_POWER"] : [], fight.Play().Unread);
+    }
+
+    /// <summary>
+    ///     Tyranny has you exhaust a card as your next turn starts, and Bombardment then plays itself.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BombardmentIsMarkedWhenYouMayExhaustItFirst(bool tyranny)
+    {
+        using Fight fight = new();
+        fight.Add(PileType.Draw, typeof(Bombardment));
+        if (tyranny)
+            fight.Give<TyrannyPower>(fight.You, 1);
+
+        Assert.Equal(tyranny ? ["CARD.BOMBARDMENT"] : [], fight.Play().Unread);
     }
 
     /// <summary>

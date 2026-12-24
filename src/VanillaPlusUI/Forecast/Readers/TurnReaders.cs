@@ -206,7 +206,7 @@ internal sealed class TurnReaders
             LendsFocus<FocusedStrikePower>(), LendsFocus<SynchronizePower>(), LendsFocus<HyperbeamFocusDownPower>(),
             powers.BlockNextTurn(PowerKeys.Of<BlockNextTurnPower>()),
             powers.BlockNextTurn(PowerKeys.Of<SelfFormingClayPower>()),
-            powers.Coolant(PowerKeys.Of<CoolantPower>(), id => OrbsOf(id).Select(o => o.Id).Distinct().Count()),
+            powers.Coolant(PowerKeys.Of<CoolantPower>(), OrbKinds),
             powers.CrimsonMantle(
                 PowerKeys.Of<CrimsonMantlePower>(),
                 id => SelfDamage(map[id].GetPower<CrimsonMantlePower>())
@@ -438,6 +438,19 @@ internal sealed class TurnReaders
             p => (IReadOnlyList<Orb>)OrbsOf(CreatureMap.IdOf(p.Creature)).Select(ToOrb).ToList()
         );
         return new OrbReader(orbs, PowerKeys.Of<HibernatePower>(), PowerKeys.Of<LoopPower>(), effects);
+    }
+
+    /// <summary>
+    ///     Counts the kinds of orb <paramref name="owner"/> has by the start of the next turn, when
+    ///     Spinner has just channelled Glass.
+    /// </summary>
+    private int OrbKinds(CreatureState owner)
+    {
+        IEnumerable<ModelId> kinds = OrbsOf(owner.Id).Select(o => o.Id);
+        if (owner.PowerAmount(PowerKeys.Of<SpinnerPower>()) > 0)
+            kinds = kinds.Append(ModelDb.GetId<GlassOrb>());
+
+        return kinds.Distinct().Count();
     }
 
     private Orb ToOrb(OrbModel orb)

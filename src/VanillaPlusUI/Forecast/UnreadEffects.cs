@@ -79,18 +79,42 @@ internal static class UnreadEffects
         nameof(AbstractModel.AfterCardGeneratedForCombat)
     );
 
+    private static readonly (OverrideFinder Starts, OverrideFinder Answers) forges = Chain(
+        typeof(ForgeCmd),
+        nameof(ForgeCmd.Forge),
+        nameof(AbstractModel.AfterCardGeneratedForCombat)
+    );
+
+    /// <summary>
+    ///     What draws cards apart from the next hand, some of it when its holder is hurt or something
+    ///     dies. Corrosive Wave answers with poison.
+    /// </summary>
+    private static readonly (OverrideFinder Starts, OverrideFinder Answers) draws = (
+        new OverrideFinder(
+            typeof(AbstractModel).Assembly,
+            [.. hooks, nameof(AbstractModel.AfterDamageReceived), nameof(AbstractModel.AfterDeath)],
+            m => m.DeclaringType == typeof(CardPileCmd) && m.Name == nameof(CardPileCmd.Draw),
+            OtherMods.MayChange
+        ),
+        new OverrideFinder(
+            typeof(AbstractModel).Assembly,
+            [nameof(AbstractModel.AfterCardDrawn)],
+            m => ChangesHpOrBlock(m) || (m.DeclaringType == typeof(PowerCmd) && m.Name == nameof(PowerCmd.Apply)),
+            OtherMods.MayChange
+        ));
+
     /// <summary>
     ///     What moves cards, or gives powers, stars, or orbs at a turn boundary, each with what may answer
     ///     it.
     /// </summary>
     private static readonly IReadOnlyList<(OverrideFinder Starts, OverrideFinder Answers)> chains =
     [
-        Chain(typeof(CardCmd), nameof(CardCmd.Exhaust), nameof(AbstractModel.AfterCardExhausted)), discards,
-        creates,
+        Chain(typeof(CardCmd), nameof(CardCmd.Exhaust), nameof(AbstractModel.AfterCardExhausted)), discards, creates,
         Chain(typeof(CardCmd), nameof(CardCmd.Transform), nameof(AbstractModel.AfterCardGeneratedForCombat)),
         Chain(typeof(Shiv), nameof(Shiv.CreateInHand), nameof(AbstractModel.AfterCardGeneratedForCombat)),
-        Chain(typeof(ForgeCmd), nameof(ForgeCmd.Forge), nameof(AbstractModel.AfterCardGeneratedForCombat)),
-        Chain(typeof(PowerCmd), nameof(PowerCmd.Apply), nameof(AbstractModel.AfterPowerAmountChanged)),
+        // One card plays itself from the exhaust pile right after what a turn's start exhausts.
+        Chain(typeof(CardCmd), nameof(CardCmd.Exhaust), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredEarly)),
+        forges, draws, Chain(typeof(PowerCmd), nameof(PowerCmd.Apply), nameof(AbstractModel.AfterPowerAmountChanged)),
         Chain(typeof(PlayerCmd), nameof(PlayerCmd.GainStars), nameof(AbstractModel.AfterStarsGained)),
         Chain(typeof(OrbCmd), nameof(OrbCmd.Channel), nameof(AbstractModel.AfterOrbChanneled)),
     ];
@@ -114,9 +138,18 @@ internal static class UnreadEffects
                 held = held.Concat(HeldBy(player));
 
             held = held.ToList();
-            IReadOnlySet<Type> answers = Chained(held.Select(m => m.GetType()), HasSly(creature.Player));
+            List<CardModel> cards = creature.Player?.PlayerCombatState?.AllCards.ToList() ?? [];
+            IReadOnlySet<Type> answers = Chained(
+                held.Select(m => m.GetType()),
+                HasSly(creature.Player),
+                cards.Select(c => c.GetType()),
+                ForgesWithAnother(creature)
+            );
             List<string> unread = held
-                .Where(m => answers.Contains(m.GetType()) || (!TurnReaders.Reads(m) && finder.Matches(m.GetType())))
+                .Concat(cards.Where(c => answers.Contains(c.GetType())))
+                .Where(m => answers.Contains(m.GetType())
+                    || (!TurnReaders.Reads(m) && m is not SpeedsterPower && finder.Matches(m.GetType()))
+                )
                 .Select(m => m.Id.ToString())
                 .Distinct()
                 .ToList();
@@ -139,7 +172,6 @@ internal static class UnreadEffects
             SpinnerPower => SpinsForHp(power, played),
             // It hits once this many more cards are drawn, and no hand holds more than the most.
             CacophonyPower => power.DynamicVars.Cards.IntValue <= CardPile.MaxCardsInHand,
-            SpeedsterPower => false,
             _ => true,
         };
     }
@@ -179,16 +211,43 @@ internal static class UnreadEffects
     ///     Returns those of the <paramref name="held"/> types that change HP or block when another of them
     ///     moves a card or gives a power at a turn boundary, as Feel No Pain does with Toasty Mittens.
     ///     Those that discard a card count too when it may have Sly, which plays it: when
-    ///     <paramref name="sly"/> says so, or when another of them creates cards.
+    ///     <paramref name="sly"/> says so, or when another of them creates cards. The holder's
+    ///     <paramref name="cards"/> can answer, but start nothing. <paramref name="forge"/> says that
+    ///     something else forges for the holder.
     /// </summary>
-    public static IReadOnlySet<Type> Chained(IEnumerable<Type> held, bool sly)
+    public static IReadOnlySet<Type> Chained(
+        IEnumerable<Type> held,
+        bool sly,
+        IEnumerable<Type> cards,
+        bool forge = false
+    )
     {
         List<Type> types = held.Distinct().ToList();
+        List<Type> all = types.Union(cards).ToList();
         return chains
-            .Where(c => types.Any(t => c.Starts.Matches(t) && !TurnReaders.Reads(t)))
-            .SelectMany(c => types.Where(c.Answers.Matches))
+            .Where(c => (forge && c == forges) || types.Any(t => c.Starts.Matches(t) && !TurnReaders.Reads(t)))
+            .SelectMany(c => all.Where(c.Answers.Matches))
             .Concat(sly || types.Any(creates.Starts.Matches) ? types.Where(discards.Starts.Matches) : [])
             .ToHashSet();
+    }
+
+    /// <summary>
+    ///     Whether another player forges at a turn boundary and has Hammer Time, which then forges for
+    ///     <paramref name="creature"/> too.
+    /// </summary>
+    private static bool ForgesWithAnother(Creature creature)
+    {
+        return creature is
+            {
+                IsPlayer: true,
+                CombatState:
+                { } combat,
+            }
+            && combat.Players.Any(p => p.Creature != creature
+                && p.Creature.IsAlive
+                && p.Creature.HasPower<HammerTimePower>()
+                && p.Creature.Powers.Concat(HeldBy(p)).Any(m => forges.Starts.Matches(m.GetType()))
+            );
     }
 
     /// <summary>

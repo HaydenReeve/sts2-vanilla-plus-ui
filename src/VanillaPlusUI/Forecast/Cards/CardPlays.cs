@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
 
 using CardPlay = VanillaPlusUI.Core.Cards.CardPlay;
@@ -184,11 +185,7 @@ internal sealed class CardPlays
                 ? [card]
                 : [];
         bool fillsQueue = trace.Steps.Any(s => s is OrbModel) && card.Owner.PlayerCombatState!.OrbQueue.Orbs.Count == 0;
-        List<Type> held = listeners.Select(l => l.GetType()).ToList();
-        IEnumerable<Type> given = trace.Steps.OfType<CardPower>().Select(p => PowerKeys.ModelOf(p.PowerId).GetType());
-        bool sly = UnreadEffects.HasSly(card.Owner);
-        bool maySly = sly || vocabulary.Moves.Raised.Contains(nameof(AbstractModel.AfterCardGeneratedForCombat));
-        return UnreadEffects.Chained(held.Concat(given), maySly).Count > UnreadEffects.Chained(held, sly).Count
+        return combat.Creatures.Any(c => StartsAChain(c, trace))
             || ((movesCards || MovesResult()) && TurnReaders.ReadsHand(card.Owner))
             || exhausted.Any(c => !c.HasTurnEndInHandEffect && UnreadEffects.MayChangeHpOrBlock(c.GetType()))
             || (movesCards && MayLeaveEtherealCards())
@@ -201,6 +198,26 @@ internal sealed class CardPlays
                         nameof(AbstractModel.ModifyOrbPassiveTriggerCounts)
                     )
                 ));
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="creature"/> answers more at a turn boundary with what the card gives
+    ///     it.
+    /// </summary>
+    private bool StartsAChain(Creature creature, Trace trace)
+    {
+        List<Type> held = listeners.Where(l => FightCode.HolderOf(l) == creature).Select(l => l.GetType()).ToList();
+        List<Type> cards = creature.Player?.PlayerCombatState?.AllCards.Select(c => c.GetType()).ToList() ?? [];
+        IEnumerable<Type> given = trace
+            .Steps.OfType<CardPower>()
+            .Where(p => p.Target is CardTarget.One one ? one.Id == CreatureMap.TryIdOf(creature) : creature.IsEnemy)
+            .Select(p => PowerKeys.ModelOf(p.PowerId).GetType());
+        bool sly = UnreadEffects.HasSly(creature.Player);
+        bool maySly = sly
+            || (creature == card.Owner.Creature
+                && vocabulary.Moves.Raised.Contains(nameof(AbstractModel.AfterCardGeneratedForCombat)));
+        return UnreadEffects.Chained(held.Concat(given), maySly, cards).Count
+            > UnreadEffects.Chained(held, sly, cards).Count;
     }
 
     /// <summary>

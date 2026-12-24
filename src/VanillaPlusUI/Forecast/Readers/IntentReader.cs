@@ -117,6 +117,9 @@ internal sealed class IntentReader : IEffectReader
         if (Has<DefendIntent>(monster))
             yield return new ChangePower(actor, FightVocabulary.UNKNOWN_BLOCK, 1);
 
+        if (Has<SummonIntent>(monster))
+            yield return new Join(SourceOf(monster));
+
         if (Has<DeathBlowIntent>(monster))
             yield return new Kill(actor);
     }

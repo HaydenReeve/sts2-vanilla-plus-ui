@@ -126,6 +126,40 @@ public class CoopTests
     }
 
     /// <summary>
+    ///     Mythic Form makes a card as your next turn starts, which Pillar of Creation answers with block.
+    ///     Another player's Funerary Mask makes cards too, and yours doesn't answer those.
+    /// </summary>
+    [GameTheory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ACardThatStartsSomethingElseHasNoPreview(bool pillar, bool isRefused)
+    {
+        using Fight fight = new(1, 10, 2);
+        fight.GiveRelic(typeof(FuneraryMask), fight.Others.Single());
+        if (pillar)
+            fight.Give<PillarOfCreationPower>(fight.You, 3);
+
+        Comparison comparison = fight.Play(fight.Add(PileType.Hand, typeof(MythicForm)));
+
+        Assert.Equal(isRefused, comparison.Refused is not null);
+        Assert.Empty(comparison.Differences);
+    }
+
+    /// <summary>
+    ///     When another player forges as the next turn starts, Hammer Time forges for you as well.
+    /// </summary>
+    [GameFact]
+    public void AnotherPlayersHammerTimeMarksWhatAnswersYourForging()
+    {
+        using Fight fight = new(1, 10, 2);
+        Creature other = fight.Others.Single();
+        fight.Give<PillarOfCreationPower>(fight.You, 3);
+        fight.Give<FurnacePower>(other, 2).Give<HammerTimePower>(other, 1);
+
+        Assert.Equal(["POWER.PILLAR_OF_CREATION_POWER"], fight.Play().Unread);
+    }
+
+    /// <summary>
     ///     A known gap. One attack takes the last HP of a player with a Fairy and sets off your Gambit.
     ///     The game sees both of you at 0 HP and calls the fight lost before the Fairy can act. The
     ///     forecast lets it act.

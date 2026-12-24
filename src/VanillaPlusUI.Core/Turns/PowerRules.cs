@@ -161,12 +161,12 @@ public sealed class PowerRules
     /// <summary>
     ///     Coolant gives its amount in block for each kind of orb its owner holds.
     /// </summary>
-    public PowerEffect Coolant(string coolant, Func<CreatureId, int> orbKinds)
+    public PowerEffect Coolant(string coolant, Func<CreatureState, int> orbKinds)
     {
         return new PowerEffect(
             TurnPoint.Start,
             coolant,
-            (owner, amount) => [effects.Block(owner.Id, amount * orbKinds(owner.Id))]
+            (owner, amount) => [effects.Block(owner.Id, amount * orbKinds(owner))]
         );
     }
 
