@@ -158,7 +158,6 @@ public sealed class ReceiptRecorder : IDamageStages
             outcomes[i].Trails!.Add(trails, outcomes[i].Probability);
         }
 
-        double total = trails.Values.Sum();
         ReceiptWriter writer = new(start, trails, shown);
         int seen = 0;
 
@@ -167,10 +166,10 @@ public sealed class ReceiptRecorder : IDamageStages
             if (ForecastRun.PauseAt(seen++))
                 yield return null;
 
-            writer.Add(trail, weight / total);
+            writer.Add(trail, weight);
         }
 
-        Receipt = writer.Finish(!HpOutcome.IsCertain(total));
+        Receipt = writer.Finish();
     }
 
     private static ReceiptMoment MomentOf(RoundStep step)

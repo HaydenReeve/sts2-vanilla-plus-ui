@@ -158,7 +158,9 @@ public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, strin
     /// <summary>
     ///     The chance that this happens as many times as the line says, with the same <see cref="Amount"/>
     ///     and <see cref="Modifiers"/>. What it costs can differ, because that depends on the lines before
-    ///     it. When a later line says the same again, it has the chance that both happen.
+    ///     it. When a later line says the same again, it has the chance that both happen. The share of any
+    ///     unlikely ways the forecast dropped is missing from it, as from
+    ///     <see cref="HpOutcome.Chance"/>.
     /// </summary>
     public double Chance { get; init; } = 1d;
 

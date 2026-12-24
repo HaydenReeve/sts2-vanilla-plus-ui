@@ -54,7 +54,8 @@ internal sealed class ReceiptWriter
     }
 
     /// <summary>
-    ///     Counts <paramref name="way"/>, which has the chance <paramref name="chance"/>.
+    ///     Counts <paramref name="way"/>, which has the chance <paramref name="chance"/>. The chances of
+    ///     the ways the forecast dropped are in none, so then nothing comes to certain.
     /// </summary>
     public void Add(Trail way, double chance)
     {
@@ -63,7 +64,7 @@ internal sealed class ReceiptWriter
         Collect(things, chance);
     }
 
-    public Receipt Finish(bool approximate)
+    public Receipt Finish()
     {
         return new Receipt(
             start.Hp,
@@ -77,8 +78,7 @@ internal sealed class ReceiptWriter
                     }
                 )
                 .ToList(),
-            others.Values.OrderByDescending(o => o.Chance).Select(o => o.Line with { Chance = o.Chance }).ToList(),
-            approximate
+            others.Values.OrderByDescending(o => o.Chance).Select(o => o.Line with { Chance = o.Chance }).ToList()
         );
     }
 

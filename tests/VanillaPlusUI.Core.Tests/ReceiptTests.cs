@@ -347,7 +347,6 @@ public class ReceiptTests
         ReceiptLine lightning = Assert.Single(receipt.Possible);
         Assert.Equal((LIGHTNING, -3), (lightning.Source, lightning.HpChange));
         Assert.Equal(1d / 3d, lightning.Chance, 9);
-        Assert.False(receipt.Approximate);
     }
 
     [Fact]
@@ -575,16 +574,19 @@ public class ReceiptTests
     }
 
     [Fact]
-    public void ACertainLineStaysCertainWhenBranchesAreDropped()
+    public void NothingIsCertainOnceBranchesAreDropped()
     {
         Ledger start = new([Player(80), Enemy(enemyA, 40), Enemy(enemyB, 40), Enemy(enemyC, 40)]);
         IEffectReader[] readers = [Orbs(Lightning(1), Lightning(2), Lightning(4), Lightning(8)), Poison(enemyA, 5)];
 
+        ForecastResult bar = new ForecastRunner(new DamageResolver(game), readers, [], 4).Run(start, Steps);
         Receipt receipt = game.Receipt(enemyA, start, readers, maxBranches: 4);
 
-        Assert.True(receipt.Approximate);
-        Assert.True(receipt.Lines[^1].Certain);
-        Assert.Equal(POISON, receipt.Lines[^1].Source);
+        // Poison acts in every way the forecast kept, which is all it can answer for.
+        ReceiptLine poison = receipt.Lines[^1];
+        Assert.Equal(POISON, poison.Source);
+        Assert.Equal(bar.Outcomes.Sum(o => o.Probability), poison.Chance, 9);
+        Assert.Equal((false, false, false), (poison.Certain, poison.HpCertain, poison.BlockCertain));
     }
 
     [Fact]

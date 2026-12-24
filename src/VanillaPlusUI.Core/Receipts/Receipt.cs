@@ -26,9 +26,4 @@ namespace VanillaPlusUI.Core.Receipts;
 ///     all there is beyond them in the likeliest receipt that has more of the same, and what it costs
 ///     and leaves belongs to that receipt. Its chance is that there is any more of the same.
 /// </param>
-/// <param name="Approximate">
-///     Whether the forecast dropped unlikely ways the round can go, so every chance here is out of the
-///     ones it kept.
-/// </param>
-public sealed record Receipt
-    (int Hp, int Block, IReadOnlyList<ReceiptLine> Lines, IReadOnlyList<ReceiptLine> Possible, bool Approximate);
+public sealed record Receipt(int Hp, int Block, IReadOnlyList<ReceiptLine> Lines, IReadOnlyList<ReceiptLine> Possible);
