@@ -228,6 +228,7 @@ internal static class ForecastDisplay
     {
         // The game can free the last fight's bars after it has set up the next fight's.
         bars.RemoveAll(b => !GodotObject.IsInstanceValid(b.Bar));
+
         foreach (BarMarks marks in bars)
         {
             if (marks.Bar == bar)
@@ -408,9 +409,11 @@ internal static class ForecastDisplay
         bool inDoubt = !forecast.Likeliest.Certain || forecast.NotPreviewed.Count > 0 || sum.Terms.Any(t => t.InDoubt);
         return new LineText(
             terms
-                .Select(t => (t, before is null || t.Stopped || (sameAttacks && t.IsAttack)
-                    ? Change.None
-                    : ChangeFrom(t.Amount - before.AmountOf(t))))
+                .Select(t => (t,
+                    before is null || t.Stopped || (sameAttacks && t.IsAttack)
+                        ? Change.None
+                        : ChangeFrom(t.Amount - before.AmountOf(t)))
+                )
                 .ToList(),
             sum.Loss,
             before is null ? Change.None : ChangeFrom(before.Loss - sum.Loss),
