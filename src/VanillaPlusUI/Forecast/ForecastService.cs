@@ -9,7 +9,6 @@ using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Runs;
@@ -19,7 +18,6 @@ using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
-using VanillaPlusUI.Core.Turns;
 using VanillaPlusUI.Forecast.Cards;
 using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
@@ -32,8 +30,6 @@ namespace VanillaPlusUI.Forecast;
 /// </summary>
 internal static class ForecastService
 {
-    private static readonly RoundStep[] round = Enum.GetValues<RoundStep>();
-
     /// <summary>
     ///     Returns the whole forecast at once, or <see langword="null"/> when
     ///     <see cref="Start(IEffectReader[])"/> does or when it doesn't finish within
@@ -119,8 +115,9 @@ internal static class ForecastService
         }
 
         FightCode code = new(combat, map, listeners, stages);
-        TurnReaders turns = new(combat, map, stages, played);
-        ReactionReader reactions = new(played?.Play.CardId, combat, map, code);
+        PlayerTurns playerTurns = new(combat, card);
+        TurnReaders turns = new(combat, map, stages, playerTurns, played);
+        ReactionReader reactions = new(played?.Play.CardId, combat, map, code, playerTurns);
         ForecastRunner runner = new(
             new DamageResolver(new GameDamageStages(map, listeners, card)),
             [
@@ -133,26 +130,13 @@ internal static class ForecastService
                 new DeathReader(played?.Play.CardId, run, combat, map, code, reactions),
             ]
         );
-        return runner.Start(ledger, Steps(combat, card), UnreadEffects.Find(combat), !stages.HeldOpen);
-    }
-
-    /// <summary>
-    ///     Returns the steps of the round. When a player takes another turn straight away, the enemies
-    ///     have none. In co-op the other players then start no turn, so the forecast stops before it.
-    /// </summary>
-    private static IEnumerable<RoundStep> Steps(ICombatState combat, CardModel? played)
-    {
-        List<AbstractModel> listeners = combat.IterateHookListeners().Where(LedgerListeners.IsFromGame).ToList();
-        bool another = combat.Players.Any(p =>
-            TurnReaders.LosesHand(p, played)
-            || listeners.Any(l => l is not PaelsEye && (l.ShouldTakeExtraTurnEarly(p) || l.ShouldTakeExtraTurn(p)))
+        return runner.Start(
+            ledger,
+            playerTurns.Steps,
+            UnreadEffects.Find(combat),
+            !stages.HeldOpen,
+            (step, id) => playerTurns.TakesPart(step, map[id])
         );
-        if (!another)
-            return round;
-
-        return combat.Players.Count == 1
-            ? round.Where(s => s.IsTurnOf(Side.Player))
-            : round.Where(s => s < RoundStep.EnemyTurnStartBefore);
     }
 
     /// <summary>

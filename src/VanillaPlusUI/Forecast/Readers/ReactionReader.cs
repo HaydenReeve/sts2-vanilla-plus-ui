@@ -42,9 +42,9 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 
     private readonly string? card;
     private readonly FightCode code;
-    private readonly ICombatState combat;
     private readonly CreatureMap map;
     private readonly IReadOnlyList<(AbstractModel Model, Creature Holder)> onHit;
+    private readonly PlayerTurns turns;
 
     /// <summary>
     ///     Everything in the fight that acts for a creature.
@@ -60,10 +60,10 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     ///     Creates a reader. <paramref name="card"/> names the card being previewed, if there is one, and
     ///     that card's own code already covers what answers its hits.
     /// </summary>
-    public ReactionReader(string? card, ICombatState combat, CreatureMap map, FightCode code)
+    public ReactionReader(string? card, ICombatState combat, CreatureMap map, FightCode code, PlayerTurns turns)
     {
         this.card = card;
-        this.combat = combat;
+        this.turns = turns;
         this.map = map;
         this.code = code;
         Held = combat
@@ -90,8 +90,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
                 step,
                 new Dictionary<string, object?>
                 {
-                    ["side"] = (int)SideAt(step),
-                    ["participants"] = combat.GetCreaturesOnSide(SideAt(step)).ToArray<object?>(),
+                    ["side"] = (int)SideAt(step), ["participants"] = turns.At(step).ToArray<object?>(),
                 }
             )
             : [];

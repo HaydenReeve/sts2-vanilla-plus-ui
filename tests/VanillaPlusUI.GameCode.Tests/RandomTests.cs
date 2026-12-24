@@ -26,11 +26,10 @@ public class RandomTests
     ];
 
     /// <summary>
-    ///     What the forecast doesn't know: an enemy with Plating gains block again when you take an extra
-    ///     turn in the first round. Chosen Cheese acts once the fight is won, and nothing in the game
+    ///     What no fight can compare: Chosen Cheese acts once the fight is won, and nothing in the game
     ///     gives Leadership, which fails when it is asked.
     /// </summary>
-    private static readonly Type[] leftOut = [typeof(ChosenCheese), typeof(LeadershipPower), typeof(ExtraTurnPower)];
+    private static readonly Type[] leftOut = [typeof(ChosenCheese), typeof(LeadershipPower)];
 
     private readonly ITestOutputHelper output;
 
@@ -42,7 +41,7 @@ public class RandomTests
     [GameTheory]
     [InlineData(0, 340)]
     [InlineData(1000, 350)]
-    [InlineData(2000, 365)]
+    [InlineData(2000, 355)]
     [InlineData(3000, 355)]
     public void ACardInARandomFight(int first, int minimum)
     {

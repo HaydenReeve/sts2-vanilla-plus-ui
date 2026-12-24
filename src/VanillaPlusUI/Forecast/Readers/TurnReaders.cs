@@ -70,6 +70,7 @@ internal sealed class TurnReaders
     private readonly PlayedCard? played;
     private readonly PowerRules powers;
     private readonly ITurnStages stages;
+    private readonly PlayerTurns turns;
 
     /// <summary>
     ///     The readers that act at a set step, in the order they act within one.
@@ -85,8 +86,15 @@ internal sealed class TurnReaders
     ///     Creates the readers. <paramref name="played"/> is the card being previewed, which has left the
     ///     hand by the end of the turn.
     /// </summary>
-    public TurnReaders(ICombatState combat, CreatureMap map, ITurnStages stages, PlayedCard? played = null)
+    public TurnReaders(
+        ICombatState combat,
+        CreatureMap map,
+        ITurnStages stages,
+        PlayerTurns turns,
+        PlayedCard? played = null
+    )
     {
+        this.turns = turns;
         this.played = played;
         this.combat = combat;
         this.map = map;
@@ -319,6 +327,11 @@ internal sealed class TurnReaders
                         source
                     ),
                 ],
+            // The game gives an enemy this block as each turn of the players starts in the first round.
+            PlatingPower plating when turns.Again && combat.RoundNumber == 1 && power.Owner.Side == CombatSide.Enemy =>
+            [
+                owned.Block(RoundStep.PlayerTurnStartBefore, owner, plating.Amount),
+            ],
             BattlewornDummyTimeLimitPower limit => [owned.TimeLimit(owner, limit.Amount)],
             ToricToughnessPower toric =>
             [
@@ -326,7 +339,7 @@ internal sealed class TurnReaders
             ],
             SummonNextTurnPower next => Summons(RoundStep.PlayerSetUp, power.Owner.Player, next.Amount, source),
             RollingBoulderPower boulder => [owned.HitAll(RoundStep.PlayerSetUp, owner, boulder.Amount, source)],
-            RampartPower rampart =>
+            RampartPower rampart when !turns.Again =>
             [
                 owned.Rampart(
                     owner,

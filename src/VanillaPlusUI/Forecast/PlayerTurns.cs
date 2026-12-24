@@ -1,0 +1,76 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Relics;
+
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Turns;
+using VanillaPlusUI.Forecast.Readers;
+
+namespace VanillaPlusUI.Forecast;
+
+/// <summary>
+///     Whose turn the forecast ends, and whose it starts. An extra turn belongs to some of the players
+///     only: the enemies wait, and nothing of the other players' acts as it starts or ends.
+/// </summary>
+internal sealed class PlayerTurns
+{
+    private readonly IReadOnlyList<Creature> ending;
+    private readonly IReadOnlyList<Creature> enemies;
+    private readonly IReadOnlyList<Creature> starting;
+
+    /// <summary>
+    ///     Whether any player takes another turn straight away.
+    /// </summary>
+    public bool Again { get; }
+
+    /// <summary>The steps of the round.</summary>
+    public IEnumerable<RoundStep> Steps => Again
+        ? Enum.GetValues<RoundStep>().Where(s => s.IsTurnOf(Side.Player))
+        : Enum.GetValues<RoundStep>();
+
+    /// <summary>
+    ///     Reads the turns of <paramref name="combat"/>, as if <paramref name="played"/> had been played.
+    /// </summary>
+    public PlayerTurns(ICombatState combat, CardModel? played)
+    {
+        IReadOnlyList<Player> now = CombatManager.Instance.PlayersTakingExtraTurn;
+        List<AbstractModel> listeners = combat.IterateHookListeners().Where(LedgerListeners.IsFromGame).ToList();
+        List<Creature> next = combat
+            .Players.Where(p => TurnReaders.LosesHand(p, played)
+                || listeners.Any(l => l is not PaelsEye && (l.ShouldTakeExtraTurnEarly(p) || l.ShouldTakeExtraTurn(p)))
+            )
+            .Select(p => p.Creature)
+            .ToList();
+        Again = next.Count > 0;
+        enemies = combat.GetCreaturesOnSide(CombatSide.Enemy);
+        ending = (now.Count > 0 ? now : combat.Players).Select(p => p.Creature).ToList();
+        starting = Again ? next : combat.GetCreaturesOnSide(CombatSide.Player);
+    }
+
+    /// <summary>
+    ///     Returns the creatures whose turn starts or ends at <paramref name="step"/>.
+    /// </summary>
+    public IReadOnlyList<Creature> At(RoundStep step)
+    {
+        return step.IsTurnOf(Side.Enemy) ? enemies : step < RoundStep.EnemyTurnStartBefore ? ending : starting;
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="creature"/> does anything at <paramref name="step"/>. An enemy can
+    ///     always act in the players' turn.
+    /// </summary>
+    public bool TakesPart(RoundStep step, Creature creature)
+    {
+        return step == RoundStep.CardPlay
+            || creature.Side == CombatSide.Enemy
+            || step.IsTurnOf(Side.Enemy)
+            || At(step).Contains(creature);
+    }
+}

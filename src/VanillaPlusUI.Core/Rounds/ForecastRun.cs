@@ -35,6 +35,8 @@ public sealed class ForecastRun
     private readonly IEffectReader[] readers;
     private readonly DamageResolver resolver;
 
+    private readonly Func<RoundStep, CreatureId, bool>? takesPart;
+
     /// <summary>
     ///     The work in progress, innermost last. Each item pauses after every step, and an item that
     ///     pushes another resumes once that one has finished.
@@ -65,9 +67,11 @@ public sealed class ForecastRun
         Ledger start,
         IEnumerable<RoundStep> steps,
         IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed,
-        bool canWin
+        bool canWin,
+        Func<RoundStep, CreatureId, bool>? takesPart
     )
     {
+        this.takesPart = takesPart;
         this.resolver = resolver;
         this.readers = readers;
         this.reactors = reactors;
@@ -119,6 +123,9 @@ public sealed class ForecastRun
             // The game visits creatures in combat order, and each reader reads the state the ones before it left.
             foreach (CreatureId actor in start.Creatures.Select(c => c.Id))
             {
+                if (takesPart?.Invoke(step, actor) == false)
+                    continue;
+
                 if (step == RoundStep.EnemyActions)
                     MarkDead(branches, actor);
 
