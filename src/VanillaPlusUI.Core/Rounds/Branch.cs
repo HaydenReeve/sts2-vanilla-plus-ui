@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Linq;
+
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Receipts;
 
@@ -13,10 +16,10 @@ namespace VanillaPlusUI.Core.Rounds;
 public sealed record Branch(Ledger Ledger, double Probability)
 {
     /// <summary>
-    ///     The ways one creature can have come to this branch, or <see langword="null"/> when the forecast
-    ///     writes no receipt.
+    ///     The ways each creature with a receipt can have come to this branch, or <see langword="null"/>
+    ///     when the forecast writes none.
     /// </summary>
-    internal Trails? Trails { get; init; }
+    internal IReadOnlyList<Trails>? Trails { get; init; }
 
     /// <summary>
     ///     Returns this branch merged with <paramref name="other"/>, whose ledger is equal.
@@ -27,7 +30,7 @@ public sealed record Branch(Ledger Ledger, double Probability)
         double share = other.Probability / probability;
         return new Branch(Ledger.MergedWith(other.Ledger, share), probability)
         {
-            Trails = Trails?.MergedWith(other.Trails!, share),
+            Trails = Trails?.Zip(other.Trails!, (mine, theirs) => mine.MergedWith(theirs, share)).ToList(),
         };
     }
 }

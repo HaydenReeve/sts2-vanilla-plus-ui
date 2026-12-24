@@ -109,7 +109,7 @@ public class ReceiptTests
             // The game holds one fight at a time.
             using (Fight fight = SetUp(seed, 0))
             {
-                end = fight.Forecast(fight.You)!.For(CreatureMap.IdOf(fight.You)).Likeliest;
+                end = fight.Forecast()!.For(CreatureMap.IdOf(fight.You)).Likeliest;
                 read = string.Join("; ", Read(fight));
             }
 
@@ -173,7 +173,7 @@ public class ReceiptTests
 
     private static IEnumerable<string> Read(Fight fight)
     {
-        return fight.Forecast(fight.You)!.Receipt!.Lines.Select(RealRound.Text);
+        return fight.Forecast()!.Receipts[CreatureMap.IdOf(fight.You)].Lines.Select(RealRound.Text);
     }
 
     private static IEnumerable<(string Name, Action<Fight> SetUp, string[] Lines)> Rounds()

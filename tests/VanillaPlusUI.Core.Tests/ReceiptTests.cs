@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Shouldly;
+
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
@@ -33,7 +35,7 @@ internal static class FakeGameReceipts
         int maxBranches = ForecastRunner.MAX_BRANCHES
     )
     {
-        ReceiptRecorder recorder = new(creature, game, game);
+        ReceiptRecorder recorder = new([creature], game, game);
         ForecastRun run = new ForecastRunner(new DamageResolver(recorder), readers, reactors ?? [], maxBranches).Start(
             start,
             Steps,
@@ -45,17 +47,15 @@ internal static class FakeGameReceipts
             start,
             Steps
         );
-        Assert.Null(plain.Receipt);
+        Assert.Empty(plain.Receipts);
         Assert.Equal(
             plain.Outcomes.Select(o => (o.Ledger, o.Probability)),
             run.Result!.Outcomes.Select(o => (o.Ledger, o.Probability))
         );
-        Assert.Equal(
-            plain.For(creature).Likeliest.Hp,
-            run.Result.Receipt!.Lines.LastOrDefault()?.HpAfter ?? start[creature].Hp
-        );
-        Assert.Equal(plain.For(creature).Likeliest.Loss, run.Result.Receipt.Lines.Sum(l => l.Overkill - l.HpChange));
-        return run.Result.Receipt;
+        Receipt receipt = run.Result.Receipts[creature];
+        Assert.Equal(plain.For(creature).Likeliest.Hp, receipt.Lines.LastOrDefault()?.HpAfter ?? start[creature].Hp);
+        Assert.Equal(plain.For(creature).Likeliest.Loss, receipt.Lines.Sum(l => l.Overkill - l.HpChange));
+        return receipt;
     }
 }
 
@@ -370,6 +370,54 @@ public class ReceiptTests
     }
 
     /// <summary>
+    ///     The display asks for every creature's receipt, which takes no more of the round than one.
+    /// </summary>
+    [Fact]
+    public void OneForecastWritesTheReceiptOfEveryCreature()
+    {
+        Ledger start = new([Player(80, 5), Enemy(enemyA, 4), Enemy(enemyB, 40), Enemy(enemyC, 40)]);
+        CreatureId[] all = [you, enemyA, enemyB, enemyC];
+        int reads = 0;
+        StepReader counter = new(
+            RoundStep.EnemyTurnEnd,
+            you,
+            _ =>
+            {
+                reads++;
+                return [];
+            }
+        );
+
+        ForecastResult together = Forecast(all);
+        int once = reads;
+
+        foreach (CreatureId creature in all)
+        {
+            reads = 0;
+            Read(Forecast(creature), creature).ShouldBe(Read(together, creature));
+            reads.ShouldBe(once);
+        }
+
+        ForecastResult Forecast(params CreatureId[] creatures)
+        {
+            ReceiptRecorder recorder = new(creatures, game, game, true);
+            ForecastRun run = new ForecastRunner(
+                new DamageResolver(recorder),
+                [Orbs(Lightning(3), Lightning(3)), Poison(enemyA, 3), Attack(enemyB, 9, 2), counter],
+                []
+            ).Start(start, Steps, recorder: recorder);
+            run.Advance(TimeSpan.MaxValue);
+            return run.Result!;
+        }
+
+        static IEnumerable<(string, double)> Read(ForecastResult result, CreatureId creature)
+        {
+            Receipt receipt = result.Receipts[creature];
+            return receipt.Lines.Concat(receipt.Possible).Select(l => (Text(l), Math.Round(l.Chance, 9)));
+        }
+    }
+
+    /// <summary>
     ///     A hit that lands one time in three is in the worst receipt with that chance, and the Poison
     ///     after it kills.
     /// </summary>
@@ -378,7 +426,7 @@ public class ReceiptTests
     {
         // One Lightning hits this enemy one time in three, and the likeliest receipt leaves it out.
         Ledger start = new([Player(80), Enemy(enemyA, 4), Enemy(enemyB, 40), Enemy(enemyC, 40)]);
-        ReceiptRecorder recorder = new(enemyA, game, game, true);
+        ReceiptRecorder recorder = new([enemyA], game, game, true);
         ForecastRun run
             = new ForecastRunner(new DamageResolver(recorder), [Orbs(Lightning(3)), Poison(enemyA, 3)], []).Start(
                 start,
@@ -387,7 +435,7 @@ public class ReceiptTests
             );
         run.Advance(TimeSpan.MaxValue);
 
-        IReadOnlyList<ReceiptLine> lines = run.Result!.Receipt!.Lines;
+        IReadOnlyList<ReceiptLine> lines = run.Result!.Receipts[enemyA].Lines;
         Assert.Equal(["Hit Lightning 3: -3 HP +0 block = 1/0", "Hit Poison 3: -1 HP +0 block = 0/0"], Text(lines));
         Assert.Equal(1d / 3d, lines[0].Chance, 9);
         Assert.True(lines[1].Certain);
@@ -716,14 +764,14 @@ public class ReceiptTests
 
     private static IReadOnlyList<ReceiptLine> One(CreatureId creature, Ledger start, List<IEffectReader> readers)
     {
-        ReceiptRecorder recorder = new(creature, game, game);
+        ReceiptRecorder recorder = new([creature], game, game);
         ForecastRun run = new ForecastRunner(new DamageResolver(recorder), readers, []).Start(
             start,
             Steps,
             recorder: recorder
         );
         run.Advance(TimeSpan.MaxValue);
-        return run.Result!.Receipt!.Lines;
+        return run.Result!.Receipts[creature].Lines;
     }
 
     private static IEnumerable<Ledger> Outcomes(Ledger start, List<IEffectReader> readers)

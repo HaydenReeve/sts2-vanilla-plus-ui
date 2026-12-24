@@ -105,7 +105,7 @@ public sealed class PatchTests : IDisposable
         fight.Give<PlatingPower>(fight.Enemies[0], 3).Give<PlatingPower>(fight.Enemies[1], 3);
         OtherMod.Chosen = fight.Enemies[1];
 
-        ForecastResult result = fight.Forecast(fight.You)!;
+        ForecastResult result = fight.Forecast()!;
 
         Assert.Empty(result.For(CreatureMap.IdOf(fight.You)).NotPreviewed);
         Assert.Empty(result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed);
@@ -166,7 +166,7 @@ public sealed class PatchTests : IDisposable
         foreach (Creature player in hasOrbs ? fight.Others.Prepend(fight.You) : [])
             fight.AddOrb(typeof(FrostOrb), 1, player.Player);
 
-        ForecastResult result = fight.Forecast(fight.You)!;
+        ForecastResult result = fight.Forecast()!;
 
         Assert.Equal(isMarked, result.For(CreatureMap.IdOf(fight.You)).NotPreviewed.Count > 0);
         Assert.Equal(isMarked, result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.Count > 0);

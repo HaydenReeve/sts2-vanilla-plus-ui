@@ -261,10 +261,11 @@ public class LineTests
             if (random.Next(0, 2) == 0)
                 fight.AddOrb(typeof(LightningOrb), 3);
 
+            ForecastResult result = fight.Forecast(true)!;
+
             foreach (Creature creature in (Creature[])[fight.You, .. fight.Others, .. fight.Enemies])
             {
-                ForecastResult result = fight.Forecast(creature, true)!;
-                Receipt worst = result.Receipt!;
+                Receipt worst = result.Receipts[CreatureMap.IdOf(creature)];
                 Sum sum = Sum.Of(worst, null, PowerKeys.Of<PoisonPower>(), Art.StandsApart);
                 int terms = sum.Terms.Sum(t => t.Amount);
 

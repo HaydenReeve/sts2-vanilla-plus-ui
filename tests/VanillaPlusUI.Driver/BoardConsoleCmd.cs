@@ -110,7 +110,7 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
                 .ToDictionary(p => CreatureMap.IdOf(p.First), p => p.Second);
             return new ForecastResult([], false, named.ToDictionary(p => p.Key, p => p.Value.Forecast))
             {
-                Worst = named.ToDictionary(p => p.Key, p => p.Value.Worst),
+                Receipts = named.ToDictionary(p => p.Key, p => p.Value.Worst),
             };
         }
     }

@@ -22,16 +22,9 @@ public sealed record ForecastResult
     (IReadOnlyList<Branch> Outcomes, bool Truncated, IReadOnlyDictionary<CreatureId, CreatureForecast> Creatures)
 {
     /// <summary>
-    ///     The receipt of the creature the forecast recorded, or <see langword="null"/> when it recorded
-    ///     none.
+    ///     The receipt of each creature that the forecast recorded.
     /// </summary>
-    public Receipt? Receipt { get; init; }
-
-    /// <summary>
-    ///     The receipt of the worst way the round can go for each creature that it can cost HP or bring
-    ///     block. The caller fills it from forecasts of their own.
-    /// </summary>
-    public IReadOnlyDictionary<CreatureId, Receipt> Worst { get; init; } = new Dictionary<CreatureId, Receipt>();
+    public IReadOnlyDictionary<CreatureId, Receipt> Receipts { get; init; } = new Dictionary<CreatureId, Receipt>();
 
     /// <summary>
     ///     Returns the summary of the round for one creature.

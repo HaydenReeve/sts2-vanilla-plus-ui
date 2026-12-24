@@ -136,7 +136,7 @@ public sealed class ForecastRun
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
         Ledger fresh = new(start.Creatures.Select(c => c.WithoutPast()));
-        List<Branch> branches = [new(fresh, 1d) { Trails = recorder is null ? null : Trails.Start }];
+        List<Branch> branches = [new(fresh, 1d) { Trails = recorder?.Start }];
 
         foreach (RoundStep step in steps)
         {
@@ -218,11 +218,14 @@ public sealed class ForecastRun
 
         if (recorder is not null)
         {
-            work.Push(recorder.Write(start[recorder.Creature], branches, creatures[recorder.Creature].Likeliest));
+            work.Push(recorder.Write(start, branches, creatures));
             yield return null;
         }
 
-        Result = new ForecastResult(branches, truncated, creatures) { Receipt = recorder?.Receipt };
+        Result = new ForecastResult(branches, truncated, creatures)
+        {
+            Receipts = recorder?.Receipts ?? new Dictionary<CreatureId, Receipt>(),
+        };
     }
 
     /// <summary>
@@ -395,7 +398,7 @@ public sealed class ForecastRun
     )
     {
         Ledger ledger = branch.Ledger;
-        Trails? trails = branch.Trails;
+        IReadOnlyList<Trails>? trails = branch.Trails;
         events.Clear();
 
         if (FallenTargetOf(effect, ledger) is

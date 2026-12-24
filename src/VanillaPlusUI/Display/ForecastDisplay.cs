@@ -740,11 +740,14 @@ internal static class ForecastDisplay
             : null;
     }
 
+    /// <summary>
+    ///     Returns the receipt of the worst way the round can go for <paramref name="creature"/>, if it
+    ///     can cost it HP or bring it block.
+    /// </summary>
     private static Receipt? WorstOf(Creature creature, ForecastResult? result)
     {
-        return CreatureMap.TryIdOf(creature) is
-            { } id
-            ? result?.Worst.GetValueOrDefault(id)
+        return ForecastOf(creature, result)?.Outcomes.Any(o => o.Loss > 0 || o.BlockArriving > 0) == true
+            ? result!.Receipts.GetValueOrDefault(CreatureMap.IdOf(creature))
             : null;
     }
 

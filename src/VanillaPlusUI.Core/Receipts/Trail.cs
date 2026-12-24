@@ -157,6 +157,10 @@ internal sealed class Trails
     /// </summary>
     public Trails MergedWith(Trails other, double share)
     {
+        // Most merged branches differ in other creatures only.
+        if (other == this)
+            return this;
+
         Dictionary<Trail, double> merged = new();
         Add(merged, 1d - share);
         other.Add(merged, share);

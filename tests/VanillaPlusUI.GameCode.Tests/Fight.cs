@@ -290,7 +290,7 @@ internal sealed class Fight : IDisposable
         card?.UpdateDynamicVarPreview(CardPreviewMode.Normal, target, card.DynamicVars);
         byte[] before = SyncedState();
         AfterCard spy = new();
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, card, target, null, [spy]);
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, card, target, [spy]);
         run.Advance(TimeSpan.MaxValue);
         if (!before.AsSpan().SequenceEqual(SyncedState()))
             return new Comparison(null, ["the forecast changed the fight"]);
@@ -319,7 +319,7 @@ internal sealed class Fight : IDisposable
         if (unread.Count > 0 || IsOver)
             return new Comparison(null, differences) { Unread = unread };
 
-        List<RealRound> rounds = combat.Creatures.Select(Follow).OfType<RealRound>().ToList();
+        List<RealRound> rounds = Follow();
 
         try
         {
@@ -361,25 +361,27 @@ internal sealed class Fight : IDisposable
     }
 
     /// <summary>
-    ///     Forecasts the rest of the round again with the receipt of <paramref name="creature"/>, and
-    ///     starts to follow it, unless the forecast leaves something out.
+    ///     Forecasts the rest of the round again, and starts to follow the receipt of each creature,
+    ///     unless the forecast leaves something out.
     /// </summary>
-    private RealRound? Follow(Creature creature)
+    private List<RealRound> Follow()
     {
-        ForecastResult? result = Forecast(creature);
+        ForecastResult? result = Forecast();
         return result?.Creatures.Values.All(c => c.NotPreviewed.Count == 0) == true
-            ? new RealRound(combat, creature, result.For(CreatureMap.IdOf(creature)), result.Receipt!)
-            : null;
+            ? combat
+                .Creatures.Select(c => (Creature: c, Id: CreatureMap.IdOf(c)))
+                .Select(c => new RealRound(combat, c.Creature, result.For(c.Id), result.Receipts[c.Id]))
+                .ToList()
+            : [];
     }
 
     /// <summary>
-    ///     Forecasts the round with the receipt of <paramref name="creature"/>, or returns
-    ///     <see langword="null"/> when it can't. The receipt is that of the worst way when
-    ///     <paramref name="worst"/> is set.
+    ///     Forecasts the round, or returns <see langword="null"/> when it can't. The receipts are those of
+    ///     the worst way when <paramref name="worst"/> is set.
     /// </summary>
-    public ForecastResult? Forecast(Creature creature, bool worst = false)
+    public ForecastResult? Forecast(bool worst = false)
     {
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, CreatureMap.IdOf(creature), [], worst);
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, [], worst);
         run.Advance(TimeSpan.MaxValue);
         return run.Result;
     }

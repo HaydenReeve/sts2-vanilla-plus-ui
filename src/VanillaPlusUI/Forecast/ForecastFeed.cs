@@ -14,9 +14,8 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
-using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
-using VanillaPlusUI.Core.Receipts;
+using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast.Readers;
 
@@ -41,7 +40,7 @@ internal static class ForecastFeed
 
     private static bool listening;
     private static (CardModel Card, Creature? Target)? preview;
-    private static RoundWork? work;
+    private static ForecastRun? run;
 
     /// <summary>
     ///     The last finished forecast of the round as it stands, without a card, or <see langword="null"/>
@@ -104,7 +103,7 @@ internal static class ForecastFeed
 
     private static void Work()
     {
-        work = null;
+        run = null;
         if (listening)
             return;
 
@@ -135,8 +134,8 @@ internal static class ForecastFeed
     }
 
     /// <summary>
-    ///     Forecasts, draws, and writes a receipt once while each fight's room loads. The first of each in
-    ///     a session waits for its code to compile, which would show as a hitch during a turn.
+    ///     Forecasts and draws once while each fight's room loads. The first of each in a session waits
+    ///     for its code to compile, which would show as a hitch during a turn.
     /// </summary>
     private static void WarmUp()
     {
@@ -146,14 +145,6 @@ internal static class ForecastFeed
         if (ForecastService.TryForecast(warmUp, new WarmUpReader()) is not
             { } forecast)
             return;
-
-        CreatureId first = forecast.Creatures.Keys.First();
-        if (ForecastService.StartReceipt(first, new WarmUpReader()) is
-                { } run
-            && ForecastService.Advance(run, warmUp)
-            && run.Result?.Receipt is
-                { } receipt)
-            forecast = forecast with { Worst = new Dictionary<CreatureId, Receipt> { [first] = receipt } };
 
         ForecastDisplay.Show(forecast);
         ForecastDisplay.Show(null);
@@ -173,16 +164,12 @@ internal static class ForecastFeed
 
         if (Last is null)
         {
-            work ??= new RoundWork(id => id is
-                    { } creature
-                    ? ForecastService.StartWorst(creature)
-                    : ForecastService.Start()
-            );
-            if (!work.Advance(slice))
+            run ??= ForecastService.Start();
+            if (run is not null && !ForecastService.Advance(run, slice))
                 return;
 
-            Last = work.Result;
-            work = null;
+            Last = run?.Result;
+            run = null;
             // A preview takes its first slice on the next frame, and the display waits for it.
             if (Last is not null && preview is not null)
                 return;
@@ -194,11 +181,11 @@ internal static class ForecastFeed
                 Card.Pile.Type: PileType.Hand,
             } hovered)
         {
-            work ??= new RoundWork(id => ForecastService.StartPreview(hovered.Card, hovered.Target, id));
-            if (!work.Advance(slice))
+            run ??= ForecastService.StartPreview(hovered.Card, hovered.Target);
+            if (run is not null && !ForecastService.Advance(run, slice))
                 return;
 
-            Finish(work, hovered.Card.Id.ToString());
+            Finish(run, hovered.Card.Id.ToString());
             return;
         }
 
@@ -210,7 +197,7 @@ internal static class ForecastFeed
     ///     when <paramref name="afterCard"/> is <see langword="null"/> or was refused, which is the
     ///     closest thing that is still right.
     /// </summary>
-    private static void Finish(RoundWork? afterCard, string? cardId)
+    private static void Finish(ForecastRun? afterCard, string? cardId)
     {
         if (afterCard?.Result is
             { } result)
@@ -223,7 +210,7 @@ internal static class ForecastFeed
 
     private static void StopWork()
     {
-        work = null;
+        run = null;
         if (!listening)
             return;
 
