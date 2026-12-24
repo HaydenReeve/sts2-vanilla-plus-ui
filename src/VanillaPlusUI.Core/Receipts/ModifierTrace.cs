@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 
-using VanillaPlusUI.Core.Ledgers;
-
 namespace VanillaPlusUI.Core.Receipts;
 
 /// <summary>
@@ -42,12 +40,12 @@ public sealed class ModifierTrace<T> where T : class
     ///     Returns what each listener did to <paramref name="amount"/>, in the order they did it.
     ///     <paramref name="calculate"/> runs the calculation over listeners from <see cref="Cut"/>, and
     ///     returns the result with how many modifiers the game counted. <paramref name="name"/> gives a
-    ///     listener's identifier and the creature that holds it.
+    ///     listener's identifier. A listener that changes only a fraction is left out.
     /// </summary>
     public IReadOnlyList<Modifier> Read(
         decimal amount,
         Func<(decimal Result, int Count)> calculate,
-        Func<T, (string Source, CreatureId? Owner)> name
+        Func<T, string> name
     )
     {
         (decimal Result, int Count) whole = After(int.MaxValue);
@@ -55,9 +53,7 @@ public sealed class ModifierTrace<T> where T : class
         (decimal Result, int Count) none = After(0);
 
         List<Modifier> found = [];
-        if (none.Result != amount)
-            found.Add(new Modifier(null, null, amount, none.Result));
-
+        Add(null, amount, none.Result);
         Search(0, none, length, whole);
         return found;
 
@@ -66,6 +62,12 @@ public sealed class ModifierTrace<T> where T : class
             cut = listeners;
             walked = 0;
             return calculate();
+        }
+
+        void Add(string? source, decimal before, decimal after)
+        {
+            if ((int)after != (int)before)
+                found.Add(new Modifier(source, (int)after - (int)before));
         }
 
         // Most listeners change nothing, so this halves the walk and skips each part that nothing changed.
@@ -88,8 +90,7 @@ public sealed class ModifierTrace<T> where T : class
                 return;
 
             After(to);
-            (string source, CreatureId? owner) = name(last!);
-            found.Add(new Modifier(source, owner, before.Result, after.Result));
+            Add(name(last!), before.Result, after.Result);
         }
     }
 }

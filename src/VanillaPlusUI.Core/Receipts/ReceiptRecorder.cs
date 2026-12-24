@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,7 +20,6 @@ public sealed class ReceiptRecorder : IDamageStages
     private readonly List<(CreatureId Receiver, decimal Amount, HpLossPhase Phase)> hpLosses = new();
     private readonly IModifierReader modifiers;
     private readonly IDamageStages stages;
-    private decimal dealt;
 
     /// <summary>
     ///     The finished receipt, or <see langword="null"/> until the forecast finishes.
@@ -43,8 +43,7 @@ public sealed class ReceiptRecorder : IDamageStages
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
         hpLosses.Clear();
-        dealt = stages.ModifyDamage(request, ledger);
-        return dealt;
+        return stages.ModifyDamage(request, ledger);
     }
 
     /// <inheritdoc/>
@@ -211,10 +210,9 @@ public sealed class ReceiptRecorder : IDamageStages
         };
         int hp = now.Hp - was.Hp;
         int block = now.Block - was.Block;
-        decimal amount = hp == 0 ? decimal.Abs(block) : decimal.Abs(hp);
         ReceiptLine line = new(moment, happened, source, null, hp, block, now.Hp, now.Block)
         {
-            Unmodified = amount, Amount = amount,
+            Amount = Math.Abs(hp == 0 ? block : hp),
         };
         return effect switch
         {
@@ -223,7 +221,7 @@ public sealed class ReceiptRecorder : IDamageStages
             {
                 Unmodified:
                 { } unmodified,
-            } => line with { Unmodified = unmodified, Modifiers = modifiers.OfBlock(Creature, unmodified, before) },
+            } => line with { Amount = (int)unmodified, Modifiers = modifiers.OfBlock(Creature, unmodified, before) },
             _ => line,
         };
     }
@@ -239,8 +237,7 @@ public sealed class ReceiptRecorder : IDamageStages
         return line with
         {
             Dealer = request.Dealer,
-            Unmodified = request.Amount,
-            Amount = dealt,
+            Amount = (int)request.Amount,
             Modifiers = modifiers.OfDamage(request, before),
             // The stages before the redirect change the damage whoever then takes it. The ones after it change
             // what one creature takes.

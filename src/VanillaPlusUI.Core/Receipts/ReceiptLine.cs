@@ -71,23 +71,14 @@ public enum ReceiptMoment
 ///     The game's model identifier of the power, relic, or other modifier, or <see langword="null"/>
 ///     when a mod changed the amount without one.
 /// </param>
-/// <param name="Owner">
-///     The creature that holds it, or <see langword="null"/> when no creature does.
+/// <param name="Share">
+///     The whole number this modifier adds, below zero when it takes some away. Each running total
+///     drops its fraction, as the game drops it from the final damage, so a fraction counts for the
+///     modifier that completes it, and the shares always add up to the whole change. A running total
+///     below zero counts as zero, although the game goes on from below zero: 5 damage that loses 8 and
+///     then gains 5 comes to 2, and its shares read -5 and +2.
 /// </param>
-/// <param name="Before">The amount it was given.</param>
-/// <param name="After">
-///     The amount it left, which the next modifier is given.
-/// </param>
-public sealed record Modifier(string? Source, CreatureId? Owner, decimal Before, decimal After)
-{
-    /// <summary>
-    ///     The whole number this modifier adds, below zero when it takes some away. Each running total
-    ///     drops its fraction, as the game drops it from the final damage, so a fraction counts for the
-    ///     modifier that completes it, and the shares always add up to the whole change. A share can be
-    ///     zero.
-    /// </summary>
-    public int Share => (int)After - (int)Before;
-}
+public sealed record Modifier(string? Source, int Share);
 
 /// <summary>
 ///     One thing that happened to the creature, or several alike in a row.
@@ -131,20 +122,14 @@ public sealed record ReceiptLine
     public int Times { get; init; } = 1;
 
     /// <summary>
-    ///     The damage, healing, or block before any modifier. Its whole part and each
-    ///     <see cref="Modifier.Share"/> of <see cref="Modifiers"/> add up to the whole part of
-    ///     <see cref="Amount"/>.
+    ///     The whole damage, healing, or block before any modifier. With each
+    ///     <see cref="Modifier.Share"/> of <see cref="Modifiers"/>, it adds up to what the game dealt or
+    ///     gave.
     /// </summary>
-    public decimal Unmodified { get; init; }
+    public int Amount { get; init; }
 
     /// <summary>
-    ///     The damage, healing, or block after <see cref="Modifiers"/>. Damage and what the modifiers pass
-    ///     on can hold a fraction, which the game drops when it takes block or HP.
-    /// </summary>
-    public decimal Amount { get; init; }
-
-    /// <summary>
-    ///     What took <see cref="Unmodified"/> to <see cref="Amount"/>, in the order the game applied them.
+    ///     What changed <see cref="Amount"/>, in the order the game applied them.
     /// </summary>
     public IReadOnlyList<Modifier> Modifiers { get; init; } = [];
 

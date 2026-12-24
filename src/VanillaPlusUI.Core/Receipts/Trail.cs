@@ -71,7 +71,6 @@ internal sealed class Trail : IEquatable<Trail>
             && first.Source == second.Source
             && first.Dealer == second.Dealer
             && first.SharedWith == second.SharedWith
-            && first.Unmodified == second.Unmodified
             && first.Amount == second.Amount
             && first.Modifiers.SequenceEqual(second.Modifiers)
             && first.HpModifiers.SequenceEqual(second.HpModifiers);

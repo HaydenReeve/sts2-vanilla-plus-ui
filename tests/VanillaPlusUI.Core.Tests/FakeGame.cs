@@ -155,7 +155,7 @@ internal sealed class FakeGame : IDamageStages, IModifierReader
     {
         ModifierTrace<Listener> trace = new();
         IEnumerable<Listener> cut = trace.Cut(Listeners(ledger));
-        return trace.Read(amount, () => calculate(cut), l => (l.Power, l.Owner));
+        return trace.Read(amount, () => calculate(cut), l => l.Power);
     }
 
     private static List<Listener> Listeners(Ledger ledger)

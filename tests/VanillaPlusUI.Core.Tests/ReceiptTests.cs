@@ -134,7 +134,7 @@ public class ReceiptTests
         ReceiptLine hit = Assert.Single(game.Receipt(you, start, [Attack(enemyA, damage, 2)]).Lines);
 
         Assert.Equal(shares, hit.Modifiers.Select(m => m.Share));
-        Assert.Equal((2, damage, total), (hit.Times, (int)hit.Unmodified, (int)hit.Amount));
+        Assert.Equal((2, damage), (hit.Times, hit.Amount));
         Assert.Equal(-2 * total, hit.HpChange);
     }
 
@@ -155,25 +155,6 @@ public class ReceiptTests
     }
 
     [Fact]
-    public void EachModifierShowsTheDamageBeforeAndAfterIt()
-    {
-        Ledger start = new(
-            [Player(80, 0, (FakeGame.VULNERABLE, 2)), Enemy(enemyA, 40, (FakeGame.STRENGTH, 3), (FakeGame.WEAK, 1))]
-        );
-
-        ReceiptLine hit = Assert.Single(game.Receipt(you, start, [Attack(enemyA, 10)]).Lines);
-
-        Assert.Equal(
-            [
-                new Modifier(FakeGame.STRENGTH, enemyA, 10m, 13m), new Modifier(FakeGame.VULNERABLE, you, 13m, 19.5m),
-                new Modifier(FakeGame.WEAK, enemyA, 19.5m, 14.625m),
-            ],
-            hit.Modifiers
-        );
-        Assert.Equal((10m, 14.625m, -14), (hit.Unmodified, hit.Amount, hit.HpChange));
-    }
-
-    [Fact]
     public void ModifiersThatCancelOutBothShow()
     {
         Ledger start = new([Player(80, 0, (FakeGame.SHELL, 3)), Enemy(enemyA, 40, (FakeGame.STRENGTH, 3))]);
@@ -181,9 +162,20 @@ public class ReceiptTests
         ReceiptLine hit = Assert.Single(game.Receipt(you, start, [Attack(enemyA, 10)]).Lines);
 
         Assert.Equal(
-            [new Modifier(FakeGame.SHELL, you, 10m, 7m), new Modifier(FakeGame.STRENGTH, enemyA, 7m, 10m)],
+            [new Modifier(FakeGame.SHELL, -3), new Modifier(FakeGame.STRENGTH, 3)],
             hit.Modifiers
         );
+    }
+
+    [Fact]
+    public void ARunningTotalBelowZeroCountsAsZero()
+    {
+        Ledger start = new([Player(80, 0, (FakeGame.SHELL, 8)), Enemy(enemyA, 40, (FakeGame.STRENGTH, 5))]);
+
+        ReceiptLine hit = Assert.Single(game.Receipt(you, start, [Attack(enemyA, 5)]).Lines);
+
+        Assert.Equal([new Modifier(FakeGame.SHELL, -5), new Modifier(FakeGame.STRENGTH, 2)], hit.Modifiers);
+        Assert.Equal(-2, hit.HpChange);
     }
 
     [Fact]
@@ -195,8 +187,7 @@ public class ReceiptTests
 
         Assert.Equal(
             [
-                new Modifier(null, null, 10m, 12m), new Modifier(FakeGame.STRENGTH, enemyA, 12m, 15m),
-                new Modifier(FakeGame.INTANGIBLE, you, 15m, 3m),
+                new Modifier(null, 2), new Modifier(FakeGame.STRENGTH, 3), new Modifier(FakeGame.INTANGIBLE, -12),
             ],
             Assert.Single(receipt.Lines).Modifiers
         );
@@ -214,8 +205,8 @@ public class ReceiptTests
 
         ReceiptLine gain = Assert.Single(game.Receipt(you, start, [frost]).Lines);
 
-        Assert.Equal((4m, 8m, 8), (gain.Unmodified, gain.Amount, gain.BlockChange));
-        Assert.Equal([new Modifier(FakeGame.SHADOWMELD, you, 4m, 8m)], gain.Modifiers);
+        Assert.Equal((4, 8), (gain.Amount, gain.BlockChange));
+        Assert.Equal([new Modifier(FakeGame.SHADOWMELD, 4)], gain.Modifiers);
     }
 
     [Fact]
@@ -283,7 +274,7 @@ public class ReceiptTests
             ["Hit ATTACK by 10 12: +0 HP +0 block = 80/0", "Hit ATTACK by 10 12 x2: -24 HP +0 block = 56/0"],
             Text(receipt.Lines)
         );
-        Assert.Equal([new Modifier(FakeGame.BUFFER, you, 12m, 0m)], receipt.Lines[0].HpModifiers);
+        Assert.Equal([new Modifier(FakeGame.BUFFER, -12)], receipt.Lines[0].HpModifiers);
         Assert.Empty(receipt.Lines[1].HpModifiers);
     }
 
@@ -303,7 +294,7 @@ public class ReceiptTests
 
         Assert.Equal((0, -5, pet), (yours.HpChange, yours.BlockChange, yours.SharedWith));
         Assert.Equal((-7, 0, you), (pets.HpChange, pets.BlockChange, pets.SharedWith));
-        Assert.Equal((12m, 12m), (yours.Amount, pets.Amount));
+        Assert.Equal((12, 12), (yours.Amount, pets.Amount));
     }
 
     [Fact]
@@ -560,24 +551,13 @@ public class ReceiptTests
 
     private static void AssertAddsUp(ReceiptLine line)
     {
-        decimal amount = line.Unmodified;
-
-        foreach (Modifier modifier in line.Modifiers)
-        {
-            Assert.Equal(amount, modifier.Before);
-            amount = modifier.After;
-        }
-
-        Assert.Equal(line.Amount, amount);
-        Assert.Equal((int)line.Amount, (int)line.Unmodified + line.Modifiers.Sum(m => m.Share));
-
         // What a hit costs is its whole damage, unless a summon shares it or it takes the last HP.
         if (line is
             {
                 Event: ReceiptEvent.Hit, HpAfter: > 0, SharedWith: null,
             })
         {
-            int each = (int)line.Amount + line.HpModifiers.Sum(m => m.Share);
+            int each = line.Amount + line.Modifiers.Concat(line.HpModifiers).Sum(m => m.Share);
             Assert.Equal(line.Times * each, -line.HpChange - line.BlockChange);
         }
     }
@@ -700,7 +680,7 @@ public class ReceiptTests
         string added = string.Concat(line.Modifiers.Select(m => $" {m.Share:+0;-0;+0} {m.Source}"));
         string times = line.Times > 1 ? $" x{line.Times}" : "";
         return
-            $"{line.Event} {line.Source ?? "-"}{dealer} {line.Unmodified:0.###}{added}{times}: {line.HpChange:+0;-0;+0} HP {line.BlockChange:+0;-0;+0} block = {line.HpAfter}/{line.BlockAfter}";
+            $"{line.Event} {line.Source ?? "-"}{dealer} {line.Amount}{added}{times}: {line.HpChange:+0;-0;+0} HP {line.BlockChange:+0;-0;+0} block = {line.HpAfter}/{line.BlockAfter}";
     }
 
     /// <summary>

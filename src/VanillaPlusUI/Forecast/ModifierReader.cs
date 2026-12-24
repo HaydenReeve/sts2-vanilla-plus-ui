@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 
 using MegaCrit.Sts2.Core.Combat;
-using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -79,7 +78,7 @@ internal sealed class ModifierReader : IModifierReader
     )
     {
         HookStates states = CutOf(listeners.For(ledger));
-        return trace.Read(amount, () => calculate(states), l => (l.Id.ToString(), CreatureMap.TryIdOf(HolderOf(l))));
+        return trace.Read(amount, () => calculate(states), l => l.Id.ToString());
     }
 
     /// <summary>
@@ -104,15 +103,5 @@ internal sealed class ModifierReader : IModifierReader
             )
         );
         return cut;
-    }
-
-    private static Creature? HolderOf(AbstractModel listener)
-    {
-        return listener switch
-        {
-            PowerModel power => LedgerListeners.OwnerOf(power),
-            RelicModel relic => relic.Owner?.Creature,
-            _ => null,
-        };
     }
 }
