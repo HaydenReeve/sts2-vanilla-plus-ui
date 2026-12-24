@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -29,8 +30,8 @@ internal sealed record HookStates(IRunState Run, ICombatState Combat);
 ///     order, swaps each changed power for a detached clone with the forecast's amount, adds one for
 ///     each power a creature has gained since, after those it had, and leaves out each spent power and
 ///     each power of a creature the forecast has killed, unless the game keeps that power after its
-///     owner's death. A power from another mod keeps its live amount, and goes with its owner. A dead
-///     enemy's monster leaves the list too, as the game removes the enemy from the combat.
+///     owner's death. A power from another mod goes with its owner. A dead enemy's monster leaves the
+///     list too, as the game removes the enemy from the combat.
 /// </summary>
 /// <remarks>
 ///     The dispatchers run with every mod's patches on them, so a mod that changes their result
@@ -49,6 +50,11 @@ internal sealed class LedgerListeners
 
     private static readonly AccessTools.FieldRef<PowerModel, object?> internalDataRef
         = AccessTools.FieldRefAccess<PowerModel, object?>("_internalData");
+
+    /// <summary>What copying a power runs.</summary>
+    private static readonly string[] copying = ["DeepCloneFields", "AfterCloned", "InitInternalData"];
+
+    private static readonly ConcurrentDictionary<Type, bool> copyable = new();
 
     private readonly Ledger baseline;
     private readonly Dictionary<string, HookStates> byChange = new();
@@ -94,6 +100,19 @@ internal sealed class LedgerListeners
         internalDataRef(clone) = data;
         amountRef(clone) = amount;
         return clone;
+    }
+
+    /// <summary>
+    ///     Whether copying a power of <paramref name="type"/> runs only the game's code. One that would
+    ///     run another mod's keeps its live amount.
+    /// </summary>
+    public static bool CanCopy(Type type)
+    {
+        return copyable.GetOrAdd(
+            type,
+            static t => copying.All(m => AccessTools.Method(t, m).DeclaringType!.Assembly == typeof(PowerModel).Assembly
+            )
+        );
     }
 
     /// <summary>
@@ -232,14 +251,15 @@ internal sealed class LedgerListeners
                 continue;
             }
 
-            bool fromGame = IsFromGame(power);
-            if (!ledger[id].IsAlive && (!fromGame || power.ShouldPowerBeRemovedAfterOwnerDeath()))
+            if (!ledger[id].IsAlive && (!IsFromGame(power) || power.ShouldPowerBeRemovedAfterOwnerDeath()))
                 continue;
 
             string key = PowerKeys.Of(power);
             int amount = ledger[id].PowerAmount(key);
 
-            if (!fromGame || amount == baseline[id].PowerAmount(key) || owner.Powers.Count(p => p.Id == power.Id) > 1)
+            if (!CanCopy(power.GetType())
+                || amount == baseline[id].PowerAmount(key)
+                || owner.Powers.Count(p => p.Id == power.Id) > 1)
             {
                 listeners.Add(listener);
                 continue;

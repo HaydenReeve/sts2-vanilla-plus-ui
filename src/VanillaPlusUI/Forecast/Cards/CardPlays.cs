@@ -383,11 +383,20 @@ internal sealed class CardPlays
     /// </summary>
     private bool MissesChanges(Trace trace)
     {
+        if (trace.Steps.OfType<CardPower>().Any(s => combat.Creatures.Any(c => c.Powers.Any(p => IsStuck(p, s)))))
+            return true;
+
         List<PowerModel> given = trace.Steps.OfType<CardPower>().Select(p => PowerKeys.ModelOf(p.PowerId)).ToList();
         given.AddRange(given.OfType<ITemporaryPower>().Select(p => p.InternallyAppliedPower).ToList());
         bool damages = trace.Steps.Any(s => s is CardDamage or CardMaxHp);
         bool blocks = trace.Steps.Any(s => s is CardBlock);
         return listeners.Concat(given).Any(l => ModelCode.LookupsOf(l.GetType()).Any(o => IsChanged(l, o)));
+
+        // A listener that can't be copied goes on with the amount it has in the live fight.
+        static bool IsStuck(PowerModel held, CardPower added)
+        {
+            return PowerKeys.Of(held) == added.PowerId && !LedgerListeners.CanCopy(held.GetType());
+        }
 
         bool IsChanged(AbstractModel listener, object lookup)
         {
