@@ -117,6 +117,27 @@ public class LineTests
     }
 
     [Fact]
+    public void ALineThatSaysTheSameIsTheSame()
+    {
+        LineText first = Line(-9);
+
+        Assert.Equal(first, Line(-9));
+        Assert.Equal(first.GetHashCode(), Line(-9).GetHashCode());
+        Assert.NotEqual(first, Line(-8));
+
+        static LineText Line(int poison)
+        {
+            return new LineText(
+                [(new Term(POISON, poison), Change.None)],
+                9,
+                Change.None,
+                false,
+                new HeartState(1f, 0.9f, 0.9f, 0.1f)
+            );
+        }
+    }
+
+    [Fact]
     public void ALineWithRoomIsOneRow()
     {
         LineLayout line = LineLayout.Of(

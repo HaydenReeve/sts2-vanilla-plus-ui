@@ -125,15 +125,15 @@ internal sealed class Shield
 
         // The game writes the block back whenever it sets the bar out.
         MegaLabel label = standIn.Visible ? standInNumber : number;
-        Color color = fromCard ? StsColors.green : StsColors.cream;
         if (block > 0)
             label.SetTextAutoSize($"{block}");
-        label.AddThemeColorOverride(ThemeConstants.Label.FontColor, color);
 
         if (drawn != (block, fromCard) && block > 0)
         {
+            Color color = fromCard ? StsColors.green : StsColors.cream;
             popTween?.Kill();
             label.Scale = Vector2.One;
+            label.AddThemeColorOverride(ThemeConstants.Label.FontColor, color);
             popTween = Digits.Pop(label, color, label.Size / 2f);
         }
 

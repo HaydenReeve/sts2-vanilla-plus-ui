@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -30,7 +31,23 @@ internal enum Change
 /// <param name="InDoubt">Whether the loss may be another.</param>
 /// <param name="Heart">What the heart shows.</param>
 internal sealed record LineText
-    (IReadOnlyList<(Term Term, Change Change)> Terms, int Loss, Change LossChange, bool InDoubt, HeartState Heart);
+    (IReadOnlyList<(Term Term, Change Change)> Terms, int Loss, Change LossChange, bool InDoubt, HeartState Heart)
+{
+    /// <summary>
+    ///     Compares every term, so that a new forecast that says the same is no change.
+    /// </summary>
+    public bool Equals(LineText? other)
+    {
+        return other is not null
+            && (Loss, LossChange, InDoubt, Heart) == (other.Loss, other.LossChange, other.InDoubt, other.Heart)
+            && Terms.SequenceEqual(other.Terms);
+    }
+
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(Terms.Count, Loss, LossChange, InDoubt, Heart);
+    }
+}
 
 /// <summary>
 ///     The line beside a health bar: each term as the game draws a power, an equals sign, and the
@@ -90,7 +107,7 @@ internal sealed class Line
     public void Show(LineText? next, Vector2 end, bool hasShield, float room)
     {
         root.Position = end;
-        if (ReferenceEquals(next, shown) && place == (hasShield, room))
+        if (next == shown && place == (hasShield, room))
             return;
 
         LineText? last = shown;
@@ -104,14 +121,14 @@ internal sealed class Line
             return;
         }
 
-        if (!ReferenceEquals(next, last))
+        if (next != last)
             Fill(next);
 
         Arrange(next, hasShield, room);
         if (next.Loss == 0)
             heart.Clear();
 
-        if (next.Loss == 0 || ReferenceEquals(next, last))
+        if (next.Loss == 0 || next == last)
             return;
 
         if (heart.Show(next.Heart) && last?.Loss != next.Loss)
