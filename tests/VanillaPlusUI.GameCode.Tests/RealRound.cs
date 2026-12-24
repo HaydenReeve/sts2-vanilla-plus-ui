@@ -156,10 +156,11 @@ internal sealed class RealRound : IDisposable
     internal static string Text(ReceiptLine line)
     {
         string modifiers = string.Concat(line.Modifiers.Select(m => $" {m.Share:+0;-0} {m.Source}"));
+        string saved = string.Concat(line.HpModifiers.Select(m => $" ({m.Share:+0;-0} {m.Source})"));
         string times = line.Times > 1 ? $" x{line.Times}" : "";
         string overkill = line.Overkill > 0 ? $", {line.Overkill} past the death" : "";
         return
-            $"{line.Event} {line.Source} {line.Amount}{modifiers}{times} = {line.HpAfter}/{line.BlockAfter}{overkill}";
+            $"{line.Event} {line.Source} {line.Amount}{modifiers}{times}{saved} = {line.HpAfter}/{line.BlockAfter}{overkill}";
     }
 
     private sealed record State(ReceiptMoment Moment, int Hp, int Block)

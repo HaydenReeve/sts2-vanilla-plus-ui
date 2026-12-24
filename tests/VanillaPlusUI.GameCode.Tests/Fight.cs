@@ -18,6 +18,8 @@ using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Encounters.Mocks;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Monsters.Mocks;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
@@ -25,6 +27,7 @@ using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Unlocks;
 
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast;
 
@@ -194,6 +197,22 @@ internal sealed class Fight : IDisposable
         return this;
     }
 
+    /// <summary>
+    ///     Makes <paramref name="enemy"/> attack for <paramref name="damage"/> several times this turn.
+    /// </summary>
+    public Fight Attack(Creature enemy, int damage, int hits)
+    {
+        enemy.Monster!.SetMoveImmediate(
+            new MoveState(
+                "ATTACKS",
+                _ => DamageCmd.Attack(damage).WithHitCount(hits).FromMonster(enemy.Monster).Execute(null),
+                new MultiAttackIntent(damage, hits)
+            ) { FollowUpStateId = enemy.Monster.NextMove.Id },
+            true
+        );
+        return this;
+    }
+
     public Fight SummonOsty(int hp)
     {
         Run(c => OstyCmd.Summon(c, Me, hp, null));
@@ -342,17 +361,28 @@ internal sealed class Fight : IDisposable
     /// </summary>
     private RealRound? Follow(Creature creature)
     {
-        CreatureId id = CreatureMap.IdOf(creature);
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, id, []);
+        ForecastResult? result = Forecast(creature);
+        return result?.Creatures.Values.All(c => c.NotPreviewed.Count == 0) == true
+            ? new RealRound(combat, creature, result.For(CreatureMap.IdOf(creature)), result.Receipt!)
+            : null;
+    }
+
+    /// <summary>
+    ///     Forecasts the round with the receipt of <paramref name="creature"/>, or returns
+    ///     <see langword="null"/> when it can't.
+    /// </summary>
+    public ForecastResult? Forecast(Creature creature)
+    {
+        ForecastRun run = ForecastService.Start(
+            Me.RunState,
+            combat,
+            null,
+            null,
+            CreatureMap.IdOf(creature),
+            []
+        );
         run.Advance(TimeSpan.MaxValue);
-        return run.Result is
-                {
-                    Receipt:
-                    { } receipt,
-                } result
-            && result.Creatures.Values.All(c => c.NotPreviewed.Count == 0)
-                ? new RealRound(combat, creature, result.For(id), receipt)
-                : null;
+        return run.Result;
     }
 
     /// <summary>
