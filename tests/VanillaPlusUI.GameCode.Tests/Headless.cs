@@ -101,7 +101,7 @@ internal static class Headless
                 .Where(t => !t.IsAbstract && t.IsAssignableTo(typeof(AbstractModel)))
                 .ToArray()
         );
-        foreach (Type added in ModdedPowerTests.Added.Concat(RuleTests.Added))
+        foreach (Type added in ModdedPowerTests.Added.Concat(RuleTests.Added).Append(CostTests.Added))
             ModelDb.Inject(added);
 
         AssemblyInfo.Init();

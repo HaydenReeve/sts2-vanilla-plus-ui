@@ -110,6 +110,14 @@ internal static class ModelCode
         "Combat|Room|ActEntered|Reward|Map|Merchant|RestSite|Gold|Deck|Event|Treasure|Shuffle|Item|Travel|Ancient"
     );
 
+    /// <summary>
+    ///     What answers the forecast's questions for a model without code of its own.
+    /// </summary>
+    private static readonly IReadOnlyList<MethodInfo> shared = stages
+        .Append(nameof(AbstractModel.ShouldAllowHitting))
+        .Select(h => AccessTools.Method(typeof(AbstractModel), h))
+        .ToList();
+
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> acting = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> hooks = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
@@ -416,6 +424,23 @@ internal static class ModelCode
     public static bool HasStages(Type type)
     {
         return Hooks(type).Any(h => stages.Contains(h.Name));
+    }
+
+    /// <summary>
+    ///     Whether a model of <paramref name="type"/> answers any hook with code of its own.
+    /// </summary>
+    public static bool HasHooks(Type type)
+    {
+        return Hooks(type).Count > 0;
+    }
+
+    /// <summary>
+    ///     Whether another mod changes what a model answers the forecast's questions with when it has no
+    ///     code of its own.
+    /// </summary>
+    public static bool IsPatched()
+    {
+        return shared.Any(h => Harmony.GetPatchInfo(h) is not null);
     }
 
     /// <summary>

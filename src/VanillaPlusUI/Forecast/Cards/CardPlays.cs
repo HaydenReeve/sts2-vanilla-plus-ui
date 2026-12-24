@@ -229,18 +229,25 @@ internal sealed class CardPlays
     /// </summary>
     private bool StartsAChain(Creature creature, Trace trace)
     {
-        List<Type> held = listeners.Where(l => FightCode.HolderOf(l) == creature).Select(l => l.GetType()).ToList();
-        List<Type> cards = creature.Player?.PlayerCombatState?.AllCards.Select(c => c.GetType()).ToList() ?? [];
-        IEnumerable<Type> given = trace
+        List<Type> given = trace
             .Steps.OfType<CardPower>()
             .Where(p => p.Target is CardTarget.One one ? one.Id == CreatureMap.TryIdOf(creature) : creature.IsEnemy)
-            .Select(p => PowerKeys.ModelOf(p.PowerId).GetType());
-        bool sly = UnreadEffects.HasSly(creature.Player);
-        bool maySly = sly
-            || (creature == card.Owner.Creature
-                && vocabulary.Moves.Raised.Contains(nameof(AbstractModel.AfterCardGeneratedForCombat)));
-        return UnreadEffects.Chained(held.Concat(given), maySly, cards).Count
-            > UnreadEffects.Chained(held, sly, cards).Count;
+            .Select(p => PowerKeys.ModelOf(p.PowerId).GetType())
+            .ToList();
+        bool createsCards = creature == card.Owner.Creature
+            && vocabulary.Moves.Raised.Contains(nameof(AbstractModel.AfterCardGeneratedForCombat));
+        if (given.Count == 0 && !createsCards)
+            return false;
+
+        List<Type> held = listeners.Where(l => FightCode.HolderOf(l) == creature).Select(l => l.GetType()).ToList();
+        List<Type> cards = creature.Player?.PlayerCombatState?.AllCards.Select(c => c.GetType()).ToList() ?? [];
+        return UnreadEffects.Chained(held.Concat(given), () => createsCards || HasSly(), cards).Count
+            > UnreadEffects.Chained(held, HasSly, cards).Count;
+
+        bool HasSly()
+        {
+            return UnreadEffects.HasSly(creature.Player);
+        }
     }
 
     /// <summary>

@@ -168,7 +168,7 @@ public sealed class ForecastRun
                             {
                                 Count: > 0,
                             } missed)
-                            effects = [new Deferred(state => state[actor].IsAlive ? missed : [])];
+                            effects = [OnceBack(actor, missed)];
 
                         // The fight ends with the last enemy, and the rest of the round never comes.
                         if (effects.Count == 0 || (canWin && !ledger.Alive(Side.Enemy).Any()))
@@ -226,6 +226,15 @@ public sealed class ForecastRun
         {
             Receipts = recorder?.Receipts ?? new Dictionary<CreatureId, Receipt>(),
         };
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="effects"/> of <paramref name="player"/>, who has died, for when
+    ///     something has brought them back by then.
+    /// </summary>
+    private static Deferred OnceBack(CreatureId player, IReadOnlyList<ForecastEffect> effects)
+    {
+        return new Deferred(ledger => ledger[player].IsAlive ? effects : []);
     }
 
     /// <summary>

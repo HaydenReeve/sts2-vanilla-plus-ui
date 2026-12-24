@@ -23,11 +23,18 @@ namespace VanillaPlusUI.Forecast;
 ///     mods can't be checked from here, but the game calls the same methods to preview intents and
 ///     cards, so each mod already has to keep them free of side effects. Listeners that look a power
 ///     up, such as Tracking checking for Weak, see the live powers. The game passes its BeforeWuppy
-///     phase through the same HP-loss method, which runs no listeners for it.
+///     phase through the same HP-loss method, which runs no listeners for it. The same question over
+///     the same listeners always gets the same answer, so each is asked once a forecast, however many
+///     branches come to it.
 /// </remarks>
 internal sealed class GameDamageStages : IDamageStages
 {
     private readonly CardModel? card;
+    private readonly Dictionary<(DamageRequest, HookStates), decimal> damages = new();
+
+    private readonly Dictionary<(DamageRequest, CreatureId, decimal, CoreHpLossPhase, HookStates),
+        (decimal, IReadOnlyList<PowerRef>)> hpLosses = new();
+
     private readonly LedgerListeners ledgerListeners;
     private readonly CreatureMap map;
 
@@ -44,7 +51,11 @@ internal sealed class GameDamageStages : IDamageStages
 
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
-        return ModifyDamage(request, ledgerListeners.ForDamage(ledger), out _);
+        HookStates states = ledgerListeners.ForDamage(ledger);
+        if (!damages.TryGetValue((request, states), out decimal known))
+            damages[(request, states)] = known = ModifyDamage(request, states, out _);
+
+        return known;
     }
 
     public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger)
@@ -80,15 +91,31 @@ internal sealed class GameDamageStages : IDamageStages
         out IReadOnlyList<PowerRef> modifiers
     )
     {
-        decimal result = ModifyHpLost(
-            request,
-            receiver,
-            amount,
-            phase,
-            ledgerListeners.For(ledger),
-            out IEnumerable<AbstractModel> changed
-        );
+        HookStates states = ledgerListeners.For(ledger);
 
+        if (!hpLosses.TryGetValue(
+                (request, receiver, amount, phase, states),
+                out (decimal Result, IReadOnlyList<PowerRef> Spenders) known
+            ))
+        {
+            known.Result = ModifyHpLost(
+                request,
+                receiver,
+                amount,
+                phase,
+                states,
+                out IEnumerable<AbstractModel> changed
+            );
+            known.Spenders = SpendersOf(changed);
+            hpLosses[(request, receiver, amount, phase, states)] = known;
+        }
+
+        modifiers = known.Spenders;
+        return known.Result;
+    }
+
+    private static IReadOnlyList<PowerRef> SpendersOf(IEnumerable<AbstractModel> changed)
+    {
         List<PowerRef> spenders = new();
 
         foreach (PowerModel power in changed.OfType<PowerModel>())
@@ -98,8 +125,7 @@ internal sealed class GameDamageStages : IDamageStages
                 spenders.Add(new PowerRef(owner, PowerKeys.Of(power)));
         }
 
-        modifiers = spenders;
-        return result;
+        return spenders;
     }
 
     /// <summary>

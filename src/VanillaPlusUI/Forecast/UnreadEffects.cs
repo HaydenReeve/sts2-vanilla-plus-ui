@@ -150,7 +150,7 @@ internal static class UnreadEffects
             List<CardModel> cards = creature.Player?.PlayerCombatState?.AllCards.ToList() ?? [];
             IReadOnlySet<Type> answers = Chained(
                 held.Select(m => m.GetType()),
-                HasSly(creature.Player),
+                () => HasSly(creature.Player),
                 cards.Select(c => c.GetType()),
                 ForgesWithAnother(creature)
             );
@@ -232,17 +232,19 @@ internal static class UnreadEffects
     /// </summary>
     public static IReadOnlySet<Type> Chained(
         IEnumerable<Type> held,
-        bool sly,
+        Func<bool> sly,
         IEnumerable<Type> cards,
         bool forge = false
     )
     {
         List<Type> types = held.Distinct().ToList();
         List<Type> all = types.Union(cards).ToList();
+        List<Type> discarding = types.Where(discards.Starts.Matches).ToList();
         return chains
             .Where(c => (forge && c == forges) || types.Any(t => c.Starts.Matches(t) && !TurnReaders.Reads(t)))
             .SelectMany(c => all.Where(c.Answers.Matches))
-            .Concat(sly || types.Any(creates.Starts.Matches) ? types.Where(discards.Starts.Matches) : [])
+            // Every listener in the fight has a say in whether a card has Sly, so this asks only for a discard.
+            .Concat(discarding.Count > 0 && (types.Any(creates.Starts.Matches) || sly()) ? discarding : [])
             .ToHashSet();
     }
 

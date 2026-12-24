@@ -133,8 +133,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     private IEnumerable<(AbstractModel Model, Creature Holder)> Gained(Func<Type, bool> answers, Ledger ledger)
     {
         return ledger
-            .Creatures.SelectMany(c => listeners.Gained(c).Select(p => ((AbstractModel)p, map[c.Id])))
-            .Where(g => answers(g.Item1.GetType()));
+            .Creatures.SelectMany(c => listeners.Gained(c, answers).Select(p => ((AbstractModel)p, map[c.Id])));
     }
 
     private IEnumerable<ForecastEffect> AnswerHit(HitLanded hit, RoundStep step, Ledger ledger)
@@ -142,6 +141,10 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         CreatureState state = ledger[hit.Creature];
         if (state.PowerAmount(FightVocabulary.UNKNOWN_BLOCK) > 0 && !hit.Flags.HasFlag(DamageFlags.Unblockable))
             yield return new LeaveOut(hit.Creature, map[hit.Creature].ModelId.ToString());
+
+        List<(AbstractModel, Creature)> answering = [.. onHit, .. Gained(AnswersHits, ledger)];
+        if (answering.Count == 0)
+            yield break;
 
         Creature target = map[hit.Creature];
         Creature? dealer = hit.Dealer is
@@ -161,8 +164,6 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
                 BlockedDamage = hit.Blocked, UnblockedDamage = hit.HpLost,
             },
         };
-
-        List<(AbstractModel, Creature)> answering = [.. onHit, .. Gained(AnswersHits, ledger)];
 
         if (hit.Blocked > 0 && state.Block == 0)
         {
