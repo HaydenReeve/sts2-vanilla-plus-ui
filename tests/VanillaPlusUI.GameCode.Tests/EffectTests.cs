@@ -66,6 +66,24 @@ public class EffectTests
         Check(310, Models.All<RelicModel>(), (fight, relic) => fight.GiveRelic(relic));
     }
 
+    /// <summary>
+    ///     The game keeps a melted relic in the list and never asks it for anything.
+    /// </summary>
+    [GameFact]
+    public void EveryMeltedRelic()
+    {
+        Check(
+            314,
+            Models.All<RelicModel>(),
+            (fight, relic) =>
+            {
+                fight.GiveRelic(relic);
+                fight.Me.Relics[^1].IsWax = true;
+                fight.Me.MeltRelicInternal(fight.Me.Relics[^1]);
+            }
+        );
+    }
+
     [GameFact]
     public void EveryRelicWithADoomedEnemy()
     {

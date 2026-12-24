@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using HarmonyLib;
 
@@ -124,6 +125,9 @@ internal static class TurnLossCaps
 
     private static BeatingRemnant? RemnantOf(Creature creature)
     {
-        return creature.Player?.GetRelic<BeatingRemnant>();
+        return creature.Player is
+            { } player
+            ? LedgerListeners.RelicsOf(player).OfType<BeatingRemnant>().FirstOrDefault()
+            : null;
     }
 }

@@ -7,6 +7,7 @@ using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -103,6 +104,15 @@ internal sealed class LedgerListeners
     public static bool IsFromGame(AbstractModel listener)
     {
         return listener.GetType().Assembly == typeof(AbstractModel).Assembly;
+    }
+
+    /// <summary>
+    ///     Returns the relics of <paramref name="player"/> that still work. A melted one stays in the list
+    ///     and does nothing.
+    /// </summary>
+    public static IEnumerable<RelicModel> RelicsOf(Player player)
+    {
+        return player.Relics.Where(r => !r.IsMelted);
     }
 
     /// <summary>

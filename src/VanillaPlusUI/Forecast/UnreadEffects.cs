@@ -169,9 +169,9 @@ internal static class UnreadEffects
             .Cards.Where(c => !c.HasTurnEndInHandEffect && c is not IAmInvincible)
             .Concat(PileType.Draw.GetPile(player).Cards.OfType<IAmInvincible>());
         // No hand is large enough to run a draw pile of ten cards out, so nothing shuffles.
-        IEnumerable<RelicModel> relics = player.Relics.Where(r =>
-            r is not TheAbacus || PileType.Draw.GetPile(player).Cards.Count < CardPile.MaxCardsInHand
-        );
+        IEnumerable<RelicModel> relics = LedgerListeners
+            .RelicsOf(player)
+            .Where(r => r is not TheAbacus || PileType.Draw.GetPile(player).Cards.Count < CardPile.MaxCardsInHand);
         return [.. relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. piled];
     }
 

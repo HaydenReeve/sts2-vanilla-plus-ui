@@ -146,7 +146,7 @@ internal sealed class TurnReaders
     /// </summary>
     public static bool ReadsHand(Player player)
     {
-        return player.Relics.Any(r => r is CloakClasp or ScreamingFlagon or ObsidianVice)
+        return LedgerListeners.RelicsOf(player).Any(r => r is CloakClasp or ScreamingFlagon or ObsidianVice)
             || PileType
                 .Hand.GetPile(player)
                 .Cards.Any(c => c.HasTurnEndInHandEffect || c.Keywords.Contains(CardKeyword.Ethereal));
@@ -158,7 +158,8 @@ internal sealed class TurnReaders
     /// </summary>
     public static bool LosesHand(Player player, CardModel? played)
     {
-        return played?.Owner != player && player.Relics.OfType<PaelsEye>().Any(r => r.ShouldTakeExtraTurnEarly(player));
+        return played?.Owner != player
+            && LedgerListeners.RelicsOf(player).OfType<PaelsEye>().Any(r => r.ShouldTakeExtraTurnEarly(player));
     }
 
     private IReadOnlyList<CardModel> HandOf(Player player)
@@ -260,7 +261,7 @@ internal sealed class TurnReaders
         IEnumerable<OwnedEffect> fromPowers = combat
             .Creatures.SelectMany(c => c.Powers)
             .SelectMany(p => OfPower(p).Select(e => e with { Power = PowerKeys.Of(p) }));
-        IEnumerable<OwnedEffect> fromRelics = combat.Players.SelectMany(p => p.Relics).SelectMany(OfRelic);
+        IEnumerable<OwnedEffect> fromRelics = combat.Players.SelectMany(LedgerListeners.RelicsOf).SelectMany(OfRelic);
         return fromPowers.Concat(fromRelics);
     }
 
@@ -534,7 +535,7 @@ internal sealed class TurnReaders
         if (ledger[owner].PowerAmount(PowerKeys.Of<FeelNoPainPower>()) is var block and > 0)
             answers.Add(effects.Block(owner, block));
 
-        foreach (RelicModel relic in map[owner].Player!.Relics)
+        foreach (RelicModel relic in LedgerListeners.RelicsOf(map[owner].Player!))
         {
             if (relic is CharonsAshes)
                 answers.Add(effects.HitAll(owner, relic.DynamicVars.Damage.BaseValue, relic.Id.ToString()));
@@ -568,7 +569,12 @@ internal sealed class TurnReaders
 
     private int ClayBlock(CreatureId owner)
     {
-        return map[owner].Player?.Relics.OfType<SelfFormingClay>().Sum(r => r.DynamicVars["BlockNextTurn"].IntValue)
-            ?? 0;
+        return map[owner].Player is
+            { } player
+            ? LedgerListeners
+                .RelicsOf(player)
+                .OfType<SelfFormingClay>()
+                .Sum(r => r.DynamicVars["BlockNextTurn"].IntValue)
+            : 0;
     }
 }
