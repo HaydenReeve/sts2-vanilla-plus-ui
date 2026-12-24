@@ -129,7 +129,7 @@ internal static class ForecastService
         FightCode code = new(combat, map, listeners, stages);
         PlayerTurns playerTurns = new(combat, card);
         TurnReaders turns = new(combat, map, stages, playerTurns, played);
-        ReactionReader reactions = new(played?.Play.CardId, combat, map, code, playerTurns);
+        ReactionReader reactions = new(played?.Play.CardId, combat, map, listeners, code, playerTurns);
         GameDamageStages damage = new(map, listeners, card);
         ReceiptRecorder? recorder = hovered is
             { } creature
