@@ -550,25 +550,10 @@ internal sealed class TurnReaders
 
         if (card.DynamicVars.Values.OfType<DamageVar>().FirstOrDefault() is
             { } damage)
-            return new HandCard(source, damage.BaseValue, Flags(damage.Props), exhausts);
+            return new HandCard(source, damage.BaseValue, GameDamageStages.Flags(damage.Props), exhausts);
 
         decimal lost = card.DynamicVars.Values.OfType<HpLossVar>().FirstOrDefault()?.BaseValue ?? 0m;
         return new HandCard(source, lost, hpLoss, exhausts);
-    }
-
-    private static DamageFlags Flags(ValueProp props)
-    {
-        DamageFlags flags = DamageFlags.None;
-        if (props.HasFlag(ValueProp.Unblockable))
-            flags |= DamageFlags.Unblockable;
-
-        if (props.HasFlag(ValueProp.Unpowered))
-            flags |= DamageFlags.Unpowered;
-
-        if (props.HasFlag(ValueProp.Move))
-            flags |= DamageFlags.Move;
-
-        return flags;
     }
 
     /// <summary>

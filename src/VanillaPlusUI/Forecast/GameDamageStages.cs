@@ -203,6 +203,17 @@ internal sealed class GameDamageStages : IDamageStages
     }
 
     /// <summary>
+    ///     Returns the forecast's own form of <paramref name="props"/>, without what only says how a hit
+    ///     looks.
+    /// </summary>
+    internal static DamageFlags Flags(ValueProp props)
+    {
+        return (props.HasFlag(ValueProp.Unblockable) ? DamageFlags.Unblockable : DamageFlags.None)
+            | (props.HasFlag(ValueProp.Unpowered) ? DamageFlags.Unpowered : DamageFlags.None)
+            | (props.HasFlag(ValueProp.Move) ? DamageFlags.Move : DamageFlags.None);
+    }
+
+    /// <summary>
     ///     Returns the game's own form of <paramref name="flags"/>.
     /// </summary>
     internal static ValueProp Props(DamageFlags flags)

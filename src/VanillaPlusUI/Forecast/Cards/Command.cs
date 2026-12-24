@@ -100,13 +100,9 @@ internal sealed class Command
             | ValueProp.SkipHurtAnim
             | ValueProp.IsAoe;
 
-        if (props is not int number || ((ValueProp)number & ~KNOWN) != 0)
-            return null;
-
-        ValueProp known = (ValueProp)number;
-        return (known.HasFlag(ValueProp.Unblockable) ? DamageFlags.Unblockable : DamageFlags.None)
-            | (known.HasFlag(ValueProp.Unpowered) ? DamageFlags.Unpowered : DamageFlags.None)
-            | (known.HasFlag(ValueProp.Move) ? DamageFlags.Move : DamageFlags.None);
+        return props is int number && ((ValueProp)number & ~KNOWN) == 0
+            ? GameDamageStages.Flags((ValueProp)number)
+            : null;
     }
 
     private static IReadOnlyList<CardTarget> TargetsOf(object? targets)
