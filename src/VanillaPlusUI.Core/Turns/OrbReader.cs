@@ -86,8 +86,10 @@ public sealed class OrbReader : IEffectReader
             return [];
 
         if (step == RoundStep.PlayerTurnEndActions)
+        {
             return held.SelectMany(orb => Enumerable.Range(0, orb.Triggers).Select(past => Trigger(actor, orb, past, 0))
             );
+        }
 
         Orb first = held[0];
         int loops = ledger[actor].PowerAmount(loop);

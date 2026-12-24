@@ -103,6 +103,7 @@ internal static class ModelCode
     ];
 
     private static readonly ConcurrentDictionary<Type, bool> changed = new();
+    private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> hooks = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<object>> lookups = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<FieldInfo>> written = new();
@@ -374,17 +375,21 @@ internal static class ModelCode
     /// <summary>
     ///     Returns the hooks that <paramref name="type"/> or a base of it answers.
     /// </summary>
-    private static IEnumerable<MethodInfo> Hooks(Type type)
+    private static IReadOnlyList<MethodInfo> Hooks(Type type)
     {
-        return type
-            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            .Where(m => m is
-                {
-                    IsVirtual: true, IsSpecialName: false,
-                }
-                && IsHook(m.GetBaseDefinition())
-                && m.DeclaringType != m.GetBaseDefinition().DeclaringType
-            );
+        return hooks.GetOrAdd(
+            type,
+            static t => t
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(m => m is
+                    {
+                        IsVirtual: true, IsSpecialName: false,
+                    }
+                    && IsHook(m.GetBaseDefinition())
+                    && m.DeclaringType != m.GetBaseDefinition().DeclaringType
+                )
+                .ToList()
+        );
     }
 
     private static bool IsHook(MethodInfo method)
