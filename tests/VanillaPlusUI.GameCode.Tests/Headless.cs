@@ -48,6 +48,9 @@ internal static class Headless
     private static readonly SaveManager noSave
         = (SaveManager)RuntimeHelpers.GetUninitializedObject(typeof(SaveManager));
 
+    private static readonly ProgressState noProgress
+        = (ProgressState)RuntimeHelpers.GetUninitializedObject(typeof(ProgressState));
+
     /// <summary>
     ///     What the game has logged as a warning or an error since <see cref="Start"/>.
     /// </summary>
@@ -70,6 +73,7 @@ internal static class Headless
         );
         Replace(AccessTools.Method(typeof(GodotFileIo), nameof(GodotFileIo.FileExists)), nameof(No));
         Replace(AccessTools.PropertyGetter(typeof(SaveManager), nameof(SaveManager.PrefsSave)), nameof(Preferences));
+        Replace(AccessTools.PropertyGetter(typeof(SaveManager), nameof(SaveManager.Progress)), nameof(Progress));
         Replace(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.SeenFtue)), nameof(Yes));
         Replace(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.MarkRelicAsSeen)), nameof(Nothing));
 
@@ -174,6 +178,12 @@ internal static class Headless
     private static bool Preferences(out PrefsSave __result)
     {
         __result = new PrefsSave { FastMode = FastModeType.Instant };
+        return false;
+    }
+
+    private static bool Progress(out ProgressState __result)
+    {
+        __result = noProgress;
         return false;
     }
 

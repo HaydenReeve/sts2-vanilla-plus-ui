@@ -14,14 +14,16 @@ namespace VanillaPlusUI.Core.Cards;
 /// </summary>
 public sealed class CardReader : IEffectReader
 {
+    private readonly Func<Ledger, bool> fightContinues;
     private readonly CardPlay play;
     private readonly ICardStages stages;
 
     /// <summary>
     ///     Creates a reader for <paramref name="play"/> over the game's modifiers.
     /// </summary>
-    public CardReader(CardPlay play, ICardStages stages)
+    public CardReader(CardPlay play, ICardStages stages, Func<Ledger, bool> fightContinues)
     {
+        this.fightContinues = fightContinues;
         this.play = play;
         this.stages = stages;
     }
@@ -60,7 +62,7 @@ public sealed class CardReader : IEffectReader
 
     /// <summary>
     ///     Applies the step to one creature, unless something before it has killed that creature. Once
-    ///     every enemy is dead, the game gives no more block or powers.
+    ///     the fight is won, the game gives no more block or powers.
     /// </summary>
     private Deferred On(CreatureId target, CardStep step)
     {
@@ -68,7 +70,7 @@ public sealed class CardReader : IEffectReader
             {
                 _ when !ledger[target].IsAlive => [],
                 CardDamage damage => [Hit(damage, [target])],
-                _ when !ledger.Alive(Side.Enemy).Any() => [],
+                _ when !fightContinues(ledger) => [],
                 CardBlock block =>
                 [
                     new GainBlock(target, stages.ModifyBlock(target, block.Amount, Flags(step, block.Flags), ledger)),

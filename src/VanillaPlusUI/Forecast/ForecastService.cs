@@ -109,14 +109,15 @@ internal static class ForecastService
         (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
         LedgerListeners listeners = new(run, combat, map, ledger);
         PlayedCard? played = card is null ? null : CardPlays.Read(card, target, run, combat);
-        if (played is not null)
-            extra = [.. extra, new CardReader(
-                    played.Play,
-                    new GameCardStages(played.Card.Owner.Creature, played.Card, combat, map, listeners)
-                )];
-
         IReadOnlyList<TurnLossCounter> counters = TurnLossCaps.Counters(map);
         GameTurnStages stages = new(combat, map, listeners);
+
+        if (played is not null)
+        {
+            GameCardStages modifiers = new(played.Card.Owner.Creature, played.Card, combat, map, listeners);
+            extra = [.. extra, new CardReader(played.Play, modifiers, stages.FightContinues)];
+        }
+
         FightCode code = new(combat, map, listeners, stages);
         TurnReaders turns = new(combat, map, stages, played);
         ReactionReader reactions = new(played?.Play.CardId, combat, map, code);

@@ -253,7 +253,7 @@ public class CardReaderTests
 
     private static ForecastRun Start(Ledger start, CardPlay play, List<Ledger> ends)
     {
-        List<IEffectReader> readers = [new CardReader(play, new CardRules()), new CardRules()];
+        List<IEffectReader> readers = [new CardReader(play, new CardRules(), l => l.Alive(Side.Enemy).Any()), new CardRules()];
         readers.AddRange(start.Alive(Side.Enemy).Select(e => FakeRound.Attack(e.Id, 9)));
         readers.Add(
             new StepReader(

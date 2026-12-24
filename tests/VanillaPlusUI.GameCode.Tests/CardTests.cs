@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 
@@ -91,6 +92,23 @@ public class CardTests
                 return fight.TryPlay(fight.Add(PileType.Hand, type));
             }
         );
+    }
+
+    /// <summary>
+    ///     The Test Subject dies in your turn and comes back in its own, so the fight goes on without a
+    ///     living enemy.
+    /// </summary>
+    [GameFact]
+    public void ACardStillWorksWhileTheOnlyEnemyIsDead()
+    {
+        using Fight fight = new(typeof(TestSubjectBoss));
+        Fight.SetHp(fight.Enemies[0], 1, 100);
+        fight.PlayNow(fight.Add(PileType.Hand, typeof(StrikeIronclad)), fight.Enemies[0]);
+
+        Comparison comparison = fight.TryPlay(fight.Add(PileType.Hand, typeof(DefendIronclad)))!;
+
+        Assert.Null(comparison.Refused);
+        Assert.Empty(comparison.Differences);
     }
 
     private static void SetUp(Fight fight, string scene)
