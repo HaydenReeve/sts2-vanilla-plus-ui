@@ -226,6 +226,8 @@ internal static class ForecastDisplay
     /// </summary>
     public static void Refresh(NHealthBar bar)
     {
+        // The game can free the last fight's bars after it has set up the next fight's.
+        bars.RemoveAll(b => !GodotObject.IsInstanceValid(b.Bar));
         foreach (BarMarks marks in bars)
         {
             if (marks.Bar == bar)
