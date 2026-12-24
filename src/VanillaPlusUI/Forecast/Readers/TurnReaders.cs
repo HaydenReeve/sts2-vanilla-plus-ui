@@ -437,7 +437,13 @@ internal sealed class TurnReaders
             p => CreatureMap.IdOf(p.Creature),
             p => (IReadOnlyList<Orb>)OrbsOf(CreatureMap.IdOf(p.Creature)).Select(ToOrb).ToList()
         );
-        return new OrbReader(orbs, PowerKeys.Of<HibernatePower>(), PowerKeys.Of<LoopPower>(), effects);
+        return new OrbReader(
+            orbs,
+            PowerKeys.Of<HibernatePower>(),
+            PowerKeys.Of<LoopPower>(),
+            id => map[id].Powers.FirstOrDefault(p => p is HibernatePower or LoopPower) is HibernatePower,
+            effects
+        );
     }
 
     /// <summary>

@@ -722,7 +722,7 @@ public class TurnEffectsTests
     private static OrbReader Orbs(params Orb[] orbs)
     {
         Dictionary<CreatureId, IReadOnlyList<Orb>> held = new() { [you] = orbs, [ally] = [] };
-        return new OrbReader(held, HIBERNATE, LOOP, effects);
+        return new OrbReader(held, HIBERNATE, LOOP, _ => false, effects);
     }
 
     private static HandCard Burn()

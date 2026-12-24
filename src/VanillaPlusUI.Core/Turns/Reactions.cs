@@ -41,7 +41,8 @@ public sealed class BeaconReader : IReactiveReader
             {
                 Shared: false,
             } gained
-            || !step.IsTurnOf(ledger[gained.Creature].Side)
+            || ledger[gained.Creature].Side != Side.Player
+            || !step.IsTurnOf(Side.Player)
             || ledger[gained.Creature].PowerAmount(beacon) <= 0)
             return [];
 

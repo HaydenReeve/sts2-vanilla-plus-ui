@@ -159,8 +159,10 @@ internal sealed class FightVocabulary
                 arguments[0],
                 arguments.Skip(1).ToArray()
             )!;
-            // One the forecast has killed has left the combat, and one that was dead already has stayed.
-            return new Call(creatures.Where(c => c.IsDead || StateOf(c)?.IsAlive != false).ToArray<object?>());
+            // A dead player stays in the combat, as does an enemy that was dead already.
+            return new Call(
+                creatures.Where(c => c.IsPlayer || c.IsDead || StateOf(c)?.IsAlive != false).ToArray<object?>()
+            );
         }
 
         // The types inside a command's hold what the compiler makes of its lambdas.

@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Encounters;
+using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
@@ -176,6 +177,47 @@ public class CoopTests
         string difference = Assert.Single(fight.Play().Differences);
         Assert.Contains("forecast dead, 24/80 HP", difference);
         Assert.True(fight.IsOver);
+    }
+
+    /// <summary>
+    ///     Hibernate counts down as your next turn starts. Loop's Frost still reaches the other player when
+    ///     you got Loop first.
+    /// </summary>
+    [GameTheory]
+    [InlineData(true, 2)]
+    [InlineData(false, 0)]
+    public void HibernateRunsOutInTheOrderYouGotIt(bool isLoopFirst, int block)
+    {
+        using Fight fight = new(1, 10, 2);
+        fight.AddOrb(typeof(FrostOrb), 3);
+        if (isLoopFirst)
+            fight.Give<LoopPower>(fight.You, 1).Give<HibernatePower>(fight.You, 1);
+        else
+            fight.Give<HibernatePower>(fight.You, 1).Give<LoopPower>(fight.You, 1);
+
+        Assert.Empty(fight.Play().Differences);
+        Assert.Equal(block, fight.Others.Single().Block);
+    }
+
+    /// <summary>
+    ///     The Knowledge Demon heals for every player in the fight, and one it has just killed still counts.
+    /// </summary>
+    [GameFact]
+    public void AMoveThatCountsPlayersCountsTheDead()
+    {
+        using Fight fight = new(typeof(KnowledgeDemonBoss), 2);
+        Creature demon = fight.Enemies.Single();
+        while (demon.Monster!.NextMove.Id != "PONDER_MOVE")
+            fight.EndTurn();
+
+        Creature other = fight.Others.Single();
+        Fight.SetHp(fight.You, 80, 80);
+        Fight.SetHp(other, 1, 80);
+        Fight.SetHp(demon, 100, 500);
+
+        Assert.Empty(fight.Play().Differences);
+        Assert.True(other.IsDead);
+        Assert.Equal(160, demon.CurrentHp);
     }
 
     private static void AssertRight(Fight fight)
