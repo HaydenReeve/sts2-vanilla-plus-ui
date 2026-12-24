@@ -305,7 +305,7 @@ internal static class UnreadEffects
         // The hand reader knows every card of the game's own.
         IEnumerable<CardModel> cards = PileType
             .Hand.GetPile(player)
-            .Cards.Where(c => c.HasTurnEndInHandEffect && !LedgerListeners.IsFromGame(c));
+            .Cards.Where(c => !LedgerListeners.IsFromGame(c));
         // Some cards play themselves from the exhaust pile, and one from the top of the draw pile, whose
         // order is hidden.
         IEnumerable<CardModel> piled = PileType

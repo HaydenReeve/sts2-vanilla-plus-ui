@@ -112,24 +112,35 @@ internal sealed class CardMoves(CardModel? card)
     }
 
     /// <summary>
-    ///     Whether the card that moves may act at the end of the turn from the hand. Only statuses and
-    ///     curses do, and the game never picks one of those when it creates a card at random.
+    ///     Whether the card that moves may act at the end of the turn from the hand. Of the game's own
+    ///     cards only statuses and curses do, and the game never picks one of those when it creates a card
+    ///     at random.
     /// </summary>
     private bool MayActInHand(Command command, bool isNew)
     {
         object? moved = command["card"] ?? command["cards"];
         return moved switch
         {
-            CardModel live => live.HasTurnEndInHandEffect,
+            CardModel live => ActsInHand(live),
             Stub
             {
                 Type:
                 { } type,
-            } when type.IsAssignableTo(typeof(CardModel)) && !type.IsAbstract => ModelDb
-                .GetById<CardModel>(ModelDb.GetId(type))
-                .HasTurnEndInHandEffect,
-            _ => !isNew && AnyCard(c => c.HasTurnEndInHandEffect && c.Pile?.Type is PileType.Draw or PileType.Discard),
+            } when type.IsAssignableTo(typeof(CardModel)) && !type.IsAbstract => ActsInHand(
+                ModelDb.GetById<CardModel>(ModelDb.GetId(type))
+            ),
+            _ => !isNew && AnyCard(c => ActsInHand(c) && c.Pile?.Type is PileType.Draw or PileType.Discard),
         };
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="card"/> does something at the end of the turn while it is in the hand. A
+    ///     mod's card can also do it as a listener.
+    /// </summary>
+    private static bool ActsInHand(CardModel card)
+    {
+        return card.HasTurnEndInHandEffect
+            || (!LedgerListeners.IsFromGame(card) && UnreadEffects.MayChangeHpOrBlock(card.GetType()));
     }
 
     /// <summary>
