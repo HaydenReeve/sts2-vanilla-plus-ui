@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -70,6 +71,14 @@ internal sealed class DeathReader : IReactiveReader
                 reactions.Held.Where(l => ModelCode.Answers(l.Model.GetType(), h)).Select(l => (h, l.Model, l.Holder))
             )
             .ToList();
+    }
+
+    /// <summary>
+    ///     Reads everything here about <paramref name="type"/>, so that later calls find it.
+    /// </summary>
+    public static void ReadAhead(Type type)
+    {
+        potionAnswers.Matches(type);
     }
 
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)

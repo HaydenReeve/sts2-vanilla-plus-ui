@@ -202,7 +202,6 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
                  {
                      AccessTools.Method(typeof(ForecastFeed), nameof(ForecastFeed.Restart)),
                      AccessTools.Method(typeof(ForecastFeed), "OnFrame"),
-                     AccessTools.Method(typeof(ForecastFeed), "WarmUp"),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Add)),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Refresh)),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Arrange)),

@@ -122,6 +122,15 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         return onDeath.Concat(Gained(deaths.Matches, ledger));
     }
 
+    /// <summary>
+    ///     Reads everything here about <paramref name="type"/>, so that later calls find it.
+    /// </summary>
+    public static void ReadAhead(Type type)
+    {
+        deaths.Matches(type);
+        hits.Matches(type);
+    }
+
     private static bool AnswersHits(Type type)
     {
         return hits.Matches(type) && !ModelCode.IsForecast(type);

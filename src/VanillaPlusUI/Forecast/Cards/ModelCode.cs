@@ -233,11 +233,38 @@ internal static class ModelCode
     }
 
     /// <summary>
+    ///     Reads everything here about <paramref name="type"/>, so that later calls find it.
+    /// </summary>
+    public static void ReadAhead(Type type)
+    {
+        ReactionsOf(type);
+        LookupsOf(type);
+        ActingMethods(type);
+    }
+
+    /// <summary>
+    ///     Follows <paramref name="method"/> of <paramref name="type"/> without a fight to look at, which
+    ///     reads the code of whatever it calls.
+    /// </summary>
+    public static void FollowBlind(MethodInfo method, Type type)
+    {
+        Follow(
+            new CodeTracer(new CardVocabulary(null)),
+            method,
+            [
+                .. method.IsStatic ? [] : new object?[] { new Stub(type) },
+                .. method.GetParameters().Select(_ => CodeTracer.Unknown),
+            ]
+        );
+    }
+
+    /// <summary>
     ///     Forgets what was read together with other mods' patches.
     /// </summary>
     public static void Forget()
     {
         reactions.Clear();
+        ModelReader.Forget();
     }
 
     /// <summary>

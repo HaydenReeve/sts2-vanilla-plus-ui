@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 
 using MegaCrit.Sts2.Core.Combat;
@@ -32,6 +33,16 @@ namespace VanillaPlusUI.Forecast;
 internal static class ForecastService
 {
     /// <summary>
+    ///     The cards that <see cref="Rehearse"/> has played this session.
+    /// </summary>
+    private static readonly HashSet<Type> rehearsed = new();
+
+    /// <summary>
+    ///     How long <see cref="Rehearse"/> works on the round after one card.
+    /// </summary>
+    private static readonly TimeSpan cardEffects = TimeSpan.FromMilliseconds(1);
+
+    /// <summary>
     ///     Returns the whole forecast at once, or <see langword="null"/> when
     ///     <see cref="Start(IEffectReader[])"/> does or when it doesn't finish within
     ///     <paramref name="budget"/>. It adds the effects of <paramref name="extra"/> to the round, and
@@ -44,6 +55,34 @@ internal static class ForecastService
             Advance(run, budget);
 
         return run?.Result;
+    }
+
+    /// <summary>
+    ///     Forecasts the fight for the first time within <paramref name="budget"/>, while its room loads,
+    ///     and returns the round. It plays each card of the deck that this session hasn't seen, because
+    ///     .NET gets the code for a new kind of effect ready the first time it runs.
+    /// </summary>
+    public static ForecastResult? Rehearse(TimeSpan budget)
+    {
+        long began = Stopwatch.GetTimestamp();
+        ForecastResult? round = TryForecast(budget, new WarmUpReader());
+        Player? me = LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState());
+
+        foreach (CardModel card in me?.PlayerCombatState?.AllCards ?? [])
+        {
+            TimeSpan left = budget - Stopwatch.GetElapsedTime(began);
+            if (left > TimeSpan.Zero && rehearsed.Add(card.GetType()))
+            {
+                Creature? target = card.CombatState?.Creatures.FirstOrDefault(c => card.IsValidTarget(c));
+                card.CanPlayTargeting(target);
+                // What the card does comes first, and the rest of the round has been forecast above.
+                if (Start(card, target, []) is
+                    { } run)
+                    Advance(run, cardEffects);
+            }
+        }
+
+        return round;
     }
 
     /// <summary>

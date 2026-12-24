@@ -123,6 +123,20 @@ internal static class UnreadEffects
     ];
 
     /// <summary>
+    ///     Reads everything here about <paramref name="type"/>, so that later calls find it.
+    /// </summary>
+    public static void ReadAhead(Type type)
+    {
+        Acts(type);
+
+        foreach ((OverrideFinder starts, OverrideFinder answers) in chains)
+        {
+            starts.Matches(type);
+            answers.Matches(type);
+        }
+    }
+
+    /// <summary>
     ///     Returns the model identifiers of what each creature holds that the forecast can't work out,
     ///     once <paramref name="played"/> has been.
     /// </summary>

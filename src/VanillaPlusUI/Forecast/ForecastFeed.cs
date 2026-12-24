@@ -17,7 +17,7 @@ using MegaCrit.Sts2.Core.Runs;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Display;
-using VanillaPlusUI.Forecast.Readers;
+using VanillaPlusUI.Forecast.Fights;
 
 namespace VanillaPlusUI.Forecast;
 
@@ -26,20 +26,22 @@ namespace VanillaPlusUI.Forecast;
 ///     changes, which starts a new forecast and drops the one in progress. A hovered card starts one
 ///     more, of the round after that card. The forecast then takes a slice of each frame until it is
 ///     done, and the display keeps the last finished one until then. It waits while the game runs
-///     cards and other effects, and forecasts what they left behind. Between forecasts this listens to
-///     nothing that runs every frame.
+///     cards and other effects, and forecasts what they left behind. It also waits while the code of
+///     something new in the fight is read in the background, and never holds a frame for it. Between
+///     forecasts this listens to nothing that runs every frame.
 /// </summary>
 internal static class ForecastFeed
 {
     private static readonly TimeSpan slice = TimeSpan.FromMilliseconds(0.25);
 
     /// <summary>
-    ///     The longest each part of the warm-up may hold up the loading of a room.
+    ///     The longest that a rehearsal may hold up the fade into a room.
     /// </summary>
-    private static readonly TimeSpan warmUp = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan longestRehearsal = TimeSpan.FromMilliseconds(250);
 
     private static bool listening;
     private static (CardModel Card, Creature? Target)? preview;
+    private static bool rehearsal;
     private static ForecastRun? run;
 
     /// <summary>
@@ -119,7 +121,13 @@ internal static class ForecastFeed
 
     private static void OnSetUp(CombatState combat)
     {
-        ModEntry.Failsafe.Run(WarmUp);
+        ModEntry.Failsafe.Run(() =>
+            {
+                OtherMods.Refresh(combat);
+                rehearsal = true;
+                Work();
+            }
+        );
     }
 
     private static void OnEnded(CombatRoom room)
@@ -134,15 +142,14 @@ internal static class ForecastFeed
     }
 
     /// <summary>
-    ///     Forecasts and draws once while each fight's room loads. The first of each in a session waits
-    ///     for its code to compile, which would show as a hitch during a turn.
+    ///     Forecasts and draws once before each fight's first turn, behind the fade into its room. The
+    ///     first of each in a session waits for its code to compile, which would show as a hitch during
+    ///     a turn.
     /// </summary>
-    private static void WarmUp()
+    private static void Rehearse()
     {
-        if (!ForecastDisplay.IsOn)
-            return;
-
-        if (ForecastService.TryForecast(warmUp, new WarmUpReader()) is not
+        rehearsal = false;
+        if (ForecastService.Rehearse(longestRehearsal) is not
             { } forecast)
             return;
 
@@ -152,6 +159,17 @@ internal static class ForecastFeed
 
     private static void OnFrame()
     {
+        // Once a player can act, a rehearsal would be the hitch it is there to prevent.
+        rehearsal &= ForecastDisplay.IsOn && !PlayersCanAct();
+
+        if (rehearsal)
+        {
+            if (ModelReader.KnowsFight())
+                Rehearse();
+
+            return;
+        }
+
         if (!ForecastDisplay.IsOn || !PlayersCanAct())
         {
             Last = null;
@@ -159,7 +177,7 @@ internal static class ForecastFeed
             return;
         }
 
-        if (EffectsAreRunning())
+        if (EffectsAreRunning() || (run is null && !ModelReader.KnowsFight()))
             return;
 
         if (Last is null)
