@@ -1,4 +1,4 @@
-# The orange mark shows for a loss of 1 HP and never for no loss, whatever the bar's width rounds to.
+# The smallest losses can be seen on the bar, and no loss leaves the plain bar, whatever its width rounds to.
 fight NIBBITS_WEAK 7
 wait combat-started
 damage 2 0

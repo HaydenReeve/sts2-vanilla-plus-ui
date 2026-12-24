@@ -36,17 +36,18 @@ internal sealed class Heart
     private const float ABOVE = 32f;
     private const float BELOW = 42f;
 
+    private readonly Clock clock;
     private readonly ShaderMaterial material = HeartShader.NewMaterial();
 
     private readonly ColorRect node = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
 
     private HeartState? shown;
-    private Tween? tween;
 
     public Heart(Node parent)
     {
         node.Material = material;
         parent.AddChild(node);
+        clock = new Clock(node, material, SETTLED);
     }
 
     /// <summary>
@@ -82,17 +83,7 @@ internal sealed class Heart
         material.SetShaderParameter("had", next.Had);
         material.SetShaderParameter("poison", next.Poison);
         material.SetShaderParameter("best", next.Best);
-        tween?.Kill();
-
-        if (!Motion.Plays || !node.IsVisibleInTree())
-        {
-            material.SetShaderParameter("since", SETTLED);
-            return true;
-        }
-
-        material.SetShaderParameter("since", 0f);
-        tween = node.CreateTween();
-        tween.TweenProperty(material, "shader_parameter/since", SETTLED, SETTLED);
+        clock.Start();
         return true;
     }
 
@@ -101,7 +92,7 @@ internal sealed class Heart
     /// </summary>
     public void Clear()
     {
-        tween?.Kill();
+        clock.Stop();
         shown = null;
         node.Visible = false;
     }

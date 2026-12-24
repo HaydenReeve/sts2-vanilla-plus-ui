@@ -32,16 +32,10 @@ internal readonly record struct Icon(Texture2D Texture, Rect2 Ink)
 }
 
 /// <summary>
-///     The game's art that the display draws with, and the one thing it adds: a stripe over the game's
-///     bar fill.
+///     The game's art that the display draws with.
 /// </summary>
 internal static class Art
 {
-    /// <summary>
-    ///     The game's colour for HP that a hit has just taken.
-    /// </summary>
-    public static readonly Color Orange = new("FF7F00");
-
     /// <summary>
     ///     The outline of the game's power amounts.
     /// </summary>
@@ -68,25 +62,6 @@ internal static class Art
         (40, Sword(5, 9, 11, 63, 65)), (20, Sword(4, 12, 14, 61, 64)), (10, Sword(3, 12, 15, 59, 62)),
         (5, Sword(2, 14, 15, 57, 62)), (0, Sword(1, 16, 18, 54, 58)),
     ];
-
-    /// <summary>
-    ///     Diagonal stripes in the slice's own colour and a darker one, with soft edges.
-    /// </summary>
-    public static readonly ShaderMaterial Stripes = new()
-    {
-        Shader = new Shader
-        {
-            Code = """
-                   shader_type canvas_item;
-                   varying vec2 at;
-                   void vertex() { at = VERTEX; }
-                   void fragment() {
-                       float wave = abs(fract((at.x + at.y) / 10.0) - 0.5) * 10.0;
-                       COLOR.rgb *= mix(vec3(0.62, 0.42, 1.0), vec3(1.0), smoothstep(2.0, 3.0, wave));
-                   }
-                   """,
-        },
-    };
 
     /// <summary>
     ///     Returns the game's own icon for <paramref name="term"/>, or <see langword="null"/> when it has

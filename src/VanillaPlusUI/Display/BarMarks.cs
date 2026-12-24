@@ -1,8 +1,7 @@
-using System;
-
 using Godot;
 
 using MegaCrit.Sts2.addons.mega_text;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -13,24 +12,21 @@ using VanillaPlusUI.Core.Odds;
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     What the mod draws on one health bar, beside a creature or in the co-op list: the HP that will
-///     go, the shield at the bar's right end, the HP number, and the line.
+///     What the mod draws on one health bar, beside a creature or in the co-op list: the paint on the
+///     bar, the shield at its right end, the HP number, and the line.
 /// </summary>
 internal sealed class BarMarks
 {
-    private const float ALIVE_WIDTH = 12f;
-    private const float FILL_INSET = 10f;
-
-    private readonly NinePatchRect certain;
-    private readonly ChangeStrip change;
-    private readonly NinePatchRect fill;
+    private readonly Control blockOutline;
+    private readonly DrainedBar drained;
+    private readonly Control fill;
     private readonly HpNumber hpNumber;
     private readonly Line line;
-    private readonly NinePatchRect possible;
+    private readonly Control poison;
     private readonly Shield shield;
     private readonly LineSize size;
 
-    private float FullWidth => Bar.HpBarContainer.Size.X - FILL_INSET;
+    private BarShape Shape => new(Bar.HpBarContainer.Size.X, Creature.CurrentHp, Creature.MaxHp);
 
     /// <summary>The game's health bar.</summary>
     public NHealthBar Bar { get; }
@@ -58,14 +54,13 @@ internal sealed class BarMarks
         Bar = bar;
         Creature = creature;
 
-        fill = bar.GetNode<NinePatchRect>("%HpForeground");
-        change = new ChangeStrip(bar, fill);
-        certain = NewSlice();
-        possible = NewSlice();
-        possible.Material = Art.Stripes;
+        blockOutline = bar.GetNode<Control>("%BlockOutline");
+        fill = bar.GetNode<Control>("%HpForeground");
+        poison = bar.GetNode<Control>("%PoisonForeground");
 
         size = Listed ? LineSize.Listed : LineSize.Beside;
         HpLabel = bar.GetNode<MegaLabel>("%HpLabel");
+        drained = new DrainedBar(bar.HpBarContainer, HpLabel);
         hpNumber = new HpNumber(HpLabel, Listed);
         shield = new Shield(bar, creature);
         line = new Line(bar.HpBarContainer, HpLabel, size);
@@ -80,12 +75,7 @@ internal sealed class BarMarks
     {
         Forecast = Creature.IsAlive && !Creature.HpDisplay.IsInfinite() ? forecast : null;
 
-        // The game takes its Poison mark off the fill, and hides the fill when Poison or Doom kills.
-        int filled = Creature.CurrentHp - (Creature.GetPower<PoisonPower>()?.CalculateTotalDamageNextTurn() ?? 0);
-        Cover(possible, Forecast?.WorstHp, filled);
-        Cover(certain, Forecast?.BestHp, filled);
-
-        LightChange(before?.Likeliest.Hp, Forecast?.Likeliest.Hp, filled);
+        drained.Show(Forecast is not null && Forecast.WorstHp < Creature.CurrentHp ? StateOf(Forecast, before) : null);
     }
 
     /// <summary>
@@ -109,7 +99,7 @@ internal sealed class BarMarks
                 WorstHp: > 0 and var worst,
             }
             && worst < Creature.CurrentHp
-                ? EndOf(worst)
+                ? Shape.EndOf(worst)
                 : null
         );
         line.Show(text, new Vector2(bar.Size.X, middle), hasShield, room);
@@ -120,78 +110,25 @@ internal sealed class BarMarks
     /// </summary>
     public void PutBack()
     {
-        change.PutBack();
+        drained.Show(null);
         shield.PutBack();
         hpNumber.PutBack();
         line.Show(null, Vector2.Zero, false, 0f);
     }
 
-    /// <summary>
-    ///     Returns where <paramref name="hp"/> ends on the bar, from its left end. What stays is never too
-    ///     short to see, and neither is what goes.
-    /// </summary>
-    private float EndOf(int hp)
+    private DrainedBarState StateOf(CreatureForecast forecast, CreatureForecast? before)
     {
-        const float LEFT = FILL_INSET / 2f;
-        const float LEAST_LOSS = 6f;
-        float now = LEFT + WidthOf(Creature.CurrentHp);
-        float kept = Math.Max(Math.Min(ALIVE_WIDTH, now - LEFT), LEFT + ((FullWidth * hp) / Creature.MaxHp));
-        return Math.Min(kept, now - LEAST_LOSS);
-    }
-
-    /// <summary>
-    ///     Covers the part of the fill above <paramref name="hp"/>, where the fill stands for
-    ///     <paramref name="filled"/> HP. It compares HP and not widths, which round differently from the
-    ///     game's and are all the same at the lowest HP.
-    /// </summary>
-    private void Cover(Control slice, int? hp, int filled)
-    {
-        slice.Visible = fill.Visible && hp < filled;
-        if (!slice.Visible)
-            return;
-
-        slice.OffsetLeft = WidthOf(hp!.Value);
-        slice.OffsetRight = fill.OffsetRight;
-    }
-
-    /// <summary>
-    ///     Lights up the part of the fill between the HP the creature would end on without the hovered
-    ///     card and with it.
-    /// </summary>
-    private void LightChange(int? from, int? to, int filled)
-    {
-        // The game's Poison mark covers what is above the fill.
-        int first = Math.Min(from ?? 0, filled);
-        int last = Math.Min(to ?? 0, filled);
-
-        if (fill.Visible && from is not null && to is not null && first != last)
-            change.Light((first, WidthOf(first)), (last, WidthOf(last)));
-        else
-            change.GoBack();
-    }
-
-    /// <summary>
-    ///     How far the game fills the bar for <paramref name="hp"/>.
-    /// </summary>
-    private float WidthOf(int hp)
-    {
-        return hp > 0 ? Math.Max(ALIVE_WIDTH, (FullWidth * hp) / Creature.MaxHp) : 0f;
-    }
-
-    /// <summary>
-    ///     Creates a slice in the shape of the game's fill, which is flat on the left and pointed on the
-    ///     right. It goes straight above the fill, under any slice made before it.
-    /// </summary>
-    private NinePatchRect NewSlice()
-    {
-        NinePatchRect slice = (NinePatchRect)fill.Duplicate();
-        slice.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
-        slice.SelfModulate = Art.Orange;
-        slice.Visible = false;
-        // The slice for a small loss is no wider than its point, and grows over the HP that stays.
-        slice.PatchMarginLeft = 0;
-        slice.GrowHorizontal = Control.GrowDirection.Begin;
-        fill.AddSibling(slice);
-        return slice;
+        // Only an effect that kills hides the game's own fill.
+        Lethal lethal = fill.Visible ? Lethal.None : poison.Visible ? Lethal.Poison : Lethal.Doom;
+        bool saves = Creature.Side == CombatSide.Player && before?.WorstHp < forecast.WorstHp;
+        return new DrainedBarState(
+            Shape,
+            forecast.WorstHp,
+            forecast.BestHp,
+            saves ? before!.WorstHp : null,
+            Creature.GetPower<PoisonPower>()?.CalculateTotalDamageNextTurn() ?? 0,
+            blockOutline.Visible,
+            lethal
+        );
     }
 }

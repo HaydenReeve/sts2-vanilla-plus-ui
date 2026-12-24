@@ -70,6 +70,7 @@ internal sealed class Shield
     };
 
     private readonly NHealthBar bar;
+    private readonly Clock clock;
     private readonly Creature creature;
     private readonly Material? gameMaterial;
     private readonly TextureRect icon;
@@ -90,7 +91,6 @@ internal sealed class Shield
     private float held = 1f;
     private Vector2? movedRest;
     private Tween? popTween;
-    private Tween? tween;
 
     public Shield(NHealthBar bar, Creature creature)
     {
@@ -107,6 +107,7 @@ internal sealed class Shield
         standInNumber = standIn.GetNode<MegaLabel>("BlockLabel");
         standIn.GetNode<TextureRect>("BlockIcon").Material = material;
         bar.AddChild(standIn);
+        clock = new Clock(bar, material, SETTLED);
     }
 
     /// <summary>
@@ -146,7 +147,7 @@ internal sealed class Shield
     /// </summary>
     public void PutBack()
     {
-        tween?.Kill();
+        clock.Stop();
         popTween?.Kill();
         number.Scale = Vector2.One;
         number.AddThemeColorOverride(ThemeConstants.Label.FontColor, StsColors.cream);
@@ -173,14 +174,7 @@ internal sealed class Shield
 
         material.SetShaderParameter("hold", new Vector2(held, hold));
         held = hold;
-        tween?.Kill();
-        material.SetShaderParameter("since", SETTLED);
-        if (!Motion.Plays || !bar.IsVisibleInTree())
-            return;
-
-        material.SetShaderParameter("since", 0f);
-        tween = bar.CreateTween();
-        tween.TweenProperty(material, "shader_parameter/since", SETTLED, SETTLED);
+        clock.Start();
     }
 
     /// <summary>
