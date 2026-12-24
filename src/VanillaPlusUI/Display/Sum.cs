@@ -23,6 +23,11 @@ internal readonly record struct Term(string? Source, int Amount)
     /// </summary>
     public string? Of { get; init; }
 
+    /// <summary>
+    ///     Whether it is an attack, or a modifier of one.
+    /// </summary>
+    public bool IsAttack => Source == HpLoss.ATTACK || Of == HpLoss.ATTACK;
+
     /// <summary>Whether it may not happen.</summary>
     public bool InDoubt { get; init; }
 
@@ -56,6 +61,11 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
     ///     The sum of a creature that nothing happens to.
     /// </summary>
     public static readonly Sum Nothing = new(0, [], 0, 0);
+
+    /// <summary>
+    ///     What the attacks do in all, with everything that changes them.
+    /// </summary>
+    public int Attacks => Terms.Where(t => t.IsAttack).Sum(t => t.Amount);
 
     /// <summary>
     ///     Returns what this sum has for the same cause as <paramref name="term"/>.

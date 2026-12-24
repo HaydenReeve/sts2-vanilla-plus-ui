@@ -401,11 +401,16 @@ internal static class ForecastDisplay
         if (stopped > 0)
             terms.Add(new Term(HpLoss.ATTACK, -stopped) { Stopped = true });
 
+        // The dimmed term already says what the card does to the attacks, unless it does more.
+        bool sameAttacks = stopped > 0 && sum.Attacks - stopped == before!.Attacks;
+
         float max = creature.MaxHp;
         bool inDoubt = !forecast.Likeliest.Certain || forecast.NotPreviewed.Count > 0 || sum.Terms.Any(t => t.InDoubt);
         return new LineText(
             terms
-                .Select(t => (t, before is null || t.Stopped ? Change.None : ChangeFrom(t.Amount - before.AmountOf(t))))
+                .Select(t => (t, before is null || t.Stopped || (sameAttacks && t.IsAttack)
+                    ? Change.None
+                    : ChangeFrom(t.Amount - before.AmountOf(t))))
                 .ToList(),
             sum.Loss,
             before is null ? Change.None : ChangeFrom(before.Loss - sum.Loss),
