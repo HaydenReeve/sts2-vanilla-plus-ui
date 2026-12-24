@@ -17,7 +17,7 @@ internal static class PowerKeys
 
     public static string Of<T>() where T : PowerModel
     {
-        return ModelDb.GetId<T>().ToString();
+        return Known<T>.Key;
     }
 
     /// <summary>
@@ -49,5 +49,13 @@ internal static class PowerKeys
     public static PowerModel ModelOf(Type power)
     {
         return ModelDb.GetById<PowerModel>(ModelDb.GetId(power));
+    }
+
+    /// <summary>
+    ///     The game writes an identifier out from the class's name each time it is asked, so this keeps it.
+    /// </summary>
+    private static class Known<T> where T : PowerModel
+    {
+        public static readonly string Key = ModelDb.GetId<T>().ToString();
     }
 }

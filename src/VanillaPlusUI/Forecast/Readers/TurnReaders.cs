@@ -64,6 +64,12 @@ internal sealed class TurnReaders
         typeof(SymbioticVirus),
     ];
 
+    private static readonly IReadOnlyList<PowerEffect> lendingFocus =
+    [
+        LendsFocus<HotfixPower>(), LendsFocus<FocusedStrikePower>(), LendsFocus<SynchronizePower>(),
+        LendsFocus<HyperbeamFocusDownPower>(),
+    ];
+
     private readonly ICombatState combat;
     private readonly TurnEffects effects;
     private readonly CreatureMap map;
@@ -202,8 +208,7 @@ internal sealed class TurnReaders
                 DamageFlags.Unblockable | DamageFlags.Unpowered
             ),
             powers.HurtsAfterTurn(PowerKeys.Of<DisintegrationPower>(), TurnPoint.AfterEndLate),
-            PowerRules.EndsWithTurn(PowerKeys.Of<ShadowmeldPower>()), LendsFocus<HotfixPower>(),
-            LendsFocus<FocusedStrikePower>(), LendsFocus<SynchronizePower>(), LendsFocus<HyperbeamFocusDownPower>(),
+            PowerRules.EndsWithTurn(PowerKeys.Of<ShadowmeldPower>()), .. lendingFocus,
             powers.BlockNextTurn(PowerKeys.Of<BlockNextTurnPower>()),
             powers.BlockNextTurn(PowerKeys.Of<SelfFormingClayPower>()),
             powers.Coolant(PowerKeys.Of<CoolantPower>(), OrbKinds),
