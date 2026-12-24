@@ -66,8 +66,8 @@ internal static class ForecastService
     }
 
     /// <summary>
-    ///     Starts a forecast as <see cref="Start(IEffectReader[])"/> does, which also writes the receipt of
-    ///     the worst way the round can go for <paramref name="creature"/>.
+    ///     Starts a forecast as <see cref="Start(IEffectReader[])"/> does, which also writes the receipt
+    ///     of the worst way the round can go for <paramref name="creature"/>.
     /// </summary>
     public static ForecastRun? StartWorst(CreatureId creature)
     {
