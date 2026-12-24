@@ -180,8 +180,8 @@ public class CoopTests
     }
 
     /// <summary>
-    ///     Hibernate counts down as your next turn starts. Loop's Frost still reaches the other player when
-    ///     you got Loop first.
+    ///     Hibernate counts down as your next turn starts. Loop's Frost still reaches the other player
+    ///     when you got Loop first.
     /// </summary>
     [GameTheory]
     [InlineData(true, 2)]
@@ -200,7 +200,8 @@ public class CoopTests
     }
 
     /// <summary>
-    ///     The Knowledge Demon heals for every player in the fight, and one it has just killed still counts.
+    ///     The Knowledge Demon heals for every player in the fight, and one it has just killed still
+    ///     counts.
     /// </summary>
     [GameFact]
     public void AMoveThatCountsPlayersCountsTheDead()
@@ -218,6 +219,26 @@ public class CoopTests
         Assert.Empty(fight.Play().Differences);
         Assert.True(other.IsDead);
         Assert.Equal(160, demon.CurrentHp);
+    }
+
+    /// <summary>
+    ///     A known gap. An attack works out each player's damage in turn, so Thorns on the first can take
+    ///     the Ceremonial Beast's Strength before it hits the second. The forecast works out both hits
+    ///     first.
+    /// </summary>
+    [GameFact]
+    public void ThornsThatWeakensAnAttackBetweenPlayersIsNotForecast()
+    {
+        using Fight fight = new(typeof(CeremonialBeastBoss), 2);
+        fight.EndTurn();
+        Creature beast = fight.Enemies.Single();
+        Fight.SetHp(beast, 53, 554);
+        fight.Give<StrengthPower>(beast, 4).Give<ThornsPower>(fight.You, 3);
+
+        string difference = Assert.Single(fight.Play().Differences);
+
+        Assert.Contains("forecast 58/80 HP 0 block, 58/80 HP 0 block", difference);
+        Assert.Equal((58, 62), (fight.You.CurrentHp, fight.Others.Single().CurrentHp));
     }
 
     private static void AssertRight(Fight fight)

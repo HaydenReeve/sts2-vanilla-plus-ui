@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 
@@ -62,12 +63,26 @@ public class RandomTests
         Sweep.Check(output, minimum, Enumerable.Range(first, 1000), seed => Play(seed, true));
     }
 
-    internal static Comparison? Play(int seed, bool isEncounter)
+    /// <summary>
+    ///     The same with a second player, who may be close to death and has relics, powers, and potions
+    ///     too. In half of the fights nobody plays a card, because most of those have no preview.
+    /// </summary>
+    [GameTheory]
+    [InlineData(0, 480)]
+    [InlineData(1000, 470)]
+    [InlineData(2000, 495)]
+    [InlineData(3000, 510)]
+    public void TwoPlayersInARandomEncounter(int first, int minimum)
+    {
+        Sweep.Check(output, minimum, Enumerable.Range(first, 1000), seed => Play(seed, true, true));
+    }
+
+    internal static Comparison? Play(int seed, bool isEncounter, bool isCoop = false)
     {
         Random random = new(seed);
         Type character = Pick(characters);
         using Fight fight = isEncounter
-            ? new Fight(Pick(EncounterTests.Encounters), random.Next(1, 3), character)
+            ? new Fight(Pick(EncounterTests.Encounters), isCoop ? 2 : random.Next(1, 3), character)
             : new Fight(random.Next(1, 4), random.Next(3, 20), 1, character);
         List<string> story = [character.Name];
 
@@ -82,7 +97,7 @@ public class RandomTests
             Fight.SetHp(fight.You, 80, 80);
             fight.EndTurn();
             story.Add("a turn");
-            if (fight.IsOver)
+            if (fight.IsOver || fight.You.IsDead)
                 return null;
         }
 
@@ -112,6 +127,25 @@ public class RandomTests
             );
         }
 
+        if (isCoop
+            && fight.Others.Single() is
+            {
+                IsAlive: true,
+            } other)
+        {
+            story.Add("the other has");
+            Fight.SetHp(other, random.Next(1, 81), 80);
+            other.GainBlockInternal(random.Next(0, 2) * random.Next(1, 12));
+            for (int i = random.Next(0, 3); i > 0; i--)
+                fight.GiveRelic(Held(Models.All<RelicModel>()), other);
+
+            for (int i = random.Next(0, 3); i > 0; i--)
+                fight.Give(other, Held(Models.All<PowerModel>().Except(EffectTests.ForEnemies)), random.Next(1, 5));
+
+            if (random.Next(0, 3) == 0)
+                fight.GivePotion(Held([typeof(FairyInABottle)]), Pick([fight.You, other]));
+        }
+
         IReadOnlyList<CardModel> pool = fight
             .Me.Character.CardPool.AllCards.OrderBy(c => c.Id.ToString(), StringComparer.Ordinal)
             .ToList();
@@ -136,7 +170,7 @@ public class RandomTests
         if (fight.IsOver || fight.Enemies.Count == 0)
             return null;
 
-        Comparison? comparison = fight.TryPlay(card);
+        Comparison? comparison = isCoop && random.Next(0, 2) == 0 ? fight.Play() : fight.TryPlay(card);
         return comparison is null
             ? null
             : comparison with
