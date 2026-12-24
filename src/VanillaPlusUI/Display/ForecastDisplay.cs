@@ -19,6 +19,7 @@ using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Relics;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
+using VanillaPlusUI.Core.Display;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Receipts;
@@ -67,8 +68,8 @@ internal static class ForecastDisplay
     ///     The block on each creature's shield, its line if it has one, and the powers that the line says
     ///     everything about. They are worked out once for each forecast.
     /// </summary>
-    private static readonly Dictionary<Creature, (int Block, LineText? Line, IReadOnlySet<PowerModel> Said)> texts
-        = new();
+    private static readonly
+        Dictionary<Creature, (ShieldBlock Block, LineText? Line, IReadOnlySet<PowerModel> Said)> texts = new();
 
     /// <summary>
     ///     The identifier of the card that <see cref="shown"/> is after, or <see langword="null"/> for the
@@ -202,7 +203,8 @@ internal static class ForecastDisplay
                 ? PowerRows.SaidBy(settled.Terms, creature.Powers.Where(p => p.IsVisible))
                 : noPowers;
             LineText? line = sum?.Loss > 0 ? TextOf(creature, sum) : TextWithoutLoss(creature, said);
-            texts[creature] = (sum?.Block ?? creature.Block, line, said);
+            int had = WorstOf(creature, shown)?.Block ?? creature.Block;
+            texts[creature] = (new ShieldBlock(sum?.Block ?? had, had), line, said);
         }
 
         foreach (BarMarks marks in bars)
@@ -443,15 +445,17 @@ internal static class ForecastDisplay
         Creature creature = marks.Creature;
         marks.Draw(ForecastOf(creature), ForecastOf(creature, shownBefore));
 
-        (int block, LineText? line, IReadOnlySet<PowerModel> said) = texts.GetValueOrDefault(
+        (ShieldBlock block, LineText? line, IReadOnlySet<PowerModel> said) = texts.GetValueOrDefault(
             creature,
-            (creature.Block, null, noPowers)
+            (default(ShieldBlock), null, noPowers)
         );
+        block = block.After(creature.Block);
+        texts[creature] = (block, line, said);
         marks.Place(
             HasLine(marks) && marks.Forecast is not null ? line : null,
             said,
-            block,
-            block != creature.Block,
+            block.Shown,
+            block.FromCard,
             HoldOf(creature),
             RoomFor(marks)
         );
@@ -485,11 +489,9 @@ internal static class ForecastDisplay
     {
         return marks.Forecast is
                 { } forecast
-            && CreatureMap.TryIdOf(marks.Creature) is
-                { } id
                 ? TipText.Of(
                     forecast,
-                    shown?.Worst.GetValueOrDefault(id),
+                    WorstOf(marks.Creature, shown),
                     marks.Creature.CurrentHp,
                     card is null ? null : (card, Art.NameOf(card))
                 )
@@ -578,10 +580,7 @@ internal static class ForecastDisplay
     /// </summary>
     private static LineText? TextWithoutLoss(Creature creature, IReadOnlySet<PowerModel> said)
     {
-        IReadOnlyList<ReceiptLine> lines = CreatureMap.TryIdOf(creature) is
-            { } id
-            ? shown?.Worst.GetValueOrDefault(id)?.Lines ?? []
-            : [];
+        IReadOnlyList<ReceiptLine> lines = WorstOf(creature, shown)?.Lines ?? [];
         List<(Term, Change)> terms = said
             .Select(p => new Term(
                     PowerKeys.Of(p),
@@ -606,12 +605,10 @@ internal static class ForecastDisplay
     private static Sum? SumOf(Creature creature, ForecastResult? result, string? cardId)
     {
         if (ForecastOf(creature, result) is not
-                { } forecast
-            || CreatureMap.TryIdOf(creature) is not
-                { } id)
+            { } forecast)
             return null;
 
-        if (result!.Worst.GetValueOrDefault(id) is
+        if (WorstOf(creature, result) is
             { } worst)
             return Sum.Of(worst, cardId, poison, Art.StandsApart);
 
@@ -625,17 +622,14 @@ internal static class ForecastDisplay
     /// </summary>
     private static IReadOnlyList<Term> StoppedBy(Creature creature)
     {
-        if (shownBefore is null
-            || CreatureMap.TryIdOf(creature) is not
-                { } id
-            || shownBefore.Worst.GetValueOrDefault(id) is not
-                { } worst)
+        if (WorstOf(creature, shownBefore) is not
+            { } worst)
             return [];
 
         int damage = Sum.AttacksBy(
             worst,
             dealer => shown?.Creatures.GetValueOrDefault(dealer)?.NeverActs == true
-                && shownBefore.Creatures.GetValueOrDefault(dealer)?.NeverActs == false
+                && shownBefore!.Creatures.GetValueOrDefault(dealer)?.NeverActs == false
         );
         return damage > 0 ? [new Term(HpLoss.ATTACK, -damage) { Stopped = true }] : [];
     }
@@ -669,6 +663,14 @@ internal static class ForecastDisplay
         return CreatureMap.TryIdOf(creature) is
             { } id
             ? result?.Creatures.GetValueOrDefault(id)
+            : null;
+    }
+
+    private static Receipt? WorstOf(Creature creature, ForecastResult? result)
+    {
+        return CreatureMap.TryIdOf(creature) is
+            { } id
+            ? result?.Worst.GetValueOrDefault(id)
             : null;
     }
 
