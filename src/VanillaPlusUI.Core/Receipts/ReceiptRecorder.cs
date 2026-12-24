@@ -21,14 +21,14 @@ public sealed class ReceiptRecorder : IDamageStages
     private readonly IDamageStages stages;
 
     /// <summary>
-    ///     The creature that took damage of the hit in progress in place of its target.
-    /// </summary>
-    private CreatureId? standIn;
-
-    /// <summary>
     ///     The state the hit in progress reads. A hit after the creature's death reads it as alive.
     /// </summary>
     private Ledger? read;
+
+    /// <summary>
+    ///     The creature that took damage of the hit in progress in place of its target.
+    /// </summary>
+    private CreatureId? standIn;
 
     /// <summary>
     ///     The finished receipt, or <see langword="null"/> until the forecast finishes.
@@ -108,12 +108,21 @@ public sealed class ReceiptRecorder : IDamageStages
         CreatureState now = applied.Ledger[Creature];
         bool changed = was.IsAlive && (was.Hp != now.Hp || was.Block != now.Block);
         // A hit or a heal that changed nothing still shows. One for nothing, as from Doubt, doesn't.
-        bool aimedHere = effect is Hit { Request.Amount: > 0m } hit && hit.Request.Target == Creature
-            || effect is Heal { Amount: > 0 } heal && heal.Target == Creature && was.IsAlive;
+        bool aimedHere = (effect is Hit
+                {
+                    Request.Amount: > 0m,
+                } hit
+                && hit.Request.Target == Creature)
+            || (effect is Heal
+                {
+                    Amount: > 0,
+                } heal
+                && heal.Target == Creature
+                && was.IsAlive);
         if (!changed && !aimedHere)
             return applied;
 
-        return applied with { Trails = applied.Trails!.With(Line(MomentOf(step), effect, was, now, before, events)) };
+        return applied with { Trails = applied.Trails!.With(Line(effect, step, was, now, before, events)) };
     }
 
     /// <summary>
@@ -146,12 +155,14 @@ public sealed class ReceiptRecorder : IDamageStages
         int[] needed = lines
             .Select((line, i) => lines.Take(i + 1).Where(l => SameThing.Rule.Equals(l, line)).Sum(l => l.Times))
             .ToArray();
+        // The last line of each line's moment, which holds the HP and block the moment ends on.
+        ReceiptLine[] ends = lines.Select(line => lines.Last(l => l.Moment == line.Moment)).ToArray();
         Dictionary<ReceiptLine, (ReceiptLine Line, double Chance, double Best)> others = new(SameThing.Rule);
-        int read = 0;
+        int seen = 0;
 
         foreach ((Trail trail, double weight) in trails)
         {
-            if (ForecastRun.PauseAt(read++))
+            if (ForecastRun.PauseAt(seen++))
                 yield return null;
 
             double chance = weight / total;
@@ -164,8 +175,8 @@ public sealed class ReceiptRecorder : IDamageStages
                 lines[i] = line with
                 {
                     Chance = things[line].Count() >= needed[i] ? line.Chance + chance : line.Chance,
-                    HpCertain = line.HpCertain && (last?.HpAfter ?? start.Hp) == line.HpAfter,
-                    BlockCertain = line.BlockCertain && (last?.BlockAfter ?? start.Block) == line.BlockAfter,
+                    HpCertain = line.HpCertain && (last?.HpAfter ?? start.Hp) == ends[i].HpAfter,
+                    BlockCertain = line.BlockCertain && (last?.BlockAfter ?? start.Block) == ends[i].BlockAfter,
                 };
             }
 
@@ -221,13 +232,17 @@ public sealed class ReceiptRecorder : IDamageStages
             Overkill = first.Overkill + next.Overkill,
             HpAfter = next.HpAfter,
             BlockAfter = next.BlockAfter,
-            HpModifiers = first
-                .HpModifiers.Concat(next.HpModifiers)
-                .GroupBy(m => m.Source)
-                .Select(m => new Modifier(m.Key, m.Sum(each => each.Share)))
-                .ToList(),
+            HpModifiers = Totals(first.HpModifiers.Concat(next.HpModifiers)),
             SharedWith = first.SharedWith ?? next.SharedWith,
         };
+    }
+
+    /// <summary>
+    ///     Returns one modifier for each source in <paramref name="modifiers"/>, with its shares added up.
+    /// </summary>
+    private static List<Modifier> Totals(IEnumerable<Modifier> modifiers)
+    {
+        return modifiers.GroupBy(m => m.Source).Select(m => new Modifier(m.Key, m.Sum(e => e.Share))).ToList();
     }
 
     private static ReceiptMoment MomentOf(RoundStep step)
@@ -243,68 +258,54 @@ public sealed class ReceiptRecorder : IDamageStages
     }
 
     private ReceiptLine Line(
-        ReceiptMoment moment,
         ForecastEffect effect,
+        RoundStep step,
         CreatureState was,
         CreatureState now,
         Ledger before,
         IReadOnlyList<LedgerEvent> events
     )
     {
-        (ReceiptEvent happened, string? source) = effect switch
+        (ReceiptEvent happened, string? source, decimal amount) = effect switch
         {
-            Hit hit => (ReceiptEvent.Hit, hit.Request.Source),
-            GainBlock gain => (ReceiptEvent.BlockGained, gain.Source),
-            Heal heal => (ReceiptEvent.Healed, heal.Source),
-            Kill kill => (ReceiptEvent.Killed, kill.Source),
-            _ => (ReceiptEvent.BlockCleared, null),
+            Hit hit => (ReceiptEvent.Hit, hit.Request.Source, hit.Request.Amount),
+            GainBlock gain => (ReceiptEvent.BlockGained, gain.Source, gain.Unmodified ?? gain.Amount),
+            Heal heal => (ReceiptEvent.Healed, heal.Source, heal.Amount),
+            Kill kill => (ReceiptEvent.Killed, kill.Source, 0m),
+            _ => (ReceiptEvent.BlockCleared, null, 0m),
         };
-        ReceiptLine line = new(
-            moment,
-            happened,
-            source,
-            null,
-            now.Hp - was.Hp,
-            now.Block - was.Block,
-            now.Hp,
-            now.Block
-        )
+        ReceiptLine line = new(MomentOf(step), happened, source, (int)amount)
         {
+            HpChange = now.Hp - was.Hp,
+            BlockChange = now.Block - was.Block,
+            HpAfter = now.Hp,
+            BlockAfter = now.Block,
             TimesAfterDeath = was.IsAlive ? 0 : 1,
             // The effect adds the same to every history the creature has.
             Overkill = now.Histories[0].Overkill - was.Histories[0].Overkill,
         };
         return effect switch
         {
-            Hit hit => Detailed(line, hit.Request, events),
+            Hit
+            {
+                Request:
+                { } request,
+            } => line with
+            {
+                Dealer = request.Dealer,
+                Modifiers = modifiers.OfDamage(request, read!),
+                HpModifiers = Totals(
+                    hpLosses.SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, read!))
+                ),
+                SharedWith = request.Target != Creature
+                    ? request.Target
+                    : standIn ?? events.FirstOrDefault(e => e is BlockLost && e.Creature != Creature)?.Creature,
+            },
             GainBlock
             {
-                Unmodified:
-                { } unmodified,
-            } => line with { Amount = (int)unmodified, Modifiers = modifiers.OfBlock(Creature, unmodified, before) },
-            GainBlock gain => line with { Amount = gain.Amount },
-            Heal heal => line with { Amount = heal.Amount },
+                Unmodified: not null,
+            } => line with { Modifiers = modifiers.OfBlock(Creature, amount, before) },
             _ => line,
-        };
-    }
-
-    private ReceiptLine Detailed(
-        ReceiptLine line,
-        DamageRequest request,
-        IReadOnlyList<LedgerEvent> events
-    )
-    {
-        return line with
-        {
-            Dealer = request.Dealer,
-            Amount = (int)request.Amount,
-            Modifiers = modifiers.OfDamage(request, read!),
-            HpModifiers = hpLosses
-                .SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, read!))
-                .ToList(),
-            SharedWith = request.Target != Creature
-                ? request.Target
-                : standIn ?? events.FirstOrDefault(e => e is BlockLost && e.Creature != Creature)?.Creature,
         };
     }
 }

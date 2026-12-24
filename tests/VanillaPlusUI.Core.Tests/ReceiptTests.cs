@@ -54,10 +54,7 @@ internal static class FakeGameReceipts
             plain.For(creature).Likeliest.Hp,
             run.Result.Receipt!.Lines.LastOrDefault()?.HpAfter ?? start[creature].Hp
         );
-        Assert.Equal(
-            plain.For(creature).Likeliest.Loss,
-            run.Result.Receipt.Lines.Sum(l => l.Overkill - l.HpChange)
-        );
+        Assert.Equal(plain.For(creature).Likeliest.Loss, run.Result.Receipt.Lines.Sum(l => l.Overkill - l.HpChange));
         return run.Result.Receipt;
     }
 }
@@ -169,10 +166,7 @@ public class ReceiptTests
 
         ReceiptLine hit = Assert.Single(game.Receipt(you, start, [Attack(enemyA, 10)]).Lines);
 
-        Assert.Equal(
-            [new Modifier(FakeGame.SHELL, -3), new Modifier(FakeGame.STRENGTH, 3)],
-            hit.Modifiers
-        );
+        Assert.Equal([new Modifier(FakeGame.SHELL, -3), new Modifier(FakeGame.STRENGTH, 3)], hit.Modifiers);
     }
 
     [Fact]
@@ -194,9 +188,7 @@ public class ReceiptTests
         Receipt receipt = new FakeGame(2m).Receipt(you, start, [Attack(enemyA, 10)]);
 
         Assert.Equal(
-            [
-                new Modifier(null, 2), new Modifier(FakeGame.STRENGTH, 3), new Modifier(FakeGame.INTANGIBLE, -12),
-            ],
+            [new Modifier(null, 2), new Modifier(FakeGame.STRENGTH, 3), new Modifier(FakeGame.INTANGIBLE, -12)],
             Assert.Single(receipt.Lines).Modifiers
         );
     }
@@ -294,9 +286,7 @@ public class ReceiptTests
     {
         Ledger start = new([Player(80, 0, (FakeGame.BUFFER, 2)), Enemy(enemyA, 40)]);
 
-        ReceiptLine attack = Assert.Single(
-            game.Receipt(you, start, [Attack(enemyA, 12, 3)], [spendBuffer]).Lines
-        );
+        ReceiptLine attack = Assert.Single(game.Receipt(you, start, [Attack(enemyA, 12, 3)], [spendBuffer]).Lines);
 
         Assert.Equal("Hit ATTACK by 10 12 x3: -12 HP +0 block = 68/0", Text(attack));
         Assert.Equal([new Modifier(FakeGame.BUFFER, -24)], attack.HpModifiers);
@@ -650,8 +640,9 @@ public class ReceiptTests
                 ReceiptLine line = receipt.Lines[i];
                 int needed = TimesOf(Name(line), receipt.Lines.Take(i + 1));
                 Assert.Equal(ChanceOfAtLeast(needed, Name(line)), line.Chance, 9);
-                Assert.Equal(ways.All(w => After(w.Lines, line.Moment).Hp == line.HpAfter), line.HpCertain);
-                Assert.Equal(ways.All(w => After(w.Lines, line.Moment).Block == line.BlockAfter), line.BlockCertain);
+                (int hp, int block) = After(receipt.Lines, line.Moment);
+                Assert.Equal(ways.All(w => After(w.Lines, line.Moment).Hp == hp), line.HpCertain);
+                Assert.Equal(ways.All(w => After(w.Lines, line.Moment).Block == block), line.BlockCertain);
             }
 
             // Whatever another way has more of is listed, with the chance that there is more of it.

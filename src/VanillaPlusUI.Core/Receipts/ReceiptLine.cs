@@ -89,32 +89,43 @@ public sealed record Modifier(string? Source, int Share);
 ///     What caused it, named as <see cref="HpLoss.Source"/> names it. <see langword="null"/> when the
 ///     reader named nothing, and for block that clears, which is the game's own rule.
 /// </param>
-/// <param name="Dealer">
-///     The creature that dealt the hit, or <see langword="null"/> for anything else.
+/// <param name="Amount">
+///     The whole damage, healing, or block before any modifier, the HP cap, or anything it is spent
+///     on. With each <see cref="Modifier.Share"/> of <see cref="Modifiers"/>, it adds up to what the
+///     game dealt or gave. It is zero for a kill and for block that clears, which take whatever is
+///     left.
 /// </param>
-/// <param name="HpChange">
-///     The change in HP, below zero for a loss.
-/// </param>
-/// <param name="BlockChange">
-///     The change in block, below zero when it is spent on a hit or clears. What clears is the block
-///     that nothing used.
-/// </param>
-/// <param name="HpAfter">
-///     The creature's HP after this line. At zero the creature is dead, and only hits follow.
-/// </param>
-/// <param name="BlockAfter">The creature's block after this line.</param>
-public sealed record ReceiptLine
-(
-    ReceiptMoment Moment,
-    ReceiptEvent Event,
-    string? Source,
-    CreatureId? Dealer,
-    int HpChange,
-    int BlockChange,
-    int HpAfter,
-    int BlockAfter
-)
+public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, string? Source, int Amount)
 {
+    /// <summary>
+    ///     The creature that dealt the hit, or <see langword="null"/> for anything else.
+    /// </summary>
+    public CreatureId? Dealer { get; init; }
+
+    /// <summary>
+    ///     What changed <see cref="Amount"/>, in the order the game applied them.
+    /// </summary>
+    public IReadOnlyList<Modifier> Modifiers { get; init; } = [];
+
+    /// <summary>
+    ///     The change in HP, below zero for a loss.
+    /// </summary>
+    public int HpChange { get; init; }
+
+    /// <summary>
+    ///     The change in block, below zero when it is spent on a hit or clears. What clears is the block
+    ///     that nothing used.
+    /// </summary>
+    public int BlockChange { get; init; }
+
+    /// <summary>
+    ///     The creature's HP after this line. At zero the creature is dead, and only hits follow.
+    /// </summary>
+    public int HpAfter { get; init; }
+
+    /// <summary>The creature's block after this line.</summary>
+    public int BlockAfter { get; init; }
+
     /// <summary>
     ///     How many alike in a row the line stands for. <see cref="Amount"/> and <see cref="Modifiers"/>
     ///     are for each one, and every other number covers them all.
@@ -134,18 +145,6 @@ public sealed record ReceiptLine
     public int Overkill { get; init; }
 
     /// <summary>
-    ///     The whole damage, healing, or block before any modifier, the HP cap, or anything it is spent on.
-    ///     With each <see cref="Modifier.Share"/> of <see cref="Modifiers"/>, it adds up to what the game
-    ///     dealt or gave. It is zero for a kill and for block that clears, which take whatever is left.
-    /// </summary>
-    public int Amount { get; init; }
-
-    /// <summary>
-    ///     What changed <see cref="Amount"/>, in the order the game applied them.
-    /// </summary>
-    public IReadOnlyList<Modifier> Modifiers { get; init; } = [];
-
-    /// <summary>
     ///     What changed the HP lost to the hits once block had taken its part, such as Buffer, with one
     ///     entry for each source. It holds what changed the part of <see cref="SharedWith"/> too.
     /// </summary>
@@ -153,8 +152,9 @@ public sealed record ReceiptLine
 
     /// <summary>
     ///     The other creature in the same hit, if there was one: a summon that stands in for its owner, or
-    ///     the owner whose block a hit on the summon spends. Its part is the damage of the whole line, less
-    ///     what <see cref="HpModifiers"/> took off and what this creature lost.
+    ///     the owner whose block a hit on the summon spends. Its part is the damage of the whole line,
+    ///     less what <see cref="HpModifiers"/> took off, what this creature lost, and
+    ///     <see cref="Overkill"/>.
     /// </summary>
     public CreatureId? SharedWith { get; init; }
 
@@ -171,13 +171,14 @@ public sealed record ReceiptLine
     public bool Certain => HpOutcome.IsCertain(Chance);
 
     /// <summary>
-    ///     Whether this line's moment ends on <see cref="HpAfter"/> every way the round can go. The last
-    ///     line of a moment answers for the moment, and no line of <see cref="Receipt.Possible"/> can.
+    ///     Whether the moment this line belongs to ends on the same HP every way the round can go. That HP
+    ///     is the <see cref="HpAfter"/> of the moment's last line. A line of
+    ///     <see cref="Receipt.Possible"/> never says so.
     /// </summary>
     public bool HpCertain { get; init; }
 
     /// <summary>
-    ///     Whether this line's moment ends on <see cref="BlockAfter"/> every way the round can go, as for
+    ///     Whether the moment ends on the same block every way the round can go, as for
     ///     <see cref="HpCertain"/>.
     /// </summary>
     public bool BlockCertain { get; init; }

@@ -10,9 +10,9 @@ namespace VanillaPlusUI.Core.Receipts;
 
 /// <summary>
 ///     Whether two lines tell the same thing: the same cause does the same amount in the same moment.
-///     What it costs doesn't count, because that depends on what came before it, such as how much block
-///     or Buffer is left. This rule alone decides which hits share a line, how likely a line is, and
-///     what else the round can hold.
+///     What it costs doesn't count, because that depends on what came before it, such as how much
+///     block or Buffer is left. This rule alone decides which hits share a line, how likely a line is,
+///     and what else the round can hold.
 /// </summary>
 internal sealed class SameThing : IEqualityComparer<ReceiptLine>
 {
