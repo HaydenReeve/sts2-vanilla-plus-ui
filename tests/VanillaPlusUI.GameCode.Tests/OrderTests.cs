@@ -2,6 +2,7 @@ using System;
 
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 
 using Xunit;
 
@@ -74,5 +75,18 @@ public class OrderTests
 
         Assert.Empty(fight.Play().Differences);
         Assert.Equal(32, fight.Enemies[0].CurrentHp);
+    }
+
+    /// <summary>
+    ///     Mercury Hourglass deals 3 damage as your next turn starts, by when the enemy is Intangible.
+    /// </summary>
+    [GameFact]
+    public void NemesisGivesIntangibleBeforeYourNextTurn()
+    {
+        using Fight fight = new();
+        fight.GiveRelic(typeof(MercuryHourglass)).Give<NemesisPower>(fight.Enemies[0], 1);
+
+        Assert.Empty(fight.Play().Differences);
+        Assert.Equal(39, fight.Enemies[0].CurrentHp);
     }
 }
