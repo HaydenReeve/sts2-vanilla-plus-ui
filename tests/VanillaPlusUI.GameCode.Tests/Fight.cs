@@ -195,11 +195,12 @@ internal sealed class Fight : IDisposable
     /// <summary>
     ///     Gives you <paramref name="slots"/> orb slots and puts an orb in the first empty one.
     /// </summary>
-    public Fight AddOrb(Type orb, int slots)
+    public Fight AddOrb(Type orb, int slots, Player? to = null)
     {
-        OrbQueue queue = Me.PlayerCombatState!.OrbQueue;
+        Player owner = to ?? Me;
+        OrbQueue queue = owner.PlayerCombatState!.OrbQueue;
         queue.AddCapacity(slots - queue.Capacity);
-        Run(c => OrbCmd.Channel(c, ModelDb.GetById<OrbModel>(ModelDb.GetId(orb)).ToMutable(), Me));
+        Run(c => OrbCmd.Channel(c, ModelDb.GetById<OrbModel>(ModelDb.GetId(orb)).ToMutable(), owner));
         return this;
     }
 

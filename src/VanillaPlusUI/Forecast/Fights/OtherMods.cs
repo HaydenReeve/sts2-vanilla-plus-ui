@@ -112,7 +112,29 @@ internal static class OtherMods
         IReadOnlyList<IReadOnlyList<Patch>> found = doubts.GetOrAdd(method, Doubts);
         return found.Count > 0
             && CreaturesOf(method, arguments, card, about)
-                .Any(c => found.Any(mod => !PassBy(mod, new Situation(method, arguments, c, card, at))));
+                .Any(c => found.Any(mod => OrbsAround(c, mod)
+                        .Any(orbs => !PassBy(mod, new Situation(method, arguments, c, card, at, orbs)))
+                    )
+                );
+    }
+
+    /// <summary>
+    ///     Returns the orbs that a mod's <paramref name="patches"/> can be about for a
+    ///     <paramref name="creature"/>. The orbs of every player reach a monster. A mod that doesn't patch
+    ///     them is asked once.
+    /// </summary>
+    private static IEnumerable<object?> OrbsAround(object? creature, IReadOnlyList<Patch> patches)
+    {
+        return creature is Creature
+            {
+                CombatState:
+                { } combat,
+            } asked
+            && patches.Any(p => p.On.DeclaringType == typeof(OrbQueue))
+                ? combat
+                    .Players.Where(p => asked.Player is null || p == asked.Player)
+                    .Select(p => p.PlayerCombatState?.OrbQueue)
+                : [CodeTracer.Unknown];
     }
 
     /// <summary>
@@ -753,7 +775,14 @@ internal static class OtherMods
     ///     A call to one of the game's methods, for <paramref name="Creature"/>.
     /// </summary>
     private sealed record Situation
-        (MethodBase Called, IReadOnlyList<object?> Arguments, object? Creature, CardModel? Card, ITracePoint At)
+    (
+        MethodBase Called,
+        IReadOnlyList<object?> Arguments,
+        object? Creature,
+        CardModel? Card,
+        ITracePoint At,
+        object? Orbs
+    )
     {
         /// <summary>
         ///     Returns what Harmony would hand to <paramref name="parameter"/> of a patch on
@@ -800,22 +829,6 @@ internal static class OtherMods
         }
 
         /// <summary>
-        ///     Returns the orbs of <paramref name="creature"/>, or the only ones that can reach a monster.
-        /// </summary>
-        private static object OrbsAround(Creature creature)
-        {
-            List<OrbQueue> queues = (creature.Player is
-                    { } own
-                    ? [own]
-                    : creature.CombatState?.Players ?? [])
-                .Select(p => p.PlayerCombatState?.OrbQueue)
-                .OfType<OrbQueue>()
-                .OrderByDescending(q => q.Orbs.Count)
-                .ToList();
-            return queues.Count > 0 && queues.Skip(1).All(q => q.Orbs.Count == 0) ? queues[0] : CodeTracer.Unknown;
-        }
-
-        /// <summary>
         ///     Returns the only thing of <paramref name="type"/> that the call can be about.
         /// </summary>
         private object? OfType(Type type, string name)
@@ -835,7 +848,7 @@ internal static class OtherMods
                                 : type == typeof(Player)
                                     ? creature.Player
                                     : type == typeof(OrbQueue)
-                                        ? OrbsAround(creature)
+                                        ? Orbs
                                         : type == typeof(MoveState)
                                             ? creature.Monster?.NextMove
                                             : type.IsInstanceOfType(creature.CombatState)

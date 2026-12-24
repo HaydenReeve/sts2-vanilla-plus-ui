@@ -150,18 +150,21 @@ public sealed class PatchTests : IDisposable
     }
 
     /// <summary>
-    ///     The patch does something for each orb. A player's orbs reach the enemies as well.
+    ///     The patch only does something for each orb while it is on. A player's orbs reach the enemies as
+    ///     well.
     /// </summary>
     [GameTheory]
-    [InlineData(1, 0, false)]
-    [InlineData(2, 0, false)]
-    [InlineData(1, 1, true)]
-    public void APatchOnAPlayersOrbsLooksAtTheOrbsThere(int players, int orbs, bool isMarked)
+    [InlineData(1, false, "orbs", false)]
+    [InlineData(2, false, "orbs", false)]
+    [InlineData(1, true, "orbs", true)]
+    [InlineData(2, true, "orbs", true)]
+    [InlineData(2, true, "", false)]
+    public void APatchOnOrbsLooksAtTheOrbsThere(int players, bool hasOrbs, string changes, bool isMarked)
     {
         using Fight fight = new(playerCount: players);
-        OtherMod.Changes = "orbs";
-        for (int i = 0; i < orbs; i++)
-            fight.AddOrb(typeof(FrostOrb), 1);
+        OtherMod.Changes = changes;
+        foreach (Creature player in hasOrbs ? fight.Others.Prepend(fight.You) : [])
+            fight.AddOrb(typeof(FrostOrb), 1, player.Player);
 
         ForecastResult result = fight.Forecast(fight.You)!;
 
