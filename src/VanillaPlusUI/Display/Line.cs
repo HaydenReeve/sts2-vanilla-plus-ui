@@ -107,6 +107,19 @@ internal sealed class Line
     }
 
     /// <summary>
+    ///     Returns the colour of a number that moves by <paramref name="change"/>.
+    /// </summary>
+    public static Color ColorOf(Change change)
+    {
+        return change switch
+        {
+            Change.Better => StsColors.green,
+            Change.Worse => StsColors.red,
+            _ => StsColors.cream,
+        };
+    }
+
+    /// <summary>
     ///     Shows <paramref name="next"/> beside a bar whose end is at <paramref name="end"/>, or nothing
     ///     when it is <see langword="null"/>. <paramref name="room"/> is how far past the bar's end the
     ///     line can reach.
@@ -182,16 +195,6 @@ internal sealed class Line
 
         cells[index].GiveIcon(rowsFaded);
         return new Rect2(root.Position + cells[index].Icon.Position, cells[index].Icon.Size);
-    }
-
-    private static Color ColorOf(Change change)
-    {
-        return change switch
-        {
-            Change.Better => StsColors.green,
-            Change.Worse => StsColors.red,
-            _ => StsColors.cream,
-        };
     }
 
     private void Fill(LineText text)

@@ -8,14 +8,18 @@ using HarmonyLib;
 
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
+
+using VanillaPlusUI.Core.Display;
 
 namespace VanillaPlusUI.Display;
 
 /// <summary>
 ///     The game's own hover tip, filled with a <see cref="TipText"/>. There is one for every creature,
-///     and nothing happens in it while it is closed or says the same.
+///     and it keeps its labels and pictures. The engine draws one again only when it is set to
+///     something else, so a tooltip that says nearly the same costs little more than one that stays.
 /// </summary>
 internal sealed class ForecastTip
 {
@@ -62,11 +66,30 @@ internal sealed class ForecastTip
     /// </summary>
     private static readonly Color skullRed = new(0.988f, 0.322f, 0.314f);
 
+    private static readonly AccessTools.FieldRef<Dictionary<Control, NHoverTipSet>> gameTips
+        = AccessTools.StaticFieldRefAccess<Dictionary<Control, NHoverTipSet>>(
+            AccessTools.Field(typeof(NHoverTipSet), "_activeHoverTips")
+        );
+
+    private readonly Font bold;
+    private readonly Control body = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Reused<MegaLabel> boldWords;
+    private readonly string language = LocManager.Instance.Language;
+    private readonly Reused<TextureRect> pictures;
     private readonly Font plain;
     private readonly Control root;
     private readonly MegaLabel title;
-    private Control? body;
+    private readonly Reused<MegaLabel> words;
 
+    /// <summary>
+    ///     Whether its fonts are those of the language that the game is in now.
+    /// </summary>
+    public bool IsCurrent => language == LocManager.Instance.Language;
+
+    /// <summary>
+    ///     Loads the game's tip, and makes the labels and pictures of a usual round. That takes longer than
+    ///     a frame, so do it while a room loads.
+    /// </summary>
     public ForecastTip()
     {
         root = ResourceLoader.Load<PackedScene>(SceneHelper.GetScenePath(SCENE)).Instantiate<Control>();
@@ -75,8 +98,15 @@ internal sealed class ForecastTip
         title.GetParent<Control>().Visible = false;
         RichTextLabel description = root.GetNode<RichTextLabel>("%Description");
         description.Visible = false;
-        plain = description.GetThemeFont("normal_font");
+        title.GetParent().GetParent().AddChild(body);
+
+        // On the screen, the labels have the fonts of the player's language.
         NGame.Instance!.HoverTipsContainer!.AddChild(root);
+        bold = title.GetThemeFont(ThemeConstants.Label.Font);
+        plain = description.GetThemeFont("normal_font");
+        boldWords = new Reused<MegaLabel>(() => MakeWord(bold), 4);
+        words = new Reused<MegaLabel>(() => MakeWord(plain), 16);
+        pictures = new Reused<TextureRect>(MakePicture, 16);
     }
 
     /// <summary>
@@ -94,6 +124,12 @@ internal sealed class ForecastTip
         root.GlobalPosition = placeFor(root.Size);
     }
 
+    /// <summary>Takes it off the screen for good.</summary>
+    public void Free()
+    {
+        root.QueueFree();
+    }
+
     /// <summary>
     ///     Moves the game's own tips for <paramref name="owner"/> beside this one, when both are open and
     ///     one lies over the other.
@@ -103,9 +139,7 @@ internal sealed class ForecastTip
         const float SPACE = 5f;
 
         if (!root.Visible
-            || !AccessTools
-                .StaticFieldRefAccess<Dictionary<Control, NHoverTipSet>>(typeof(NHoverTipSet), "_activeHoverTips")
-                .TryGetValue(owner, out NHoverTipSet? tips))
+            || !gameTips().TryGetValue(owner, out NHoverTipSet? tips))
             return;
 
         Rect2 area = root.GetGlobalRect();
@@ -158,16 +192,14 @@ internal sealed class ForecastTip
 
     private void Fill(TipText text, Change change)
     {
-        if (body is not null)
-        {
-            body.GetParent().RemoveChild(body);
-            body.QueueFree();
-        }
-
-        body = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
-        title.GetParent().GetParent().AddChild(body);
+        boldWords.Restart();
+        words.Restart();
+        pictures.Restart();
         WriteHeading(text, change);
         body.CustomMinimumSize = new Vector2(WIDTH, WriteNotCounted(text, WriteMoments(text, HEADING)));
+        foreach (Control left in boldWords.Spare.Concat<Control>(words.Spare).Concat(pictures.Spare))
+            left.Visible = false;
+
         root.ResetSize();
     }
 
@@ -180,13 +212,6 @@ internal sealed class ForecastTip
         const float MIDDLE = HEADING / 2f;
         const float SPACE = 9f;
         const float PICTURE = HEART + 1f;
-        Color color = change switch
-        {
-            Change.Better => StsColors.green,
-            Change.Worse => StsColors.red,
-            _ => StsColors.cream,
-        };
-
         Draw(Art.HeartIcon, 0f, MIDDLE, PICTURE);
         float x = PAST_HEART + 1f;
         x += Write($"{text.Hp}", x, MIDDLE, StsColors.cream, true) + SPACE;
@@ -194,7 +219,7 @@ internal sealed class ForecastTip
         x += 21f;
 
         if (text.Worst > 0)
-            x += Write($"{text.Worst}", x, MIDDLE, color, true);
+            x += Write($"{text.Worst}", x, MIDDLE, Line.ColorOf(change), true);
         else
         {
             x += Draw(Art.SkullIcon, x, MIDDLE, PICTURE, skullRed);
@@ -406,13 +431,9 @@ internal sealed class ForecastTip
     /// </summary>
     private float Draw(Icon icon, float left, float middle, float height, Color? tint = null)
     {
-        TextureRect node = new()
-        {
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Modulate = tint ?? Colors.White,
-        };
-        body!.AddChild(node);
+        TextureRect node = pictures.Take();
+        node.Visible = true;
+        node.Modulate = tint ?? Colors.White;
         Rect2 ink = icon.DrawOn(node, height);
         node.Position = Icon.PlaceOf(ink, left, middle);
         return ink.Size.X;
@@ -421,27 +442,46 @@ internal sealed class ForecastTip
     /// <summary>
     ///     Writes <paramref name="text"/> from <paramref name="left"/>, and returns how wide it is.
     /// </summary>
-    private float Write(string text, float left, float middle, Color color, bool bold = false)
+    private float Write(string text, float left, float middle, Color color, bool isBold = false)
+    {
+        MegaLabel label = (isBold ? boldWords : words).Take();
+        label.Visible = true;
+        label.Text = text;
+        label.SelfModulate = color;
+        label.Position = new Vector2(left, middle - (ROW / 2f));
+        return WidthOf(text, isBold);
+    }
+
+    private float WidthOf(string text, bool isBold = false)
+    {
+        return (isBold ? bold : plain).GetStringSize(text, fontSize: FONT).X;
+    }
+
+    /// <summary>
+    ///     Makes a label in <paramref name="font"/>. It is white and takes its colour from
+    ///     <see cref="CanvasItem.SelfModulate"/>, because a new font colour sets the text out again.
+    /// </summary>
+    private MegaLabel MakeWord(Font font)
     {
         MegaLabel label = (MegaLabel)title.Duplicate();
-        label.Visible = true;
         label.HorizontalAlignment = HorizontalAlignment.Left;
         label.VerticalAlignment = VerticalAlignment.Center;
         label.MouseFilter = Control.MouseFilterEnum.Ignore;
-        label.AddThemeColorOverride(ThemeConstants.Label.FontColor, color);
-        if (!bold)
-            label.AddThemeFontOverride(ThemeConstants.Label.Font, plain);
-
-        label.Text = text;
-        body!.AddChild(label);
-        label.Position = new Vector2(left, middle - (ROW / 2f));
+        label.Text = "";
+        label.AddThemeColorOverride(ThemeConstants.Label.FontColor, Colors.White);
+        label.AddThemeFontOverride(ThemeConstants.Label.Font, font);
+        body.AddChild(label);
         label.Size = new Vector2(0f, ROW);
-        return WidthOf(text, bold);
+        return label;
     }
 
-    private float WidthOf(string text, bool bold = false)
+    private TextureRect MakePicture()
     {
-        Font font = bold ? title.GetThemeFont(ThemeConstants.Label.Font) : plain;
-        return font.GetStringSize(text, fontSize: FONT).X;
+        TextureRect picture = new()
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        body.AddChild(picture);
+        return picture;
     }
 }

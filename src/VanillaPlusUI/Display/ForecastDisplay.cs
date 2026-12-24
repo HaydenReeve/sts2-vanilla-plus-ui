@@ -210,6 +210,12 @@ internal static class ForecastDisplay
         foreach (BarMarks marks in bars)
             Draw(marks);
 
+        // The first forecast is the one that a fight makes while its room loads.
+        if (tip?.IsCurrent != true
+            && bars.Select(TipOf).OfType<TipText>().FirstOrDefault() is
+                { } text)
+            MakeTip(text);
+
         ShowTip();
     }
 
@@ -464,6 +470,17 @@ internal static class ForecastDisplay
         );
     }
 
+    /// <summary>
+    ///     Makes the tooltip and writes <paramref name="text"/> in it once, so that its code is compiled
+    ///     before anyone points at a bar.
+    /// </summary>
+    private static void MakeTip(TipText text)
+    {
+        tip?.Free();
+        tip = new ForecastTip();
+        tip.Show(text, Change.None, _ => Vector2.Zero);
+    }
+
     private static void ShowTip()
     {
         (BarMarks? marks, bool keepsGameTips) = pointed.GetValueOrDefault();
@@ -475,6 +492,7 @@ internal static class ForecastDisplay
             return;
         }
 
+        // A creature can get its first text between two forecasts, as when it comes back to life.
         tip ??= new ForecastTip();
         int? before = ForecastOf(marks!.Creature, shownBefore)?.WorstHp;
         tip.Show(text, ChangeFor(marks.Creature, text.Worst - (before ?? text.Worst)), size => PlaceTip(marks, size));
