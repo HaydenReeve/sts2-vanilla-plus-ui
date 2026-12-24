@@ -30,6 +30,13 @@ public sealed class CodeTracer(ICallReader reader)
 
     private const int MAX_DEPTH = 24;
 
+    /// <summary>
+    ///     How many different ways a search may come to a choice it can't make. The game's own code needs
+    ///     up to eight. A loop over a number of things that nobody knows needs one more for each pass,
+    ///     and never ends.
+    /// </summary>
+    private const int MAX_WAYS = 16;
+
     private static readonly ConcurrentDictionary<MethodBase, Body> bodies = new();
     private static readonly ConcurrentDictionary<(MethodBase, Type), MethodBase> overrides = new();
 
@@ -312,6 +319,23 @@ public sealed class CodeTracer(ICallReader reader)
         }
 
         /// <summary>
+        ///     Returns a number that is the same for any two paths that <see cref="Matches"/>. It counts
+        ///     the plain values alone, such as how far a loop has come, which is what tells most paths apart.
+        /// </summary>
+        public int Outline()
+        {
+            int outline = HashCode.Combine(Stack.Length, Steps.Count, Memory.Count);
+
+            foreach (((object _, object name), object? value) in Memory)
+            {
+                if (value is ValueType and IConvertible)
+                    outline += HashCode.Combine(name, value);
+            }
+
+            return outline;
+        }
+
+        /// <summary>
         ///     Whether both paths go on the same way from here.
         /// </summary>
         public bool Matches(Path other)
@@ -354,7 +378,12 @@ public sealed class CodeTracer(ICallReader reader)
         /// <summary>
         ///     The paths that have reached each choice, so the search follows equal ones once.
         /// </summary>
-        private readonly Dictionary<int, List<Path>> seen = new();
+        private readonly Dictionary<(int At, int Outline), List<Path>> seen = new();
+
+        /// <summary>
+        ///     How many different paths have reached each choice.
+        /// </summary>
+        private readonly Dictionary<int, int> ways = new();
 
         public IReadOnlyList<Path>? Run(IReadOnlyList<object?> values, Path from)
         {
@@ -1052,13 +1081,18 @@ public sealed class CodeTracer(ICallReader reader)
 
         private bool IsNew(Path path)
         {
-            if (!seen.TryGetValue(path.At, out List<Path>? paths))
-                seen[path.At] = paths = new List<Path>();
+            (int, int) key = (path.At, path.Outline());
+            if (!seen.TryGetValue(key, out List<Path>? paths))
+                seen[key] = paths = new List<Path>();
 
             if (paths.Any(path.Matches))
                 return false;
 
             paths.Add(path);
+            ways[path.At] = ways.GetValueOrDefault(path.At) + 1;
+            if (ways[path.At] > MAX_WAYS)
+                tracer.spent = MAX_INSTRUCTIONS;
+
             return true;
         }
 
