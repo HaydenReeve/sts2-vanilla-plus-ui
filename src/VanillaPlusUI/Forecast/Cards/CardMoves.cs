@@ -64,11 +64,12 @@ internal sealed class CardMoves(CardModel? card)
     public HashSet<string> Raised { get; } = [];
 
     /// <summary>
-    ///     Reads the command called <paramref name="name"/>, and returns whether nothing but its hooks can
-    ///     matter to the round.
+    ///     Reads <paramref name="command"/>, and returns whether nothing but its hooks can matter to the
+    ///     round.
     /// </summary>
-    public bool Read(string name, IReadOnlyDictionary<string, object?> arguments)
+    public bool Read(Command command)
     {
+        string name = command.Name;
         if (!hooks.TryGetValue(name, out string[]? raised))
             return false;
 
@@ -77,7 +78,7 @@ internal sealed class CardMoves(CardModel? card)
         if (discards && AnyCard(c => c.IsSlyThisTurn))
             return false;
 
-        if ((raised.Contains(drawing[0]) || MayReachHand(arguments)) && MayActInHand(arguments, raised == creating))
+        if ((raised.Contains(drawing[0]) || MayReachHand(command)) && MayActInHand(command, raised == creating))
             return false;
 
         Raise(raised);
@@ -99,12 +100,12 @@ internal sealed class CardMoves(CardModel? card)
         Raised.Add(nameof(AbstractModel.AfterCardChangedPilesLate));
     }
 
-    private static bool MayReachHand(IReadOnlyDictionary<string, object?> arguments)
+    private static bool MayReachHand(Command command)
     {
-        if (!arguments.TryGetValue("newPileType", out object? pile) && !arguments.TryGetValue("newPile", out pile))
+        if (!command.Has("newPileType") && !command.Has("newPile"))
             return false;
 
-        return pile switch
+        return (command["newPileType"] ?? command["newPile"]) switch
         {
             int type => type == (int)PileType.Hand,
             CardPile known => known.Type == PileType.Hand,
@@ -116,9 +117,9 @@ internal sealed class CardMoves(CardModel? card)
     ///     Whether the card that moves may act at the end of the turn from the hand. Only statuses and
     ///     curses do, and the game never picks one of those when it creates a card at random.
     /// </summary>
-    private bool MayActInHand(IReadOnlyDictionary<string, object?> arguments, bool isNew)
+    private bool MayActInHand(Command command, bool isNew)
     {
-        object? moved = arguments.GetValueOrDefault("card") ?? arguments.GetValueOrDefault("cards");
+        object? moved = command["card"] ?? command["cards"];
         return moved switch
         {
             CardModel live => live.HasTurnEndInHandEffect,

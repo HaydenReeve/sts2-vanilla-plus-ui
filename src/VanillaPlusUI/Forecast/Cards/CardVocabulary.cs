@@ -70,6 +70,34 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     public bool Played { get; set; }
 
+    /// <summary>
+    ///     Reads a call that only shows something, or whose answer is the same throughout a fight,
+    ///     whatever code makes it.
+    /// </summary>
+    public static Call? ReadAnywhere(MethodBase method, IReadOnlyList<object?> arguments)
+    {
+        Type type = method.DeclaringType!;
+        if (OnlyShows(method) || type == typeof(Rng))
+            return new Call(CodeTracer.Unknown);
+
+        if (type == typeof(CombatManager) && method.IsSpecialName)
+        {
+            return method.Name switch
+            {
+                "get_IsInProgress" => new Call(1),
+                "get_IsOverOrEnding" or "get_IsEnding" or "get_IsPaused" => new Call(0),
+                _ => null,
+            };
+        }
+
+        // A model's vars stay the same objects for as long as the model does.
+        return type == typeof(DynamicVarSet)
+            && method.IsSpecialName
+            && arguments.All(a => a is DynamicVarSet or string)
+                ? new Call(method.Invoke(arguments[0], arguments.Skip(1).ToArray()))
+                : null;
+    }
+
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         Type type = method.DeclaringType!;
@@ -84,30 +112,16 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         if (type == typeof(CardModel) && method.Name == "set_TransformIntoAfterPlay")
             Moves.Create();
 
-        if (OnlyShows(method)
-            || ChangesCost(method)
-            || type == typeof(Rng)
-            || type == typeof(CardFactory)
-            || type == typeof(CardSelectCmd))
-            return new Call(CodeTracer.Unknown);
+        if (ReadAnywhere(method, arguments) is
+            { } shared)
+            return shared;
 
-        if (type == typeof(CombatManager) && method.IsSpecialName)
-        {
-            return method.Name switch
-            {
-                "get_IsInProgress" => new Call(1),
-                "get_IsOverOrEnding" or "get_IsEnding" or "get_IsPaused" => new Call(0),
-                _ => null,
-            };
-        }
+        if (ChangesCost(method) || type == typeof(CardFactory) || type == typeof(CardSelectCmd))
+            return new Call(CodeTracer.Unknown);
 
         // The pools depend on what the player has unlocked, and only ever offer cards or potions to pick from.
         if (type.IsAssignableTo(typeof(CardPoolModel)) || type.IsAssignableTo(typeof(PotionPoolModel)))
             return new Call(CodeTracer.Unknown);
-
-        // A card's vars stay the same objects for as long as the card does.
-        if (type == typeof(DynamicVarSet) && method.IsSpecialName && arguments.All(a => a is DynamicVarSet or string))
-            return new Call(method.Invoke(arguments[0], arguments.Skip(1).ToArray()));
 
         switch (method.Name)
         {
@@ -306,12 +320,12 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             amount = at.Follow(calculate, [calculated, single])?.Result;
         }
 
-        return Whole(amount) is
+        return Command.Whole(amount) is
                 { } damage
             && attack.Hits is int hits
-            && Flags((int)attack.Props) is
+            && Command.FlagsOf((int)attack.Props) is
                 { } flags
-                ? new CardDamage(TargetOf(attack.Target!), damage, hits, flags)
+                ? new CardDamage(Command.TargetOf(attack.Target!), damage, hits, flags)
                 {
                     Dealer = CreatureMap.TryIdOf(attack.Dealer),
                 }
@@ -320,10 +334,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
     private Call ReadCommand(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
-        int self = arguments.Count - method.GetParameters().Length;
-        Dictionary<string, object?> named = method
-            .GetParameters()
-            .ToDictionary(p => p.Name!, p => arguments[p.Position + self]);
+        Command command = new(method, arguments, at);
 
         switch (method.DeclaringType!.Name, method.Name)
         {
@@ -342,7 +353,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             // A full queue evokes its first orb to make room.
             case (nameof(OrbCmd), nameof(OrbCmd.Channel)) when method.IsGenericMethod
                 && card is not null
-                && named["player"] == card.Owner
+                && command["player"] == card.Owner
                 && card.Owner.PlayerCombatState!.OrbQueue is var queue
                 && queue.Orbs.Count + at.Steps.Count(s => s is OrbModel) < queue.Capacity:
                 Moves.Raised.Add(nameof(AbstractModel.AfterOrbChanneled));
@@ -357,7 +368,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 return new Call(CodeTracer.Unknown);
 
             // A power that takes itself away matters only when the forecast would keep asking it something.
-            case (nameof(PowerCmd), nameof(PowerCmd.Remove)) when named.GetValueOrDefault("power") is
+            case (nameof(PowerCmd), nameof(PowerCmd.Remove)) when command["power"] is
                     { } gone
                 && (gone is Stub made ? made.Type : (gone as PowerModel)?.GetType()) is
                 { } power
@@ -366,11 +377,11 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 return new Call(CodeTracer.Unknown);
 
             case (nameof(CardPileCmd) or nameof(CardCmd), _):
-                return Moves.Read(method.Name, named) ? new Call(CodeTracer.Unknown) : Call.Unreadable;
+                return Moves.Read(command) ? new Call(CodeTracer.Unknown) : Call.Unreadable;
 
             default:
                 return card is not null
-                    && ReadChange(method, named, at) is
+                    && ReadChange(method, command) is
                         { } steps
                         ? new Call(CodeTracer.Unknown, steps)
                         : Call.Unreadable;
@@ -380,29 +391,27 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// <summary>
     ///     Reads a command that changes HP, block, or powers into steps, one for each creature it names.
     /// </summary>
-    private IReadOnlyList<CardStep>? ReadChange(MethodBase method, Dictionary<string, object?> named, ITracePoint at)
+    private IReadOnlyList<CardStep>? ReadChange(MethodBase method, Command command)
     {
         Creature owner = card!.Owner.Creature;
-        IReadOnlyList<CardTarget> targets = TargetsOf(Named("target") ?? Named("targets") ?? Named("creature"));
-        object? source = Named("cardSource");
+        object? source = command["cardSource"];
         bool isKnown = source is null || source == card;
-        object? var = Named("blockVar") ?? Named("damageVar");
-        decimal? amount = Whole(var is DynamicVar ? Ask("BaseValue") : Named("amount"));
-        DamageFlags? flags = Flags(var is DynamicVar ? Ask("Props") : Named("props"));
+        decimal? amount = command.Amount;
+        DamageFlags? flags = command.Flags;
 
         switch (method.Name)
         {
             case nameof(CreatureCmd.GainBlock) when amount is not null
                 && flags is not null
-                && Named("cardPlay") is null or CardPlay:
-                bool played = Named("cardPlay") is not null;
+                && command["cardPlay"] is null or CardPlay:
+                bool played = command["cardPlay"] is not null;
                 return Each(t => new CardBlock(t, amount.Value, flags.Value) { FromCard = played });
 
             // Without a dealer of its own, the damage comes from the card's owner.
             case nameof(CreatureCmd.Damage) when amount is not null
                 && flags is not null
                 && isKnown
-                && (named.ContainsKey("dealer") ? Named("dealer") == owner : source is not null):
+                && (command.Has("dealer") ? command["dealer"] == owner : source is not null):
                 return Each(t => new CardDamage(t, amount.Value, 1, flags.Value) { FromCard = source is not null });
 
             case nameof(CreatureCmd.GainMaxHp) when amount is not null:
@@ -411,14 +420,14 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             case nameof(PowerCmd.Apply) when method.IsGenericMethod
                 && amount is not null
                 && isKnown
-                && Named("applier") == owner
+                && command["applier"] == owner
                 && PowerKeys.ModelOf(method.GetGenericArguments()[0]) is
                     { } power
-                && ModelCode.CanForecast(power, Holder(Named("target") ?? Named("targets"))):
+                && ModelCode.CanForecast(power, Holder(command["target"] ?? command["targets"])):
                 return Each(t => new CardPower(t, PowerKeys.Of(power), (int)amount) { FromCard = source is not null });
 
             case nameof(OstyCmd.Summon) when amount is not null
-                && Named("summoner") == card.Owner
+                && command["summoner"] == card.Owner
                 && card.Owner is
                 {
                     IsOstyAlive: true,
@@ -433,37 +442,10 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 return null;
         }
 
-        object? Named(string name)
-        {
-            return named.GetValueOrDefault(name);
-        }
-
-        object? Ask(string property)
-        {
-            return var.GetType().GetProperty(property)?.GetMethod is
-                { } getter
-                ? at.Follow(getter, [var])?.Result
-                : null;
-        }
-
         IReadOnlyList<CardStep>? Each(Func<CardTarget, CardStep> step)
         {
-            return targets.Count == 0 ? null : targets.Select(step).ToList();
+            return command.Targets.Count == 0 ? null : command.Targets.Select(step).ToList();
         }
-    }
-
-    /// <summary>
-    ///     Returns whom a command names, or an empty list when that isn't known.
-    /// </summary>
-    private static IReadOnlyList<CardTarget> TargetsOf(object? targets)
-    {
-        return targets switch
-        {
-            Creature or CardTarget => [TargetOf(targets)],
-            object?[] many when many.All(m => m is Creature) => many.Select(m => TargetOf(m!)).ToList(),
-            IEnumerable<Creature> many => many.Select(TargetOf).ToList(),
-            _ => [],
-        };
     }
 
     /// <summary>
@@ -473,46 +455,6 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     {
         return targets as Creature
             ?? (targets as IEnumerable<object?>)?.OfType<Creature>().FirstOrDefault() ?? card!.CombatState!.Enemies[0];
-    }
-
-    private static CardTarget TargetOf(object target)
-    {
-        return target as CardTarget ?? CreatureMap.IdOf((Creature)target);
-    }
-
-    private static decimal? Whole(object? amount)
-    {
-        decimal? value = amount switch
-        {
-            int number => number,
-            decimal exact => exact,
-            _ => null,
-        };
-
-        // The game cuts fractions at more than one place, and the code doesn't say which applies here.
-        return value is
-                { } found
-            && decimal.IsInteger(found)
-                ? found
-                : null;
-    }
-
-    private static DamageFlags? Flags(object? props)
-    {
-        // The last two only say how the hit looks, and which targets the card's text shows a number for.
-        const ValueProp KNOWN = ValueProp.Unblockable
-            | ValueProp.Unpowered
-            | ValueProp.Move
-            | ValueProp.SkipHurtAnim
-            | ValueProp.IsAoe;
-
-        if (props is not int number || ((ValueProp)number & ~KNOWN) != 0)
-            return null;
-
-        ValueProp known = (ValueProp)number;
-        return (known.HasFlag(ValueProp.Unblockable) ? DamageFlags.Unblockable : DamageFlags.None)
-            | (known.HasFlag(ValueProp.Unpowered) ? DamageFlags.Unpowered : DamageFlags.None)
-            | (known.HasFlag(ValueProp.Move) ? DamageFlags.Move : DamageFlags.None);
     }
 
     /// <summary>
