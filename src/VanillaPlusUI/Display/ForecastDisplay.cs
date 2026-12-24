@@ -522,13 +522,11 @@ internal static class ForecastDisplay
     {
         CreatureForecast forecast = ForecastOf(creature)!;
         Sum? before = shownBefore is null ? null : SumOf(creature, shownBefore, null) ?? Sum.Nothing;
-        int stopped = StoppedBy(creature);
-        List<Term> terms = [.. sum.Terms];
-        if (stopped > 0)
-            terms.Add(new Term(HpLoss.ATTACK, -stopped) { Stopped = true });
+        IReadOnlyList<Term> stopped = StoppedBy(creature);
+        IEnumerable<Term> terms = [.. sum.Terms, .. stopped];
 
         // The dimmed term already says what the card does to the attacks, unless it does more.
-        bool sameAttacks = stopped > 0 && sum.Attacks - stopped == before!.Attacks;
+        bool sameAttacks = stopped.Count > 0 && sum.Attacks + stopped[0].Amount == before!.Attacks;
 
         float max = creature.MaxHp;
         bool inDoubt = !forecast.Likeliest.Certain || forecast.NotPreviewed.Count > 0 || sum.Terms.Any(t => t.InDoubt);
@@ -574,7 +572,8 @@ internal static class ForecastDisplay
     /// <summary>
     ///     Writes the line of <paramref name="creature"/>, which loses nothing. While a hovered card stops
     ///     all the damage, the block of the powers in <paramref name="said"/> keeps its place on the line,
-    ///     as far as it still comes. An effect that the forecast can't tell leaves a question mark.
+    ///     as far as it still comes, and so do the attacks of the enemies it kills. An effect that the
+    ///     forecast can't tell leaves a question mark.
     /// </summary>
     private static LineText? TextWithoutLoss(Creature creature, IReadOnlySet<PowerModel> said)
     {
@@ -591,6 +590,7 @@ internal static class ForecastDisplay
                 )
             )
             .Where(t => t.Amount > 0)
+            .Concat(StoppedBy(creature))
             .Select(t => (t, Change.None))
             .ToList();
         bool inDoubt = ForecastOf(creature)?.NotPreviewed.Count > 0;
@@ -619,23 +619,24 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Returns the attack damage that the hovered card spares <paramref name="creature"/> by killing
-    ///     enemies before they act.
+    ///     Returns the attacks that the hovered card spares <paramref name="creature"/> by killing enemies
+    ///     before they act, as one term, or nothing when there are none.
     /// </summary>
-    private static int StoppedBy(Creature creature)
+    private static IReadOnlyList<Term> StoppedBy(Creature creature)
     {
         if (shownBefore is null
             || CreatureMap.TryIdOf(creature) is not
                 { } id
             || shownBefore.Worst.GetValueOrDefault(id) is not
                 { } worst)
-            return 0;
+            return [];
 
-        return Sum.AttacksBy(
+        int damage = Sum.AttacksBy(
             worst,
             dealer => shown?.Creatures.GetValueOrDefault(dealer)?.NeverActs == true
                 && shownBefore.Creatures.GetValueOrDefault(dealer)?.NeverActs == false
         );
+        return damage > 0 ? [new Term(HpLoss.ATTACK, -damage) { Stopped = true }] : [];
     }
 
     /// <summary>

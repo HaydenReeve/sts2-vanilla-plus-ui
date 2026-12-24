@@ -165,8 +165,23 @@ public class LineTests
         Assert.Equal(0f, LineLayout.Of(terms, result, false, whole + 0.01f, LineSize.Beside).TermsUp);
         LineLayout above = LineLayout.Of(terms, result, false, whole - 0.01f, LineSize.Beside);
 
-        Assert.Equal((42f, 7f, 24f), (above.TermsUp, above.EqualsSign, above.Slot));
+        Assert.Equal((42f, 0f, 7f, 24f), (above.TermsUp, above.ResultUp, above.EqualsSign, above.Slot));
         Assert.Equal(7f, above.Terms[0].Icon);
+    }
+
+    /// <summary>
+    ///     The next bar is closer than the heart is wide, as when four enemies stand together.
+    /// </summary>
+    [Fact]
+    public void ALineBesideACloseNeighbourGoesAboveAndEndsBeforeIt()
+    {
+        TermWidth[] terms = [new(34f, 20f, 0f)];
+        LineLayout line = LineLayout.Of(terms, new ResultWidth(26f, 0f), false, 20f, LineSize.Beside);
+
+        Assert.Equal((42f, 42f), (line.TermsUp, line.ResultUp));
+        Assert.Equal(20f, line.Slot + line.SlotWidth, 3);
+        Assert.Equal(line.TermsEnd, line.Terms[0].Number + 20f, 3);
+        Assert.InRange(line.EqualsSign, line.TermsEnd, line.Slot);
     }
 
     [Fact]

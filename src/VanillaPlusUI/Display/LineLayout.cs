@@ -84,6 +84,9 @@ internal readonly record struct ResultWidth(float Number, float Mark);
 /// <param name="TermsUp">
 ///     How far above the middle line the terms are, which is 0 when they are on it.
 /// </param>
+/// <param name="ResultUp">
+///     How far above it everything after them is.
+/// </param>
 /// <param name="TermsEnd">Where the last term ends.</param>
 /// <param name="EqualsSign">Where the equals sign starts.</param>
 /// <param name="Slot">Where the heart, or the skull, starts.</param>
@@ -94,6 +97,7 @@ internal sealed record LineLayout
 (
     IReadOnlyList<TermPlace> Terms,
     float TermsUp,
+    float ResultUp,
     float TermsEnd,
     float EqualsSign,
     float Slot,
@@ -143,7 +147,8 @@ internal sealed record LineLayout
 
     /// <summary>
     ///     Sets out a line. It goes on one row while it ends within <paramref name="room"/>. Otherwise its
-    ///     terms go above, and the equals sign and the result take their place.
+    ///     terms go above, and the equals sign and the result take their place. When the next bar is too
+    ///     close for those too, all of it goes above, and back over the creature's own bar.
     /// </summary>
     /// <param name="terms">The widths of each term.</param>
     /// <param name="result">The widths of the result.</param>
@@ -177,15 +182,33 @@ internal sealed record LineLayout
         // A number of three digits widens the heart.
         float height = Math.Max(HEART * size.Scale, (result.Number - (0.02f * HEART * size.Scale)) / HEART_SHAPE);
         float width = height * HEART_SHAPE;
-        LineLayout line = End(x, 0f);
-        return line.Slot + width + result.Mark <= room ? line : End(start, RISE);
+        LineLayout line = End(x, 0f, 0f);
+        if (EndOf(line) <= room)
+            return line;
 
-        LineLayout End(float from, float rise)
+        LineLayout two = End(start, RISE, 0f);
+        if (EndOf(two) <= room)
+            return two;
+
+        float back = room - EndOf(line);
+        for (int i = 0; i < places.Length; i++)
+            places[i] = new TermPlace(places[i].Icon + back, places[i].Number + back, places[i].Mark + back);
+
+        x += back;
+        return End(x, RISE, RISE);
+
+        float EndOf(LineLayout set)
+        {
+            return set.Slot + width + result.Mark;
+        }
+
+        LineLayout End(float from, float rise, float resultRise)
         {
             float slot = from + size.PastEquals;
             return new LineLayout(
                 places,
                 rise * size.Scale,
+                resultRise * size.Scale,
                 x - (GAP * size.Scale),
                 from,
                 slot,

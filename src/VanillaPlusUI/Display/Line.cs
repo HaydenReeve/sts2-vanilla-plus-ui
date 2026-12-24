@@ -228,9 +228,9 @@ internal sealed class Line
         for (int i = 0; i < layout.Terms.Count; i++)
             cells[i].Place(layout.Terms[i], -layout.TermsUp);
 
-        Digits.Place(equals, layout.EqualsSign, 0f, font);
-        Digits.Place(loss, layout.Number, 0f, font);
-        Digits.Place(mark, text.Loss > 0 ? layout.Mark : layout.EqualsSign, 0f, font);
+        Digits.Place(equals, layout.EqualsSign, -layout.ResultUp, font);
+        Digits.Place(loss, layout.Number, -layout.ResultUp, font);
+        Digits.Place(mark, text.Loss > 0 ? layout.Mark : layout.EqualsSign, -layout.ResultUp, font);
         heart.Place(layout);
 
         float half = ICON * size.Scale / 2f;
@@ -241,10 +241,10 @@ internal sealed class Line
         if (text.InDoubt)
             end = Math.Max(end, mark.Position.X + Digits.WidthOf(mark, "?", font));
 
-        Area = new Rect2(
-            new Vector2(0f, -layout.TermsUp - half),
-            new Vector2(end, layout.TermsUp + half + Math.Max(half, low - layout.TermsUp))
-        );
+        float left = Math.Min(0f, layout.Terms.Count > 0 ? layout.Terms[0].Icon : layout.EqualsSign);
+        float top = -layout.TermsUp - half;
+        float bottom = Math.Max(half - layout.ResultUp, low - layout.TermsUp);
+        Area = new Rect2(left, top, end - left, bottom - top);
     }
 
     /// <summary>The nodes of one term.</summary>

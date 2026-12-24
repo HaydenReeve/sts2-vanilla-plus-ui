@@ -56,7 +56,7 @@ internal sealed class Heart
     public void Place(LineLayout layout)
     {
         float scale = layout.SlotScale;
-        node.Position = new Vector2(layout.Slot - (MARGIN * scale), -ABOVE * scale);
+        node.Position = new Vector2(layout.Slot - (MARGIN * scale), (-ABOVE * scale) - layout.ResultUp);
         node.Size = new Vector2(layout.SlotWidth + (2f * MARGIN * scale), (ABOVE + BELOW) * scale);
         // The middle of the heart is a little below the middle of its number.
         material.SetShaderParameter(

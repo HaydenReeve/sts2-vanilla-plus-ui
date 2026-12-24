@@ -24,7 +24,11 @@ internal sealed class ForecastTip
     /// <summary>The game's one text size in a tooltip.</summary>
     private const int FONT = 22;
 
-    private const float WIDTH = 303f;
+    /// <summary>
+    ///     The room for text in a tip as wide as the game's own.
+    /// </summary>
+    private const float WIDTH = 301f;
+
     private const float HEADING = 28f;
     private const float ROW = 30f;
     private const float NAME = 26f;
