@@ -134,8 +134,8 @@ internal sealed class CardMoves(CardModel? card)
     }
 
     /// <summary>
-    ///     Whether <paramref name="card"/> does something at the end of the turn while it is in the hand. A
-    ///     mod's card can also do it as a listener.
+    ///     Whether <paramref name="card"/> does something at the end of the turn while it is in the hand.
+    ///     A mod's card can also do it as a listener.
     /// </summary>
     private static bool ActsInHand(CardModel card)
     {

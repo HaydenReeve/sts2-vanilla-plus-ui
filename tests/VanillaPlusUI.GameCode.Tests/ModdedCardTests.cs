@@ -18,8 +18,8 @@ using Xunit;
 namespace VanillaPlusUI.GameCode.Tests;
 
 /// <summary>
-///     Plays rounds with a card from another mod that gives Plating as the turn ends, while it is in the
-///     hand. It does so as a listener, and not in the way the game's own cards do.
+///     Plays rounds with a card from another mod that gives Plating as the turn ends, while it is in
+///     the hand. It does so as a listener, and not in the way the game's own cards do.
 /// </summary>
 public class ModdedCardTests
 {
@@ -38,7 +38,7 @@ public class ModdedCardTests
     {
         using Fight fight = new();
 
-        Comparison comparison = fight.Play(fight.Add(PileType.Hand, type), null);
+        Comparison comparison = fight.Play(fight.Add(PileType.Hand, type));
 
         (comparison.Refused is not null).ShouldBe(isRefused);
         comparison.Differences.ShouldBeEmpty();

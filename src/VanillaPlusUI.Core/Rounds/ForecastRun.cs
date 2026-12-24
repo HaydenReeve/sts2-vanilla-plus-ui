@@ -605,14 +605,7 @@ public sealed class ForecastRun
                         IsAlive: true, Hp: var left,
                     })
                 {
-                    (ledger, _) = DamageResolver.LoseHp(
-                        ledger,
-                        kill.Target,
-                        left,
-                        kill.Source,
-                        events,
-                        kill.Forced
-                    );
+                    (ledger, _) = DamageResolver.LoseHp(ledger, kill.Target, left, kill.Source, events, kill.Forced);
                     CreatureState killed = ledger[kill.Target];
 
                     // A summon that goes with its owner would have stood with them.

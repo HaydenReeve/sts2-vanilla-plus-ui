@@ -78,9 +78,9 @@ internal static class ModelCode
     /// </summary>
     private static readonly HashSet<Type> forecast =
     [
-        typeof(WeakPower), typeof(VulnerablePower), typeof(FrailPower), typeof(IntangiblePower), typeof(BufferPower),
-        typeof(SlipperyPower), typeof(ArtifactPower), typeof(HardenedShellPower), typeof(BeatingRemnant),
-        typeof(AsleepPower), typeof(SlumberPower),
+        typeof(WeakPower), typeof(VulnerablePower), typeof(FrailPower), typeof(IntangiblePower),
+        typeof(BufferPower), typeof(SlipperyPower), typeof(ArtifactPower), typeof(HardenedShellPower),
+        typeof(BeatingRemnant), typeof(AsleepPower), typeof(SlumberPower),
     ];
 
     /// <summary>

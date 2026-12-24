@@ -144,15 +144,10 @@ public class FeedTests
     private static void Finish()
     {
         SpinWait.SpinUntil(ModelReader.KnowsFight, longEnough).ShouldBeTrue();
-        SpinWait.SpinUntil(
-                () =>
-                {
-                    OnFrame();
-                    return !IsListening();
-                },
-                longEnough
-            )
-            .ShouldBeTrue();
+        for (int frame = 0; frame < 10_000 && IsListening(); frame++)
+            OnFrame();
+
+        IsListening().ShouldBeFalse();
     }
 
     private static bool IsListening()

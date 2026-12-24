@@ -5,7 +5,6 @@ using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
-using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Core.Receipts;

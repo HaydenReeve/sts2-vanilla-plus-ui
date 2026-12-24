@@ -163,13 +163,12 @@ internal sealed class FightCode
             {
                 MoveAttack hits => attack(hits),
                 CardStep
+                {
+                    Target: CardTarget.One
                     {
-                        Target: CardTarget.One
-                        {
-                            Id: var target,
-                        },
-                    } given =>
-                    [CardReader.Give(given, target, model.Id.ToString(), modifiers, stages.FightContinues)],
+                        Id: var target,
+                    },
+                } given => [CardReader.Give(given, target, model.Id.ToString(), modifiers, stages.FightContinues)],
                 // The game passes over the dead.
                 Hit hit => [new Deferred(l => [new Hit(hit.Requests.Where(r => l[r.Target].IsAlive).ToList())])],
                 // One that dies partway through has left, but one that starts out dead comes back.

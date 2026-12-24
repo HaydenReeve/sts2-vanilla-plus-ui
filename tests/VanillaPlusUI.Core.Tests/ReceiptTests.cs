@@ -354,10 +354,7 @@ public class ReceiptTests
     public void AmongTheWaysThatKillTheReceiptTellsTheOneThatNeedsTheMost()
     {
         // Two times in three the hit is 12, and otherwise it is 20.
-        RandomChoice hit = new(
-            _ => [enemyA, enemyB, enemyC],
-            way => [Strike(you, way == enemyC ? 20 : 12, LIGHTNING)]
-        );
+        RandomChoice hit = new(_ => [enemyA, enemyB, enemyC], way => [Strike(you, way == enemyC ? 20 : 12, LIGHTNING)]);
 
         ReceiptLine line = game.Receipt(you, new Ledger([Player(10)]), [Orbs(hit)]).Lines.ShouldHaveSingleItem();
 
