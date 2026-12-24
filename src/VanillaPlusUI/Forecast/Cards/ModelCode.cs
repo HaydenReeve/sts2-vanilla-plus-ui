@@ -187,17 +187,7 @@ internal static class ModelCode
 
         Trace? Pass(MethodInfo hook, CombatSide side)
         {
-            object?[] values = hook
-                .GetParameters()
-                .Select(p => p.ParameterType == typeof(CombatSide) ? (int)side :
-                    p.ParameterType == hook.ReturnType ? Given :
-                    p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
-                    p.ParameterType == typeof(ICombatState) ? combat :
-                    p.Name == "participants" ? combat.Creatures.Where(c => c.Side == side).ToArray<object?>() :
-                    CodeTracer.Unknown
-                )
-                .Prepend(listener)
-                .ToArray();
+            object?[] values = ArgumentsOf(hook, listener, combat, side);
             Trace? trace = Follow(tracer, hook, values, noted);
             return trace?.Steps.Count == 0
                 && (hook.ReturnType == typeof(Task)
@@ -205,6 +195,25 @@ internal static class ModelCode
                     ? trace
                     : null;
         }
+    }
+
+    /// <summary>
+    ///     Returns what the game gives a <paramref name="hook"/> of <paramref name="listener"/> in the turn of
+    ///     <paramref name="side"/>, as far as that is sure.
+    /// </summary>
+    private static object?[] ArgumentsOf(MethodInfo hook, AbstractModel listener, ICombatState combat, CombatSide side)
+    {
+        return hook
+            .GetParameters()
+            .Select(p => p.ParameterType == typeof(CombatSide) ? (int)side :
+                p.ParameterType == hook.ReturnType ? Given :
+                p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
+                p.ParameterType == typeof(ICombatState) ? combat :
+                p.Name == "participants" ? combat.Creatures.Where(c => c.Side == side).ToArray<object?>() :
+                CodeTracer.Unknown
+            )
+            .Prepend(listener)
+            .ToArray();
     }
 
     /// <summary>
@@ -239,6 +248,23 @@ internal static class ModelCode
                     .ToDictionary(r => r.Hook.Name, r => r.Hook);
             }
         );
+    }
+
+    /// <summary>
+    ///     Returns what the stages of <paramref name="listener"/> look up. A mod's rule of the run can go
+    ///     through all of the mod's code, so its stages are followed in the fight as it is now.
+    /// </summary>
+    public static IReadOnlySet<object> LookupsOf(AbstractModel listener, ICombatState combat)
+    {
+        if (LedgerListeners.IsFromGame(listener) || FightCode.HolderOf(listener) is not null)
+            return LookupsOf(listener.GetType());
+
+        AnyMoment moment = new(combat.PlayerCreatures[0], null, false);
+        CodeTracer tracer = new(moment);
+        IEnumerable<MethodInfo> asked = Hooks(listener.GetType()).Where(h => stages.Contains(h.Name));
+        return asked.All(h => Follow(tracer, h, ArgumentsOf(h, listener, combat, CombatSide.Enemy)) is not null)
+            ? moment.Asked
+            : new HashSet<object> { "get_CurrentHp", "get_Block", "get_Powers" };
     }
 
     /// <summary>

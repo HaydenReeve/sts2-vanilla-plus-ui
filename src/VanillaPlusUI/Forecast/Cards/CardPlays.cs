@@ -431,7 +431,7 @@ internal sealed class CardPlays
         given.AddRange(given.OfType<ITemporaryPower>().Select(p => p.InternallyAppliedPower).ToList());
         bool damages = trace.Steps.Any(s => s is CardDamage or CardMaxHp);
         bool blocks = trace.Steps.Any(s => s is CardBlock);
-        return listeners.Concat(given).Any(l => ModelCode.LookupsOf(l.GetType()).Any(o => IsChanged(l, o)));
+        return listeners.Concat(given).Any(l => ModelCode.LookupsOf(l, combat).Any(o => IsChanged(l, o)));
 
         // A listener that can't be copied goes on with the amount it has in the live fight.
         static bool IsStuck(PowerModel held, CardPower added)

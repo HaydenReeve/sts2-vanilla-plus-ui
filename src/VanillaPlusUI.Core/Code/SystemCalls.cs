@@ -17,7 +17,7 @@ public static class SystemCalls
     /// <summary>
     ///     The types whose methods depend on their arguments alone.
     /// </summary>
-    private static readonly HashSet<Type> values = [typeof(decimal), typeof(int), typeof(string), typeof(Math), typeof(Type)];
+    private static readonly HashSet<Type> values = [typeof(decimal), typeof(int), typeof(string), typeof(Math)];
 
     private static readonly HashSet<string> reading =
     [
@@ -94,7 +94,7 @@ public static class SystemCalls
             return new Call(first);
 
         bool isPair = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>);
-        if (values.Contains(type) || isPair)
+        if (values.Contains(type) || isPair || type.IsAssignableTo(typeof(Type)))
             return new Call(Run(method, arguments));
 
         if (method.IsStatic || method.IsConstructor)

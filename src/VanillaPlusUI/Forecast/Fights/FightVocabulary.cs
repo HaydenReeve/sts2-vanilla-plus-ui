@@ -40,11 +40,11 @@ namespace VanillaPlusUI.Forecast.Fights;
 ///     Makes the powers a creature has gained in the round.
 /// </param>
 /// <param name="side">Whose turn it is.</param>
-/// <param name="source">
-///     What the display shows as the cause of what the code does. See <see cref="HpLoss.Source"/>.
+/// <param name="model">
+///     The model whose code it is, which the display shows as the cause. See <see cref="HpLoss.Source"/>.
 /// </param>
 internal sealed class FightVocabulary
-    (ICombatState combat, Ledger ledger, LedgerListeners listeners, CombatSide side, string source) : ICallReader
+    (ICombatState combat, Ledger ledger, LedgerListeners listeners, CombatSide side, AbstractModel model) : ICallReader
 {
     /// <summary>
     ///     A note on a creature that has gained block nobody can put a number to, which only matters once
@@ -53,6 +53,7 @@ internal sealed class FightVocabulary
     public const string UNKNOWN_BLOCK = "unknown block";
 
     private readonly Dictionary<CreatureId, List<PowerModel>> gained = new();
+    private readonly string source = model.Id.ToString();
 
     /// <summary>
     ///     Whether the code asked for something a round can change, so its steps hold for this ledger
@@ -173,7 +174,7 @@ internal sealed class FightVocabulary
 
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
-        return CardVocabulary.IsChanged(method, arguments, null, at);
+        return CardVocabulary.IsChanged(method, arguments, null, at, FightCode.HolderOf(model));
     }
 
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
@@ -258,11 +259,14 @@ internal sealed class FightVocabulary
         return new Call(null, steps);
     }
 
-    private static Call ReadAttack(MethodBase method, IReadOnlyList<object?> arguments)
+    private Call ReadAttack(MethodBase method, IReadOnlyList<object?> arguments)
     {
         // Every attack here is a monster's.
         if (method.Name == "get_ModelSource")
             return new Call(new Stub(typeof(MonsterModel)));
+
+        if (method.Name == "get_Attacker")
+            return new Call(FightCode.HolderOf(model));
 
         if (arguments[0] is not MoveAttack attack)
             return method.IsSpecialName ? new Call(CodeTracer.Unknown) : Call.Unreadable;

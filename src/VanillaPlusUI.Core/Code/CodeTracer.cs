@@ -887,7 +887,7 @@ public sealed class CodeTracer(ICallReader reader)
                     open.Push(next.Push(Load(path, on, field)));
                     return true;
 
-                case FieldInfo { IsStatic: false } field when values.Length == 3:
+                case FieldInfo { IsStatic: false } field when values.Length == 3 && on is not Stub:
                     open.Push(next.Store((on, field), values[2]));
                     return tracer.calls.CanWrite(field);
 

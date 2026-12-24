@@ -136,7 +136,7 @@ internal sealed class FightCode
         out bool asked
     )
     {
-        FightVocabulary vocabulary = new(combat, ledger, listeners, side, model.Id.ToString());
+        FightVocabulary vocabulary = new(combat, ledger, listeners, side, model);
         Trace? trace = ModelCode.Follow(
             new CodeTracer(vocabulary),
             method,

@@ -120,7 +120,10 @@ internal sealed class IntentReader : IEffectReader
     /// </summary>
     private static IEnumerable<ForecastEffect> Unread(Creature monster, CreatureId actor)
     {
-        if (Has<HealIntent>(monster))
+        // What these do to the monster itself, only the code says.
+        if (Shown(monster)
+            .Concat(Planned(monster))
+            .Any(i => i is HealIntent or BuffIntent or SummonIntent or HiddenIntent or UnknownIntent))
             yield return new LeaveOut(actor, SourceOf(monster));
 
         if (Has<DefendIntent>(monster))

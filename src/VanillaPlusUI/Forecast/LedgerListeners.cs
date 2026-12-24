@@ -101,7 +101,7 @@ internal sealed class LedgerListeners
         damageStates = live;
         readsHp = run
             .IterateHookListeners(combat)
-            .Any(l => ModelCode.LookupsOf(l.GetType()).Contains($"get_{nameof(Creature.CurrentHp)}"));
+            .Any(l => ModelCode.LookupsOf(l, combat).Contains($"get_{nameof(Creature.CurrentHp)}"));
     }
 
     /// <summary>

@@ -127,6 +127,38 @@ public class CodeTracerTests
     }
 
     [Fact]
+    public void AStructRemembersWhatTheCodeWritesToIt()
+    {
+        Assert.Equal(["Hit 4", "Hit 7"], Trace(nameof(Cards.HitsFromAStruct)));
+    }
+
+    [Fact]
+    public void ACopyOfAStructIsAStructOfItsOwn()
+    {
+        Assert.Equal(["Hit 4", "Hit 7"], Trace(nameof(Cards.HitsFromTwoStructs)));
+    }
+
+    [Fact]
+    public void AListEmptiedThroughReflectionIsEmpty()
+    {
+        Pile pile = new() { Damages = { 4, 7 } };
+
+        Assert.Empty(Trace(nameof(Cards.HitsWhatIsLeft), pile)!);
+        Assert.Equal([4, 7], pile.Damages);
+    }
+
+    /// <summary>
+    ///     The reader says that the code which can't be read only keeps notes, and it can't know what that
+    ///     code is given to run.
+    /// </summary>
+    [Fact]
+    public void CodeThatRunsWhatItIsGivenIsNotHarmlessByItself()
+    {
+        Assert.Empty(Trace(nameof(Cards.RunsNothing))!);
+        Assert.Null(Trace(nameof(Cards.RunsAHit)));
+    }
+
+    [Fact]
     public void TracingNeverRunsTheCode()
     {
         Trace(nameof(Cards.TwoHits));
@@ -177,7 +209,7 @@ public class CodeTracerTests
 
         public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
         {
-            return null;
+            return method.Name == nameof(Cards.Run) ? [] : null;
         }
     }
 
@@ -186,6 +218,8 @@ public class CodeTracerTests
     /// </summary>
     private static class Cards
     {
+        private static readonly int[] damages = [4, 7];
+
         /// <summary>
         ///     The damage dealt, which stays at zero unless some of this code runs.
         /// </summary>
@@ -289,6 +323,56 @@ public class CodeTracerTests
             }
         }
 
+        public static async Task HitsFromAStruct()
+        {
+            Row row = new(damages);
+            while (row.Next(out int damage))
+                await Hit(damage);
+        }
+
+        public static async Task HitsFromTwoStructs()
+        {
+            Row first = new(damages);
+            first.Next(out int damage);
+            await Hit(damage);
+
+            Row second = first;
+            second.Next(out _);
+            first.Next(out damage);
+            await Hit(damage);
+        }
+
+        public static async Task HitsWhatIsLeft(Pile pile)
+        {
+            foreach (FieldInfo field in Pile.Fields)
+            {
+                object? held = field.GetValue(pile);
+                if (held?.GetType().GetGenericTypeDefinition() == typeof(List<>))
+                    Pile.Clear.Invoke(held, null);
+            }
+
+            foreach (int damage in pile.Damages)
+                await Hit(damage);
+        }
+
+        public static async Task RunsNothing()
+        {
+            Run(static () => { });
+            await Task.CompletedTask;
+        }
+
+        public static async Task RunsAHit()
+        {
+            Run(static () => Hit(3));
+            await Task.CompletedTask;
+        }
+
+        public static void Run(Action work)
+        {
+            Unread();
+            work();
+        }
+
         private static int Helper()
         {
             return 4;
@@ -298,6 +382,32 @@ public class CodeTracerTests
         {
             Dealt++;
         }
+    }
+
+    /// <summary>
+    ///     A row of numbers to go along.
+    /// </summary>
+    private struct Row(int[] numbers)
+    {
+        private readonly int[] numbers = numbers;
+        private int at = -1;
+
+        public bool Next(out int number)
+        {
+            at++;
+            number = at < numbers.Length ? numbers[at] : 0;
+            return at < numbers.Length;
+        }
+    }
+
+    /// <summary>
+    ///     What some code empties without naming it.
+    /// </summary>
+    private sealed class Pile
+    {
+        public static readonly MethodInfo Clear = typeof(List<int>).GetMethod(nameof(List<int>.Clear))!;
+        public static readonly FieldInfo[] Fields = [typeof(Pile).GetField(nameof(Damages))!];
+        public readonly List<int> Damages = [];
     }
 
     /// <summary>

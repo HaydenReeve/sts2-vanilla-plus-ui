@@ -19,8 +19,16 @@ namespace VanillaPlusUI.Forecast.Fights;
 /// </summary>
 internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : ICallReader
 {
+    /// <summary>
+    ///     The names of what the code has asked creatures for.
+    /// </summary>
+    public HashSet<object> Asked { get; } = [];
+
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
+        if (method.DeclaringType == typeof(Creature))
+            Asked.Add(method.Name);
+
         // The dead leave the combat, but a player who dies stays.
         if (method.Name == "get_Players" && arguments is [ICombatState combat])
             return new Call(combat.Players.ToArray<object?>());
