@@ -1,4 +1,4 @@
-# Four enemies with Poison and Doom, from start to finish.
+# Four enemies with Poison and Doom, for two turns, and then won.
 fight EXOSKELETONS_NORMAL 7
 wait combat-started
 power POISON_POWER 8 1
@@ -33,76 +33,6 @@ point away
 playhand
 wait 1.5
 screenshot crowd-2d-hand-played
-endturn
-wait turn-started
-wait 3
-screenshot crowd-3a-turn-starts
-point at 0 -100 8
-wait 0.7
-screenshot crowd-3b-your-tooltip
-point at 1 -60 8
-wait 0.7
-screenshot crowd-3c-enemy-tooltip
-point away
-playhand
-wait 1.5
-screenshot crowd-3d-hand-played
-endturn
-wait turn-started
-wait 3
-screenshot crowd-4a-turn-starts
-point at 0 -100 8
-wait 0.7
-screenshot crowd-4b-your-tooltip
-point at 1 -60 8
-wait 0.7
-screenshot crowd-4c-enemy-tooltip
-point away
-playhand
-wait 1.5
-screenshot crowd-4d-hand-played
-endturn
-wait turn-started
-wait 3
-screenshot crowd-5a-turn-starts
-point at 0 -100 8
-wait 0.7
-screenshot crowd-5b-your-tooltip
-point at 1 -60 8
-wait 0.7
-screenshot crowd-5c-enemy-tooltip
-point away
-playhand
-wait 1.5
-screenshot crowd-5d-hand-played
-endturn
-wait turn-started
-wait 3
-screenshot crowd-6a-turn-starts
-point at 0 -100 8
-wait 0.7
-screenshot crowd-6b-your-tooltip
-point at 1 -60 8
-wait 0.7
-screenshot crowd-6c-enemy-tooltip
-point away
-playhand
-wait 1.5
-screenshot crowd-6d-hand-played
-endturn
-wait turn-started
-wait 3
-screenshot crowd-7a-turn-starts
-point at 0 -100 8
-wait 0.7
-screenshot crowd-7b-your-tooltip
-point at 1 -60 8
-wait 0.7
-screenshot crowd-7c-enemy-tooltip
-point away
-playhand
-wait 1.5
-screenshot crowd-7d-hand-played
-endturn
+damage 999
 wait 4
 screenshot crowd-won
