@@ -66,7 +66,8 @@ internal sealed class PatchReader : IReactiveReader
         Question? asked = change switch
         {
             HitLanded hit => new Question(damage, change.Creature) { Dealer = hit.Dealer },
-            BlockGained => new Question(block, change.Creature) { Lives = true },
+            BlockGained or PowerChanged { PowerId: FightVocabulary.UNKNOWN_BLOCK } =>
+                new Question(block, change.Creature) { Lives = true },
             Healed healed => new Question(heal, change.Creature) { Amount = healed.Amount, Lives = !healed.Revived },
             Died => new Question(kill, change.Creature),
             PowerChanged given when !PowerKeys.IsNote(given.PowerId) => new Question(apply, change.Creature)

@@ -882,7 +882,7 @@ public sealed class CodeTracer(ICallReader reader)
         private bool? Reflect(Path path, Path next, MethodBase method, object?[] values)
         {
             object? on = values.Length > 1 && values[1] != Unknown ? values[1] : null;
-            switch (values[0])
+            switch (values.FirstOrDefault())
             {
                 case FieldInfo { IsStatic: false } field when values.Length == 2 && on is not null:
                     open.Push(next.Push(Load(path, on, field)));

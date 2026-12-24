@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 
 using VanillaPlusUI.Core.Code;
@@ -147,6 +148,15 @@ public class CodeTracerTests
         Assert.Equal([4, 7], pile.Damages);
     }
 
+    /// <summary>
+    ///     Nobody can see between two calls what the code keeps for the length of one.
+    /// </summary>
+    [Fact]
+    public void WhatIsKeptForACallIsUnknownOutsideIt()
+    {
+        Assert.Null(Trace(nameof(Cards.HitsDuringACall)));
+    }
+
     [Fact]
     public void CodeThatSetsAFieldOfSomethingUnknownCannotBeRead()
     {
@@ -224,6 +234,7 @@ public class CodeTracerTests
     /// </summary>
     private static class Cards
     {
+        private static readonly AsyncLocal<bool> calling = new();
         private static readonly int[] damages = [4, 7];
 
         /// <summary>
@@ -359,6 +370,12 @@ public class CodeTracerTests
 
             foreach (int damage in pile.Damages)
                 await Hit(damage);
+        }
+
+        public static async Task HitsDuringACall()
+        {
+            if (calling.Value)
+                await Hit(6);
         }
 
         public static async Task SetsAField(object pile)

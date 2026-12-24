@@ -260,7 +260,11 @@ internal static class OtherMods
     {
         ParameterInfo[] parameters = patch.GetParameters();
         return patch.ReturnType != typeof(bool)
-            && parameters.All(p => !p.ParameterType.IsByRef || KeepsResult(p))
+            && parameters.All(p => p.ParameterType.IsByRef
+                ? KeepsResult(p)
+                // Harmony hands over a private list by its name.
+                : !(p.Name!.StartsWith("___", StringComparison.Ordinal) && SystemCalls.Holds(p.ParameterType))
+            )
             && !(parameters.Any(p => p.Name == "__args")
                 && Instruction.Read(patch).Any(i => i.Op == OpCodes.Stelem_Ref))
             && NotesOf(patch) is not null;
@@ -357,7 +361,8 @@ internal static class OtherMods
             || (runs && !ReflectsOnShow(code))
             || code.Any(i => i.Operand switch
                 {
-                    FieldInfo field when i.Op == OpCodes.Stfld || i.Op == OpCodes.Stsfld => BelongsToFight(field),
+                    FieldInfo field => BelongsToFight(field)
+                        && (i.Op == OpCodes.Stfld || i.Op == OpCodes.Stsfld || SystemCalls.Holds(field.FieldType)),
                     MethodBase called when IsReflection(called) => !ReflectsOnShow(code),
                     MethodInfo called => BelongsToFight(called)
                         && !CardVocabulary.OnlyShows(called)
@@ -682,7 +687,10 @@ internal static class OtherMods
 
         Trace? read = now.At.Follow(patch, values, last);
         if (read is null && IsHarmless(patch))
+        {
+            states[owner] = CodeTracer.Unknown;
             return (last ?? new Trace(now.At.Steps, null, now.At.Memory)).Forget(NotesOf(patch)!);
+        }
 
         if (read is not
                 { } trace
