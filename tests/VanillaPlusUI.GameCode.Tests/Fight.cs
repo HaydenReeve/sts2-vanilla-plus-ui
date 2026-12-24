@@ -264,7 +264,7 @@ internal sealed class Fight : IDisposable
         card?.UpdateDynamicVarPreview(CardPreviewMode.Normal, target, card.DynamicVars);
         byte[] before = SyncedState();
         AfterCard spy = new();
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, card, target, [spy]);
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, card, target, null, [spy]);
         run.Advance(TimeSpan.MaxValue);
         if (!before.AsSpan().SequenceEqual(SyncedState()))
             return new Comparison(null, ["the forecast changed the fight"]);

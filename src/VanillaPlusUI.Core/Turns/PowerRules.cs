@@ -38,7 +38,11 @@ public sealed class PowerRules
             plating,
             (owner, amount) => [new ChangePower(owner.Id, plating, -Math.Min(amount, drop(owner.Id)))]
         );
-        yield return new PowerEffect(TurnPoint.EndEarly, plating, (owner, amount) => [effects.Block(owner.Id, amount)]);
+        yield return new PowerEffect(
+            TurnPoint.EndEarly,
+            plating,
+            (owner, amount) => [effects.Block(owner.Id, amount, plating)]
+        );
     }
 
     /// <summary>
@@ -154,7 +158,7 @@ public sealed class PowerRules
         return new PowerEffect(
             TurnPoint.BlockCleared,
             power,
-            (owner, amount) => [effects.Block(owner.Id, amount), Remove(owner, power)]
+            (owner, amount) => [effects.Block(owner.Id, amount, power), Remove(owner, power)]
         );
     }
 
@@ -166,7 +170,7 @@ public sealed class PowerRules
         return new PowerEffect(
             TurnPoint.Start,
             coolant,
-            (owner, amount) => [effects.Block(owner.Id, amount * orbKinds(owner))]
+            (owner, amount) => [effects.Block(owner.Id, amount * orbKinds(owner), coolant)]
         );
     }
 
@@ -187,7 +191,7 @@ public sealed class PowerRules
                     mantle,
                     DamageFlags.Unblockable | DamageFlags.Unpowered
                 ),
-                effects.Block(owner.Id, amount),
+                effects.Block(owner.Id, amount, mantle),
             ]
         );
     }

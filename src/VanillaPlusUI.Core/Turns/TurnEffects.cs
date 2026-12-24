@@ -25,14 +25,20 @@ public sealed class TurnEffects
     }
 
     /// <summary>
-    ///     <paramref name="target"/> gains block, after the game's modifiers. <paramref name="shared"/>
-    ///     marks block that Beacon of Hope passes on.
+    ///     <paramref name="target"/> gains block from <paramref name="source"/>, after the game's
+    ///     modifiers. <paramref name="shared"/> marks block that Beacon of Hope passes on.
     /// </summary>
-    public ForecastEffect Block(CreatureId target, decimal amount, bool shared = false)
+    public ForecastEffect Block(CreatureId target, decimal amount, string source, bool shared = false)
     {
         return While(
             target,
-            ledger => [new GainBlock(target, (int)stages.ModifyBlock(target, amount, ledger), shared)]
+            ledger =>
+            [
+                new GainBlock(target, (int)stages.ModifyBlock(target, amount, ledger), shared, source)
+                {
+                    Unmodified = amount,
+                },
+            ]
         );
     }
 

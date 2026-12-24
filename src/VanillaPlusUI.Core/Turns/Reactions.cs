@@ -65,7 +65,7 @@ public sealed class BeaconReader : IReactiveReader
 
         foreach (CreatureState other in ledger.Alive(ledger[giver].Side).Where(c => c.OwnerId is null && c.Id != giver))
         {
-            shares.Add(effects.Block(other.Id, half, true));
+            shares.Add(effects.Block(other.Id, half, beacon, true));
             Share(other.Id, stages.ModifyBlock(other.Id, half, ledger), sharing, ledger, shares);
         }
 

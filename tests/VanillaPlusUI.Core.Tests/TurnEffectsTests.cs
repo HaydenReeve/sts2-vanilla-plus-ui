@@ -270,7 +270,7 @@ public class TurnEffectsTests
     public void OrichalcumLooksForBlockBeforePlating()
     {
         // With no block, Orichalcum's 6 and Plating's 4 both arrive. With 1 block, only the Plating does.
-        TurnReader reader = new(powers.Plating(PLATING, _ => 1), owned.Orichalcum(you, 6m, "Ready"), none);
+        TurnReader reader = new(powers.Plating(PLATING, _ => 1), owned.Orichalcum(you, 6m, POWER, "Ready"), none);
 
         Assert.Equal(10, End(WithBlock(0), [reader])[you].Block);
         Assert.Equal(5, End(WithBlock(1), [reader])[you].Block);
@@ -390,7 +390,7 @@ public class TurnEffectsTests
         StepReader clear = new(RoundStep.EnemyBlockClear, enemyB, _ => [new ClearBlock(enemyB)]);
         Ledger start = new([Player(you, 50), Enemy(enemyA, 30), Enemy(enemyB, 20)]);
 
-        Assert.Equal(25, End(start, [clear, Reader(owned.Rampart(enemyA, 25m, [enemyB]))])[enemyB].Block);
+        Assert.Equal(25, End(start, [clear, Reader(owned.Rampart(enemyA, 25m, [enemyB], POWER))])[enemyB].Block);
     }
 
     [Fact]
@@ -733,7 +733,7 @@ public class TurnEffectsTests
     private static HandReader Hand(int exhausted, params HandCard[] cards)
     {
         Dictionary<CreatureId, Hand> hands = new() { [you] = new Hand(exhausted, cards) };
-        return new HandReader(hands, (owner, _) => [effects.Block(owner, 3m)], effects);
+        return new HandReader(hands, (owner, _) => [effects.Block(owner, 3m, POWER)], effects);
     }
 
     private static BeaconReader Beacon()

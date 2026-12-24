@@ -94,7 +94,7 @@ internal sealed class FightCode
                 moves[move] = trace;
         }
 
-        return trace is null ? null : Effects(trace, monster, attack, ledger);
+        return trace is null ? null : Effects(trace, monster.Monster!, monster, attack, ledger);
     }
 
     /// <summary>
@@ -118,7 +118,7 @@ internal sealed class FightCode
             .Select(p => arguments.GetValueOrDefault(p.Name!, CodeTracer.Unknown));
         return Follow(method, [listener, .. values], listener, side, ledger, Notes(ledger), out _) is
             { } trace
-            ? Effects(trace, holder, _ => [], ledger)
+            ? Effects(trace, listener, holder, _ => [], ledger)
             : null;
     }
 
@@ -182,6 +182,7 @@ internal sealed class FightCode
 
     private IReadOnlyList<ForecastEffect> Effects(
         Trace trace,
+        AbstractModel model,
         Creature actor,
         Func<MoveAttack, IEnumerable<ForecastEffect>> attack,
         Ledger ledger
@@ -219,7 +220,11 @@ internal sealed class FightCode
             {
                 CardBlock block =>
                 [
-                    new GainBlock(target, modifiers.ModifyBlock(target, block.Amount, block.Flags, now)),
+                    new GainBlock(
+                        target,
+                        modifiers.ModifyBlock(target, block.Amount, block.Flags, now),
+                        Source: model.Id.ToString()
+                    ),
                 ],
                 CardPower power => modifiers.ModifyPower(
                     new ChangePower(target, power.PowerId, power.Amount),

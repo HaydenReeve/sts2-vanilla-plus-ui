@@ -7,6 +7,7 @@ using System.Linq;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 
 namespace VanillaPlusUI.Core.Rounds;
 
@@ -33,6 +34,7 @@ public sealed class ForecastRun
     private readonly int maxBranches;
     private readonly IReactiveReader[] reactors;
     private readonly IEffectReader[] readers;
+    private readonly ReceiptRecorder? recorder;
     private readonly DamageResolver resolver;
 
     private readonly Func<RoundStep, CreatureId, bool>? takesPart;
@@ -75,10 +77,12 @@ public sealed class ForecastRun
         IEnumerable<RoundStep> steps,
         IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed,
         bool canWin,
-        Func<RoundStep, CreatureId, bool>? takesPart
+        Func<RoundStep, CreatureId, bool>? takesPart,
+        ReceiptRecorder? recorder
     )
     {
         this.takesPart = takesPart;
+        this.recorder = recorder;
         this.resolver = resolver;
         this.readers = readers;
         this.reactors = reactors;
@@ -123,7 +127,8 @@ public sealed class ForecastRun
     private IEnumerator Replay(Ledger start, IEnumerable<RoundStep> steps, bool canWin)
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
-        List<Branch> branches = [new(new Ledger(start.Creatures.Select(c => c.WithoutPast())), 1d)];
+        Ledger fresh = new(start.Creatures.Select(c => c.WithoutPast()));
+        List<Branch> branches = [new(fresh, 1d) { Trails = recorder is null ? null : Trails.Start }];
 
         foreach (RoundStep step in steps)
         {
@@ -195,13 +200,19 @@ public sealed class ForecastRun
             yield return null;
         }
 
-        Result = new ForecastResult(branches, truncated, creatures);
+        if (recorder is not null)
+        {
+            work.Push(recorder.Write(start[recorder.Creature], branches, creatures[recorder.Creature].Likeliest));
+            yield return null;
+        }
+
+        Result = new ForecastResult(branches, truncated, creatures) { Receipt = recorder?.Receipt };
     }
 
     /// <summary>
     ///     Whether a loop over branches pauses before the item at <paramref name="index"/>.
     /// </summary>
-    private static bool PauseAt(int index)
+    internal static bool PauseAt(int index)
     {
         return index % PACE == PACE - 1;
     }
@@ -364,6 +375,7 @@ public sealed class ForecastRun
     private void Apply(Branch branch, ForecastEffect effect, RoundStep step, int depth, BranchSet output)
     {
         Ledger ledger = branch.Ledger;
+        Trails? trails = branch.Trails;
         events.Clear();
 
         switch (effect)
@@ -404,7 +416,12 @@ public sealed class ForecastRun
 
             case Hit hit:
                 foreach (DamageRequest request in hit.Requests)
+                {
+                    Ledger before = ledger;
+                    int known = events.Count;
                     ledger = resolver.Resolve(ledger, request, events);
+                    trails = recorder?.Record(trails!, request, step, before, ledger, events.Skip(known));
+                }
 
                 // The game takes the dead away last, once everything has answered the hit itself.
                 List<LedgerEvent> deaths = events.FindAll(e => e is Died);
@@ -526,7 +543,10 @@ public sealed class ForecastRun
                 );
         }
 
-        Branch applied = branch with { Ledger = ledger };
+        if (effect is not Hit)
+            trails = recorder?.Record(trails!, effect, step, branch.Ledger, ledger);
+
+        Branch applied = branch with { Ledger = ledger, Trails = trails };
         List<ForecastEffect>? reactions = null;
 
         foreach (LedgerEvent change in events)

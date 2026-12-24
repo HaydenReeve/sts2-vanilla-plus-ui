@@ -73,7 +73,11 @@ public sealed class CardReader : IEffectReader
                 _ when !fightContinues(ledger) => [],
                 CardBlock block =>
                 [
-                    new GainBlock(target, stages.ModifyBlock(target, block.Amount, Flags(step, block.Flags), ledger)),
+                    new GainBlock(
+                        target,
+                        stages.ModifyBlock(target, block.Amount, Flags(step, block.Flags), ledger),
+                        Source: play.CardId
+                    ),
                 ],
                 CardPower power => stages.ModifyPower(
                     new ChangePower(target, power.PowerId, power.Amount),

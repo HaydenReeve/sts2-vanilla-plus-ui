@@ -1,7 +1,9 @@
+using System.Collections.Generic;
 using System.Linq;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Ledgers;
@@ -37,15 +39,7 @@ internal sealed class GameTurnStages : ITurnStages
 
     public decimal ModifyBlock(CreatureId target, decimal amount, Ledger ledger)
     {
-        return Hook.ModifyBlock(
-            listeners.For(ledger).Combat,
-            map[target],
-            amount,
-            ValueProp.Unpowered,
-            null,
-            null,
-            out _
-        );
+        return ModifyBlock(target, amount, listeners.For(ledger), out _);
     }
 
     public bool CanBeHit(CreatureId target, Ledger ledger)
@@ -57,5 +51,18 @@ internal sealed class GameTurnStages : ITurnStages
     public bool FightContinues(Ledger ledger)
     {
         return ledger.Alive(Side.Enemy).Any(e => map[e.Id].IsPrimaryEnemy) || HeldOpen;
+    }
+
+    /// <summary>
+    ///     Runs the game's block modifiers over the hook listeners of <paramref name="states"/>.
+    /// </summary>
+    public decimal ModifyBlock(
+        CreatureId target,
+        decimal amount,
+        HookStates states,
+        out IEnumerable<AbstractModel> modifiers
+    )
+    {
+        return Hook.ModifyBlock(states.Combat, map[target], amount, ValueProp.Unpowered, null, null, out modifiers);
     }
 }

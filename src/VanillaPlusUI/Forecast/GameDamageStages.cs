@@ -44,20 +44,7 @@ internal sealed class GameDamageStages : IDamageStages
 
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
-        HookStates states = ledgerListeners.For(ledger);
-        return Hook.ModifyDamage(
-            states.Run,
-            states.Combat,
-            map[request.Target],
-            Dealer(request),
-            request.Amount,
-            Props(request.Flags),
-            Card(request),
-            null,
-            ModifyDamageHookType.All,
-            CardPreviewMode.None,
-            out _
-        );
+        return ModifyDamage(request, ledgerListeners.For(ledger), out _);
     }
 
     public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger)
@@ -93,17 +80,12 @@ internal sealed class GameDamageStages : IDamageStages
         out IReadOnlyList<PowerRef> modifiers
     )
     {
-        HookStates states = ledgerListeners.For(ledger);
-        decimal result = Hook.ModifyHpLost(
-            states.Run,
-            states.Combat,
-            map[receiver],
+        decimal result = ModifyHpLost(
+            request,
+            receiver,
             amount,
-            Props(request.Flags),
-            Dealer(request),
-            Card(request),
-            DamagePreviewTiming.Immediate,
-            Phase(phase),
+            phase,
+            ledgerListeners.For(ledger),
             out IEnumerable<AbstractModel> changed
         );
 
@@ -118,6 +100,52 @@ internal sealed class GameDamageStages : IDamageStages
 
         modifiers = spenders;
         return result;
+    }
+
+    /// <summary>
+    ///     Runs the game's damage modifiers over the hook listeners of <paramref name="states"/>.
+    /// </summary>
+    public decimal ModifyDamage(DamageRequest request, HookStates states, out IEnumerable<AbstractModel> modifiers)
+    {
+        return Hook.ModifyDamage(
+            states.Run,
+            states.Combat,
+            map[request.Target],
+            Dealer(request),
+            request.Amount,
+            Props(request.Flags),
+            Card(request),
+            null,
+            ModifyDamageHookType.All,
+            CardPreviewMode.None,
+            out modifiers
+        );
+    }
+
+    /// <summary>
+    ///     Runs the game's HP-loss modifiers over the hook listeners of <paramref name="states"/>.
+    /// </summary>
+    public decimal ModifyHpLost(
+        DamageRequest request,
+        CreatureId receiver,
+        decimal amount,
+        CoreHpLossPhase phase,
+        HookStates states,
+        out IEnumerable<AbstractModel> modifiers
+    )
+    {
+        return Hook.ModifyHpLost(
+            states.Run,
+            states.Combat,
+            map[receiver],
+            amount,
+            Props(request.Flags),
+            Dealer(request),
+            Card(request),
+            DamagePreviewTiming.Immediate,
+            Phase(phase),
+            out modifiers
+        );
     }
 
     /// <summary>

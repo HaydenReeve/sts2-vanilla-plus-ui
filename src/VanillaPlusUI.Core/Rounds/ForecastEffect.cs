@@ -40,11 +40,20 @@ public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
 }
 
 /// <summary>
-///     The target gains block. The reader has already applied the game's block modifiers.
+///     The target gains block from <paramref name="Source"/>, which names it as
+///     <see cref="HpLoss.Source"/> does. The reader has already applied the game's block modifiers.
 ///     <paramref name="Shared"/> marks block that Beacon of Hope passes on, which sets off no Beacon
 ///     of its own.
 /// </summary>
-public sealed record GainBlock(CreatureId Target, int Amount, bool Shared = false) : ForecastEffect;
+public sealed record GainBlock(CreatureId Target, int Amount, bool Shared = false, string? Source = null)
+    : ForecastEffect
+{
+    /// <summary>
+    ///     The block before the game's block modifiers, or <see langword="null"/> when the reader doesn't
+    ///     say.
+    /// </summary>
+    public decimal? Unmodified { get; init; }
+}
 
 /// <summary>
 ///     The target regains HP, up to its maximum. The breakdown counts it as a loss below zero, so the
