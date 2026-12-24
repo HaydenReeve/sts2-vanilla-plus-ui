@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -40,6 +41,11 @@ namespace VanillaPlusUI.Forecast.Cards;
 /// </param>
 internal sealed class CardVocabulary(CardModel? card) : ICallReader
 {
+    /// <summary>
+    ///     Whether each type only shows something. A trace asks about the type of every call it meets.
+    /// </summary>
+    private static readonly ConcurrentDictionary<Type, bool> onlyShowing = new();
+
     private static readonly HashSet<Type> showing =
     [
         typeof(VfxCmd), typeof(SfxCmd), typeof(Cmd), typeof(TalkCmd), typeof(ThinkCmd),
@@ -596,11 +602,17 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// <inheritdoc cref="OnlyShows(MethodBase)"/>
     public static bool OnlyShows(Type type)
     {
-        string space = type.Namespace ?? "";
-        return showing.Contains(type)
-            || type.IsAssignableTo(typeof(Node))
-            || (space != typeof(DynamicVar).Namespace
-                && showingSpaces.Any(s => space == s || space.StartsWith(s + ".", StringComparison.Ordinal)));
+        return onlyShowing.GetOrAdd(
+            type,
+            static t =>
+            {
+                string space = t.Namespace ?? "";
+                return showing.Contains(t)
+                    || t.IsAssignableTo(typeof(Node))
+                    || (space != typeof(DynamicVar).Namespace
+                        && showingSpaces.Any(s => space == s || space.StartsWith(s + ".", StringComparison.Ordinal)));
+            }
+        );
     }
 
     /// <summary>
