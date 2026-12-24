@@ -107,11 +107,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
-        return change switch
-        {
-            HitLanded hit when step != RoundStep.CardPlay => AnswerHit(hit, step, ledger),
-            _ => [],
-        };
+        return change is HitLanded hit && step != RoundStep.CardPlay ? AnswerHit(hit, step, ledger) : [];
     }
 
     /// <summary>
@@ -145,15 +141,16 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         );
     }
 
-    private IEnumerable<ForecastEffect> AnswerHit(HitLanded hit, RoundStep step, Ledger ledger)
+    private IReadOnlyList<ForecastEffect> AnswerHit(HitLanded hit, RoundStep step, Ledger ledger)
     {
         CreatureState state = ledger[hit.Creature];
-        if (state.PowerAmount(FightVocabulary.UNKNOWN_BLOCK) > 0 && !hit.Flags.HasFlag(DamageFlags.Unblockable))
-            yield return new LeaveOut(hit.Creature, map[hit.Creature].ModelId.ToString());
-
+        IReadOnlyList<ForecastEffect> doubt
+            = state.PowerAmount(FightVocabulary.UNKNOWN_BLOCK) > 0 && !hit.Flags.HasFlag(DamageFlags.Unblockable)
+                ? [new LeaveOut(hit.Creature, map[hit.Creature].ModelId.ToString())]
+                : [];
         List<(AbstractModel, Creature)> answering = [.. onHit, .. Gained(AnswersHits, ledger)];
         if (answering.Count == 0)
-            yield break;
+            return doubt;
 
         Creature target = map[hit.Creature];
         Creature? dealer = hit.Dealer is
@@ -174,39 +171,18 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             },
         };
 
-        if (hit.Blocked > 0 && state.Block == 0)
+        return
+        [
+            .. doubt, .. hit.Blocked > 0 && state.Block == 0 ? On(nameof(AbstractModel.AfterBlockBroken)) : [],
+            // A monster that Thorns kills keeps its powers until its move is over.
+            .. On(nameof(AbstractModel.AfterDamageGiven), hit.Dealer),
+            .. state.IsAlive ? On(nameof(AbstractModel.AfterDamageReceived)) : [],
+        ];
+
+        IEnumerable<ForecastEffect> On(string hook, CreatureId? dead = null)
         {
-            foreach (ForecastEffect effect in Answers(
-                         answering,
-                         nameof(AbstractModel.AfterBlockBroken),
-                         null,
-                         step,
-                         arguments
-                     ))
-                yield return effect;
+            return Answers(answering, hook, dead, step, arguments);
         }
-
-        // A monster that Thorns kills keeps its powers until its move is over.
-        foreach (ForecastEffect effect in Answers(
-                     answering,
-                     nameof(AbstractModel.AfterDamageGiven),
-                     hit.Dealer,
-                     step,
-                     arguments
-                 ))
-            yield return effect;
-
-        if (!state.IsAlive)
-            yield break;
-
-        foreach (ForecastEffect effect in Answers(
-                     answering,
-                     nameof(AbstractModel.AfterDamageReceived),
-                     null,
-                     step,
-                     arguments
-                 ))
-            yield return effect;
     }
 
     /// <summary>
