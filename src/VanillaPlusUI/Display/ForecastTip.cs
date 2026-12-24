@@ -40,9 +40,7 @@ internal sealed class ForecastTip
     /// </summary>
     private const float ICON = 25f, SMALL_ICON = 21f, SHIELD = 25f, HEART = 23f;
 
-    /// <summary>
-    ///     The most room an icon takes on a row.
-    /// </summary>
+    /// <summary>The most room an icon takes on a row.</summary>
     private const float WIDEST_ICON = 30f;
 
     /// <summary>
@@ -111,7 +109,8 @@ internal sealed class ForecastTip
             return;
 
         Rect2 area = root.GetGlobalRect();
-        List<Rect2> columns = tips.GetChildren()
+        List<Rect2> columns = tips
+            .GetChildren()
             .OfType<Control>()
             .Where(c => c.GetChildCount() > 0)
             .Select(c => c.GetGlobalRect())
@@ -128,8 +127,8 @@ internal sealed class ForecastTip
     }
 
     /// <summary>
-    ///     Sets out effects of <paramref name="widths"/> in rows, and returns the index of the first one in
-    ///     each. The last row keeps <paramref name="right"/> clear for its figures, which take a row of
+    ///     Sets out effects of <paramref name="widths"/> in rows, and returns the index of the first one
+    ///     in each. The last row keeps <paramref name="right"/> clear for its figures, which take a row of
     ///     their own when one effect alone leaves too little room.
     /// </summary>
     public static List<int> RowsOf(IReadOnlyList<float> widths, float right)
@@ -203,7 +202,7 @@ internal sealed class ForecastTip
                 x += 5f + Write(text.Odds, x + 5f, MIDDLE, StsColors.red, true);
         }
 
-        if (text.Others is (var least, var most))
+        if (text.Others is var (least, most))
         {
             x += SPACE;
             x += Write("or", x, MIDDLE, grey) + SPACE;
@@ -250,7 +249,8 @@ internal sealed class ForecastTip
 
         float HpWidth(TipMoment moment)
         {
-            return moment.Hp > 0 ? PAST_HEART + WidthOf($"{moment.Hp}")
+            return moment.Hp > 0
+                ? PAST_HEART + WidthOf($"{moment.Hp}")
                 : PAST_SKULL + (moment.Missing > 0 ? WidthOf(TipText.Signed(-moment.Missing)) : 0f);
         }
     }
@@ -292,6 +292,7 @@ internal sealed class ForecastTip
         foreach (string name in text.NotCounted.Select(Art.NameOf))
         {
             float wide = WidthOf(name) + SPACE + WidthOf("?");
+
             if (x > 0f && x + wide > WIDTH)
             {
                 x = 0f;
@@ -378,11 +379,11 @@ internal sealed class ForecastTip
         }
 
         Vector2 ink = icon.Ink.Size * icon.Texture.GetSize();
-        height = Math.Min(height, WIDEST_ICON * ink.Y / ink.X);
+        height = Math.Min(height, (WIDEST_ICON * ink.Y) / ink.X);
         if (left is not null)
             Draw(icon, left.Value, middle, height);
 
-        return (height * ink.X / ink.Y) + PAST_ICON;
+        return ((height * ink.X) / ink.Y) + PAST_ICON;
     }
 
     /// <summary>

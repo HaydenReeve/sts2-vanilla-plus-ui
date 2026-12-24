@@ -389,8 +389,8 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Puts a <c>?</c> on the upper right corner of the hovered card, which has no forecast. It goes on
-    ///     the card's holder, because the game uses the card's own node again for another card.
+    ///     Puts a <c>?</c> on the upper right corner of the hovered card, which has no forecast. It goes
+    ///     on the card's holder, because the game uses the card's own node again for another card.
     /// </summary>
     private static void MarkCard()
     {
@@ -461,6 +461,7 @@ internal static class ForecastDisplay
     {
         (BarMarks? marks, bool keepsGameTips) = pointed.GetValueOrDefault();
         TipText? text = marks is not null && GodotObject.IsInstanceValid(marks.Bar) ? TipOf(marks) : null;
+
         if (text is null)
         {
             tip?.Show(null, Change.None, _ => Vector2.Zero);
@@ -486,13 +487,13 @@ internal static class ForecastDisplay
                 { } forecast
             && CreatureMap.TryIdOf(marks.Creature) is
                 { } id
-            ? TipText.Of(
-                forecast,
-                shown?.Worst.GetValueOrDefault(id),
-                marks.Creature.CurrentHp,
-                card is null ? null : (card, Art.NameOf(card))
-            )
-            : null;
+                ? TipText.Of(
+                    forecast,
+                    shown?.Worst.GetValueOrDefault(id),
+                    marks.Creature.CurrentHp,
+                    card is null ? null : (card, Art.NameOf(card))
+                )
+                : null;
     }
 
     /// <summary>

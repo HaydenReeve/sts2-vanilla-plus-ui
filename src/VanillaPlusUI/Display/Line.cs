@@ -233,7 +233,7 @@ internal sealed class Line
         Digits.Place(mark, text.Loss > 0 ? layout.Mark : layout.EqualsSign, -layout.ResultUp, font);
         heart.Place(layout);
 
-        float half = ICON * size.Scale / 2f;
+        float half = (ICON * size.Scale) / 2f;
         float low = (NUMBER_DOWN * size.Scale) + (size.TermFont / 2f);
         float end = text.Loss > 0
             ? Math.Max(layout.TermsEnd, layout.Slot + layout.SlotWidth)

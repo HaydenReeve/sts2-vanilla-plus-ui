@@ -184,8 +184,8 @@ internal sealed class BarMarks
     {
         Action[] parts =
         [
-            () => powers?.PutBack(), () => hitArea?.PutBack(), shield.PutBack, hpNumber.PutBack, () => drained.Show(null),
-            () => line.Show(null, Vector2.Zero, false, 0f),
+            () => powers?.PutBack(), () => hitArea?.PutBack(), shield.PutBack, hpNumber.PutBack,
+            () => drained.Show(null), () => line.Show(null, Vector2.Zero, false, 0f),
         ];
         foreach (Action part in parts)
             ModEntry.Failsafe.Attempt(part);

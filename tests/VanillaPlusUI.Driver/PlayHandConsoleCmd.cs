@@ -45,7 +45,8 @@ public sealed class PlayHandConsoleCmd : AbstractConsoleCmd
         {
             Creature? enemy = player.Creature.CombatState?.Enemies.FirstOrDefault(e => e.IsHittable);
             if (enemy is null
-                || !player.PlayerCombatState!.Hand.Cards.ToList()
+                || !player.PlayerCombatState!
+                    .Hand.Cards.ToList()
                     .Any(c => c.TryManualPlay(c.IsValidTarget(enemy) ? enemy : null)))
                 return;
 

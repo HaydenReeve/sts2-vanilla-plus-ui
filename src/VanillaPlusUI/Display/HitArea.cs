@@ -6,14 +6,14 @@ namespace VanillaPlusUI.Display;
 
 /// <summary>
 ///     The area of the game's that the mouse points at for a creature's health bar, stretched over the
-///     line beside it. The game's power icons go above it, so one that lies on the line still opens its
-///     own tooltip.
+///     line beside it. The game's power icons go above it, so one that lies on the line still opens
+///     its own tooltip.
 /// </summary>
 internal sealed class HitArea
 {
     private readonly NHealthBar bar;
-    private readonly Control hitbox;
     private readonly Rect2 gameArea;
+    private readonly Control hitbox;
 
     public HitArea(NHealthBar bar)
     {
@@ -37,7 +37,9 @@ internal sealed class HitArea
         SetArea(new Rect2(bar.Position + area.Position, area.Size));
     }
 
-    /// <summary>Puts the area back where the game has it.</summary>
+    /// <summary>
+    ///     Puts the area back where the game has it.
+    /// </summary>
     public void PutBack()
     {
         if (hitbox.GetParent() != bar)

@@ -239,6 +239,7 @@ public class LineTests
                 );
                 CreatureForecast forecast = result.For(CreatureMap.IdOf(creature));
                 Assert.Equal(forecast.Outcomes.Max(o => o.Loss) > 0, sum.Loss > 0);
+
                 if (TipText.Of(forecast, worst, creature.CurrentHp, null)?.Moments is [.., { } last])
                 {
                     Assert.Equal(forecast.WorstHp, last.Hp);

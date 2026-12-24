@@ -12,9 +12,9 @@ using VanillaPlusUI.Forecast;
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     Follows the card you hover, hold, or aim, and asks for the round after it. The game already tells
-///     the other players about the card, and the card's own text about its target, so this listens to
-///     both and does nothing between them. Harmony calls each method by reflection.
+///     Follows the card you hover, hold, or aim, and asks for the round after it. The game already
+///     tells the other players about the card, and the card's own text about its target, so this
+///     listens to both and does nothing between them. Harmony calls each method by reflection.
 /// </summary>
 // ReSharper disable UnusedMember.Local
 // ReSharper disable InconsistentNaming

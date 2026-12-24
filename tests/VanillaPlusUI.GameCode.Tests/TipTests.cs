@@ -23,12 +23,11 @@ public class TipTests
     private const string STRENGTH = "POWER.STRENGTH_POWER";
     private const string VULNERABLE = "POWER.VULNERABLE_POWER";
 
-    private static readonly ReceiptLine plating = new(
-        ReceiptMoment.PlayerTurnEnd,
-        ReceiptEvent.BlockGained,
-        PLATING,
-        4
-    ) { BlockChange = 4, HpAfter = 80, BlockAfter = 18 };
+    private static readonly ReceiptLine plating
+        = new(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.BlockGained, PLATING, 4)
+        {
+            BlockChange = 4, HpAfter = 80, BlockAfter = 18,
+        };
 
     [Fact]
     public void ARoundIsToldInOrderWithWhatIsLeftAfterEachMoment()
@@ -82,7 +81,9 @@ public class TipTests
     [Fact]
     public void SomethingInDoubtGoesUnderItsOdds()
     {
-        CreatureForecast forecast = new([new HpOutcome(0, 0.64, []), new HpOutcome(9, 0.2, []), new HpOutcome(12, 0.16, [])]);
+        CreatureForecast forecast = new(
+            [new HpOutcome(0, 0.64, []), new HpOutcome(9, 0.2, []), new HpOutcome(12, 0.16, [])]
+        );
         ReceiptLine[] lines =
         [
             Attack(11, 1) with { HpAfter = 9 },
@@ -176,10 +177,7 @@ public class TipTests
 
     private static ReceiptLine Poison(int amount)
     {
-        return new ReceiptLine(ReceiptMoment.PlayerTurnStart, ReceiptEvent.Hit, POISON, amount)
-        {
-            HpChange = -amount,
-        };
+        return new ReceiptLine(ReceiptMoment.PlayerTurnStart, ReceiptEvent.Hit, POISON, amount) { HpChange = -amount };
     }
 
     private static string[] Told(int hp, params ReceiptLine[] lines)

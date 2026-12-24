@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -25,8 +24,8 @@ internal enum TipColor
 
 /// <summary>One icon of the tooltip and its figure.</summary>
 /// <param name="Cause">
-///     What the icon stands for, or <see langword="null"/> for block that clears, which nothing causes.
-///     An attack's amount chooses its sword.
+///     What the icon stands for, or <see langword="null"/> for block that clears, which nothing
+///     causes. An attack's amount chooses its sword.
 /// </param>
 /// <param name="Figure">The figure as text.</param>
 /// <param name="Color">What it is about.</param>
@@ -60,8 +59,8 @@ internal sealed record TipMoment
 ///     The chance of <paramref name="Worst"/>, or <see langword="null"/> when nothing else can happen.
 /// </param>
 /// <param name="Others">
-///     The least and the most HP of every other way it can end, or <see langword="null"/> when there is
-///     none.
+///     The least and the most HP of every other way it can end, or <see langword="null"/> when there
+///     is none.
 /// </param>
 /// <param name="Moments">What happens, in order.</param>
 /// <param name="NotCounted">
@@ -131,9 +130,7 @@ internal sealed record TipText
                 continue;
 
             string name = KeyOf(line).Name;
-            moments.Add(
-                new TipMoment(name == told ? null : name, effects, line.HpAfter, line.BlockAfter, missing)
-            );
+            moments.Add(new TipMoment(name == told ? null : name, effects, line.HpAfter, line.BlockAfter, missing));
             told = name;
             effects = [];
         }
@@ -143,9 +140,8 @@ internal sealed record TipText
         // Block that clears has a row of its own. Something in doubt goes under its odds.
         (ReceiptMoment, bool, string Name) KeyOf(ReceiptLine line)
         {
-            string name = card?.Id == line.Source && line.Source is not null ? card!.Value.Name
-                : line.Certain ? NameOf(line.Moment)
-                : $"{HpOutcome.OddsOf(line.Chance)} chance";
+            string name = card?.Id == line.Source && line.Source is not null ? card!.Value.Name :
+                line.Certain ? NameOf(line.Moment) : $"{HpOutcome.OddsOf(line.Chance)} chance";
             return (line.Moment, line.Event == ReceiptEvent.BlockCleared, name);
         }
     }
@@ -177,9 +173,8 @@ internal sealed record TipText
         bool isHit = line.Event == ReceiptEvent.Hit;
         int sign = isHit && !isAttack ? -1 : 1;
         // After a death, a loss is only part of what the creature still needed.
-        TipColor color = line.HpChange > 0 ? TipColor.Gain
-            : line.HpChange < line.Overkill && !isAttack ? TipColor.Loss
-            : TipColor.Block;
+        TipColor color = line.HpChange > 0 ? TipColor.Gain :
+            line.HpChange < line.Overkill && !isAttack ? TipColor.Loss : TipColor.Block;
         string times = line.Times > 1 ? $"x{line.Times}" : "";
         int whole = (line.Amount + line.Modifiers.Sum(m => m.Share)) * line.Times;
 

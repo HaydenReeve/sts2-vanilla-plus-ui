@@ -6,11 +6,11 @@ using Godot;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.DevConsole;
 using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
-using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -78,16 +78,19 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
                     { } control
                     ? Enter(control, Control.SignalName.MouseEntered, Control.SignalName.MouseExited)
                     : new CmdResult(true, "Nothing is there.");
+
             case ["focus", _] when node is not null:
                 Leave();
                 SetInput(InputType.Controller);
                 return Enter(node.Hitbox, Control.SignalName.FocusEntered, Control.SignalName.FocusExited);
+
             case ["player", _] when Rows().ElementAtOrDefault(place) is
                 { } row:
                 Leave();
                 row.Call("OnFocus", row.Hitbox);
                 focused = row;
                 return new CmdResult(true, $"Pointing at row {place} of the co-op list.");
+
             case ["card" or "hold", _] when hand.ActiveHolders.ElementAtOrDefault(place) is
                 { } holder:
                 Leave();
@@ -99,6 +102,7 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
                     AccessTools.Method(typeof(NPlayerHand), "StartCardPlay").Invoke(hand, [holder, true]);
 
                 return new CmdResult(true, $"{args[0]} {holder.CardModel?.Id}.");
+
             default:
                 return new CmdResult(false, $"Usage: {CmdName} {Args}");
         }
@@ -148,7 +152,10 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
 
         IEnumerable<Node> children = node.GetChildren().AsEnumerable().Reverse();
         return children.Select(c => Under(c, point)).FirstOrDefault(c => c is not null)
-            ?? (node is Control { MouseFilter: not Control.MouseFilterEnum.Ignore } control
+            ?? (node is Control
+                {
+                    MouseFilter: not Control.MouseFilterEnum.Ignore,
+                } control
                 && new Rect2(Vector2.Zero, control.Size).HasPoint(
                     control.GetGlobalTransformWithCanvas().AffineInverse() * point
                 )

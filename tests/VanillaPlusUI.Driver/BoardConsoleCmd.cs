@@ -190,17 +190,24 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
             "defend" => ([Mixed(true), beast], [Mixed(false), beast], defend),
             "dies" => ([Dies(false), beast], null, null),
             "saved" => ([Dies(true), beast], [Dies(false), beast], defend),
-            "weak" => ([new BoardRound(80, 80, 5).Hit(ids[1], 12, 1, weak), nibbit.Hurt(strike, 6, ReceiptMoment.PlayerTurnEnd)],
-                [new BoardRound(80, 80, 5).Hit(ids[1], 12), nibbit], strike),
+            "weak" => (
+            [
+                new BoardRound(80, 80, 5).Hit(ids[1], 12, 1, weak), nibbit.Hurt(strike, 6, ReceiptMoment.PlayerTurnEnd),
+            ], [new BoardRound(80, 80, 5).Hit(ids[1], 12), nibbit], strike),
             "might" => (
             [
                 new BoardRound(20, 80).Hit(ids[3], 11).Hit(ids[5], 16).Maybe(0.64).Or(9, 0.36),
                 new BoardRound(18, 18).Hurt(lightning, 3, ReceiptMoment.PlayerTurnEnd).Maybe(0.36).Or(18, 0.64),
-                new BoardRound(6, 21).Hurt(poison, 7, ReceiptMoment.EnemyTurnStart) with { DeathBeforeActing = 1d }, new BoardRound(150, 150, 15),
+                new BoardRound(6, 21).Hurt(poison, 7, ReceiptMoment.EnemyTurnStart) with { DeathBeforeActing = 1d },
+                new BoardRound(150, 150, 15),
                 new BoardRound(17, 17).Hurt(Id<DoomPower>(), 17, ReceiptMoment.EnemyTurnEnd),
-                new BoardRound(3, 23).Hurt(lightning, 3, ReceiptMoment.PlayerTurnEnd).Maybe(0.36).Or(3, 0.64) with { DeathBeforeActing = 0.36 },
+                new BoardRound(3, 23).Hurt(lightning, 3, ReceiptMoment.PlayerTurnEnd).Maybe(0.36).Or(3, 0.64) with
+                {
+                    DeathBeforeActing = 0.36,
+                },
             ], null, null),
-            "guard" => ([new BoardRound(80, 80, 30).Hit(ids[1], 12, 2).Clear().Hurt(poison, 3, start), nibbit], null, null),
+            "guard" => ([new BoardRound(80, 80, 30).Hit(ids[1], 12, 2).Clear().Hurt(poison, 3, start), nibbit], null,
+                null),
             "late" => (
             [
                 new BoardRound(46, 80, 12) { NotPreviewed = [Id<EmotionChip>()] }
@@ -258,10 +265,14 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
             return
             [
                 withCard ? you : you.Hit(ids[5], 16), new BoardRound(18, 18),
-                new BoardRound(6, 21).Hurt(poison, 7, ReceiptMoment.EnemyTurnStart) with { DeathBeforeActing = 1d }, new BoardRound(150, 150, 15),
+                new BoardRound(6, 21).Hurt(poison, 7, ReceiptMoment.EnemyTurnStart) with { DeathBeforeActing = 1d },
+                new BoardRound(150, 150, 15),
                 new BoardRound(17, 17).Hurt(Id<DoomPower>(), 17, ReceiptMoment.EnemyTurnEnd),
                 withCard
-                    ? new BoardRound(3, 23).Hurt(strike, 6, ReceiptMoment.PlayerTurnEnd) with { DeathBeforeActing = 1d }
+                    ? new BoardRound(3, 23).Hurt(strike, 6, ReceiptMoment.PlayerTurnEnd) with
+                    {
+                        DeathBeforeActing = 1d,
+                    }
                     : new BoardRound(3, 23),
             ];
         }
@@ -372,7 +383,14 @@ internal sealed record BoardRound(int Hp, int MaxHp, int Block = 0)
         return this with { Lines = [.. Lines.SkipLast(1), change(Lines[^1])] };
     }
 
-    private BoardRound With(ReceiptMoment moment, ReceiptEvent happened, string? source, int amount, int cost, int block)
+    private BoardRound With(
+        ReceiptMoment moment,
+        ReceiptEvent happened,
+        string? source,
+        int amount,
+        int cost,
+        int block
+    )
     {
         int lost = Math.Min(HpLeft, cost);
         return this with

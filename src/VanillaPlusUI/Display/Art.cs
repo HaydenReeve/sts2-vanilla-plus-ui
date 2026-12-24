@@ -75,10 +75,7 @@ internal static class Art
     public static readonly Icon SkullIcon = new(Skull, new Rect2(0.042f, 0.014f, 0.93f, 0.944f));
 
     /// <inheritdoc cref="HeartIcon"/>
-    public static readonly Icon ShieldIcon = new(
-        Load("ui/combat/block.png"),
-        new Rect2(0.148f, 0.164f, 0.711f, 0.75f)
-    );
+    public static readonly Icon ShieldIcon = new(Load("ui/combat/block.png"), new Rect2(0.148f, 0.164f, 0.711f, 0.75f));
 
     /// <inheritdoc cref="HeartIcon"/>
     public static readonly Icon ArrowIcon = new(
@@ -137,17 +134,18 @@ internal static class Art
 
     /// <summary>
     ///     Returns the icon of what <paramref name="cause"/> names in the tooltip. It is as
-    ///     <see cref="IconOf"/> gives it, but a sword points as it does in the game, and a card has its own
-    ///     picture.
+    ///     <see cref="IconOf"/> gives it, but a sword points as it does in the game, and a card has its
+    ///     own picture.
     /// </summary>
     public static Icon? TipIconOf(Term cause)
     {
-        return ModelOf(cause.Source) is CardModel card
-            ? new Icon(card.Portrait, new Rect2(0f, 0f, 1f, 1f))
-            : IconOf(cause) is
-                { } icon
-                ? icon with { Mirrored = false }
-                : null;
+        if (ModelOf(cause.Source) is CardModel card)
+            return new Icon(card.Portrait, new Rect2(0f, 0f, 1f, 1f));
+
+        return IconOf(cause) is
+            { } icon
+            ? icon with { Mirrored = false }
+            : null;
     }
 
     /// <summary>
