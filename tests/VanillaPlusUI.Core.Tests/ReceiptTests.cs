@@ -296,6 +296,24 @@ public class ReceiptTests
         Assert.Equal((12, 12), (yours.Amount, pets.Amount));
     }
 
+    [Theory]
+    // 7 of the 12 damage gets past your block. With 4 HP the summon leaves you 3, and with Buffer it cancels all 7.
+    [InlineData(4, 0, 3, 0)]
+    [InlineData(30, 1, 0, -7)]
+    public void AHitThatASummonStandsInForSaysWhereItsDamageWent(int hp, int buffer, int yourLoss, int cancelled)
+    {
+        CreatureState summon = new CreatureState(pet, Side.Player, hp, 30, OwnerId: you)
+            .WithPowerDelta(FakeStages.GUARD, 1)
+            .WithPowerDelta(FakeGame.BUFFER, buffer);
+
+        ReceiptLine yours = Assert.Single(
+            game.Receipt(you, new Ledger([Player(80, 5), summon, Enemy(enemyA, 40)]), [Attack(enemyA, 12)]).Lines
+        );
+
+        Assert.Equal((-yourLoss, -5, pet), (yours.HpChange, yours.BlockChange, yours.SharedWith));
+        Assert.Equal(cancelled, yours.HpModifiers.Sum(m => m.Share));
+    }
+
     [Fact]
     public void ARandomOrbThatProbablyMissesIsListedApart()
     {
@@ -689,10 +707,8 @@ public class ReceiptTests
                     if (id == pet && random.Next(2) == 0)
                         state = state.WithPowerDelta(random.Next(2) == 0 ? FakeStages.GUARD : FakeStages.WALL, 1);
 
-                    // No Buffer on the summon, because its owner's receipt doesn't say that it cancelled a hit.
-                    int choices = id == pet ? powers.Length - 1 : powers.Length;
                     return random.Next(2) == 0
-                        ? state.WithPowerDelta(powers[random.Next(choices)], random.Next(1, 4))
+                        ? state.WithPowerDelta(powers[random.Next(powers.Length)], random.Next(1, 4))
                         : state;
                 }
             )

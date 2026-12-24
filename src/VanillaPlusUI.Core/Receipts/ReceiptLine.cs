@@ -135,13 +135,14 @@ public sealed record ReceiptLine
 
     /// <summary>
     ///     What changed the HP lost to the hits once block had taken its part, such as Buffer, with one
-    ///     entry for each source.
+    ///     entry for each source. It holds what changed the part of <see cref="SharedWith"/> too.
     /// </summary>
     public IReadOnlyList<Modifier> HpModifiers { get; init; } = [];
 
     /// <summary>
-    ///     The other creature that lost HP or block to the same hit, if one did: a summon that takes a hit
-    ///     for its owner, or the owner whose block takes one for a summon.
+    ///     The other creature in the same hit, if there was one: a summon that stands in for its owner, or
+    ///     the owner whose block a hit on the summon spends. Its part is the damage of the whole line, less
+    ///     what <see cref="HpModifiers"/> took off and what this creature lost.
     /// </summary>
     public CreatureId? SharedWith { get; init; }
 

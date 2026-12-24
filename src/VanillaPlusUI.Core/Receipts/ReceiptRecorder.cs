@@ -21,6 +21,11 @@ public sealed class ReceiptRecorder : IDamageStages
     private readonly IDamageStages stages;
 
     /// <summary>
+    ///     The creature that took damage of the hit in progress in place of its target.
+    /// </summary>
+    private CreatureId? standIn;
+
+    /// <summary>
     ///     The finished receipt, or <see langword="null"/> until the forecast finishes.
     /// </summary>
     internal Receipt? Receipt { get; private set; }
@@ -42,19 +47,28 @@ public sealed class ReceiptRecorder : IDamageStages
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
         hpLosses.Clear();
+        standIn = null;
         return stages.ModifyDamage(request, ledger);
     }
 
     /// <inheritdoc/>
     public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger)
     {
-        return stages.RedirectBeforeBlock(request, amount, ledger);
+        CreatureId? shield = stages.RedirectBeforeBlock(request, amount, ledger);
+        if (amount >= 1m)
+            standIn = shield;
+
+        return shield;
     }
 
     /// <inheritdoc/>
     public CreatureId RedirectUnblocked(DamageRequest request, decimal amount, Ledger ledger)
     {
-        return stages.RedirectUnblocked(request, amount, ledger);
+        CreatureId receiver = stages.RedirectUnblocked(request, amount, ledger);
+        if (amount >= 1m && receiver != request.Target)
+            standIn = receiver;
+
+        return receiver;
     }
 
     /// <inheritdoc/>
@@ -277,22 +291,17 @@ public sealed class ReceiptRecorder : IDamageStages
         IReadOnlyList<LedgerEvent> events
     )
     {
-        bool aimedHere = request.Target == Creature;
         return line with
         {
             Dealer = request.Dealer,
             Amount = (int)request.Amount,
             Modifiers = modifiers.OfDamage(request, before),
-            // The stages before the redirect change the damage whoever then takes it. The ones after it change
-            // what one creature takes.
             HpModifiers = hpLosses
-                .Where(l => l.Phase == HpLossPhase.AfterUnblockedRedirect
-                    ? l.Receiver == Creature
-                    : aimedHere || line.HpChange < 0
-                )
                 .SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, before))
                 .ToList(),
-            SharedWith = events.FirstOrDefault(e => e is HpLost or BlockLost && e.Creature != Creature)?.Creature,
+            SharedWith = request.Target != Creature
+                ? request.Target
+                : standIn ?? events.FirstOrDefault(e => e is BlockLost && e.Creature != Creature)?.Creature,
         };
     }
 }
