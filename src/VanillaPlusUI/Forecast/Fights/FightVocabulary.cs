@@ -141,8 +141,10 @@ internal sealed class FightVocabulary
             && StateOf(creature) is
                 { } found)
         {
-            Asked = true;
-            return ReadCreature(method, creature, found, at);
+            // The rest, such as whose pet it is, no round changes.
+            Call? answer = ReadCreature(method, creature, found, at);
+            Asked |= answer is not null;
+            return answer;
         }
 
         if (type.IsAssignableTo(typeof(ICombatState)) && method.Name == "get_CurrentSide")

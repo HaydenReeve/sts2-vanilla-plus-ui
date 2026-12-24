@@ -2,19 +2,24 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
 
+using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Forecast;
+using VanillaPlusUI.Forecast.Cards;
+using VanillaPlusUI.Forecast.Fights;
 
 using Xunit;
 
@@ -68,6 +73,37 @@ public class CostTests
 
         asked.ShouldContain(l => l is TungstenRod);
         asked.ShouldNotContain(l => l is StrikeIronclad);
+    }
+
+    /// <summary>
+    ///     A move's code is read once a forecast, unless it asks for something that differs from one branch
+    ///     to the next. Who its targets are never does.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(Noisebot), false)]
+    [InlineData(typeof(Guardbot), true)]
+    public void AMoveIsReadForOneBranchOnlyWhereItAsksAboutTheRound(Type type, bool asks)
+    {
+        using Fight fight = new();
+        CombatState combat = (CombatState)fight.You.CombatState!;
+        MonsterModel monster = ModelDb.GetById<MonsterModel>(ModelDb.GetId(type)).ToMutable();
+        combat.AddCreature(combat.CreateCreature(monster, CombatSide.Enemy, null));
+        monster.SetUpForCombat();
+        monster.RollMove(combat.PlayerCreatures);
+        (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
+        LedgerListeners listeners = new(fight.Me.RunState, combat, map, ledger);
+        FightVocabulary vocabulary = new(combat, ledger, listeners, CombatSide.Enemy, monster);
+        Lambda move = FightCode.Of(monster.NextMove);
+
+        ModelCode
+            .Follow(
+                new CodeTracer(vocabulary),
+                move.Method,
+                [move.Target, combat.PlayerCreatures.ToArray<object?>()]
+            )
+            .ShouldNotBeNull();
+
+        vocabulary.Asked.ShouldBe(asks);
     }
 
     /// <summary>
