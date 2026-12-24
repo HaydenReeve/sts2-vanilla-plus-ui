@@ -1,0 +1,351 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+
+using HarmonyLib;
+
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands.Builders;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Powers;
+using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
+
+using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Forecast.Readers;
+
+namespace VanillaPlusUI.Forecast.Cards;
+
+/// <summary>
+///     What the code of a power, a relic, or any other model does whatever state the fight is in, read
+///     once per type. It never looks at the fight, so any thread can ask.
+/// </summary>
+internal static class ModelCode
+{
+    /// <summary>
+    ///     The hooks whose results the forecast asks the game's own listeners for.
+    /// </summary>
+    private static readonly HashSet<string> stages =
+    [
+        nameof(AbstractModel.ModifyDamageAdditive), nameof(AbstractModel.ModifyDamageMultiplicative),
+        nameof(AbstractModel.ModifyDamageMultiplicativeLate), nameof(AbstractModel.ModifyDamageCap),
+        nameof(AbstractModel.ModifyHpLostBeforeOsty), nameof(AbstractModel.ModifyHpLostBeforeOstyLate),
+        nameof(AbstractModel.ModifyHpLostAfterOsty), nameof(AbstractModel.ModifyHpLostAfterOstyLate),
+        nameof(AbstractModel.ModifyPreBlockDamageTarget), nameof(AbstractModel.ModifyUnblockedDamageTarget),
+        nameof(AbstractModel.ModifyBlockAdditive), nameof(AbstractModel.ModifyBlockMultiplicative),
+        nameof(AbstractModel.ModifyPowerAmountGivenAdditive),
+        nameof(AbstractModel.ModifyPowerAmountGivenMultiplicative),
+        nameof(AbstractModel.TryModifyPowerAmountReceived), nameof(AbstractModel.ShouldDie),
+        nameof(AbstractModel.ShouldDieLate),
+    ];
+
+    /// <summary>
+    ///     The hooks that a power gained now can answer without changing HP or block before the forecast
+    ///     ends. Some change only what cards cost or draw, the forecast's own readers ask one, and the
+    ///     rest wait for something only a card does, and the forecast never plays another.
+    /// </summary>
+    private static readonly HashSet<string> idle =
+    [
+        nameof(AbstractModel.ModifyHandDraw), nameof(AbstractModel.ModifyHandDrawLate),
+        nameof(AbstractModel.AfterModifyingHandDraw), nameof(AbstractModel.ShouldDraw),
+        nameof(AbstractModel.ShouldFlush), nameof(AbstractModel.ModifyMaxEnergy),
+        nameof(AbstractModel.ModifyEnergyGain), nameof(AbstractModel.ModifyXValue),
+        nameof(AbstractModel.TryModifyStarCost), nameof(AbstractModel.TryModifyEnergyCostInCombat),
+        nameof(AbstractModel.TryModifyEnergyCostInCombatLate), nameof(AbstractModel.AfterCombatEnd),
+        nameof(AbstractModel.ShouldClearBlock), nameof(AbstractModel.BeforeCardPlayed),
+        nameof(AbstractModel.AfterCardPlayed), nameof(AbstractModel.AfterCardPlayedLate),
+        nameof(AbstractModel.ModifyCardPlayCount), nameof(AbstractModel.AfterModifyingCardPlayCount),
+        nameof(AbstractModel.ModifyCardPlayResultLocation),
+        nameof(AbstractModel.AfterModifyingCardPlayResultLocation), nameof(AbstractModel.ShouldPlay),
+        nameof(AbstractModel.AfterEnergySpent), nameof(AbstractModel.AfterStarsSpent),
+        nameof(AbstractModel.AfterStarsGained), nameof(AbstractModel.ModifyAttackHitCount),
+        nameof(AbstractModel.AfterCardGeneratedForCombat), nameof(AbstractModel.AfterForge),
+        nameof(AbstractModel.ModifySummonAmount), nameof(AbstractModel.AfterSummon),
+        nameof(AbstractModel.AfterOrbChanneled), nameof(AbstractModel.AfterOrbEvoked),
+        nameof(AbstractModel.AfterShuffle),
+    ];
+
+    /// <summary>
+    ///     The hooks the game runs only as a player's next turn starts, where the forecast ends.
+    /// </summary>
+    private static readonly HashSet<string> nextTurn =
+    [
+        nameof(AbstractModel.AfterEnergyReset), nameof(AbstractModel.AfterEnergyResetLate),
+        nameof(AbstractModel.BeforeHandDraw), nameof(AbstractModel.BeforeHandDrawLate),
+        nameof(AbstractModel.AfterPlayerTurnStartEarly), nameof(AbstractModel.AfterPlayerTurnStart),
+        nameof(AbstractModel.AfterPlayerTurnStartLate), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredEarly),
+        nameof(AbstractModel.AfterAutoPrePlayPhaseEntered), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredLate),
+    ];
+
+    /// <summary>
+    ///     What a reader forecasts apart from the turn effects, wherever it changes HP or block.
+    /// </summary>
+    private static readonly HashSet<Type> forecast =
+    [
+        typeof(PoisonPower), typeof(DoomPower), typeof(WeakPower), typeof(VulnerablePower), typeof(FrailPower),
+        typeof(IntangiblePower), typeof(BufferPower), typeof(SlipperyPower), typeof(ArtifactPower),
+        typeof(HardenedShellPower), typeof(BeatingRemnant), typeof(AsleepPower), typeof(SlumberPower),
+    ];
+
+    /// <summary>
+    ///     The powers whose amount the orb and hand readers take from the ledger.
+    /// </summary>
+    private static readonly HashSet<Type> askedByReaders =
+    [
+        typeof(FocusPower), typeof(HibernatePower), typeof(FeelNoPainPower),
+    ];
+
+    private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
+    private static readonly ConcurrentDictionary<Type, IReadOnlySet<object>> lookups = new();
+
+    /// <summary>
+    ///     Stands for the number a hook is given and may change.
+    /// </summary>
+    public static object Given { get; } = new Stub(null);
+
+    /// <summary>
+    ///     Returns the hooks in which a model of <paramref name="type"/> may do something the forecast
+    ///     doesn't know about, or may write down something that another of its hooks reads.
+    /// </summary>
+    public static IReadOnlyDictionary<string, MethodInfo> ReactionsOf(Type type)
+    {
+        return reactions.GetOrAdd(
+            type,
+            static t =>
+            {
+                // A badge only counts what happened, for the end of the run.
+                if (t.IsAssignableTo(typeof(BadgeModel)) || forecast.Contains(t) || TurnReaders.Reads(t))
+                    return new Dictionary<string, MethodInfo>();
+
+                List<(MethodInfo Hook, Trace? Trace)> read = Hooks(t)
+                    .Where(h => !IsStage(h) && !GivesAndTakesBack(h))
+                    .Select(h => (h, Follow(h, t)))
+                    .ToList();
+                bool remembers = HasStages(t) || read.Any(r => r.Trace is null);
+                return read
+                    .Where(r => r.Trace is null || (remembers && r.Trace.Memory.Count > 0))
+                    .ToDictionary(r => r.Hook.Name, r => r.Hook);
+            }
+        );
+    }
+
+    /// <summary>
+    ///     Returns what the stages of a model of <paramref name="type"/> look up, where they miss what the
+    ///     card changed: a power's type, the name of a property of a creature, or a field of the model.
+    /// </summary>
+    public static IReadOnlySet<object> LookupsOf(Type type)
+    {
+        return lookups.GetOrAdd(
+            type,
+            static t =>
+            {
+                List<object> used = Hooks(t).Where(h => stages.Contains(h.Name)).SelectMany(OperandsOf).ToList();
+                used.AddRange(
+                    used
+                        .OfType<MethodInfo>()
+                        .Where(m => t.IsAssignableTo(m.DeclaringType))
+                        .SelectMany(OperandsOf)
+                        .ToList()
+                );
+                return used
+                    .Select(o => o is not MethodInfo method ? o :
+                        method.DeclaringType != typeof(Creature) ? null :
+                        method.IsGenericMethod ? method.GetGenericArguments()[0] : method.Name
+                    )
+                    .OfType<object>()
+                    .ToHashSet();
+            }
+        );
+
+        static IEnumerable<object> OperandsOf(MethodInfo method)
+        {
+            return Instruction.Read(method).Select(i => i.Operand).Where(o => o is MethodInfo or FieldInfo)!;
+        }
+    }
+
+    /// <summary>
+    ///     Whether the forecast knows everything that <paramref name="power"/> does to HP and block until
+    ///     the round ends, once a card has given it to <paramref name="owner"/>. A power that gives
+    ///     another one for a time counts only when that one does too.
+    /// </summary>
+    public static bool CanForecast(PowerModel power, Creature owner)
+    {
+        Type type = power.GetType();
+        if (power.InstanceType != PowerInstanceType.None
+            || (power is ITemporaryPower temporary
+                && (Adds(power) is null || !CanForecast(temporary.InternallyAppliedPower, owner))))
+            return false;
+
+        return TurnReaders.ReadsGained(type)
+            || askedByReaders.Contains(type)
+            || (!TurnReaders.Reads(type)
+                && !UnreadEffects.MayChangeHpOrBlock(type)
+                && ReactionsOf(type).All(r => idle.Contains(r.Key) || WaitsForNextTurn(r.Value, type, owner)));
+    }
+
+    /// <summary>
+    ///     Whether a power that gives another for a time adds to it, rather than takes from it, or
+    ///     <see langword="null"/> when it doesn't say.
+    /// </summary>
+    public static bool? Adds(PowerModel temporary)
+    {
+        return temporary is TemporaryThornsPower
+            ? true
+            : AccessTools.PropertyGetter(temporary.GetType(), "IsPositive")?.Invoke(temporary, null) as bool?;
+    }
+
+    /// <summary>
+    ///     Whether a hook of a power does nothing before the players' next turn starts. The forecast ends
+    ///     there, so a power given then changes nothing it shows.
+    /// </summary>
+    private static bool WaitsForNextTurn(MethodInfo hook, Type type, Creature owner)
+    {
+        if (nextTurn.Contains(hook.Name))
+            return owner.IsPlayer;
+
+        ParameterInfo[] parameters = hook.GetParameters();
+        if (parameters.All(p => p.ParameterType != typeof(CombatSide)))
+            return IsHarmless(null);
+
+        bool ends = hook.Name.Contains("TurnEnd", StringComparison.Ordinal);
+        return IsHarmless(CombatSide.Enemy) && (ends ? IsHarmless(CombatSide.Player) : owner.IsPlayer);
+
+        bool IsHarmless(CombatSide? side)
+        {
+            Stub self = new(type);
+            Stub attack = new(typeof(AttackCommand));
+            // Only the other side attacks from here on, and the only cards drawn are the next hand.
+            Trace before = Trace
+                .Empty.With(self, "_owner", owner)
+                .With(
+                    attack,
+                    "<Attacker>k__BackingField",
+                    owner.CombatState!.Creatures.First(c => c.Side != owner.Side)
+                );
+            Trace? trace = Follow(
+                new CodeTracer(new CardVocabulary(null)),
+                hook,
+                [
+                    self,
+                    .. parameters.Select(p => p.ParameterType == typeof(CombatSide) ? (int)side! :
+                        p.ParameterType == typeof(AttackCommand) ? attack :
+                        p.Name == "fromHandDraw" ? 1 : CodeTracer.Unknown
+                    ),
+                ],
+                before
+            );
+            return trace is not null
+                && trace.Steps.Count == 0
+                && (!HasStages(type) || trace.Memory.Count == before.Memory.Count);
+        }
+    }
+
+    /// <summary>
+    ///     Whether the forecast asks a model of <paramref name="type"/> for anything.
+    /// </summary>
+    public static bool HasStages(Type type)
+    {
+        return Hooks(type).Any(h => stages.Contains(h.Name));
+    }
+
+    /// <summary>
+    ///     Whether a model of <paramref name="type"/> has code of its own for <paramref name="hook"/>.
+    /// </summary>
+    public static bool Answers(Type type, string hook)
+    {
+        return Hooks(type).Any(h => h.Name == hook);
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="result"/> leaves things as they were. A hook that returns something
+    ///     must return the value it was given.
+    /// </summary>
+    public static bool PassesOn(MethodInfo hook, object? result)
+    {
+        return hook.ReturnType == typeof(Task) || result == Given;
+    }
+
+    private static Trace? Follow(MethodInfo hook, Type type)
+    {
+        IEnumerable<object?> values = hook
+            .GetParameters()
+            .Select(p => p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
+                p.ParameterType == hook.ReturnType ? Given : CodeTracer.Unknown
+            );
+        Trace? trace = Follow(new CodeTracer(new CardVocabulary(null)), hook, [new Stub(type), .. values]);
+        return trace?.Steps.Count == 0 && PassesOn(hook, trace.Result) ? trace : null;
+    }
+
+    /// <summary>
+    ///     Traces <paramref name="method"/>, or returns <see langword="null"/> when it can't be read.
+    /// </summary>
+    public static Trace? Follow(
+        CodeTracer tracer,
+        MethodBase method,
+        IReadOnlyList<object?> values,
+        Trace? before = null
+    )
+    {
+        try
+        {
+            return tracer.Trace(method, values, before);
+        }
+        catch (Exception ex)
+        {
+            // Another mod's code can name a type or a method that no longer exists.
+            Log.Warn($"[VanillaPlusUI] Couldn't read {method.DeclaringType?.Name}.{method.Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     Whether the forecast runs the hook itself. Only the game's own stages are sure to change
+    ///     nothing when they are asked.
+    /// </summary>
+    private static bool IsStage(MethodInfo hook)
+    {
+        return stages.Contains(hook.Name) && hook.DeclaringType!.Assembly == typeof(AbstractModel).Assembly;
+    }
+
+    /// <summary>
+    ///     Whether the hook gives another power for a time, which the card's stages work out.
+    /// </summary>
+    private static bool GivesAndTakesBack(MethodInfo hook)
+    {
+        return hook.DeclaringType is
+            {
+                IsAbstract: true,
+            } type
+            && type.IsAssignableTo(typeof(ITemporaryPower))
+            && type.Assembly == typeof(AbstractModel).Assembly;
+    }
+
+    /// <summary>
+    ///     Returns the hooks that <paramref name="type"/> or a base of it answers.
+    /// </summary>
+    private static IEnumerable<MethodInfo> Hooks(Type type)
+    {
+        return type
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(m => m is
+                {
+                    IsVirtual: true, IsSpecialName: false,
+                }
+                && IsHook(m.GetBaseDefinition())
+                && m.DeclaringType != m.GetBaseDefinition().DeclaringType
+            );
+    }
+
+    private static bool IsHook(MethodInfo method)
+    {
+        return (method.IsPublic
+                && method.DeclaringType == typeof(AbstractModel)
+                && method.Name != nameof(AbstractModel.CompareTo))
+            || (method.DeclaringType == typeof(PowerModel) && method.ReturnType == typeof(Task));
+    }
+}

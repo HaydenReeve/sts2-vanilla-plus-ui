@@ -21,6 +21,7 @@ using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Turns;
+using VanillaPlusUI.Forecast.Cards;
 
 namespace VanillaPlusUI.Forecast.Readers;
 
@@ -51,18 +52,20 @@ internal sealed class TurnReaders
         // Relics.
         typeof(Orichalcum), typeof(FakeOrichalcum), typeof(CloakClasp), typeof(RippleBasin), typeof(ScreamingFlagon),
         typeof(StoneCalendar), typeof(ObsidianVice), typeof(ParryingShield), typeof(HornCleat), typeof(CaptainsWheel),
-        typeof(MercuryHourglass), typeof(MrStruggles), typeof(Sai),
+        typeof(MercuryHourglass), typeof(MrStruggles), typeof(Sai), typeof(SelfFormingClay),
         // Orbs.
         typeof(LightningOrb), typeof(FrostOrb), typeof(GlassOrb),
         // The first turn only.
         typeof(BathTowel), typeof(BloodVial), typeof(FakeBloodVial), typeof(DiamondDiadem), typeof(FestivePopper),
-        typeof(RoyalPoison), typeof(WhisperingEarring),
+        typeof(RoyalPoison), typeof(WhisperingEarring), typeof(CrackedCore), typeof(InfusedCore),
+        typeof(SymbioticVirus),
     ];
 
     private readonly ICombatState combat;
     private readonly TurnEffects effects;
     private readonly CreatureMap map;
     private readonly OwnedRules owned;
+    private readonly PlayedCard? played;
     private readonly PowerRules powers;
     private readonly ITurnStages stages;
 
@@ -76,8 +79,13 @@ internal sealed class TurnReaders
     /// </summary>
     public IReadOnlyList<IReactiveReader> Reactions { get; }
 
-    public TurnReaders(ICombatState combat, CreatureMap map, ITurnStages stages)
+    /// <summary>
+    ///     Creates the readers. <paramref name="played"/> is the card being previewed, which has left the
+    ///     hand by the end of the turn.
+    /// </summary>
+    public TurnReaders(ICombatState combat, CreatureMap map, ITurnStages stages, PlayedCard? played = null)
     {
+        this.played = played;
         this.combat = combat;
         this.map = map;
         this.stages = stages;
@@ -93,21 +101,59 @@ internal sealed class TurnReaders
     /// </summary>
     public static bool Reads(AbstractModel listener)
     {
-        return read.Contains(listener.GetType());
+        return Reads(listener.GetType());
+    }
+
+    /// <inheritdoc cref="Reads(AbstractModel)"/>
+    public static bool Reads(Type listener)
+    {
+        return read.Contains(listener);
+    }
+
+    /// <summary>
+    ///     Whether these readers forecast a power of <paramref name="type"/> that a creature gains in the
+    ///     round. The ones left out act from numbers read once, from the live power.
+    /// </summary>
+    public static bool ReadsGained(Type type)
+    {
+        return read.Contains(type)
+            && !type.IsAssignableTo(typeof(TheBombPower))
+            && !type.IsAssignableTo(typeof(InsatiableDominionPower))
+            && !type.IsAssignableTo(typeof(MagicBombPower))
+            && !type.IsAssignableTo(typeof(ToricToughnessPower))
+            && !type.IsAssignableTo(typeof(RollingBoulderPower))
+            && !type.IsAssignableTo(typeof(RampartPower));
+    }
+
+    /// <summary>
+    ///     Whether anything that acts by the end of the turn counts the cards in the player's hand, or is
+    ///     one of them.
+    /// </summary>
+    public static bool ReadsHand(Player player)
+    {
+        return player.Relics.Any(r => r is CloakClasp or ScreamingFlagon or ObsidianVice)
+            || PileType
+                .Hand.GetPile(player)
+                .Cards.Any(c => c.HasTurnEndInHandEffect || c.Keywords.Contains(CardKeyword.Ethereal));
     }
 
     /// <summary>
     ///     Whether Pael's Eye exhausts the player's hand and gives them another turn, as it does once a
-    ///     fight when they end a turn without playing a card.
+    ///     fight when they end a turn without playing a card, such as <paramref name="played"/>.
     /// </summary>
-    private static bool LosesHand(Player player)
+    public static bool LosesHand(Player player, CardModel? played)
     {
-        return player.Relics.OfType<PaelsEye>().Any(r => r.ShouldTakeExtraTurnEarly(player));
+        return played?.Owner != player && player.Relics.OfType<PaelsEye>().Any(r => r.ShouldTakeExtraTurnEarly(player));
     }
 
-    private static int HandCount(Player player)
+    private IReadOnlyList<CardModel> HandOf(Player player)
     {
-        return LosesHand(player) ? 0 : PileType.Hand.GetPile(player).Cards.Count;
+        return PileType.Hand.GetPile(player).Cards.Where(c => c != played?.Card).ToList();
+    }
+
+    private int HandCount(Player player)
+    {
+        return LosesHand(player, played?.Card) ? 0 : HandOf(player).Count;
     }
 
     private static decimal SelfDamage(PowerModel? power)
@@ -166,7 +212,8 @@ internal sealed class TurnReaders
 
     private IReadOnlyList<OrbModel> OrbsOf(CreatureId owner)
     {
-        return map[owner].Player?.PlayerCombatState?.OrbQueue.Orbs ?? [];
+        IReadOnlyList<OrbModel> held = map[owner].Player?.PlayerCombatState?.OrbQueue.Orbs ?? [];
+        return played?.Play.Owner == owner ? [.. held, .. played.Channelled] : held;
     }
 
     private IEnumerable<OwnedEffect> Owned()
@@ -298,9 +345,14 @@ internal sealed class TurnReaders
 
     private bool AttackedThisTurn(Player player)
     {
-        return CombatManager.Instance.History.CardPlaysFinished.Any(e =>
-            e.HappenedThisTurn(combat) && e.CardPlay.Card.Type == CardType.Attack && e.CardPlay.Player == player
-        );
+        return (played?.Card is
+                {
+                    Type: CardType.Attack,
+                } attack
+                && attack.Owner == player)
+            || CombatManager.Instance.History.CardPlaysFinished.Any(e =>
+                e.HappenedThisTurn(combat) && e.CardPlay.Card.Type == CardType.Attack && e.CardPlay.Player == player
+            );
     }
 
     private OrbReader Orbs()
@@ -350,8 +402,8 @@ internal sealed class TurnReaders
 
     private Hand ToHand(Player player)
     {
-        IReadOnlyList<CardModel> cards = PileType.Hand.GetPile(player).Cards;
-        if (LosesHand(player))
+        IReadOnlyList<CardModel> cards = HandOf(player);
+        if (LosesHand(player, played?.Card))
             return new Hand(cards.Count, []);
 
         return new Hand(
@@ -444,6 +496,13 @@ internal sealed class TurnReaders
                 effects
             ),
             new GambitReader(PowerKeys.Of<TheGambitPower>()),
+            new ClayReader(PowerKeys.Of<SelfFormingClayPower>(), ClayBlock),
         ];
+    }
+
+    private int ClayBlock(CreatureId owner)
+    {
+        return map[owner].Player?.Relics.OfType<SelfFormingClay>().Sum(r => r.DynamicVars["BlockNextTurn"].IntValue)
+            ?? 0;
     }
 }

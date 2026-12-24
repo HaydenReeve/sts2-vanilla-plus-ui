@@ -56,6 +56,12 @@ internal static class UnreadEffects
 
     private static readonly OverrideFinder finder = new(typeof(AbstractModel).Assembly, hooks, ChangesHpOrBlock);
 
+    private static readonly OverrideFinder givenFinder = new(
+        typeof(AbstractModel).Assembly,
+        hooks,
+        m => ChangesHpOrBlock(m) || (m.DeclaringType == typeof(OstyCmd) && m.Name == nameof(OstyCmd.Summon))
+    );
+
     /// <summary>
     ///     Returns the model identifiers of what each creature holds that the forecast can't work out.
     /// </summary>
@@ -84,13 +90,24 @@ internal static class UnreadEffects
         return found;
     }
 
+    /// <summary>
+    ///     Whether a model of <paramref name="type"/> has code that can change HP or block, or a summon's
+    ///     HP, between the end of the players' turn and the start of their next.
+    /// </summary>
+    public static bool MayChangeHpOrBlock(Type type)
+    {
+        return givenFinder.Matches(type);
+    }
+
     private static IEnumerable<AbstractModel> HeldBy(Player player)
     {
         // The hand reader knows every card of the game's own.
         IEnumerable<CardModel> cards = PileType
             .Hand.GetPile(player)
             .Cards.Where(c => c.HasTurnEndInHandEffect && !LedgerListeners.IsFromGame(c));
-        return [.. player.Relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards];
+        // Some cards play themselves from the exhaust pile, and the draw pile's order is hidden.
+        IEnumerable<CardModel> exhausted = PileType.Exhaust.GetPile(player).Cards.Where(c => !c.HasTurnEndInHandEffect);
+        return [.. player.Relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. exhausted];
     }
 
     /// <summary>
@@ -113,6 +130,7 @@ internal static class UnreadEffects
             || (type == typeof(CardCmd) && method.Name == nameof(CardCmd.AutoPlay))
             || (type == typeof(CardPileCmd) && method.Name == nameof(CardPileCmd.AutoPlayFromDrawPile))
             || (type == typeof(OrbCmd)
-                && method.Name is nameof(OrbCmd.EvokeNext) or nameof(OrbCmd.EvokeLast) or nameof(OrbCmd.Passive));
+                && method.Name is nameof(OrbCmd.Channel) or nameof(OrbCmd.EvokeNext) or nameof(OrbCmd.EvokeLast)
+                    or nameof(OrbCmd.Passive));
     }
 }

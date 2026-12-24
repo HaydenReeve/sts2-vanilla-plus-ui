@@ -68,19 +68,18 @@ internal sealed class DurationReader : IEffectReader
     private IEnumerable<ForecastEffect> Ticks(CreatureId actor, CreatureState state)
     {
         Creature creature = map[actor];
+        (string Key, PowerModel? Live)[] skippable =
+        [
+            (PowerKeys.Of<WeakPower>(), creature.GetPower<WeakPower>()),
+            (PowerKeys.Of<VulnerablePower>(), creature.GetPower<VulnerablePower>()),
+            (PowerKeys.Of<FrailPower>(), creature.GetPower<FrailPower>()),
+        ];
 
-        foreach (PowerModel? power in new PowerModel?[]
-                 {
-                     creature.GetPower<WeakPower>(), creature.GetPower<VulnerablePower>(),
-                     creature.GetPower<FrailPower>(),
-                 })
+        // A debuff the forecast has added has no live power, and nothing marks it to skip.
+        foreach ((string key, PowerModel? live) in skippable)
         {
-            if (power is
-                {
-                    SkipNextDurationTick: false,
-                }
-                && state.PowerAmount(PowerKeys.Of(power)) > 0)
-                yield return new ChangePower(actor, PowerKeys.Of(power), -1);
+            if (state.PowerAmount(key) > 0 && live?.SkipNextDurationTick != true)
+                yield return new ChangePower(actor, key, -1);
         }
 
         if (state.PowerAmount(intangible) > 0)

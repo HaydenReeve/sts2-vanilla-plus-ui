@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -24,11 +23,11 @@ internal sealed record HookStates(IRunState Run, ICombatState Combat);
 ///     Hands the game's own dispatchers the hook listeners as the forecast has them. While every
 ///     creature's powers and life match the start of the round, those are the live run and combat.
 ///     Otherwise each gets a <see cref="StandIn"/> that lists the game's listeners in the game's
-///     order, swaps each changed power for a detached clone with the forecast's amount, and leaves out
-///     each spent power and each power of a creature the forecast has killed, unless the game keeps
-///     that power after its owner's death. A power from another mod keeps its live amount, and goes
-///     with its owner. A dead enemy's monster leaves the list too, as the game removes the enemy from
-///     the combat.
+///     order, swaps each changed power for a detached clone with the forecast's amount, adds one for
+///     each power a creature has gained since, after those it had, and leaves out each spent power and
+///     each power of a creature the forecast has killed, unless the game keeps that power after its
+///     owner's death. A power from another mod keeps its live amount, and goes with its owner. A dead
+///     enemy's monster leaves the list too, as the game removes the enemy from the combat.
 /// </summary>
 /// <remarks>
 ///     The dispatchers run with every mod's patches on them, so a mod that changes their result
@@ -53,14 +52,16 @@ internal sealed class LedgerListeners
     private readonly ICombatState combat;
 
     private readonly HookStates live;
+    private readonly CreatureMap map;
     private readonly IRunState run;
     private Ledger? lastLedger;
     private HookStates lastStates;
 
-    public LedgerListeners(IRunState run, ICombatState combat, Ledger baseline)
+    public LedgerListeners(IRunState run, ICombatState combat, CreatureMap map, Ledger baseline)
     {
         this.run = run;
         this.combat = combat;
+        this.map = map;
         this.baseline = baseline;
         live = new HookStates(run, combat);
         lastStates = live;
@@ -162,17 +163,8 @@ internal sealed class LedgerListeners
             foreach (string key in creature.Powers.Keys.Union(start.Powers.Keys))
             {
                 int amount = creature.PowerAmount(key);
-                int startAmount = start.PowerAmount(key);
-                if (amount == startAmount)
-                    continue;
-
-                if (startAmount == 0 && !TurnLossCaps.IsCount(key))
-                {
-                    // A power gained mid-round has no live model to clone, so the forecast shows as not previewed.
-                    throw new NotSupportedException($"The forecast can't yet add {key} to a creature mid-round.");
-                }
-
-                parts.Add($"{creature.Id.Value}:{key}={amount}");
+                if (amount != start.PowerAmount(key))
+                    parts.Add($"{creature.Id.Value}:{key}={amount}");
             }
         }
 
@@ -182,9 +174,24 @@ internal sealed class LedgerListeners
     private List<AbstractModel> Build(IEnumerable<AbstractModel> source, Ledger ledger)
     {
         List<AbstractModel> listeners = new();
+        List<PowerModel> gained = Gained(ledger);
 
         foreach (AbstractModel listener in source)
         {
+            // A creature's powers come first in the game's list, then its monster, or its player's relics.
+            Creature? holder = listener switch
+            {
+                MonsterModel m => m.Creature,
+                RelicModel r => r.Owner.Creature,
+                _ => null,
+            };
+
+            if (holder is not null)
+            {
+                listeners.AddRange(gained.Where(p => OwnerOf(p) == holder));
+                gained.RemoveAll(p => OwnerOf(p) == holder);
+            }
+
             if (listener is MonsterModel monster
                 && CreatureMap.TryIdOf(monster.Creature) is
                     { } monsterId
@@ -228,6 +235,30 @@ internal sealed class LedgerListeners
                 listeners.Add(clone);
         }
 
+        listeners.AddRange(gained);
         return listeners.ConvertAll(l => TurnLossCaps.WithCount(l, ledger));
+    }
+
+    /// <summary>
+    ///     Makes a detached power for each one a living creature has gained since the start of the round.
+    /// </summary>
+    private List<PowerModel> Gained(Ledger ledger)
+    {
+        List<PowerModel> gained = new();
+
+        foreach (CreatureState creature in ledger.Creatures.Where(c => c.IsAlive && baseline.Contains(c.Id)))
+        {
+            foreach ((string key, int amount) in creature.Powers.Where(p =>
+                         baseline[creature.Id].PowerAmount(p.Key) == 0 && !TurnLossCaps.IsCount(p.Key)
+                     ))
+            {
+                PowerModel power = PowerKeys.ModelOf(key).ToMutable();
+                ownerRef(power) = map[creature.Id];
+                amountRef(power) = amount;
+                gained.Add(power);
+            }
+        }
+
+        return gained;
     }
 }

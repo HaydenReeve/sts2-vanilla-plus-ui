@@ -1,3 +1,5 @@
+using System;
+
 using MegaCrit.Sts2.Core.Models;
 
 namespace VanillaPlusUI.Forecast;
@@ -16,5 +18,19 @@ internal static class PowerKeys
     public static string Of<T>() where T : PowerModel
     {
         return ModelDb.GetId<T>().ToString();
+    }
+
+    /// <summary>
+    ///     Returns the game's own unchanging model of the power with <paramref name="key"/>.
+    /// </summary>
+    public static PowerModel ModelOf(string key)
+    {
+        return ModelDb.GetById<PowerModel>(ModelId.Deserialize(key));
+    }
+
+    /// <inheritdoc cref="ModelOf(string)"/>
+    public static PowerModel ModelOf(Type power)
+    {
+        return ModelDb.GetById<PowerModel>(ModelDb.GetId(power));
     }
 }
