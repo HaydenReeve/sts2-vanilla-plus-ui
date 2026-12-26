@@ -23,7 +23,7 @@ public class PowerRowsTests
     /// <summary>
     ///     Six icons fit under your bar, and the seventh starts another row.
     /// </summary>
-    [Fact]
+    [GameFact]
     public void TheRowsStayUnderTheBar()
     {
         Assert.Equal(new Vector2(3f, 19f), PowerRows.PlaceOf(0, 242f));

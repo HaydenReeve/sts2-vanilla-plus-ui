@@ -71,14 +71,14 @@ public class ModdedPowerTests
     ///     other player. The next hand comes after the forecast's end.
     /// </summary>
     [GameTheory]
-    [InlineData(PileType.Draw, false, false)]
-    [InlineData(PileType.Draw, true, true)]
-    [InlineData(PileType.Discard, true, true)]
-    [InlineData(PileType.Exhaust, true, false)]
-    public void ACardThatPlaysItselfWhenDrawnMarksEveryone(PileType pile, bool draws, bool isInDoubt)
+    [InlineData((int)PileType.Draw, false, false)]
+    [InlineData((int)PileType.Draw, true, true)]
+    [InlineData((int)PileType.Discard, true, true)]
+    [InlineData((int)PileType.Exhaust, true, false)]
+    public void ACardThatPlaysItselfWhenDrawnMarksEveryone(int pile, bool draws, bool isInDoubt)
     {
         using Fight fight = new(2, playerCount: 2);
-        fight.Add(pile, typeof(Flicker));
+        fight.Add((PileType)pile, typeof(Flicker));
         if (draws)
             fight.GiveRelic(typeof(CentennialPuzzle));
 
