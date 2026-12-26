@@ -1,7 +1,7 @@
 # Vanilla+ UI
 
 <p align="center">
-  <img src="assets/readme/hero.webp" width="100%" alt="The Ironclad facing four enemies. A line beside each health bar shows the HP that the round costs.">
+  <img src="assets/readme/hero.webp" width="100%" alt="The Ironclad facing four enemies. A line beside the Ironclad's health bar shows a loss of 14 HP, and lines above two enemies show the HP they lose.">
 </p>
 
 A Slay the Spire 2 mod that shows what the round will cost before you end your turn.
@@ -39,7 +39,7 @@ While you hover, hold, or aim a card, the lines show the round with that card pl
 - A faded part of the line is an attack that the card stops.
 - A card with random hits shows their total, and each enemy whose fate is left to chance shows a range of HP loss or its chance to die.
 
-![Shrug It Off hovered in the hand. The block in the line is green, because the card stops every hit.](assets/readme/card.webp)
+![Shrug It Off hovered in the hand. The block in the line is green, because playing the card leaves you more block.](assets/readme/card.webp)
 
 ## What a `?` means
 
