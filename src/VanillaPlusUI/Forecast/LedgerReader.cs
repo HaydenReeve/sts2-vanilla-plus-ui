@@ -15,6 +15,9 @@ namespace VanillaPlusUI.Forecast;
 /// </summary>
 internal static class LedgerReader
 {
+    /// <summary>
+    ///     Returns the ledger of <paramref name="combat"/> as it is now, and the creatures it names.
+    /// </summary>
     public static (Ledger Ledger, CreatureMap Map) Read(ICombatState combat)
     {
         List<Creature> creatures = combat.Creatures.ToList();

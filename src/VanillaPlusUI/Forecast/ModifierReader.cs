@@ -16,11 +16,17 @@ namespace VanillaPlusUI.Forecast;
 /// <summary>
 ///     Reads what each modifier does from the game's own dispatchers, which it runs over ever shorter
 ///     lists of hook listeners. A power, a relic, and any listener from another mod all come out the
-///     same way.
+///     same way. Many branches ask the same thing, so it keeps each answer for the forecast.
 /// </summary>
 internal sealed class ModifierReader : IModifierReader
 {
     private readonly GameDamageStages damage;
+
+    /// <summary>
+    ///     Each answer, by the listeners it is from and what was asked of them.
+    /// </summary>
+    private readonly Dictionary<(HookStates, object), IReadOnlyList<Modifier>> known = new();
+
     private readonly LedgerListeners listeners;
     private readonly ModifierTrace<AbstractModel> trace = new();
     private readonly GameTurnStages turns;
@@ -28,6 +34,9 @@ internal sealed class ModifierReader : IModifierReader
     private HookStates? cut;
     private HookStates? whole;
 
+    /// <summary>
+    ///     Creates a reader for one forecast, over the stages it asks.
+    /// </summary>
     public ModifierReader(LedgerListeners listeners, GameDamageStages damage, GameTurnStages turns)
     {
         this.listeners = listeners;
@@ -35,15 +44,18 @@ internal sealed class ModifierReader : IModifierReader
         this.turns = turns;
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<Modifier> OfDamage(DamageRequest request, Ledger ledger)
     {
         return Read(
+            request,
             request.Amount,
             listeners.ForDamage(ledger),
             states => (damage.ModifyDamage(request, states, out IEnumerable<AbstractModel> changed), changed.Count())
         );
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<Modifier> OfHpLost(
         DamageRequest request,
         CreatureId receiver,
@@ -53,6 +65,7 @@ internal sealed class ModifierReader : IModifierReader
     )
     {
         return Read(
+            (request, receiver, amount, phase),
             amount,
             listeners.For(ledger),
             states => (
@@ -61,9 +74,11 @@ internal sealed class ModifierReader : IModifierReader
         );
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<Modifier> OfBlock(CreatureId target, decimal amount, Ledger ledger)
     {
         return Read(
+            (target, amount),
             amount,
             listeners.For(ledger),
             states => (turns.ModifyBlock(target, amount, states, out IEnumerable<AbstractModel> changed),
@@ -72,13 +87,19 @@ internal sealed class ModifierReader : IModifierReader
     }
 
     private IReadOnlyList<Modifier> Read(
+        object asked,
         decimal amount,
         HookStates states,
         Func<HookStates, (decimal Result, int Count)> calculate
     )
     {
-        HookStates walked = CutOf(states);
-        return trace.Read(amount, () => calculate(walked), l => l.Id.ToString());
+        if (!known.TryGetValue((states, asked), out IReadOnlyList<Modifier>? found))
+        {
+            HookStates walked = CutOf(states);
+            known[(states, asked)] = found = trace.Read(amount, () => calculate(walked), l => l.Id.ToString());
+        }
+
+        return found;
     }
 
     /// <summary>

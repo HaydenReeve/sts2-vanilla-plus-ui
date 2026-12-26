@@ -47,6 +47,7 @@ public static class ModEntry
             harmony.PatchAll(typeof(ModEntry).Assembly);
             ForecastFeed.Attach();
             ForecastLog.Attach();
+            ModelReader.CompileAhead();
             // Last, so the key can't bring back a mod that never finished loading.
             ((SceneTree)Engine.GetMainLoop()).Root.WindowInput += OnInput;
             Log.Info("[VanillaPlusUI] Initialized.");

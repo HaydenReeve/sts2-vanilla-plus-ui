@@ -5,22 +5,22 @@ using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
-using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Core.Receipts;
 
 /// <summary>
-///     Writes one creature's receipt while one forecast runs. The forecast's
+///     Writes the receipts of creatures while one forecast runs. The forecast's
 ///     <see cref="DamageResolver"/> reads the game through this, which passes every stage on and notes
 ///     what the hit in progress asked.
 /// </summary>
 public sealed class ReceiptRecorder : IDamageStages
 {
+    private readonly IReadOnlyList<CreatureId> creatures;
     private readonly List<(CreatureId Receiver, decimal Amount, HpLossPhase Phase)> hpLosses = new();
     private readonly IModifierReader modifiers;
+    private readonly Dictionary<CreatureId, Receipt> receipts = new();
     private readonly IDamageStages stages;
-    private readonly bool worst;
 
     /// <summary>
     ///     The state the hit in progress reads. A hit after the creature's death reads it as alive.
@@ -28,21 +28,23 @@ public sealed class ReceiptRecorder : IDamageStages
     private Ledger? read;
 
     /// <summary>
-    ///     The finished receipt, or <see langword="null"/> until the forecast finishes.
+    ///     The finished receipts, once the forecast finishes.
     /// </summary>
-    internal Receipt? Receipt { get; private set; }
-
-    internal CreatureId Creature { get; }
+    internal IReadOnlyDictionary<CreatureId, Receipt> Receipts => receipts;
 
     /// <summary>
-    ///     Creates a recorder for one forecast, over the game's damage stages and what it tells about its
-    ///     modifiers. The receipt tells the worst way the round can go for the creature when
-    ///     <paramref name="worst"/> is set, and the likeliest otherwise.
+    ///     The trails of the branch that a forecast starts from, one for each creature, in the order that
+    ///     every branch holds them.
     /// </summary>
-    public ReceiptRecorder(CreatureId creature, IDamageStages stages, IModifierReader modifiers, bool worst = false)
+    internal IReadOnlyList<Trails> Start => creatures.Select(_ => Trails.Start).ToList();
+
+    /// <summary>
+    ///     Creates a recorder for one forecast of <paramref name="creatures"/>, over the game's damage
+    ///     stages and what it tells about its modifiers.
+    /// </summary>
+    public ReceiptRecorder(IReadOnlyList<CreatureId> creatures, IDamageStages stages, IModifierReader modifiers)
     {
-        Creature = creature;
-        this.worst = worst;
+        this.creatures = creatures;
         this.stages = stages;
         this.modifiers = modifiers;
     }
@@ -83,14 +85,60 @@ public sealed class ReceiptRecorder : IDamageStages
 
     /// <summary>
     ///     Returns <paramref name="trails"/> with a line for what the hit <paramref name="request"/> asks
-    ///     for did to the creature, if it did anything. A hit that changed nothing still shows, and one
-    ///     for nothing, as from Doubt, doesn't.
+    ///     for did to each creature that it did anything to. A hit that changed nothing still shows for
+    ///     its target, and one for nothing, as from Doubt, doesn't.
     /// </summary>
-    internal Trails Record(Trails trails, DamageRequest request, RoundStep step, Ledger before, Ledger after)
+    internal IReadOnlyList<Trails> Record(
+        IReadOnlyList<Trails> trails,
+        DamageRequest request,
+        RoundStep step,
+        Ledger before,
+        Ledger after
+    )
     {
-        CreatureState was = before[Creature];
-        CreatureState now = after[Creature];
-        if (!(was.IsAlive && HasChanged(was, now)) && (request.Target != Creature || request.Amount <= 0m))
+        return Each(trails, (id, own) => Record(id, own, request, step, before[id], after[id]));
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="trails"/> with a line for what any other <paramref name="effect"/> did
+    ///     to each creature. A heal that found no room still shows.
+    /// </summary>
+    internal IReadOnlyList<Trails> Record(
+        IReadOnlyList<Trails> trails,
+        ForecastEffect effect,
+        RoundStep step,
+        Ledger before,
+        Ledger after
+    )
+    {
+        return Each(trails, (id, own) => Record(id, own, effect, step, before, after));
+    }
+
+    private IReadOnlyList<Trails> Each(IReadOnlyList<Trails> trails, Func<CreatureId, Trails, Trails> record)
+    {
+        Trails[]? changed = null;
+
+        for (int i = 0; i < trails.Count; i++)
+        {
+            Trails own = record(creatures[i], trails[i]);
+            // Most effects reach one creature.
+            if (own != trails[i])
+                (changed ??= [.. trails])[i] = own;
+        }
+
+        return changed ?? trails;
+    }
+
+    private Trails Record(
+        CreatureId creature,
+        Trails trails,
+        DamageRequest request,
+        RoundStep step,
+        CreatureState was,
+        CreatureState now
+    )
+    {
+        if (!(was.IsAlive && HasChanged(was, now)) && (request.Target != creature || request.Amount <= 0m))
             return trails;
 
         ReceiptLine line = Line(ReceiptEvent.Hit, request.Source, request.Amount, step, was, now);
@@ -107,18 +155,21 @@ public sealed class ReceiptRecorder : IDamageStages
         );
     }
 
-    /// <summary>
-    ///     Returns <paramref name="trails"/> with a line for what any other <paramref name="effect"/> did
-    ///     to the creature. A heal that found no room still shows.
-    /// </summary>
-    internal Trails Record(Trails trails, ForecastEffect effect, RoundStep step, Ledger before, Ledger after)
+    private Trails Record(
+        CreatureId creature,
+        Trails trails,
+        ForecastEffect effect,
+        RoundStep step,
+        Ledger before,
+        Ledger after
+    )
     {
-        CreatureState was = before[Creature];
-        CreatureState now = after[Creature];
+        CreatureState was = before[creature];
+        CreatureState now = after[creature];
 
         if (!was.IsAlive && !now.IsAlive)
         {
-            return effect is Kill again && again.Target == Creature
+            return effect is Kill again && again.Target == creature
                 ? trails.With(
                     Line(ReceiptEvent.Killed, again.Source, 0m, step, was, now),
                     Aftermath(was, now, again.Above ?? 0)
@@ -131,7 +182,7 @@ public sealed class ReceiptRecorder : IDamageStages
                 {
                     Amount: > 0,
                 } full
-                && full.Target == Creature
+                && full.Target == creature
                 && was.IsAlive))
             return trails;
 
@@ -144,7 +195,7 @@ public sealed class ReceiptRecorder : IDamageStages
                     { } unmodified,
                 } gain => Line(ReceiptEvent.BlockGained, gain.Source, unmodified, step, was, now) with
                 {
-                    Modifiers = modifiers.OfBlock(Creature, unmodified, before),
+                    Modifiers = modifiers.OfBlock(creature, unmodified, before),
                 },
                 GainBlock gain => Line(ReceiptEvent.BlockGained, gain.Source, gain.Amount, step, was, now),
                 Heal heal => Line(ReceiptEvent.Healed, heal.Source, heal.Amount, step, was, now),
@@ -159,33 +210,37 @@ public sealed class ReceiptRecorder : IDamageStages
     }
 
     /// <summary>
-    ///     Writes the receipt of the outcome <paramref name="shown"/>, or of the worst way when the
-    ///     recorder was asked for that, into <see cref="Receipt"/>. It pauses as the forecast does.
+    ///     Writes each creature's receipt into <see cref="Receipts"/>. It pauses as the forecast does.
     /// </summary>
-    internal IEnumerator Write(CreatureState start, IReadOnlyList<Branch> outcomes, HpOutcome shown)
+    internal IEnumerator Write(Ledger start, IReadOnlyList<Branch> outcomes)
     {
-        Dictionary<Trail, double> trails = new();
-
-        for (int i = 0; i < outcomes.Count; i++)
+        for (int own = 0; own < creatures.Count; own++)
         {
-            if (ForecastRun.PauseAt(i))
-                yield return null;
+            CreatureId creature = creatures[own];
+            Dictionary<Trail, double> trails = new();
 
-            outcomes[i].Trails!.Add(trails, outcomes[i].Probability);
+            for (int i = 0; i < outcomes.Count; i++)
+            {
+                if (ForecastRun.PauseAt(i))
+                    yield return null;
+
+                outcomes[i].Trails![own].Add(trails, outcomes[i].Probability);
+            }
+
+            ReceiptWriter writer = new(start[creature], trails);
+            int seen = 0;
+
+            foreach ((Trail trail, double weight) in trails)
+            {
+                if (ForecastRun.PauseAt(seen++))
+                    yield return null;
+
+                writer.Add(trail, weight);
+            }
+
+            receipts[creature] = writer.Finish();
+            yield return null;
         }
-
-        ReceiptWriter writer = new(start, trails, worst ? null : shown);
-        int seen = 0;
-
-        foreach ((Trail trail, double weight) in trails)
-        {
-            if (ForecastRun.PauseAt(seen++))
-                yield return null;
-
-            writer.Add(trail, weight);
-        }
-
-        Receipt = writer.Finish();
     }
 
     private static ReceiptMoment MomentOf(RoundStep step)

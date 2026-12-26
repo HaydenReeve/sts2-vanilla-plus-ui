@@ -11,11 +11,11 @@ using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Enchantments;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
-using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
@@ -61,7 +61,13 @@ internal sealed class TurnReaders
         // The first turn only.
         typeof(BathTowel), typeof(BloodVial), typeof(FakeBloodVial), typeof(DiamondDiadem), typeof(FestivePopper),
         typeof(RoyalPoison), typeof(WhisperingEarring), typeof(CrackedCore), typeof(InfusedCore),
-        typeof(SymbioticVirus),
+        typeof(SymbioticVirus), typeof(Imbued),
+    ];
+
+    private static readonly IReadOnlyList<PowerEffect> lendingFocus =
+    [
+        LendsFocus<HotfixPower>(), LendsFocus<FocusedStrikePower>(), LendsFocus<SynchronizePower>(),
+        LendsFocus<HyperbeamFocusDownPower>(),
     ];
 
     private readonly ICombatState combat;
@@ -202,8 +208,7 @@ internal sealed class TurnReaders
                 DamageFlags.Unblockable | DamageFlags.Unpowered
             ),
             powers.HurtsAfterTurn(PowerKeys.Of<DisintegrationPower>(), TurnPoint.AfterEndLate),
-            PowerRules.EndsWithTurn(PowerKeys.Of<ShadowmeldPower>()), LendsFocus<HotfixPower>(),
-            LendsFocus<FocusedStrikePower>(), LendsFocus<SynchronizePower>(), LendsFocus<HyperbeamFocusDownPower>(),
+            PowerRules.EndsWithTurn(PowerKeys.Of<ShadowmeldPower>()), .. lendingFocus,
             powers.BlockNextTurn(PowerKeys.Of<BlockNextTurnPower>()),
             powers.BlockNextTurn(PowerKeys.Of<SelfFormingClayPower>()),
             powers.Coolant(PowerKeys.Of<CoolantPower>(), OrbKinds),
@@ -417,12 +422,8 @@ internal sealed class TurnReaders
 
     private IEnumerable<OwnedEffect> Summons(RoundStep step, Player? player, int amount, string source)
     {
-        return player is
-        {
-            IsOstyAlive: true,
-            Osty:
-            { } osty,
-        }
+        return player?.Osty is
+            { } osty
             ? [owned.Summon(step, CreatureMap.IdOf(player.Creature), CreatureMap.IdOf(osty), amount, source)]
             : [];
     }
@@ -548,25 +549,10 @@ internal sealed class TurnReaders
 
         if (card.DynamicVars.Values.OfType<DamageVar>().FirstOrDefault() is
             { } damage)
-            return new HandCard(source, damage.BaseValue, Flags(damage.Props), exhausts);
+            return new HandCard(source, damage.BaseValue, GameDamageStages.Flags(damage.Props), exhausts);
 
         decimal lost = card.DynamicVars.Values.OfType<HpLossVar>().FirstOrDefault()?.BaseValue ?? 0m;
         return new HandCard(source, lost, hpLoss, exhausts);
-    }
-
-    private static DamageFlags Flags(ValueProp props)
-    {
-        DamageFlags flags = DamageFlags.None;
-        if (props.HasFlag(ValueProp.Unblockable))
-            flags |= DamageFlags.Unblockable;
-
-        if (props.HasFlag(ValueProp.Unpowered))
-            flags |= DamageFlags.Unpowered;
-
-        if (props.HasFlag(ValueProp.Move))
-            flags |= DamageFlags.Move;
-
-        return flags;
     }
 
     /// <summary>

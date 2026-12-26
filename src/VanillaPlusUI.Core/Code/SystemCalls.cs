@@ -354,5 +354,8 @@ public static class SystemCalls
 /// </summary>
 internal sealed class Cursor(object?[] items)
 {
+    /// <summary>
+    ///     The items, in the order the loop takes them.
+    /// </summary>
     public object?[] Items { get; } = items;
 }

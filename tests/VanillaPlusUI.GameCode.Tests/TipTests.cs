@@ -101,7 +101,7 @@ public class TipTests
             Attack(11, 1) with { HpAfter = 9 },
             Attack(14, 1, new Modifier(STRENGTH, 2)) with { HpChange = -9, Overkill = 7, Chance = 0.64 },
         ];
-        TipText tip = TipText.Of(forecast, new Receipt(20, 0, lines, []), 20, null)!;
+        TipText tip = TipText.Of(forecast, new Receipt(20, 0, lines), 20, null)!;
 
         Assert.Equal(("64%", (9, 12)), (tip.Odds, tip.Others));
         Assert.Equal(
@@ -212,7 +212,7 @@ public class TipTests
     private static string[] Told(int hp, ReceiptLine[] lines, (string Id, string Name)? card)
     {
         CreatureForecast forecast = new([new HpOutcome(lines[^1].HpAfter, 1d, [])]);
-        TipText tip = TipText.Of(forecast, new Receipt(hp, 0, lines, []), hp, card)!;
+        TipText tip = TipText.Of(forecast, new Receipt(hp, 0, lines), hp, card)!;
         Assert.Null(tip.Odds);
         return [$"{tip.Hp} > {tip.Worst}", .. tip.Moments.Select(Text)];
     }

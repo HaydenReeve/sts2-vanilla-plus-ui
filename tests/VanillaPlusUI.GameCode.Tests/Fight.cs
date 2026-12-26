@@ -16,7 +16,6 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Encounters.Mocks;
-using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Monsters.Mocks;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
@@ -25,6 +24,8 @@ using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Unlocks;
+
+using Shouldly;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
@@ -290,7 +291,7 @@ internal sealed class Fight : IDisposable
         card?.UpdateDynamicVarPreview(CardPreviewMode.Normal, target, card.DynamicVars);
         byte[] before = SyncedState();
         AfterCard spy = new();
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, card, target, null, [spy]);
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, card, target, [spy]);
         run.Advance(TimeSpan.MaxValue);
         if (!before.AsSpan().SequenceEqual(SyncedState()))
             return new Comparison(null, ["the forecast changed the fight"]);
@@ -302,12 +303,10 @@ internal sealed class Fight : IDisposable
         List<string> differences = [];
         List<string> unread = result.Creatures.Values.SelectMany(c => c.NotPreviewed).Distinct().ToList();
         IReadOnlyList<Creature> creatures = combat.Creatures.ToList();
-        // The game brings Osty back as the next turn starts, and the forecast leaves it dead. A player who
-        // dies comes back with 1 HP once the others win.
-        List<Creature> party = creatures.Where(c => c.IsPlayer || c.Monster is Osty).ToList();
-        HashSet<Creature> died = party.Where(c => c.IsDead).ToHashSet();
-        foreach (Creature brief in party)
-            brief.Died += c => died.Add(c);
+        // A player who dies comes back with 1 HP once the others win.
+        HashSet<Creature> died = creatures.Where(c => c.IsPlayer && c.IsDead).ToHashSet();
+        foreach (Player player in players)
+            player.Creature.Died += c => died.Add(c);
 
         List<Ledger> ends = result.Outcomes.Select(o => o.Ledger).ToList();
 
@@ -321,7 +320,7 @@ internal sealed class Fight : IDisposable
         if (unread.Count > 0 || IsOver)
             return new Comparison(null, differences) { Unread = unread };
 
-        List<RealRound> rounds = combat.Creatures.Select(Follow).OfType<RealRound>().ToList();
+        List<RealRound> rounds = Follow();
 
         try
         {
@@ -363,25 +362,46 @@ internal sealed class Fight : IDisposable
     }
 
     /// <summary>
-    ///     Forecasts the rest of the round again with the receipt of <paramref name="creature"/>, and
-    ///     starts to follow it, unless the forecast leaves something out.
+    ///     Plays the round, and fails unless the forecast was whole and right, and you end on
+    ///     <paramref name="hp"/> when it is given.
     /// </summary>
-    private RealRound? Follow(Creature creature)
+    public void AssertRight(int? hp = null)
     {
-        ForecastResult? result = Forecast(creature);
-        return result?.Creatures.Values.All(c => c.NotPreviewed.Count == 0) == true
-            ? new RealRound(combat, creature, result.For(CreatureMap.IdOf(creature)), result.Receipt!)
-            : null;
+        Comparison comparison = Play();
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.ShouldBeEmpty();
+        if (hp is not null)
+            You.CurrentHp.ShouldBe(hp.Value);
     }
 
     /// <summary>
-    ///     Forecasts the round with the receipt of <paramref name="creature"/>, or returns
-    ///     <see langword="null"/> when it can't. The receipt is that of the worst way when
-    ///     <paramref name="worst"/> is set.
+    ///     Forecasts the rest of the round again, and starts to follow the receipt of each creature,
+    ///     unless the forecast leaves something out.
     /// </summary>
-    public ForecastResult? Forecast(Creature creature, bool worst = false)
+    private List<RealRound> Follow()
     {
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, CreatureMap.IdOf(creature), [], worst);
+        ForecastResult? result = Forecast();
+        return result?.Creatures.Values.All(c => c.NotPreviewed.Count == 0) == true
+            ? combat
+                .Creatures.Select(c => (Creature: c, Id: CreatureMap.IdOf(c)))
+                .Select((c, i) => new RealRound(
+                        combat,
+                        c.Creature,
+                        result.For(c.Id),
+                        result.Receipts[c.Id],
+                        result.Outcomes.SelectMany(o => o.Trails![i].All).Select(t => t.Trail).Distinct().ToList()
+                    )
+                )
+                .ToList()
+            : [];
+    }
+
+    /// <summary>
+    ///     Forecasts the round, or returns <see langword="null"/> when it can't.
+    /// </summary>
+    public ForecastResult? Forecast()
+    {
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, []);
         run.Advance(TimeSpan.MaxValue);
         return run.Result;
     }

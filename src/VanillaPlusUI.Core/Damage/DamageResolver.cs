@@ -68,7 +68,7 @@ public sealed class DamageResolver
                 before,
                 out _
             );
-            (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, request.Source, redirected);
+            (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Source, redirected);
         }
 
         CreatureId blockHolder = target.OwnerId ?? target.Id;
@@ -76,10 +76,7 @@ public sealed class DamageResolver
         decimal blocked = request.Flags.HasFlag(DamageFlags.Unblockable) ? 0m : Math.Min(block, remaining);
 
         if ((int)blocked > 0)
-        {
             ledger = ledger.With(ledger[blockHolder] with { Block = block - (int)blocked });
-            events.Add(new BlockLost(blockHolder, (int)blocked));
-        }
 
         remaining -= blocked;
         decimal unblocked = stages.ModifyHpLost(
@@ -103,7 +100,6 @@ public sealed class DamageResolver
             ledger,
             receiver,
             unblocked,
-            request.Dealer,
             request.Source,
             receiver == request.Target ? events : redirected
         );
@@ -118,7 +114,7 @@ public sealed class DamageResolver
                 before,
                 out IReadOnlyList<PowerRef> spillModifiers
             );
-            (ledger, overkill) = LoseHp(ledger, request.Target, spill, request.Dealer, request.Source, events);
+            (ledger, overkill) = LoseHp(ledger, request.Target, spill, request.Source, events);
             modifiers = [.. modifiers, .. spillModifiers];
         }
 
@@ -140,7 +136,6 @@ public sealed class DamageResolver
         Ledger ledger,
         CreatureId id,
         decimal amount,
-        CreatureId? dealer,
         string? source,
         List<LedgerEvent> events,
         bool forced = false
@@ -152,7 +147,7 @@ public sealed class DamageResolver
         if (lost > 0)
         {
             ledger = ledger.With(creature.WithHpLost(lost, source));
-            events.Add(new HpLost(id, lost, dealer));
+            events.Add(new HpLost(id, lost));
         }
 
         if (creature.IsAlive && amount >= creature.Hp)

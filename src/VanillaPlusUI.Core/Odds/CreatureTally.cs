@@ -23,11 +23,15 @@ internal sealed class CreatureTally
     private readonly CreatureId id;
     private double deathBeforeActing;
 
+    /// <summary>
+    ///     Creates an empty tally of the creature <paramref name="id"/> names.
+    /// </summary>
     public CreatureTally(CreatureId id)
     {
         this.id = id;
     }
 
+    /// <summary>Counts one way the round can end.</summary>
     public void Add(Branch outcome)
     {
         CreatureState state = outcome.Ledger[id];
@@ -46,6 +50,9 @@ internal sealed class CreatureTally
         }
     }
 
+    /// <summary>
+    ///     Returns what the outcomes added so far mean for the creature.
+    /// </summary>
     public CreatureForecast Summary()
     {
         // Equal chances can differ by a rounding error, so every chance this close to the best ties with it.

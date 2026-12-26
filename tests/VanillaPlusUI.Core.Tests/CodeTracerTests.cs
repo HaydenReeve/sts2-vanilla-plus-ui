@@ -5,6 +5,8 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Shouldly;
+
 using VanillaPlusUI.Core.Code;
 
 using Xunit;
@@ -41,6 +43,21 @@ public class CodeTracerTests
     public void ALoopWithAnUnknownCountCannotBeRead()
     {
         Assert.Null(Trace(nameof(Cards.HitsPerCard)));
+    }
+
+    /// <summary>
+    ///     Each pass through the loop costs as much as a call, so the tracer has to see early that the
+    ///     loop has no end.
+    /// </summary>
+    [Fact]
+    public void ALoopWithAnUnknownCountIsGivenUpAfterAFewPasses()
+    {
+        HitReader reader = new();
+        MethodInfo method = typeof(Cards).GetMethod(nameof(Cards.HitsPerCard))!;
+
+        new CodeTracer(reader).Trace(method, [CodeTracer.Unknown]).ShouldBeNull();
+
+        reader.Hits.ShouldBeInRange(1, 20);
     }
 
     [Fact]
@@ -203,9 +220,15 @@ public class CodeTracerTests
     /// <summary>Knows only the command that hits.</summary>
     private sealed class HitReader : ICallReader
     {
+        public int Hits { get; private set; }
+
         public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
         {
-            return method.Name == nameof(Cards.Hit) ? new Call(null, [$"Hit {arguments[0]}"]) : null;
+            if (method.Name != nameof(Cards.Hit))
+                return null;
+
+            Hits++;
+            return new Call(null, [$"Hit {arguments[0]}"]);
         }
 
         public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)

@@ -24,6 +24,7 @@ internal sealed class Command
     /// </summary>
     public object? this[string name] => named.GetValueOrDefault(name);
 
+    /// <summary>The name of the command's method.</summary>
     public string Name { get; }
 
     /// <summary>
@@ -41,6 +42,9 @@ internal sealed class Command
     /// </summary>
     public IReadOnlyList<CardTarget> Targets { get; }
 
+    /// <summary>
+    ///     Reads the call of <paramref name="method"/> with <paramref name="arguments"/>.
+    /// </summary>
     public Command(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         ParameterInfo[] parameters = method.GetParameters();
@@ -64,16 +68,26 @@ internal sealed class Command
         }
     }
 
+    /// <summary>
+    ///     Whether the command has a parameter called <paramref name="name"/>.
+    /// </summary>
     public bool Has(string name)
     {
         return named.ContainsKey(name);
     }
 
+    /// <summary>
+    ///     Returns whom <paramref name="target"/> is, a creature or a group of them.
+    /// </summary>
     public static CardTarget TargetOf(object target)
     {
         return target as CardTarget ?? CreatureMap.IdOf((Creature)target);
     }
 
+    /// <summary>
+    ///     Returns <paramref name="amount"/> when it is a known whole number, and <see langword="null"/>
+    ///     otherwise.
+    /// </summary>
     public static decimal? Whole(object? amount)
     {
         decimal? value = amount switch
@@ -91,6 +105,10 @@ internal sealed class Command
                 : null;
     }
 
+    /// <summary>
+    ///     Returns the flags for the game's <paramref name="props"/>, or <see langword="null"/> when they
+    ///     aren't known or hold one the forecast doesn't know.
+    /// </summary>
     public static DamageFlags? FlagsOf(object? props)
     {
         // The last two only say how the hit looks, and which targets the card's text shows a number for.
@@ -100,13 +118,9 @@ internal sealed class Command
             | ValueProp.SkipHurtAnim
             | ValueProp.IsAoe;
 
-        if (props is not int number || ((ValueProp)number & ~KNOWN) != 0)
-            return null;
-
-        ValueProp known = (ValueProp)number;
-        return (known.HasFlag(ValueProp.Unblockable) ? DamageFlags.Unblockable : DamageFlags.None)
-            | (known.HasFlag(ValueProp.Unpowered) ? DamageFlags.Unpowered : DamageFlags.None)
-            | (known.HasFlag(ValueProp.Move) ? DamageFlags.Move : DamageFlags.None);
+        return props is int number && ((ValueProp)number & ~KNOWN) == 0
+            ? GameDamageStages.Flags((ValueProp)number)
+            : null;
     }
 
     private static IReadOnlyList<CardTarget> TargetsOf(object? targets)

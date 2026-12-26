@@ -139,20 +139,20 @@ public class ForecastBenchmarks
     }
 
     /// <summary>
-    ///     Forecasts the round again for the receipt of one enemy, as when the player hovers it.
+    ///     Forecasts the round with the receipt of every creature, as the display asks for it.
     /// </summary>
     [Benchmark]
-    public Receipt Receipt()
+    public int Receipts()
     {
         FakeGame game = new();
-        ReceiptRecorder recorder = new(new CreatureId(11), game, game);
+        ReceiptRecorder recorder = new(start.Creatures.Select(c => c.Id).ToList(), game, game);
         ForecastRun run = new ForecastRunner(new DamageResolver(recorder), readers, []).Start(
             start,
             round,
             recorder: recorder
         );
         run.Advance(TimeSpan.MaxValue);
-        return run.Result!.Receipt!;
+        return run.Result!.Receipts.Count;
     }
 }
 

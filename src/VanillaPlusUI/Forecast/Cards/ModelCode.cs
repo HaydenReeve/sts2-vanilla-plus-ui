@@ -74,25 +74,13 @@ internal static class ModelCode
     ];
 
     /// <summary>
-    ///     The hooks the game runs only as a player's next turn starts, where the forecast ends.
-    /// </summary>
-    private static readonly HashSet<string> nextTurn =
-    [
-        nameof(AbstractModel.AfterEnergyReset), nameof(AbstractModel.AfterEnergyResetLate),
-        nameof(AbstractModel.BeforeHandDraw), nameof(AbstractModel.BeforeHandDrawLate),
-        nameof(AbstractModel.AfterPlayerTurnStartEarly), nameof(AbstractModel.AfterPlayerTurnStart),
-        nameof(AbstractModel.AfterPlayerTurnStartLate), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredEarly),
-        nameof(AbstractModel.AfterAutoPrePlayPhaseEntered), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredLate),
-    ];
-
-    /// <summary>
     ///     What a reader forecasts apart from the turn effects, wherever it changes HP or block.
     /// </summary>
     private static readonly HashSet<Type> forecast =
     [
-        typeof(PoisonPower), typeof(DoomPower), typeof(WeakPower), typeof(VulnerablePower), typeof(FrailPower),
-        typeof(IntangiblePower), typeof(BufferPower), typeof(SlipperyPower), typeof(ArtifactPower),
-        typeof(HardenedShellPower), typeof(BeatingRemnant), typeof(AsleepPower), typeof(SlumberPower),
+        typeof(WeakPower), typeof(VulnerablePower), typeof(FrailPower), typeof(IntangiblePower),
+        typeof(BufferPower), typeof(SlipperyPower), typeof(ArtifactPower), typeof(HardenedShellPower),
+        typeof(BeatingRemnant), typeof(AsleepPower), typeof(SlumberPower),
     ];
 
     /// <summary>
@@ -110,11 +98,31 @@ internal static class ModelCode
         "Combat|Room|ActEntered|Reward|Map|Merchant|RestSite|Gold|Deck|Event|Treasure|Shuffle|Item|Travel|Ancient"
     );
 
+    /// <summary>
+    ///     What answers the forecast's questions for a model without code of its own.
+    /// </summary>
+    private static readonly IReadOnlyList<MethodInfo> shared = stages
+        .Append(nameof(AbstractModel.ShouldAllowHitting))
+        .Select(h => AccessTools.Method(typeof(AbstractModel), h))
+        .ToList();
+
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> acting = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> hooks = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<object>> lookups = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<FieldInfo>> written = new();
+
+    /// <summary>
+    ///     The hooks the game runs only as a player's next turn starts, where the forecast ends.
+    /// </summary>
+    public static IReadOnlyList<string> NextTurn { get; } =
+    [
+        nameof(AbstractModel.AfterEnergyReset), nameof(AbstractModel.AfterEnergyResetLate),
+        nameof(AbstractModel.BeforeHandDraw), nameof(AbstractModel.BeforeHandDrawLate),
+        nameof(AbstractModel.AfterPlayerTurnStartEarly), nameof(AbstractModel.AfterPlayerTurnStart),
+        nameof(AbstractModel.AfterPlayerTurnStartLate), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredEarly),
+        nameof(AbstractModel.AfterAutoPrePlayPhaseEntered), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredLate),
+    ];
 
     /// <summary>
     ///     Stands for the number a hook is given and may change.
@@ -225,11 +233,38 @@ internal static class ModelCode
     }
 
     /// <summary>
+    ///     Reads everything here about <paramref name="type"/>, so that later calls find it.
+    /// </summary>
+    public static void ReadAhead(Type type)
+    {
+        ReactionsOf(type);
+        LookupsOf(type);
+        ActingMethods(type);
+    }
+
+    /// <summary>
+    ///     Follows <paramref name="method"/> of <paramref name="type"/> without a fight to look at, which
+    ///     reads the code of whatever it calls.
+    /// </summary>
+    public static void FollowBlind(MethodInfo method, Type type)
+    {
+        Follow(
+            new CodeTracer(new CardVocabulary(null)),
+            method,
+            [
+                .. method.IsStatic ? [] : new object?[] { new Stub(type) },
+                .. method.GetParameters().Select(_ => CodeTracer.Unknown),
+            ]
+        );
+    }
+
+    /// <summary>
     ///     Forgets what was read together with other mods' patches.
     /// </summary>
     public static void Forget()
     {
         reactions.Clear();
+        ModelReader.Forget();
     }
 
     /// <summary>
@@ -370,7 +405,7 @@ internal static class ModelCode
     /// </summary>
     private static bool WaitsForNextTurn(MethodInfo hook, Type type, Creature owner)
     {
-        if (nextTurn.Contains(hook.Name))
+        if (NextTurn.Contains(hook.Name))
             return owner.IsPlayer;
 
         ParameterInfo[] parameters = hook.GetParameters();
@@ -416,6 +451,23 @@ internal static class ModelCode
     public static bool HasStages(Type type)
     {
         return Hooks(type).Any(h => stages.Contains(h.Name));
+    }
+
+    /// <summary>
+    ///     Whether a model of <paramref name="type"/> answers any hook with code of its own.
+    /// </summary>
+    public static bool HasHooks(Type type)
+    {
+        return Hooks(type).Count > 0;
+    }
+
+    /// <summary>
+    ///     Whether another mod changes what a model answers the forecast's questions with when it has no
+    ///     code of its own.
+    /// </summary>
+    public static bool IsPatched()
+    {
+        return shared.Any(h => Harmony.GetPatchInfo(h) is not null);
     }
 
     /// <summary>

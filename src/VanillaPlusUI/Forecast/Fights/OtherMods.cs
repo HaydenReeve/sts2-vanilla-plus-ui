@@ -609,7 +609,7 @@ internal static class OtherMods
     )
     {
         // A card is its owner's, whatever it is played on.
-        ParameterInfo? named = arguments[0] is CardModel
+        ParameterInfo? named = arguments.FirstOrDefault() is CardModel
             ? null
             : Array.Find(method.GetParameters(), p => p.Name is "target" or "targets" or "creature" or "creatures");
         object? value = named is null

@@ -31,14 +31,14 @@ internal sealed record HookStates(IRunState Run, ICombatState Combat)
 }
 
 /// <summary>
-///     Hands the game's own dispatchers the hook listeners as the forecast has them. While every
-///     creature's powers and life match the start of the round, those are the live run and combat.
-///     Otherwise each gets a <see cref="StandIn"/> that lists the game's listeners in the game's
-///     order, swaps each changed power for a detached clone with the forecast's amount, adds one for
-///     each power a creature has gained since, after those it had, and leaves out each spent power and
-///     each power of a creature the forecast has killed, unless the game keeps that power after its
-///     owner's death. A power from another mod goes with its owner. A dead enemy's monster leaves the
-///     list too, as the game removes the enemy from the combat.
+///     Hands the game's own dispatchers the hook listeners as the forecast has them. The run and the
+///     combat each get a <see cref="StandIn"/> that lists the game's listeners in the game's order.
+///     Once a creature's powers or life differ from the start of the round, it swaps each changed
+///     power for a detached clone with the forecast's amount, adds one for each power a creature has
+///     gained since, after those it had, and leaves out each spent power and each power of a creature
+///     the forecast has killed, unless the game keeps that power after its owner's death. A power from
+///     another mod goes with its owner. A dead enemy's monster leaves the list too, as the game
+///     removes the enemy from the combat.
 /// </summary>
 /// <remarks>
 ///     The dispatchers run with every mod's patches on them, so a mod that changes their result
@@ -76,7 +76,11 @@ internal sealed class LedgerListeners
     private readonly Dictionary<string, HookStates> byChange = new();
     private readonly ICombatState combat;
 
+    /// <summary>
+    ///     The listeners as the round begins, which the game lists again each time it is asked.
+    /// </summary>
     private readonly HookStates live;
+
     private readonly CreatureMap map;
 
     /// <summary>
@@ -90,18 +94,27 @@ internal sealed class LedgerListeners
     private Ledger? lastLedger;
     private HookStates lastStates;
 
+    /// <summary>
+    ///     Creates the listeners of one forecast, which starts from <paramref name="baseline"/>.
+    /// </summary>
     public LedgerListeners(IRunState run, ICombatState combat, CreatureMap map, Ledger baseline)
     {
         this.run = run;
         this.combat = combat;
         this.map = map;
         this.baseline = baseline;
-        live = new HookStates(run, combat);
+        bool isPatched = ModelCode.IsPatched();
+        List<AbstractModel> listeners = run.IterateHookListeners(combat).Where(MayAnswer).ToList();
+        live = StatesOf(listeners, combat.IterateHookListeners().Where(MayAnswer).ToList());
         lastStates = live;
         damageStates = live;
-        readsHp = run
-            .IterateHookListeners(combat)
-            .Any(l => ModelCode.LookupsOf(l, combat).Contains($"get_{nameof(Creature.CurrentHp)}"));
+        readsHp = listeners.Any(l => ModelCode.LookupsOf(l, combat).Contains($"get_{nameof(Creature.CurrentHp)}"));
+
+        // Every card in every pile listens, and almost none has code for it.
+        bool MayAnswer(AbstractModel listener)
+        {
+            return listener is not CardModel || isPatched || ModelCode.HasHooks(listener.GetType());
+        }
     }
 
     /// <summary>
@@ -169,11 +182,32 @@ internal sealed class LedgerListeners
     {
         if (!ReferenceEquals(ledger, lastLedger))
         {
+            // Most effects change HP or block alone.
+            if (lastLedger is null || !HasSameListeners(ledger, lastLedger))
+                lastStates = Lookup(ledger);
+
             lastLedger = ledger;
-            lastStates = Lookup(ledger);
         }
 
         return lastStates;
+    }
+
+    private static bool HasSameListeners(Ledger one, Ledger other)
+    {
+        if (one.Creatures.Length != other.Creatures.Length)
+            return false;
+
+        for (int i = 0; i < one.Creatures.Length; i++)
+        {
+            CreatureState creature = one.Creatures[i];
+            CreatureState same = other.Creatures[i];
+            if (creature.Id != same.Id
+                || creature.IsAlive != same.IsAlive
+                || !ReferenceEquals(creature.Powers, same.Powers))
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -238,22 +272,22 @@ internal sealed class LedgerListeners
 
         if (!byChange.TryGetValue(change, out HookStates? states))
         {
-            states = new HookStates(
-                StandIn.For(
-                    run,
-                    nameof(IRunState.IterateHookListeners),
-                    Build(run.IterateHookListeners(combat), ledger)
-                ),
-                StandIn.For(
-                    combat,
-                    nameof(ICombatState.IterateHookListeners),
-                    Build(combat.IterateHookListeners(), ledger)
-                )
+            states = StatesOf(
+                Build(live.Run.IterateHookListeners(combat), ledger),
+                Build(live.Combat.IterateHookListeners(), ledger)
             );
             byChange[change] = states;
         }
 
         return states;
+    }
+
+    private HookStates StatesOf(List<AbstractModel> ofRun, List<AbstractModel> ofCombat)
+    {
+        return new HookStates(
+            StandIn.For(run, nameof(IRunState.IterateHookListeners), ofRun),
+            StandIn.For(combat, nameof(ICombatState.IterateHookListeners), ofCombat)
+        );
     }
 
     /// <summary>
@@ -289,7 +323,7 @@ internal sealed class LedgerListeners
         List<AbstractModel> listeners = new();
         List<PowerModel> gained = ledger
             .Creatures.Where(c => c.IsAlive && baseline.Contains(c.Id))
-            .SelectMany(Gained)
+            .SelectMany(c => Gained(c))
             .ToList();
 
         foreach (AbstractModel listener in source)
@@ -406,15 +440,24 @@ internal sealed class LedgerListeners
 
     /// <summary>
     ///     Makes a detached power for each one <paramref name="creature"/> has gained since the start of
-    ///     the round.
+    ///     the round, or for each whose type is <paramref name="wanted"/>.
     /// </summary>
-    public IEnumerable<PowerModel> Gained(CreatureState creature)
+    public IEnumerable<PowerModel> Gained(CreatureState creature, Func<Type, bool>? wanted = null)
     {
-        foreach ((string key, int amount) in creature.Powers.Where(p =>
-                     baseline[creature.Id].PowerAmount(p.Key) == 0 && !PowerKeys.IsNote(p.Key)
-                 ))
+        CreatureState start = baseline[creature.Id];
+        if (ReferenceEquals(creature.Powers, start.Powers))
+            yield break;
+
+        foreach ((string key, int amount) in creature.Powers)
         {
-            PowerModel power = PowerKeys.ModelOf(key).ToMutable();
+            if (start.PowerAmount(key) != 0 || PowerKeys.IsNote(key))
+                continue;
+
+            PowerModel model = PowerKeys.ModelOf(key);
+            if (wanted?.Invoke(model.GetType()) == false)
+                continue;
+
+            PowerModel power = model.ToMutable();
             ownerRef(power) = map[creature.Id];
             amountRef(power) = amount;
             yield return power;

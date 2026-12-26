@@ -44,12 +44,9 @@ internal static class UnreadEffects
         "AfterAutoPostPlayPhaseEntered", "BeforeSideTurnEndVeryEarly", "BeforeSideTurnEndEarly",
         "BeforeSideTurnEnd", "BeforeFlush", "BeforeFlushLate", "AfterFlush", "AfterSideTurnEnd",
         "AfterSideTurnEndLate", "BeforeSideTurnStart", "AfterBlockCleared", "AfterSideTurnStart",
-        "AfterSideTurnStartLate", "AfterEnergyReset", "AfterEnergyResetLate", "BeforeHandDraw",
-        "BeforeHandDrawLate", "AfterPlayerTurnStartEarly", "AfterPlayerTurnStart", "AfterPlayerTurnStartLate",
-        "AfterAutoPrePlayPhaseEnteredEarly", "AfterAutoPrePlayPhaseEntered", "AfterAutoPrePlayPhaseEnteredLate",
-        "BeforeDamageReceived", "AfterDamageReceivedLate", "AfterCurrentHpChanged", "BeforeBlockGained",
-        "AfterBlockGained", "AfterCardDrawnEarly", "AfterCardDrawn", "AfterShuffle", "AfterDiedToDoom",
-        "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
+        "AfterSideTurnStartLate", .. ModelCode.NextTurn, "BeforeDamageReceived", "AfterDamageReceivedLate",
+        "AfterCurrentHpChanged", "BeforeBlockGained", "AfterBlockGained", "AfterCardDrawnEarly", "AfterCardDrawn",
+        "AfterShuffle", "AfterDiedToDoom", "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
     ];
 
     private static readonly HashSet<string> creatureChanges =
@@ -123,6 +120,20 @@ internal static class UnreadEffects
     ];
 
     /// <summary>
+    ///     Reads everything here about <paramref name="type"/>, so that later calls find it.
+    /// </summary>
+    public static void ReadAhead(Type type)
+    {
+        Acts(type);
+
+        foreach ((OverrideFinder starts, OverrideFinder answers) in chains)
+        {
+            starts.Matches(type);
+            answers.Matches(type);
+        }
+    }
+
+    /// <summary>
     ///     Returns the model identifiers of what each creature holds that the forecast can't work out,
     ///     once <paramref name="played"/> has been.
     /// </summary>
@@ -135,7 +146,11 @@ internal static class UnreadEffects
         // What belongs to no creature, such as a rule of the run, can reach them all.
         List<string> rules = combat
             .IterateHookListeners()
-            .Where(l => l is not BadgeModel && FightCode.HolderOf(l) is null && ModelCode.Acts(l, combat))
+            .Where(l => l is not BadgeModel
+                && FightCode.HolderOf(l) is null
+                && !TurnReaders.Reads(l)
+                && ModelCode.Acts(l, combat)
+            )
             .Select(l => l.Id.ToString())
             .ToList();
 
@@ -150,7 +165,7 @@ internal static class UnreadEffects
             List<CardModel> cards = creature.Player?.PlayerCombatState?.AllCards.ToList() ?? [];
             IReadOnlySet<Type> answers = Chained(
                 held.Select(m => m.GetType()),
-                HasSly(creature.Player),
+                () => HasSly(creature.Player),
                 cards.Select(c => c.GetType()),
                 ForgesWithAnother(creature)
             );
@@ -232,17 +247,19 @@ internal static class UnreadEffects
     /// </summary>
     public static IReadOnlySet<Type> Chained(
         IEnumerable<Type> held,
-        bool sly,
+        Func<bool> sly,
         IEnumerable<Type> cards,
         bool forge = false
     )
     {
         List<Type> types = held.Distinct().ToList();
         List<Type> all = types.Union(cards).ToList();
+        List<Type> discarding = types.Where(discards.Starts.Matches).ToList();
         return chains
             .Where(c => (forge && c == forges) || types.Any(t => c.Starts.Matches(t) && !TurnReaders.Reads(t)))
             .SelectMany(c => all.Where(c.Answers.Matches))
-            .Concat(sly || types.Any(creates.Starts.Matches) ? types.Where(discards.Starts.Matches) : [])
+            // Every listener in the fight has a say in whether a card has Sly, so this asks only for a discard.
+            .Concat(discarding.Count > 0 && (types.Any(creates.Starts.Matches) || sly()) ? discarding : [])
             .ToHashSet();
     }
 
@@ -287,9 +304,7 @@ internal static class UnreadEffects
     private static IEnumerable<AbstractModel> HeldBy(Player player)
     {
         // The hand reader knows every card of the game's own.
-        IEnumerable<CardModel> cards = PileType
-            .Hand.GetPile(player)
-            .Cards.Where(c => c.HasTurnEndInHandEffect && !LedgerListeners.IsFromGame(c));
+        IEnumerable<CardModel> cards = PileType.Hand.GetPile(player).Cards.Where(c => !LedgerListeners.IsFromGame(c));
         // Some cards play themselves from the exhaust pile, and one from the top of the draw pile, whose
         // order is hidden.
         IEnumerable<CardModel> piled = PileType

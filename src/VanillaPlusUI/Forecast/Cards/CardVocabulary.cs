@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -40,6 +41,11 @@ namespace VanillaPlusUI.Forecast.Cards;
 /// </param>
 internal sealed class CardVocabulary(CardModel? card) : ICallReader
 {
+    /// <summary>
+    ///     Whether each type only shows something. A trace asks about the type of every call it meets.
+    /// </summary>
+    private static readonly ConcurrentDictionary<Type, bool> onlyShowing = new();
+
     private static readonly HashSet<Type> showing =
     [
         typeof(VfxCmd), typeof(SfxCmd), typeof(Cmd), typeof(TalkCmd), typeof(ThinkCmd),
@@ -81,6 +87,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     public bool Played { get; set; }
 
+    /// <inheritdoc/>
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         Type type = method.DeclaringType!;
@@ -99,7 +106,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             { } shared)
             return shared;
 
-        if (ChangesCost(method) || type == typeof(CardFactory) || type == typeof(CardSelectCmd))
+        if (type == typeof(CardFactory) || type == typeof(CardSelectCmd))
             return new Call(CodeTracer.Unknown);
 
         // The pools depend on what the player has unlocked, and only ever offer cards or potions to pick from.
@@ -171,11 +178,13 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         return type.Namespace == typeof(CreatureCmd).Namespace ? ReadCommand(method, arguments, at) : null;
     }
 
+    /// <inheritdoc/>
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         return IsChanged(method, arguments, card, at);
     }
 
+    /// <inheritdoc/>
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
     {
         // Without a card this never looks at the fight, but a creature stays who it is for good.
@@ -210,11 +219,13 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         };
     }
 
+    /// <inheritdoc/>
     public bool CanWrite(FieldInfo field)
     {
         return CanKeep(field) && !field.DeclaringType!.IsAssignableTo(typeof(MonsterModel));
     }
 
+    /// <inheritdoc/>
     public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
     {
         return OtherMods.NotesOf(method);
@@ -237,13 +248,13 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     }
 
     /// <summary>
-    ///     Reads a call that only shows something, or whose answer is the same throughout a fight,
-    ///     whatever code makes it.
+    ///     Reads a call that only shows something or changes what a card costs, or whose answer is the
+    ///     same throughout a fight, whatever code makes it.
     /// </summary>
     public static Call? ReadAnywhere(MethodBase method, IReadOnlyList<object?> arguments)
     {
         Type type = method.DeclaringType!;
-        if (OnlyShows(method) || type == typeof(Rng))
+        if (OnlyShows(method) || ChangesCost(method) || type == typeof(Rng))
             return new Call(CodeTracer.Unknown);
 
         // Nothing in a round gives a player a relic or takes one away, changes the rules of the run, or
@@ -596,11 +607,17 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// <inheritdoc cref="OnlyShows(MethodBase)"/>
     public static bool OnlyShows(Type type)
     {
-        string space = type.Namespace ?? "";
-        return showing.Contains(type)
-            || type.IsAssignableTo(typeof(Node))
-            || (space != typeof(DynamicVar).Namespace
-                && showingSpaces.Any(s => space == s || space.StartsWith(s + ".", StringComparison.Ordinal)));
+        return onlyShowing.GetOrAdd(
+            type,
+            static t =>
+            {
+                string space = t.Namespace ?? "";
+                return showing.Contains(t)
+                    || t.IsAssignableTo(typeof(Node))
+                    || (space != typeof(DynamicVar).Namespace
+                        && showingSpaces.Any(s => space == s || space.StartsWith(s + ".", StringComparison.Ordinal)));
+            }
+        );
     }
 
     /// <summary>
@@ -608,7 +625,12 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     private sealed record Attack(object? Amount)
     {
+        /// <summary>
+        ///     How many times it hits, which may be unknown.
+        /// </summary>
         public object? Hits { get; init; } = 1;
+
+        /// <summary>How block and modifiers treat the hits.</summary>
         public ValueProp Props { get; init; } = ValueProp.Move;
 
         /// <summary>
@@ -616,7 +638,14 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         /// </summary>
         public object? Target { get; init; }
 
+        /// <summary>
+        ///     Who deals the damage, or <see langword="null"/> for the card's owner.
+        /// </summary>
         public Creature? Dealer { get; init; }
+
+        /// <summary>
+        ///     Whether the code has said that the card makes the attack.
+        /// </summary>
         public bool FromCard { get; init; }
     }
 }

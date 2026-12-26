@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -7,7 +8,8 @@ namespace VanillaPlusUI.Core.Code;
 
 /// <summary>
 ///     Finds the types that override one of a set of methods with code that reaches a call of
-///     interest. It reads the code without running it, and remembers its answer for each type.
+///     interest. It reads the code without running it, and remembers its answer for each type. Any
+///     thread can ask.
 /// </summary>
 /// <remarks>
 ///     It follows calls into the type itself, its base classes, and, outside <see cref="home"/>, into
@@ -26,7 +28,7 @@ public sealed class OverrideFinder
     private readonly Assembly home;
     private readonly Func<MethodBase, bool> isOfInterest;
     private readonly HashSet<string> overrides;
-    private readonly Dictionary<Type, bool> seen = new();
+    private readonly ConcurrentDictionary<Type, bool> seen = new();
 
     /// <summary>
     ///     Creates a finder for types that override any of the methods named in
@@ -44,19 +46,19 @@ public sealed class OverrideFinder
     /// </summary>
     public bool Matches(Type type)
     {
-        if (!seen.TryGetValue(type, out bool matches))
-        {
-            seen[type] = matches = Overrides(type)
-                .Any(m => CodeSearch.Reaches(
-                        m,
-                        MAX_METHODS,
-                        (_, code) => code.Select(i => i.Operand).OfType<MethodBase>().Any(isOfInterest),
-                        called => IsOwnCode(called, type) ? [VersionIn(type, called)] : []
-                    )
-                );
-        }
+        return seen.GetOrAdd(type, static (t, finder) => finder.Read(t), this);
+    }
 
-        return matches;
+    private bool Read(Type type)
+    {
+        return Overrides(type)
+            .Any(m => CodeSearch.Reaches(
+                    m,
+                    MAX_METHODS,
+                    (_, code) => code.Select(i => i.Operand).OfType<MethodBase>().Any(isOfInterest),
+                    called => IsOwnCode(called, type) ? [VersionIn(type, called)] : []
+                )
+            );
     }
 
     private IEnumerable<MethodInfo> Overrides(Type type)

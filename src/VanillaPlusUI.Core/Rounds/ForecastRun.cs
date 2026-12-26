@@ -69,10 +69,15 @@ public sealed class ForecastRun
     public string? NotPreviewed { get; private set; }
 
     /// <summary>
+    ///     Whether the run has ended, with a <see cref="Result"/> or without one.
+    /// </summary>
+    public bool IsDone => work.Count == 0;
+
+    /// <summary>
     ///     Why the run ended without a <see cref="Result"/>, or <see langword="null"/> when it has one or
     ///     still has work left.
     /// </summary>
-    public Refusal? Refused => work.Count > 0 || Result is not null ? null :
+    public Refusal? Refused => !IsDone || Result is not null ? null :
         NotPreviewed is null ? Refusal.TooMuchWork : Refusal.Unreadable;
 
     internal ForecastRun(
@@ -129,14 +134,14 @@ public sealed class ForecastRun
                 break;
         }
 
-        return work.Count == 0;
+        return IsDone;
     }
 
     private IEnumerator Replay(Ledger start, IEnumerable<RoundStep> steps, bool canWin)
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
         Ledger fresh = new(start.Creatures.Select(c => c.WithoutPast()));
-        List<Branch> branches = [new(fresh, 1d) { Trails = recorder is null ? null : Trails.Start }];
+        List<Branch> branches = [new(fresh, 1d) { Trails = recorder?.Start }];
 
         foreach (RoundStep step in steps)
         {
@@ -168,7 +173,7 @@ public sealed class ForecastRun
                             {
                                 Count: > 0,
                             } missed)
-                            effects = [new Deferred(state => state[actor].IsAlive ? missed : [])];
+                            effects = [OnceBack(actor, missed)];
 
                         // The fight ends with the last enemy, and the rest of the round never comes.
                         if (effects.Count == 0 || (canWin && !ledger.Alive(Side.Enemy).Any()))
@@ -218,11 +223,23 @@ public sealed class ForecastRun
 
         if (recorder is not null)
         {
-            work.Push(recorder.Write(start[recorder.Creature], branches, creatures[recorder.Creature].Likeliest));
+            work.Push(recorder.Write(start, branches));
             yield return null;
         }
 
-        Result = new ForecastResult(branches, truncated, creatures) { Receipt = recorder?.Receipt };
+        Result = new ForecastResult(branches, truncated, creatures)
+        {
+            Receipts = recorder?.Receipts ?? new Dictionary<CreatureId, Receipt>(),
+        };
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="effects"/> of <paramref name="player"/>, who has died, for when
+    ///     something has brought them back by then.
+    /// </summary>
+    private static Deferred OnceBack(CreatureId player, IReadOnlyList<ForecastEffect> effects)
+    {
+        return new Deferred(ledger => ledger[player].IsAlive ? effects : []);
     }
 
     /// <summary>
@@ -395,7 +412,7 @@ public sealed class ForecastRun
     )
     {
         Ledger ledger = branch.Ledger;
-        Trails? trails = branch.Trails;
+        IReadOnlyList<Trails>? trails = branch.Trails;
         events.Clear();
 
         if (FallenTargetOf(effect, ledger) is
@@ -531,7 +548,6 @@ public sealed class ForecastRun
                 {
                     CreatureState target = ledger[clear.Target];
                     int cleared = target.Block - clear.Keep;
-                    events.Add(new BlockLost(clear.Target, cleared));
                     if (step < RoundStep.EnemyActions)
                         target = target.WithHistories(h => h.WithBlockCleared(cleared));
 
@@ -544,7 +560,7 @@ public sealed class ForecastRun
                 if (change.Delta != 0 && ledger[change.Target].IsAlive)
                 {
                     ledger = ledger.With(ledger[change.Target].WithPowerDelta(change.PowerId, change.Delta));
-                    events.Add(new PowerChanged(change.Target, change.PowerId, change.Delta));
+                    events.Add(new PowerChanged(change.Target, change.PowerId));
                 }
 
                 break;
@@ -589,15 +605,7 @@ public sealed class ForecastRun
                         IsAlive: true, Hp: var left,
                     })
                 {
-                    (ledger, _) = DamageResolver.LoseHp(
-                        ledger,
-                        kill.Target,
-                        left,
-                        null,
-                        kill.Source,
-                        events,
-                        kill.Forced
-                    );
+                    (ledger, _) = DamageResolver.LoseHp(ledger, kill.Target, left, kill.Source, events, kill.Forced);
                     CreatureState killed = ledger[kill.Target];
 
                     // A summon that goes with its owner would have stood with them.

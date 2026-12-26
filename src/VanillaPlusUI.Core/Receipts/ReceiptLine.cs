@@ -168,17 +168,4 @@ public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, strin
     ///     Whether every way the round can go has this line.
     /// </summary>
     public bool Certain => HpOutcome.IsCertain(Chance);
-
-    /// <summary>
-    ///     Whether the moment this line belongs to ends on the same HP every way the round can go. That HP
-    ///     is the <see cref="HpAfter"/> of the moment's last line. A line of
-    ///     <see cref="Receipt.Possible"/> never says so.
-    /// </summary>
-    public bool HpCertain { get; init; }
-
-    /// <summary>
-    ///     Whether the moment ends on the same block every way the round can go, as for
-    ///     <see cref="HpCertain"/>.
-    /// </summary>
-    public bool BlockCertain { get; init; }
 }

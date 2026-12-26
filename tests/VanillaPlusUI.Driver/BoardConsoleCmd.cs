@@ -110,7 +110,7 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
                 .ToDictionary(p => CreatureMap.IdOf(p.First), p => p.Second);
             return new ForecastResult([], false, named.ToDictionary(p => p.Key, p => p.Value.Forecast))
             {
-                Worst = named.ToDictionary(p => p.Key, p => p.Value.Worst),
+                Receipts = named.ToDictionary(p => p.Key, p => p.Value.Worst),
             };
         }
     }
@@ -304,7 +304,7 @@ internal sealed record BoardRound(int Hp, int MaxHp, int Block = 0)
     public double DeathBeforeActing { get; init; }
 
     /// <summary>The receipt of the round.</summary>
-    public Receipt Worst => new(Hp, Block, Lines, []);
+    public Receipt Worst => new(Hp, Block, Lines);
 
     /// <summary>
     ///     The forecast of the round, with every other way it can go.

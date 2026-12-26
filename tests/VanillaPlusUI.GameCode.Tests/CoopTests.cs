@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -25,7 +26,7 @@ public class CoopTests
         Fight.SetHp(fight.You, 5, 80);
         fight.GiveRelic(typeof(MercuryHourglass), fight.Others.Single());
 
-        AssertRight(fight);
+        fight.AssertRight();
         Assert.True(fight.You.IsDead);
         Assert.Equal(70, fight.Others.Single().CurrentHp);
         Assert.Equal(37, fight.Enemies[0].CurrentHp);
@@ -42,7 +43,7 @@ public class CoopTests
         fight.Give<ExtraTurnPower>(fight.You, 1).Give<PlatingPower>(fight.Others.Single(), 4);
         fight.Give<ConstrictPower>(fight.Others.Single(), 3).EndTurn();
 
-        AssertRight(fight);
+        fight.AssertRight();
         Assert.Equal(80 - 3 - 6, fight.Others.Single().CurrentHp);
     }
 
@@ -59,7 +60,7 @@ public class CoopTests
         fight.GiveRelic(typeof(MercuryHourglass));
         other.GainBlockInternal(7);
 
-        AssertRight(fight);
+        fight.AssertRight();
         Assert.Equal(7, other.Block);
         Assert.Equal(37, fight.Enemies[0].CurrentHp);
     }
@@ -71,10 +72,28 @@ public class CoopTests
         Fight.SetHp(fight.You, 5, 80);
         fight.SummonOsty(9);
 
-        AssertRight(fight);
+        fight.AssertRight();
         Assert.True(fight.You.IsDead);
         Assert.True(fight.Me.Osty!.IsDead);
         Assert.Equal(50, fight.Others.Single().CurrentHp);
+    }
+
+    /// <summary>
+    ///     What summons one each turn brings back one that has died, with only that much HP.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(BoundPhylactery), 6, 1)]
+    [InlineData(typeof(BoundPhylactery), 0, 1)]
+    [InlineData(typeof(PhylacteryUnbound), 6, 2)]
+    public void AnOstyThatDiedComesBackAsTheNextTurnStarts(Type relic, int hp, int back)
+    {
+        using Fight fight = new();
+        fight.GiveRelic(relic).SummonOsty(6);
+        Creature osty = fight.Me.Osty!;
+        Fight.SetHp(osty, hp, 6);
+
+        fight.AssertRight();
+        Assert.Equal((back, back), (osty.CurrentHp, osty.MaxHp));
     }
 
     [GameFact]
@@ -85,7 +104,7 @@ public class CoopTests
         fight.Give<BeaconOfHopePower>(fight.You, 1);
         fight.GiveRelic(typeof(Orichalcum)).GiveRelic(typeof(Orichalcum), other);
 
-        AssertRight(fight);
+        fight.AssertRight();
         Assert.Equal(79, other.CurrentHp);
     }
 
@@ -96,7 +115,7 @@ public class CoopTests
         fight.Give<BeaconOfHopePower>(fight.You, 1).Give<BlockNextTurnPower>(fight.You, 10);
         fight.Others.Single().GainBlockInternal(30);
 
-        AssertRight(fight);
+        fight.AssertRight();
         Assert.Equal(5, fight.Others.Single().Block);
     }
 
@@ -108,7 +127,7 @@ public class CoopTests
         fight.Give<ExtraTurnPower>(fight.You, 1);
         int block = fight.Enemies.Single(e => e != shield).Block;
 
-        AssertRight(fight);
+        fight.AssertRight();
         Assert.Equal(block, fight.Enemies.Single(e => e != shield).Block);
     }
 
@@ -122,7 +141,7 @@ public class CoopTests
         using Fight fight = new();
         fight.Give<PlatingPower>(fight.Enemies[0], 4).Give<ExtraTurnPower>(fight.You, 1);
 
-        AssertRight(fight);
+        fight.AssertRight();
         Assert.Equal(4, fight.Enemies[0].Block);
     }
 
@@ -239,12 +258,5 @@ public class CoopTests
 
         Assert.Contains("forecast 58/80 HP 0 block, 58/80 HP 0 block", difference);
         Assert.Equal((58, 62), (fight.You.CurrentHp, fight.Others.Single().CurrentHp));
-    }
-
-    private static void AssertRight(Fight fight)
-    {
-        Comparison comparison = fight.Play();
-        Assert.Empty(comparison.Differences);
-        Assert.Empty(comparison.Unread);
     }
 }

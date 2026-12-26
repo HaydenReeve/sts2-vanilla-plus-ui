@@ -105,13 +105,10 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             : [];
     }
 
+    /// <inheritdoc/>
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
-        return change switch
-        {
-            HitLanded hit when step != RoundStep.CardPlay => AnswerHit(hit, step, ledger),
-            _ => [],
-        };
+        return change is HitLanded hit && step != RoundStep.CardPlay ? AnswerHit(hit, step, ledger) : [];
     }
 
     /// <summary>
@@ -120,6 +117,15 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     public IEnumerable<(AbstractModel Model, Creature Holder)> OnDeath(Ledger ledger)
     {
         return onDeath.Concat(Gained(deaths.Matches, ledger));
+    }
+
+    /// <summary>
+    ///     Reads everything here about <paramref name="type"/>, so that later calls find it.
+    /// </summary>
+    public static void ReadAhead(Type type)
+    {
+        deaths.Matches(type);
+        hits.Matches(type);
     }
 
     private static bool AnswersHits(Type type)
@@ -132,16 +138,20 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     /// </summary>
     private IEnumerable<(AbstractModel Model, Creature Holder)> Gained(Func<Type, bool> answers, Ledger ledger)
     {
-        return ledger
-            .Creatures.SelectMany(c => listeners.Gained(c).Select(p => ((AbstractModel)p, map[c.Id])))
-            .Where(g => answers(g.Item1.GetType()));
+        return ledger.Creatures.SelectMany(c => listeners.Gained(c, answers).Select(p => ((AbstractModel)p, map[c.Id]))
+        );
     }
 
-    private IEnumerable<ForecastEffect> AnswerHit(HitLanded hit, RoundStep step, Ledger ledger)
+    private IReadOnlyList<ForecastEffect> AnswerHit(HitLanded hit, RoundStep step, Ledger ledger)
     {
         CreatureState state = ledger[hit.Creature];
-        if (state.PowerAmount(FightVocabulary.UNKNOWN_BLOCK) > 0 && !hit.Flags.HasFlag(DamageFlags.Unblockable))
-            yield return new LeaveOut(hit.Creature, map[hit.Creature].ModelId.ToString());
+        IReadOnlyList<ForecastEffect> doubt
+            = state.PowerAmount(FightVocabulary.UNKNOWN_BLOCK) > 0 && !hit.Flags.HasFlag(DamageFlags.Unblockable)
+                ? [new LeaveOut(hit.Creature, map[hit.Creature].ModelId.ToString())]
+                : [];
+        List<(AbstractModel, Creature)> answering = [.. onHit, .. Gained(AnswersHits, ledger)];
+        if (answering.Count == 0)
+            return doubt;
 
         Creature target = map[hit.Creature];
         Creature? dealer = hit.Dealer is
@@ -162,41 +172,18 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             },
         };
 
-        List<(AbstractModel, Creature)> answering = [.. onHit, .. Gained(AnswersHits, ledger)];
+        return
+        [
+            .. doubt, .. hit.Blocked > 0 && state.Block == 0 ? On(nameof(AbstractModel.AfterBlockBroken)) : [],
+            // A monster that Thorns kills keeps its powers until its move is over.
+            .. On(nameof(AbstractModel.AfterDamageGiven), hit.Dealer),
+            .. state.IsAlive ? On(nameof(AbstractModel.AfterDamageReceived)) : [],
+        ];
 
-        if (hit.Blocked > 0 && state.Block == 0)
+        IEnumerable<ForecastEffect> On(string hook, CreatureId? dead = null)
         {
-            foreach (ForecastEffect effect in Answers(
-                         answering,
-                         nameof(AbstractModel.AfterBlockBroken),
-                         null,
-                         step,
-                         arguments
-                     ))
-                yield return effect;
+            return Answers(answering, hook, dead, step, arguments);
         }
-
-        // A monster that Thorns kills keeps its powers until its move is over.
-        foreach (ForecastEffect effect in Answers(
-                     answering,
-                     nameof(AbstractModel.AfterDamageGiven),
-                     hit.Dealer,
-                     step,
-                     arguments
-                 ))
-            yield return effect;
-
-        if (!state.IsAlive)
-            yield break;
-
-        foreach (ForecastEffect effect in Answers(
-                     answering,
-                     nameof(AbstractModel.AfterDamageReceived),
-                     null,
-                     step,
-                     arguments
-                 ))
-            yield return effect;
     }
 
     /// <summary>
@@ -229,6 +216,9 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             );
     }
 
+    /// <summary>
+    ///     Returns whose turn it is at <paramref name="step"/>.
+    /// </summary>
     public static CombatSide SideAt(RoundStep step)
     {
         return step is >= RoundStep.EnemyTurnStartBefore and < RoundStep.PlayerTurnStartBefore

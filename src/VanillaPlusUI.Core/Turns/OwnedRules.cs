@@ -29,12 +29,22 @@ public sealed class OwnedRules
     }
 
     /// <summary>
-    ///     A summon grows by <paramref name="amount"/> while it lives. The game brings a dead one back,
-    ///     and the forecast leaves it dead, so its death still shows.
+    ///     A summon grows by <paramref name="amount"/> while it lives, and comes back with only that much
+    ///     HP when it is dead.
     /// </summary>
     public OwnedEffect Summon(RoundStep step, CreatureId owner, CreatureId summon, int amount, string source)
     {
-        return new OwnedEffect(step, owner, _ => [new GainMaxHp(summon, amount, source)]);
+        return new OwnedEffect(
+            step,
+            owner,
+            _ =>
+            [
+                new Deferred(ledger => ledger[summon].IsAlive
+                    ? [new GainMaxHp(summon, amount, source)]
+                    : [new SetMaxHp(summon, amount), new Heal(summon, amount, source, true)]
+                ),
+            ]
+        );
     }
 
     /// <summary>

@@ -45,6 +45,8 @@ internal static class Headless
     private static readonly NAudioManager silence
         = (NAudioManager)RuntimeHelpers.GetUninitializedObject(typeof(NAudioManager));
 
+    private static readonly SceneTree tree = (SceneTree)RuntimeHelpers.GetUninitializedObject(typeof(SceneTree));
+
     private static readonly SaveManager noSave
         = (SaveManager)RuntimeHelpers.GetUninitializedObject(typeof(SaveManager));
 
@@ -64,6 +66,9 @@ internal static class Headless
         // The engine's classes refuse to load when a method has no address, or to call one on no object.
         Replace(AccessTools.Method(typeof(GodotObject), "ClassDB_get_method_with_compatibility"), nameof(AnyMethod));
         Replace(AccessTools.Method("Godot.NativeInterop.ExceptionUtils:ThrowIfNullPtr"), nameof(Nothing));
+        Replace(AccessTools.Method(typeof(Engine), nameof(Engine.GetMainLoop)), nameof(Tree));
+        Replace(AccessTools.Method(typeof(SceneTree), "add_ProcessFrame"), nameof(Nothing));
+        Replace(AccessTools.Method(typeof(SceneTree), "remove_ProcessFrame"), nameof(Nothing));
         Replace(AccessTools.Method(typeof(Logger), "GetIsRunningFromGodotEditor"), nameof(No));
         Replace(AccessTools.Method(typeof(ConsoleLogPrinter), nameof(ConsoleLogPrinter.Print)), nameof(Print));
         Replace(AccessTools.Method(typeof(PeerVersionInfo), nameof(PeerVersionInfo.LocalDefault)), nameof(NoVersion));
@@ -101,7 +106,10 @@ internal static class Headless
                 .Where(t => !t.IsAbstract && t.IsAssignableTo(typeof(AbstractModel)))
                 .ToArray()
         );
-        foreach (Type added in ModdedPowerTests.Added.Concat(RuleTests.Added))
+        foreach (Type added in ModdedPowerTests
+                     .Added.Concat(RuleTests.Added)
+                     .Concat(ModdedCardTests.Added)
+                     .Append(CostTests.Added))
             ModelDb.Inject(added);
 
         AssemblyInfo.Init();
@@ -195,6 +203,12 @@ internal static class Headless
     private static bool Silence(out NAudioManager __result)
     {
         __result = silence;
+        return false;
+    }
+
+    private static bool Tree(out MainLoop __result)
+    {
+        __result = tree;
         return false;
     }
 

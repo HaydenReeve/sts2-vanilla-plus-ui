@@ -5,6 +5,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="VanillaPlusUI.Core.Tests" />
+    <InternalsVisibleTo Include="VanillaPlusUI.GameCode.Tests" />
   </ItemGroup>
 
 </Project>

@@ -22,6 +22,9 @@ internal sealed class BranchSet
     /// </summary>
     public List<Branch> Branches { get; } = new();
 
+    /// <summary>
+    ///     Adds <paramref name="branch"/>, or merges it into one with an equal ledger.
+    /// </summary>
     public void Add(Branch branch)
     {
         if (Branches.Count == 0)

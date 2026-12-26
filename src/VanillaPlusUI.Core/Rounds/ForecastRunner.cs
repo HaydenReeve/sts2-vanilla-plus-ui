@@ -79,7 +79,7 @@ public sealed class ForecastRunner
     ///     <see cref="CreatureForecast.NotPreviewed"/>, with no entry for a creature that has none.
     ///     <paramref name="canWin"/> is whether the round ends once every enemy is dead.
     ///     <paramref name="takesPart"/> says which creatures act at a step, or every one does.
-    ///     <paramref name="recorder"/> writes a receipt as well, when this runner's
+    ///     <paramref name="recorder"/> writes receipts as well, when this runner's
     ///     <see cref="DamageResolver"/> reads the game through it.
     /// </summary>
     public ForecastRun Start(
