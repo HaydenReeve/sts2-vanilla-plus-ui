@@ -339,9 +339,7 @@ internal static class ForecastDisplay
     /// </summary>
     public static void RefreshAll()
     {
-        bars.RemoveAll(b => !GodotObject.IsInstanceValid(b.Bar));
-
-        foreach (BarMarks marks in bars)
+        foreach (BarMarks marks in bars.Where(b => GodotObject.IsInstanceValid(b.Bar)))
             Draw(marks);
 
         ShowTip();

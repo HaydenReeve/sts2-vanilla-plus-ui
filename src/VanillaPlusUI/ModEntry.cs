@@ -97,7 +97,7 @@ public static class ModEntry
     /// </summary>
     private static void OnResized()
     {
-        Callable.From(() => Failsafe.Run(ForecastDisplay.RefreshAll, nameof(OnResized))).CallDeferred();
+        Callable.From(() => Failsafe.Run(ForecastDisplay.RefreshAll)).CallDeferred();
     }
 
     private static void PutOn()
