@@ -28,8 +28,8 @@ namespace VanillaPlusUI.Forecast;
 /// </summary>
 internal static class Draws
 {
-    /// <summary>The hooks that answer a draw.</summary>
-    public static IReadOnlyCollection<string> Answering { get; } =
+    // The clean-up puts fields above properties, so what other fields read has to be a field.
+    private static readonly string[] answering =
     [
         nameof(AbstractModel.AfterCardDrawnEarly), nameof(AbstractModel.AfterCardDrawn),
         nameof(AbstractModel.AfterShuffle),
@@ -41,7 +41,7 @@ internal static class Draws
     private static readonly OverrideFinder drawing = new(
         typeof(AbstractModel).Assembly,
         [
-            .. UnreadEffects.Acting.Except(Answering), nameof(AbstractModel.AfterDamageReceived),
+            .. UnreadEffects.Acting.Except(answering), nameof(AbstractModel.AfterDamageReceived),
             nameof(AbstractModel.AfterDeath), nameof(AbstractModel.AfterHandEmptied),
         ],
         MayDraw
@@ -49,13 +49,13 @@ internal static class Draws
 
     private static readonly OverrideFinder acting = new(
         typeof(AbstractModel).Assembly,
-        Answering,
+        answering,
         UnreadEffects.ChangesHpOrBlock
     );
 
     private static readonly OverrideFinder actingOtherwise = new(
         typeof(AbstractModel).Assembly,
-        UnreadEffects.Acting.Except(Answering),
+        UnreadEffects.Acting.Except(answering),
         UnreadEffects.ChangesHpOrBlock
     );
 
@@ -63,6 +63,9 @@ internal static class Draws
     ///     Stands for a drawn card that isn't the one that waits for it.
     /// </summary>
     private static readonly Stub otherCard = new(typeof(CardModel));
+
+    /// <summary>The hooks that answer a draw.</summary>
+    public static IReadOnlyCollection<string> Answering => answering;
 
     /// <summary>
     ///     Reads everything here about <paramref name="type"/>, so that later calls find it.
