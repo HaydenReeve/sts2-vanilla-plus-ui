@@ -1,61 +1,84 @@
-namespace VanillaPlusUI.Core.Rounds
+namespace VanillaPlusUI.Core.Rounds;
+
+/// <summary>
+///     The points in one round, from the players ending their turn to the start of their next turn, in
+///     the order the game runs them. At each step the runner visits every creature in combat order,
+///     allies first, and asks each reader what that creature does.
+/// </summary>
+public enum RoundStep
 {
     /// <summary>
-    /// The points in one round, from the players ending their turn to the start of their next turn,
-    /// in the order the game runs them. At each step the runner visits every creature in combat order,
-    /// allies first, and asks each reader what that creature does.
+    ///     The players' turn-end hook, very early pass.
     /// </summary>
-    public enum RoundStep
-    {
-        /// <summary>The players' turn-end hook, very early pass.</summary>
-        PlayerTurnEndVeryEarly,
+    PlayerTurnEndVeryEarly,
 
-        /// <summary>The players' turn-end hook, early pass, such as Plating.</summary>
-        PlayerTurnEndEarly,
+    /// <summary>
+    ///     The players' turn-end hook, early pass, such as Plating.
+    /// </summary>
+    PlayerTurnEndEarly,
 
-        /// <summary>The players' turn-end hook, normal pass.</summary>
-        PlayerTurnEnd,
+    /// <summary>The players' turn-end hook, normal pass.</summary>
+    PlayerTurnEnd,
 
-        /// <summary>
-        /// Each player in turn ends their turn: their orbs trigger, such as Frost and Lightning passives, then
-        /// cards left in their hand trigger their turn-end effect, such as Burn and Regret.
-        /// </summary>
-        PlayerTurnEndActions,
+    /// <summary>
+    ///     Each player in turn ends their turn: their orbs trigger, such as Frost and Lightning passives,
+    ///     then cards left in their hand trigger their turn-end effect, such as Burn and Regret.
+    /// </summary>
+    PlayerTurnEndActions,
 
-        /// <summary>The players' after-turn-end hook, where player Doom kills and debuffs tick down.</summary>
-        PlayerAfterTurnEnd,
+    /// <summary>
+    ///     The players' after-turn-end hook, where player Doom kills and debuffs tick down.
+    /// </summary>
+    PlayerAfterTurnEnd,
 
-        /// <summary>The enemies' turn-start hook.</summary>
-        EnemyTurnStartBefore,
+    /// <summary>The enemies' turn-start hook.</summary>
+    EnemyTurnStartBefore,
 
-        /// <summary>The enemies' block clears, unless something retains it.</summary>
-        EnemyBlockClear,
+    /// <summary>
+    ///     The enemies' block clears, unless something retains it.
+    /// </summary>
+    EnemyBlockClear,
 
-        /// <summary>The enemies' after-turn-start hook, where Poison ticks.</summary>
-        EnemyTurnStart,
+    /// <summary>
+    ///     The enemies' after-turn-start hook, where Poison ticks.
+    /// </summary>
+    EnemyTurnStart,
 
-        /// <summary>Each enemy takes its move, in combat order.</summary>
-        EnemyActions,
+    /// <summary>
+    ///     Each enemy takes its move, in combat order.
+    /// </summary>
+    EnemyActions,
 
-        /// <summary>The enemies' turn-end hook, very early pass.</summary>
-        EnemyTurnEndVeryEarly,
+    /// <summary>
+    ///     The enemies' turn-end hook, very early pass.
+    /// </summary>
+    EnemyTurnEndVeryEarly,
 
-        /// <summary>The enemies' turn-end hook, early pass, such as Plating.</summary>
-        EnemyTurnEndEarly,
+    /// <summary>
+    ///     The enemies' turn-end hook, early pass, such as Plating.
+    /// </summary>
+    EnemyTurnEndEarly,
 
-        /// <summary>The enemies' turn-end hook, normal pass, where enemy Doom kills.</summary>
-        EnemyTurnEnd,
+    /// <summary>
+    ///     The enemies' turn-end hook, normal pass, where enemy Doom kills.
+    /// </summary>
+    EnemyTurnEnd,
 
-        /// <summary>The enemies' after-turn-end hook, where their debuffs tick down.</summary>
-        EnemyAfterTurnEnd,
+    /// <summary>
+    ///     The enemies' after-turn-end hook, where their debuffs tick down.
+    /// </summary>
+    EnemyAfterTurnEnd,
 
-        /// <summary>The players' turn-start hook.</summary>
-        PlayerTurnStartBefore,
+    /// <summary>The players' turn-start hook.</summary>
+    PlayerTurnStartBefore,
 
-        /// <summary>The players' block clears, unless something retains it.</summary>
-        PlayerBlockClear,
+    /// <summary>
+    ///     The players' block clears, unless something retains it.
+    /// </summary>
+    PlayerBlockClear,
 
-        /// <summary>The players' after-turn-start hook, after the draw, where player Poison ticks.</summary>
-        PlayerTurnStart,
-    }
+    /// <summary>
+    ///     The players' after-turn-start hook, after the draw, where player Poison ticks.
+    /// </summary>
+    PlayerTurnStart,
 }
