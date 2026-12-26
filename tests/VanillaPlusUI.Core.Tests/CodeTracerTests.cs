@@ -373,6 +373,20 @@ public class CodeTracerTests
         Assert.Null(Trace(nameof(Cards.RunsAHit)));
     }
 
+    /// <summary>
+    ///     A delegate can run several methods in a row, and any of them may do something.
+    /// </summary>
+    [Fact]
+    public void CodeThatTellsListenersIsOnlyHarmlessWhenTheyAllAre()
+    {
+        Action quiet = static () => { };
+        Action hits = static () => Cards.Hit(3);
+
+        Trace(nameof(Cards.HitsAndTells), quiet + quiet).ShouldBe(["Hit 6"]);
+        Trace(nameof(Cards.HitsAndTells), quiet + hits).ShouldBeNull();
+        Trace(nameof(Cards.HitsAndTells), CodeTracer.Unknown).ShouldBeNull();
+    }
+
     [Fact]
     public void NothingIsInAnEmptyCollection()
     {
@@ -898,6 +912,12 @@ public class CodeTracerTests
         {
             GC.KeepAlive(creatures.Count);
             await Hit(6);
+        }
+
+        public static async Task HitsAndTells(Action listeners)
+        {
+            await Hit(6);
+            listeners();
         }
 
         public static async Task RunsNothing()
