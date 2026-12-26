@@ -1,0 +1,50 @@
+# The power icons, in the rows and on the line, as the game adds, changes, and removes the powers. Every power must be
+# on the screen once. The first card of the hand is a Defend.
+fight MAWLER_NORMAL 7
+wait combat-started
+power PLATING_POWER 4 0
+power VULNERABLE_POWER 2 0
+power POISON_POWER 3 0
+power STRENGTH_POWER 3 0
+power POISON_POWER 9 1
+power ARTIFACT_POWER 2 1
+wait 5
+screenshot powers-1-plating-and-poison-on-the-line
+power POISON_POWER 2 0
+wait 2
+screenshot powers-2-poison-is-5
+power POISON_POWER -5 0
+wait 2
+screenshot powers-3-poison-is-gone
+card DEFEND_IRONCLAD
+preview 0
+wait 2
+screenshot powers-4-a-hovered-card
+preview end
+block 40
+wait 2
+screenshot powers-5-no-loss-so-plating-is-last-in-the-rows
+switch
+wait 1
+screenshot powers-6-switched-off
+switch
+wait 2
+screenshot powers-7-switched-on
+endturn
+wait 1
+screenshot powers-8-enemies-act
+wait turn-started
+wait 2
+power POISON_POWER 3 0
+wait 2
+fault on
+block 1
+wait 2
+screenshot powers-9-plain-after-a-fault
+fault off
+switch
+wait 2
+screenshot powers-10-back-after-the-key
+damage 200 1
+wait 2
+screenshot powers-11-fight-won

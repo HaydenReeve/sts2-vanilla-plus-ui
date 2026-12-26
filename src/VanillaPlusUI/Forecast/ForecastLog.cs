@@ -54,7 +54,7 @@ internal static class ForecastLog
 
         pending = null;
 
-        if (ForecastDisplay.Layout is null)
+        if (!ForecastDisplay.IsOn)
             return;
 
         // The game is partway through an action here, so this takes what the feed has and starts nothing.

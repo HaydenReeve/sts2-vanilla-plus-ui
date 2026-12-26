@@ -6,13 +6,15 @@ namespace VanillaPlusUI.Core.Receipts;
 
 /// <summary>
 ///     What happens to one creature over the round, in order, from its HP and block now to the HP of
-///     <see cref="CreatureForecast.Likeliest"/>.
+///     <see cref="CreatureForecast.Likeliest"/>, or to <see cref="CreatureForecast.WorstHp"/> for a
+///     receipt of the worst way.
 /// </summary>
 /// <remarks>
 ///     A round that turns on chance has many receipts. This is one that can happen from start to end,
 ///     so its lines always add up: the likeliest that costs the HP, brings the block, and deals the
 ///     damage past the death that the outcome shows. When the forecast dropped every such way, it is
-///     the likeliest that ends on the same HP.
+///     the likeliest that ends on the same HP. A receipt of the worst way tells the one that costs the
+///     most, and its lines with a chance are the ones that may not happen.
 /// </remarks>
 /// <param name="Hp">The creature's HP now.</param>
 /// <param name="Block">Its block now.</param>

@@ -28,6 +28,12 @@ public sealed record ForecastResult
     public Receipt? Receipt { get; init; }
 
     /// <summary>
+    ///     The receipt of the worst way the round can go for each creature that it can cost HP or bring
+    ///     block. The caller fills it from forecasts of their own.
+    /// </summary>
+    public IReadOnlyDictionary<CreatureId, Receipt> Worst { get; init; } = new Dictionary<CreatureId, Receipt>();
+
+    /// <summary>
     ///     Returns the summary of the round for one creature.
     /// </summary>
     public CreatureForecast For(CreatureId id)

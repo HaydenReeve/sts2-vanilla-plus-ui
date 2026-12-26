@@ -47,7 +47,6 @@ public sealed class FaultConsoleCmd : AbstractConsoleCmd
         if (!on)
             return;
 
-        // A release build can inline the small Layout.Place, and a patch on it then does nothing.
         harmony.Patch(
             AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Refresh)),
             new HarmonyMethod(typeof(FaultConsoleCmd), nameof(BeforeRefresh))

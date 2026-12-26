@@ -58,17 +58,23 @@ public sealed record HpOutcome
     /// </summary>
     public int Loss => HpLosses.Sum(l => l.Amount) + Overkill;
 
+    /// <inheritdoc cref="OddsOf"/>
+    public string Odds => OddsOf(Chance);
+
     /// <summary>
     ///     The chance to show, as a whole percentage that reads 0% or 100% only when it is exactly that.
     /// </summary>
-    public string Odds => Chance switch
+    public static string OddsOf(double chance)
     {
-        <= 0d => "0%",
-        < 0.01 => "<1%",
-        _ when IsCertain(Chance) => "100%",
-        > 0.99 => ">99%",
-        _ => $"{Chance * 100d:0}%",
-    };
+        return chance switch
+        {
+            <= 0d => "0%",
+            < 0.01 => "<1%",
+            _ when IsCertain(chance) => "100%",
+            > 0.99 => ">99%",
+            _ => $"{chance * 100d:0}%",
+        };
+    }
 
     internal static bool IsCertain(double chance)
     {

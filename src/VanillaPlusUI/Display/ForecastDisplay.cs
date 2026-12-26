@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -5,51 +6,104 @@ using Godot;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
-using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Relics;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
+using VanillaPlusUI.Core.Display;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast;
 
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     Draws the last finished forecast through the layout. Without a layout the game looks as it does
-///     without the mod.
+///     Draws the last finished forecast on every health bar and intent. While it is off, the game
+///     looks as it does without the mod.
 /// </summary>
 internal static class ForecastDisplay
 {
+    /// <summary>
+    ///     How close to the screen's right edge a line may come.
+    /// </summary>
+    private const float EDGE = 6f;
+
+    /// <summary>
+    ///     How far apart the middle lines of two bars can be when one still stands in the way of the
+    ///     other's line.
+    /// </summary>
+    private const float SAME_ROW = 60f;
+
+    /// <summary>
+    ///     The least of a shield that keeps its colours while an attack gets past the block.
+    /// </summary>
+    private const float LEAST_SHIELD = 0.12f;
+
     private static readonly Color dimmed = new(1f, 1f, 1f, 0.4f);
+
+    private static readonly string poison = PowerKeys.Of<PoisonPower>();
 
     /// <summary>
     ///     Every node <see cref="Add"/> put on a bar.
     /// </summary>
     private static readonly List<Node> added = new();
 
-    private static readonly List<TextureRect> badges = new();
     private static readonly List<BarMarks> bars = new();
+
+    private static readonly IReadOnlySet<PowerModel> noPowers = new HashSet<PowerModel>();
+
+    /// <summary>
+    ///     The block on each creature's shield, its line if it has one, and the powers that the line says
+    ///     everything about. They are worked out once for each forecast.
+    /// </summary>
+    private static readonly Dictionary<Creature, (ShieldBlock Block, LineText? Line, IReadOnlySet<PowerModel> Said)>
+        texts = new();
+
+    /// <summary>
+    ///     The question marks on intents, icons, and cards, by the node each marks and its number there.
+    /// </summary>
+    private static readonly Dictionary<(Control Node, int Index), Control> badges = new();
+
+    /// <summary>
+    ///     The question marks of the last forecast, which the next one takes over as far as it has the
+    ///     same.
+    /// </summary>
+    private static readonly Dictionary<(Control Node, int Index), Control> lastBadges = new();
+
+    /// <summary>
+    ///     The identifier of the card that <see cref="shown"/> is after, or <see langword="null"/> for the
+    ///     round as it stands.
+    /// </summary>
+    private static string? card;
+
+    /// <summary>
+    ///     The bar whose creature the player points at, and whether the game's own tooltips for the
+    ///     creature stay beside the forecast's. They do for a controller, which can't point at the powers.
+    /// </summary>
+    private static (BarMarks Marks, bool KeepsGameTips)? pointed;
+
+    private static ForecastResult? shown;
 
     /// <summary>
     ///     The round without the hovered card, or <see langword="null"/> when none is hovered.
     /// </summary>
-    private static IReadOnlyDictionary<CreatureId, CreatureForecast>? shownBefore;
+    private static ForecastResult? shownBefore;
 
-    private static Layout? resting;
-    private static IReadOnlyDictionary<CreatureId, CreatureForecast>? shown;
+    private static ForecastTip? tip;
 
-    /// <summary>
-    ///     The layout in use, or <see langword="null"/> for the plain game.
-    /// </summary>
-    public static Layout? Layout { get; private set; } = new();
+    /// <summary>Whether the mod draws anything.</summary>
+    public static bool IsOn { get; private set; } = true;
 
     /// <summary>
     ///     Why the hovered card has no preview, or <see langword="null"/> when it has one, when it can't
@@ -59,28 +113,18 @@ internal static class ForecastDisplay
     public static Refusal? Refused { get; private set; }
 
     /// <summary>
-    ///     Switches to <paramref name="layout"/>, or to the plain game when it is <see langword="null"/>.
-    /// </summary>
-    public static void Use(Layout? layout)
-    {
-        Show(null);
-        Layout? last = Layout;
-        Layout = layout;
-        foreach (BarMarks marks in bars)
-            PutBack(marks, last);
-
-        ForecastFeed.Restart();
-    }
-
-    /// <summary>
-    ///     Switches between the plain game and the layout last in use.
+    ///     Switches between the plain game and the forecast.
     /// </summary>
     public static void Toggle()
     {
-        Layout? next = Layout is null ? resting : null;
-        resting = Layout;
-        Use(next);
-        Log.Info($"[VanillaPlusUI] Switched {(next is null ? "off" : "on")} by key.");
+        Show(null);
+        IsOn = !IsOn;
+        foreach (BarMarks marks in bars)
+            PutBack(marks);
+
+        WriteIntents();
+        ForecastFeed.Restart();
+        Log.Info($"[VanillaPlusUI] Switched {(IsOn ? "on" : "off")} by key.");
     }
 
     /// <summary>
@@ -95,7 +139,9 @@ internal static class ForecastDisplay
                 Add(bar, creature);
         }
 
-        Use(new Layout());
+        IsOn = true;
+        WriteIntents();
+        ForecastFeed.Restart();
     }
 
     /// <summary>
@@ -103,12 +149,14 @@ internal static class ForecastDisplay
     /// </summary>
     public static void Remove()
     {
-        Layout? last = Layout;
-        Layout = null;
+        IsOn = false;
+        pointed = null;
+        ModEntry.Failsafe.Attempt(ShowTip);
         ModEntry.Failsafe.Attempt(() => Show(null));
         foreach (BarMarks marks in bars.Where(b => GodotObject.IsInstanceValid(b.Bar)))
-            ModEntry.Failsafe.Attempt(() => PutBack(marks, last));
+            ModEntry.Failsafe.Attempt(() => PutBack(marks));
 
+        ModEntry.Failsafe.Attempt(WriteIntents);
         foreach (Node node in added.Where(GodotObject.IsInstanceValid))
             node.QueueFree();
 
@@ -117,54 +165,123 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Shows <paramref name="forecasts"/>, or clears the marks when it is <see langword="null"/>. For
-    ///     a hovered card, <paramref name="forecasts"/> is the round after the card and
-    ///     <paramref name="withoutCard"/> is the round before it, and each bar lights up the HP that
-    ///     differs. The next call without it lets go of the card. <paramref name="refused"/> says why a
-    ///     hovered card has no forecast of its own.
+    ///     Shows <paramref name="forecast"/>, or clears the marks when it is <see langword="null"/>. For a
+    ///     hovered card, <paramref name="forecast"/> is the round after the card that
+    ///     <paramref name="cardId"/> names, <paramref name="withoutCard"/> is the round before it, and
+    ///     every number takes the colour of what the card does to it. The next call without them lets go
+    ///     of the card. <paramref name="refused"/> says why a hovered card has no forecast of its own.
     /// </summary>
     public static void Show(
-        IReadOnlyDictionary<CreatureId, CreatureForecast>? forecasts,
-        IReadOnlyDictionary<CreatureId, CreatureForecast>? withoutCard = null,
+        ForecastResult? forecast,
+        ForecastResult? withoutCard = null,
+        string? cardId = null,
         Refusal? refused = null
     )
     {
         Refused = refused;
-        shown = forecasts;
+        shown = forecast;
         shownBefore = withoutCard;
+        card = cardId;
 
-        foreach (TextureRect badge in badges.Where(GodotObject.IsInstanceValid))
-            badge.QueueFree();
+        foreach (((Control, int) place, Control badge) in badges)
+            lastBadges[place] = badge;
 
         badges.Clear();
-
-        foreach (NCreature creature in NCombatRoom.Instance?.CreatureNodes ?? [])
-        {
-            CreatureForecast? forecast = ForecastOf(creature.Entity);
-            Color color = forecast?.NeverActs == true ? dimmed : Colors.White;
-            foreach (NIntent intent in creature.IntentContainer.GetChildren().OfType<NIntent>())
-                intent.Modulate = color;
-
-            if (forecast?.NotPreviewed.Count > 0)
-                MarkSources(creature, forecast.NotPreviewed);
-        }
-
         added.RemoveAll(n => !GodotObject.IsInstanceValid(n));
         bars.RemoveAll(b => !GodotObject.IsInstanceValid(b.Bar));
 
-        foreach (BarMarks marks in bars)
+        foreach (NCreature creature in NCombatRoom.Instance?.CreatureNodes ?? [])
         {
-            marks.Shield.Show(CoverOf(marks.Creature));
-            Draw(marks);
+            CreatureForecast? own = ForecastOf(creature.Entity);
+            foreach (NIntent intent in IntentsOf(creature))
+                Mark(intent, own);
+
+            if (own?.NotPreviewed.Count > 0)
+                MarkSources(creature, own.NotPreviewed);
         }
+
+        if (refused is not null)
+            MarkCard();
+
+        foreach (Control badge in lastBadges.Values.Where(GodotObject.IsInstanceValid))
+            badge.QueueFree();
+
+        lastBadges.Clear();
+        texts.Clear();
+
+        foreach (Creature creature in bars.Select(b => b.Creature).Distinct())
+        {
+            Sum? sum = SumOf(creature, shown, card);
+            // The rows don't move for a hovered card, so the round without it decides.
+            Sum? settled = shownBefore is null ? sum : SumOf(creature, shownBefore, null);
+            IReadOnlySet<PowerModel> said = settled?.Loss > 0
+                ? PowerRows.SaidBy(settled.Terms, creature.Powers.Where(p => p.IsVisible))
+                : noPowers;
+            LineText? line = sum?.Loss > 0
+                ? TextOf(creature, sum, shownBefore is null ? null : settled ?? Sum.Nothing)
+                : TextWithoutLoss(creature, said);
+            int had = WorstOf(creature, shown)?.Block ?? creature.Block;
+            texts[creature] = (new ShieldBlock(sum?.Block ?? had, had), line, said);
+        }
+
+        foreach (BarMarks marks in bars)
+            Draw(marks);
+
+        // The first forecast is the one that a fight makes while its room loads.
+        if (tip?.IsCurrent != true
+            && bars.Select(TipOf).OfType<TipText>().FirstOrDefault() is
+                { } text)
+            MakeTip(text);
+
+        ShowTip();
+    }
+
+    /// <summary>
+    ///     Opens the tooltip of the creature whose bar is <paramref name="bar"/>, until
+    ///     <see cref="Leave"/>. The game's own tooltips for the creature close, unless
+    ///     <paramref name="keepsGameTips"/> is set. Like the game's, it doesn't open while you aim.
+    /// </summary>
+    public static void Point(NHealthBar bar, bool keepsGameTips = false)
+    {
+        if (NTargetManager.Instance.IsInSelection)
+            return;
+
+        pointed = bars.Find(b => b.Bar == bar) is
+            { } marks
+            ? (marks, keepsGameTips)
+            : null;
+        ShowTip();
+    }
+
+    /// <summary>
+    ///     Closes the tooltip of the creature whose bar is <paramref name="bar"/>.
+    /// </summary>
+    public static void Leave(NHealthBar bar)
+    {
+        if (pointed?.Marks.Bar != bar)
+            return;
+
+        pointed = null;
+        ShowTip();
+    }
+
+    /// <summary>
+    ///     Keeps the tooltip and the game's own for <paramref name="creature"/> clear of each other.
+    /// </summary>
+    public static void MakeRoom(NCreature creature)
+    {
+        tip?.MakeRoom(creature.Hitbox);
     }
 
     /// <summary>
     ///     Starts to draw on <paramref name="bar"/>, which the game has just given to
-    ///     <paramref name="creature"/>.
+    ///     <paramref name="creature"/>, unless the marks don't <see cref="BarMarks.Fit"/> it.
     /// </summary>
     public static void Add(NHealthBar bar, Creature creature)
     {
+        if (!BarMarks.Fit(bar))
+            return;
+
         HashSet<Node> before = [.. Children()];
 
         try
@@ -187,8 +304,8 @@ internal static class ForecastDisplay
     /// </summary>
     public static void Refresh(NHealthBar bar)
     {
-        if (Layout is null)
-            return;
+        // The game can free the last fight's bars after it has set up the next fight's.
+        bars.RemoveAll(b => !GodotObject.IsInstanceValid(b.Bar));
 
         foreach (BarMarks marks in bars)
         {
@@ -198,12 +315,94 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Whether <paramref name="bar"/> keeps its HP number on show. The game shows it in the co-op list
-    ///     only while the mouse is over the player.
+    ///     Sets out the power icons in <paramref name="container"/> again, after the game has.
     /// </summary>
-    public static bool KeepsHpNumber(NHealthBar bar)
+    public static void Arrange(NPowerContainer container)
     {
-        return Layout is not null && bar.Owner is NMultiplayerPlayerState entry && !LocalContext.IsMe(entry.Player);
+        if (!IsOn)
+            return;
+
+        foreach (BarMarks marks in bars)
+            marks.Arrange(container);
+    }
+
+    /// <summary>
+    ///     Follows the game as it fades the power icons under <paramref name="bar"/>, or brings them back.
+    /// </summary>
+    public static void FadeRows(NHealthBar bar, bool faded)
+    {
+        bars.Find(b => b.Bar == bar)?.FadeRows(faded);
+    }
+
+    /// <summary>
+    ///     Adds the whole damage of an attack with several hits to its intent, as in <c>12x2 (24)</c>.
+    /// </summary>
+    public static void AddTotal(
+        MegaRichTextLabel label,
+        AbstractIntent intent,
+        IEnumerable<Creature> targets,
+        Creature owner
+    )
+    {
+        if (IsOn
+            && intent is AttackIntent
+            {
+                Repeats: > 1,
+            } attack)
+            label.Text += $" ({attack.GetTotalDamage(targets, owner)})";
+    }
+
+    /// <summary>
+    ///     Has the game write every intent on screen again.
+    /// </summary>
+    private static void WriteIntents()
+    {
+        foreach (NIntent intent in NCombatRoom.Instance?.CreatureNodes.SelectMany(IntentsOf) ?? [])
+            intent.Call("UpdateVisuals");
+    }
+
+    private static IEnumerable<NIntent> IntentsOf(NCreature creature)
+    {
+        return creature.IntentContainer.GetChildren().OfType<NIntent>();
+    }
+
+    /// <summary>
+    ///     Dims an intent that never happens, and puts two question marks on one that may not.
+    /// </summary>
+    private static void Mark(NIntent intent, CreatureForecast? forecast)
+    {
+        const int FONT = 22;
+
+        intent.Modulate = forecast?.NeverActs == true ? dimmed : Colors.White;
+        if (forecast is null or
+            {
+                NeverActs: true,
+            } or
+            {
+                DeathBeforeActingChance: <= 0d,
+            })
+            return;
+
+        // The marks bob up and down with the intent.
+        Control holder = intent.GetNode<Control>("%IntentHolder");
+        MegaLabel? like = bars.FirstOrDefault()?.HpLabel;
+        if (like is null)
+            return;
+
+        for (int i = 0; i < 2; i++)
+        {
+            int index = i;
+            AddBadge(
+                intent,
+                index,
+                () =>
+                {
+                    MegaLabel mark = Digits.AddMark(holder, like, FONT, index == 1);
+                    Digits.Place(mark, 38f + (index * Digits.WidthOf(mark, "?", FONT)), 52f, FONT);
+                    return mark;
+                }
+            );
+        }
     }
 
     /// <summary>
@@ -215,7 +414,7 @@ internal static class ForecastDisplay
         foreach (NPower power in creature.GetNode("%HealthBar/%PowerContainer").GetChildren().OfType<NPower>())
         {
             if (sources.Contains(power.Model.Id.ToString()))
-                AddBadge(power);
+                MarkIcon(power);
         }
 
         if (!LocalContext.IsMe(creature.Entity))
@@ -224,45 +423,308 @@ internal static class ForecastDisplay
         foreach (NRelicInventoryHolder holder in NRun.Instance!.GlobalUi.RelicInventory.RelicNodes)
         {
             if (sources.Contains(holder.Relic.Model.Id.ToString()))
-                AddBadge(holder);
+                MarkIcon(holder);
         }
     }
 
     /// <summary>
-    ///     Puts back what <paramref name="layout"/> moved on a bar. The game hides the HP number in the
-    ///     co-op list, unless the layout now in use keeps it.
+    ///     Puts a <c>?</c> on the upper right corner of the hovered card, which has no forecast. It goes
+    ///     on the card's holder, because the game uses the card's own node again for another card.
     /// </summary>
-    private static void PutBack(BarMarks marks, Layout? layout)
+    private static void MarkCard()
     {
-        marks.StopMotion();
-        layout?.Restore(marks);
-        if (marks.Bar.Owner is NMultiplayerPlayerState)
-            marks.Bar.FadeOutHpLabel(0f, 0f);
+        const int FONT = 48;
+
+        if (ForecastFeed.Previewed is not
+                { } hovered
+            || NPlayerHand.Instance?.GetCardHolder(hovered) is not
+                { } holder
+            || bars.FirstOrDefault()?.HpLabel is not
+                { } like)
+            return;
+
+        AddBadge(
+            holder,
+            0,
+            () =>
+            {
+                MegaLabel mark = Digits.AddMark(holder, like, FONT);
+                Digits.Place(mark, 128f, -192f, FONT);
+                return mark;
+            }
+        );
     }
 
-    private static void AddBadge(Control icon)
+    private static void MarkIcon(Control icon)
     {
-        TextureRect badge = new()
-        {
-            Texture = Art.Unknown,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            Size = icon.Size * 0.75f,
-            Position = icon.Size * new Vector2(0.5f, -0.2f),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        icon.AddChild(badge);
-        badges.Add(badge);
+        Control badge = AddBadge(
+            icon,
+            0,
+            () =>
+            {
+                TextureRect mark = new()
+                {
+                    Texture = Art.Unknown,
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    MouseFilter = Control.MouseFilterEnum.Ignore,
+                };
+                icon.AddChild(mark);
+                return mark;
+            }
+        );
+        // The icons of powers change size when the mod is switched on.
+        badge.Size = icon.Size * 0.75f;
+        badge.Position = icon.Size * new Vector2(0.5f, -0.2f);
+    }
+
+    /// <summary>
+    ///     Keeps the question mark that <paramref name="node"/> had in the last forecast, or adds one with
+    ///     <paramref name="make"/>.
+    /// </summary>
+    private static Control AddBadge(Control node, int index, Func<Control> make)
+    {
+        bool isKept = lastBadges.Remove((node, index), out Control? badge) && GodotObject.IsInstanceValid(badge);
+        return badges[(node, index)] = isKept ? badge! : make();
+    }
+
+    /// <summary>
+    ///     Puts back what the mod moved on a bar. The game hides the HP number in the co-op list, unless
+    ///     the mod is on and keeps it.
+    /// </summary>
+    private static void PutBack(BarMarks marks)
+    {
+        marks.PutBack();
+        if (marks.Listed)
+            marks.Bar.FadeOutHpLabel(0f, 0f);
     }
 
     private static void Draw(BarMarks marks)
     {
-        marks.Draw(ForecastOf(marks.Creature), ForecastOf(marks.Creature, shownBefore));
         // The last fight's bars leave the scene before the game frees them, and have no screen to measure.
-        if (!marks.Bar.IsInsideTree())
+        if (!IsOn || !marks.Bar.IsInsideTree())
             return;
 
-        Layout?.Place(marks, bars);
-        marks.Shield.Place();
+        Creature creature = marks.Creature;
+        marks.Draw(ForecastOf(creature), ForecastOf(creature, shownBefore));
+
+        (ShieldBlock block, LineText? line, IReadOnlySet<PowerModel> said) = texts.GetValueOrDefault(
+            creature,
+            (default(ShieldBlock), null, noPowers)
+        );
+        block = block.After(creature.Block);
+        texts[creature] = (block, line, said);
+        marks.Place(
+            HasLine(marks) && marks.Forecast is not null ? line : null,
+            said,
+            block.Shown,
+            block.FromCard,
+            HoldOf(creature),
+            RoomFor(marks)
+        );
+    }
+
+    /// <summary>
+    ///     Makes the tooltip and writes <paramref name="text"/> in it once, so that its code is compiled
+    ///     before anyone points at a bar.
+    /// </summary>
+    private static void MakeTip(TipText text)
+    {
+        tip?.Free();
+        tip = new ForecastTip();
+        tip.Show(text, Change.None, _ => Vector2.Zero);
+    }
+
+    private static void ShowTip()
+    {
+        (BarMarks? marks, bool keepsGameTips) = pointed.GetValueOrDefault();
+        TipText? text = marks is not null && GodotObject.IsInstanceValid(marks.Bar) ? TipOf(marks) : null;
+
+        if (text is null)
+        {
+            tip?.Show(null, Change.None, _ => Vector2.Zero);
+            return;
+        }
+
+        // A creature can get its first text between two forecasts, as when it comes back to life.
+        tip ??= new ForecastTip();
+        int? before = ForecastOf(marks!.Creature, shownBefore)?.WorstHp;
+        tip.Show(text, ChangeFor(marks.Creature, text.Worst - (before ?? text.Worst)), size => PlaceTip(marks, size));
+        if (NCombatRoom.Instance?.GetCreatureNode(marks.Creature) is not
+            { } creature)
+            return;
+
+        if (keepsGameTips)
+            MakeRoom(creature);
+        else
+            creature.HideHoverTips();
+    }
+
+    private static TipText? TipOf(BarMarks marks)
+    {
+        return marks.Forecast is
+            { } forecast
+            ? TipText.Of(
+                forecast,
+                WorstOf(marks.Creature, shown),
+                marks.Creature.CurrentHp,
+                card is null ? null : (card, Art.NameOf(card))
+            )
+            : null;
+    }
+
+    /// <summary>
+    ///     Returns the corner of a tooltip of <paramref name="size"/>: above the line, past the bar's end,
+    ///     and on the screen. The co-op list is at the top of the screen, so there it goes past the line.
+    /// </summary>
+    private static Vector2 PlaceTip(BarMarks marks, Vector2 size)
+    {
+        const float PAST_BAR = 5.5f;
+        const float ABOVE_BAR = 41f;
+        const float CLEAR = 4f;
+
+        Rect2 bar = AreaOf(marks);
+        Rect2 line = marks.LineArea;
+        line = new Rect2(bar.End + line.Position, line.Size);
+        Vector2 corner = marks.Listed
+            ? new Vector2(line.End.X + PAST_BAR, bar.Position.Y - ABOVE_BAR)
+            : new Vector2(bar.End.X + PAST_BAR, Math.Min(bar.Position.Y - ABOVE_BAR, line.Position.Y - CLEAR) - size.Y);
+        Vector2 room = marks.Bar.GetViewportRect().Size - size - new Vector2(EDGE, EDGE);
+        return corner.Clamp(Vector2.Zero, room);
+    }
+
+    /// <summary>
+    ///     Writes the line of <paramref name="creature"/>, which loses HP or may lose it. While a card is
+    ///     hovered, <paramref name="before"/> is the sum without it.
+    /// </summary>
+    private static LineText TextOf(Creature creature, Sum sum, Sum? before)
+    {
+        CreatureForecast forecast = ForecastOf(creature)!;
+        IReadOnlyList<Term> stopped = StoppedBy(creature);
+        IEnumerable<Term> terms = [.. sum.Terms, .. stopped];
+
+        // The dimmed term already says what the card does to the attacks, unless it does more.
+        bool sameAttacks = stopped.Count > 0 && sum.Attacks + stopped[0].Amount == before!.Attacks;
+
+        float max = creature.MaxHp;
+        bool inDoubt = !forecast.Likeliest.Certain || forecast.NotPreviewed.Count > 0 || sum.Terms.Any(t => t.InDoubt);
+        return new LineText(
+            terms
+                .Select(t => (t,
+                    before is null || t.Stopped || (sameAttacks && t.IsAttack)
+                        ? Change.None
+                        : ChangeFrom(t.Amount - before.AmountOf(t)))
+                )
+                .ToList(),
+            sum.Loss,
+            before is null ? Change.None : ChangeFrom(before.Loss - sum.Loss),
+            inDoubt,
+            new HeartState(
+                creature.CurrentHp / max,
+                forecast.WorstHp / max,
+                forecast.BestHp / max,
+                sum.PoisonLoss / max
+            )
+        );
+
+        Change ChangeFrom(int gain)
+        {
+            return ChangeFor(creature, gain);
+        }
+    }
+
+    /// <summary>
+    ///     Returns what <paramref name="gain"/> more block or HP on <paramref name="creature"/> is to you.
+    ///     It is good on your side, and bad on an enemy.
+    /// </summary>
+    private static Change ChangeFor(Creature creature, int gain)
+    {
+        return (creature.Side == CombatSide.Player ? gain : -gain) switch
+        {
+            > 0 => Change.Better,
+            < 0 => Change.Worse,
+            _ => Change.None,
+        };
+    }
+
+    /// <summary>
+    ///     Writes the line of <paramref name="creature"/>, which loses nothing. While a hovered card stops
+    ///     all the damage, the block of the powers in <paramref name="said"/> keeps its place on the line,
+    ///     as far as it still comes, and so do the attacks of the enemies it kills. An effect that the
+    ///     forecast can't tell leaves a question mark.
+    /// </summary>
+    private static LineText? TextWithoutLoss(Creature creature, IReadOnlySet<PowerModel> said)
+    {
+        IReadOnlyList<ReceiptLine> lines = WorstOf(creature, shown)?.Lines ?? [];
+        List<(Term, Change)> terms = said
+            .Select(p => new Term(
+                    PowerKeys.Of(p),
+                    lines
+                        .Where(l => l.Source == PowerKeys.Of(p) && l.Event == ReceiptEvent.BlockGained)
+                        .Sum(l => l.BlockChange)
+                )
+            )
+            .Where(t => t.Amount > 0)
+            .Concat(StoppedBy(creature))
+            .Select(t => (t, Change.None))
+            .ToList();
+        bool inDoubt = ForecastOf(creature)?.NotPreviewed.Count > 0;
+        return terms.Count > 0 || inDoubt ? new LineText(terms, 0, Change.None, inDoubt, default(HeartState)) : null;
+    }
+
+    /// <summary>
+    ///     Adds up the worst way the round of <paramref name="result"/> can go for
+    ///     <paramref name="creature"/>, or returns <see langword="null"/> when it loses nothing and gains
+    ///     no block. Without a receipt, it gives the loss alone.
+    /// </summary>
+    private static Sum? SumOf(Creature creature, ForecastResult? result, string? cardId)
+    {
+        if (ForecastOf(creature, result) is not
+            { } forecast)
+            return null;
+
+        if (WorstOf(creature, result) is
+            { } worst)
+            return Sum.Of(worst, cardId, poison, Art.StandsApart);
+
+        int loss = forecast.Outcomes.Max(o => o.Loss);
+        return loss > 0 ? new Sum(creature.Block, [], loss, 0) : null;
+    }
+
+    /// <summary>
+    ///     Returns the attacks that the hovered card spares <paramref name="creature"/> by killing enemies
+    ///     before they act, as one term, or nothing when there are none.
+    /// </summary>
+    private static IReadOnlyList<Term> StoppedBy(Creature creature)
+    {
+        if (WorstOf(creature, shownBefore) is not
+            { } worst)
+            return [];
+
+        int damage = Sum.AttacksBy(
+            worst,
+            dealer => shown?.Creatures.GetValueOrDefault(dealer)?.NeverActs == true
+                && shownBefore!.Creatures.GetValueOrDefault(dealer)?.NeverActs == false
+        );
+        return damage > 0 ? [new Term(HpLoss.ATTACK, -damage) { Stopped = true }] : [];
+    }
+
+    /// <summary>
+    ///     Returns the share of the creature's shield that keeps its colours: how far its block goes
+    ///     against the attacks. An enemy's block faces none, so its shield stays whole.
+    /// </summary>
+    private static float HoldOf(Creature creature)
+    {
+        if (creature.Side == CombatSide.Enemy
+            || ForecastOf(creature) is not
+                { } own)
+            return 1f;
+
+        BlockCover cover = BlockCover.Of(
+            creature.Block,
+            own.Likeliest.BlockArriving,
+            creature.Pets.Select(p => ForecastOf(p)).OfType<CreatureForecast>().Prepend(own)
+        );
+        return Math.Max(LEAST_SHIELD, cover.Level);
     }
 
     private static CreatureForecast? ForecastOf(Creature creature)
@@ -270,30 +732,64 @@ internal static class ForecastDisplay
         return ForecastOf(creature, shown);
     }
 
-    private static CreatureForecast? ForecastOf(
-        Creature creature,
-        IReadOnlyDictionary<CreatureId, CreatureForecast>? forecasts
-    )
+    private static CreatureForecast? ForecastOf(Creature creature, ForecastResult? result)
     {
         return CreatureMap.TryIdOf(creature) is
             { } id
-            ? forecasts?.GetValueOrDefault(id)
+            ? result?.Creatures.GetValueOrDefault(id)
+            : null;
+    }
+
+    private static Receipt? WorstOf(Creature creature, ForecastResult? result)
+    {
+        return CreatureMap.TryIdOf(creature) is
+            { } id
+            ? result?.Worst.GetValueOrDefault(id)
             : null;
     }
 
     /// <summary>
-    ///     Measures the creature's block against the enemies' attacks. An enemy's block faces none, so its
-    ///     shield stays whole.
+    ///     Whether the bar gets a line. The other players stand close together beside you, so their lines
+    ///     are in the co-op list, and yours is beside you.
     /// </summary>
-    private static BlockCover? CoverOf(Creature creature)
+    private static bool HasLine(BarMarks marks)
     {
-        if (ForecastOf(creature) is not
-            { } own)
-            return null;
+        Creature creature = marks.Creature;
+        if (marks.Listed)
+            return !LocalContext.IsMe(creature);
 
-        IEnumerable<CreatureForecast> behind = creature.Side == CombatSide.Player
-            ? creature.Pets.Select(ForecastOf).OfType<CreatureForecast>().Prepend(own)
-            : [];
-        return BlockCover.Of(creature.Block, own.Likeliest.BlockArriving, behind);
+        return creature.Side == CombatSide.Enemy || LocalContext.IsMe(creature) || LocalContext.IsMe(creature.PetOwner);
+    }
+
+    /// <summary>
+    ///     Returns how far past the bar's right end a line can reach before it comes too close to the next
+    ///     creature's bar, or to the edge of the screen.
+    /// </summary>
+    private static float RoomFor(BarMarks marks)
+    {
+        Rect2 bar = AreaOf(marks);
+        float scale = marks.Bar.HpBarContainer.GetGlobalTransformWithCanvas().Scale.X;
+        float edge = marks.Bar.GetViewportRect().Size.X - EDGE;
+
+        if (!marks.Listed)
+        {
+            foreach (BarMarks other in bars)
+            {
+                if (other == marks || other.Listed || !other.Creature.IsAlive || !other.Bar.IsInsideTree())
+                    continue;
+
+                Rect2 next = AreaOf(other);
+                if (next.Position.X > bar.Position.X && Math.Abs(next.Position.Y - bar.Position.Y) < SAME_ROW)
+                    edge = Math.Min(edge, next.Position.X - (LineLayout.CLEARANCE * scale));
+            }
+        }
+
+        return (edge - bar.End.X) / scale;
+    }
+
+    private static Rect2 AreaOf(BarMarks marks)
+    {
+        Control bar = marks.Bar.HpBarContainer;
+        return bar.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, bar.Size);
     }
 }

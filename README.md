@@ -4,6 +4,8 @@ A Slay the Spire 2 mod that forecasts the round before you end your turn: the da
 
 It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no game content, and sends nothing over the network, so that it works when you are the only player in the party who has it. A co-op test confirms this before the first release.
 
+A creature that loses HP has a line beside its health bar with everything that costs it. Point at the bar or the line to read the round in order. While you hover, hold, or aim a card, everything shows the round after it. A card with a `?` on its corner is one that the forecast can't read.
+
 Press F9 to switch the forecast off or on during play. If the mod runs into an error, it switches itself off and writes the reason to the game's log. F9 switches it on again.
 
 > [!NOTE]
@@ -39,12 +41,14 @@ The test driver plays a scripted fight in a copy of the game, so your own saves 
 
 A debug build logs the forecast when the turn ends, then the result once the game has played the round: `MATCH` with the chance the forecast gave it, `MISMATCH`, or `PARTIAL` when a creature joined that the forecast didn't hold, or when a forecast creature couldn't be compared. A round that ends the fight compares HP and not block, and its result says so. `run.ps1` exits with 1 when a copy of the game fails or Vanilla+ UI logs an error or a warning. A `MISMATCH` or `PARTIAL` doesn't change the exit code, so read the results too. Each `-ProfileName` keeps its own saves and log in the copy's `profiles/` folder, and `-Vanilla` switches Vanilla+ UI off. A scenario is a list of the game's console commands plus `endturn`, `wait <seconds>`, `wait combat-started`, and `wait turn-started`. The driver adds these commands:
 
-- `layout <a|bare|vanilla>` turns the display on or off. `bare` leaves the game's bar and shield where the game has them.
-- `board <0-9>` sets up one of the fixed boards that show how the display looks, with a hand-written forecast. `boards`, `board-6`, and `board-9` take a screenshot of each board.
-- `hover <block|cost|hit|off> [amount]` shows a board as if a card were hovered, and `pace <normal|fast|instant> [percent]` sets the game's fast mode and speed. `motion` and `motion-fight` use both to catch the animations partway.
+- `switch` turns the display off or on, as the key does.
+- `board <name>` sets up one of the fixed boards that show how the display looks, with a hand-written forecast. Some are as if a card were hovered. `boards` and `board-25` take a screenshot of each board. The co-op board adds made-up teammates to the list, so it needs one copy of the game. `bars` and `powers` do the same with real forecasts, for unusual health bars and for the power icons.
+- `pace <normal|fast|instant> [percent]` sets the game's fast mode and speed. `motion` uses it to catch the animations partway.
 - `frames <count>` logs frame times, and `forecast <count>` logs what a forecast costs.
 - `cost <label>` logs what the display cost the main thread each frame since the last call, and what the whole screen cost to draw.
 - `preview <card> [creature]` shows the round as if you had played a card, and logs the forecast. It takes the card's place in your hand and the creature's place in the fight, both from 0. `preview end` goes back.
+- `point at <creature> <right> <down>` runs what the game does when the mouse is over that place, measured from the right end of the creature's health bar, and logs what is there. `point focus <creature>` does the same for a controller, `point player <row>` for the co-op list, and `point card <card>` and `point hold <card>` for your hand. `point away` lets go of everything. The mouse never moves. `point` and `hover` are scenarios of it.
+- `playhand` plays every card that can be played. The `fight-` scenarios use it to play whole fights.
 - `diverge <net-id>` breaks a co-op run on purpose.
 
 A scenario that starts with `players <CHARACTER> <CHARACTER>` is co-op, with two to four players. `run.ps1` starts one copy of the game per player and connects them on this machine, with Vanilla+ UI on in the host only. Every other line then starts with `host:`, `client1:`, `client2:`, `client3:`, or `all:`, and `expect in-sync` compares the state of every copy. Send console commands from one player only, and play cards with `play <card> [target]`. A run fails if any copy's state diverges, which `coop-diverge` does on purpose.

@@ -1,0 +1,27 @@
+# Bars that the boards don't have: a boss with hundreds of HP, a creature with 1 HP, and one with block. The forecasts
+# are real. `osty` run as NECROBINDER shows a pet's.
+fight CEREMONIAL_BEAST_BOSS 7
+wait combat-started
+power POISON_POWER 2 1
+damage 79 0
+wait 6
+screenshot bars-1-boss-loses-2-you-have-1-hp
+power POISON_POWER 60 1
+block 30 1
+wait 4
+screenshot bars-2-boss-has-block-and-loses-62
+power DOOM_POWER 400 1
+wait 4
+screenshot bars-3-doom-kills-the-boss
+block 99
+wait 4
+screenshot bars-4-you-lose-nothing
+
+fight NIBBITS_WEAK 7
+wait combat-started
+damage 45 1
+wait 4
+screenshot bars-5-enemy-has-1-hp
+power POISON_POWER 1 1
+wait 4
+screenshot bars-6-poison-kills-1-hp
