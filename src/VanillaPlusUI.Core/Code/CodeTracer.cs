@@ -376,6 +376,11 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         public int StackSize { get; private init; }
 
         /// <summary>
+        ///     Whether the code runs a method through reflection, which takes its arguments in an array.
+        /// </summary>
+        public bool Reflects { get; } = Code.Any(i => i.Operand is MethodBase run && CodeSearch.IsReflection(run));
+
+        /// <summary>
         ///     Finds the place of a variable, which an <see cref="Address"/> names by that place, or by the
         ///     field when the state machine stores it.
         /// </summary>
@@ -1205,12 +1210,17 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                 case "stelem":
                     object?[] element = path.Pop(3);
-                    open.Push(path);
+                    open.Push(
+                        element[0] is Allocation array && IsKept(path, array)
+                            ? element[1] is int ? path.Store((array, element[1]!), element[2]) : Empty(path, array, Unknown)
+                            : path
+                    );
                     return element[0] is Allocation;
 
                 case "newarr":
-                    path.Pop();
-                    open.Push(path.Push(new Allocation(null, body.Method, at, depth)));
+                    object? length = path.Pop();
+                    Allocation row = new(null, body.Method, at, depth);
+                    open.Push((body.Reflects ? Empty(path, row, length) : path).Push(row));
                     return true;
 
                 case "conv":
@@ -1232,6 +1242,40 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     open.Push(op.StackBehaviourPush == StackBehaviour.Push0 ? path : path.Push(Unknown));
                     return true;
             }
+        }
+
+        /// <summary>
+        ///     Forgets what the code has put in an <paramref name="array"/> of its own, and notes how long it
+        ///     is.
+        /// </summary>
+        private static Path Empty(Path path, Allocation array, object? length)
+        {
+            path.Memory = path.Memory.RemoveRange(path.Memory.Keys.Where(k => k.Name is int && array.Equals(k.Holder)));
+            return path.Store((array, nameof(Array.Length)), length);
+        }
+
+        /// <summary>
+        ///     Whether the memory follows what the code puts in an <paramref name="array"/>.
+        /// </summary>
+        private static bool IsKept(Path path, Allocation array)
+        {
+            return path.Memory.ContainsKey((array, nameof(Array.Length)));
+        }
+
+        /// <summary>
+        ///     Returns the items of an array that the code gives a method through reflection, or
+        ///     <see langword="null"/> when nobody knows how many there are.
+        /// </summary>
+        private static object?[]? ItemsOf(Path path, object? array)
+        {
+            return array switch
+            {
+                null => [],
+                Allocation made => path.Memory.GetValueOrDefault((made, nameof(Array.Length))) is int length
+                    ? Enumerable.Range(0, length).Select(i => path.Memory.GetValueOrDefault((made, i))).ToArray()
+                    : null,
+                _ => null,
+            };
         }
 
         /// <summary>
@@ -1414,6 +1458,13 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             if (ReferenceEquals(call, Call.Unreadable))
                 return false;
 
+            // Nobody saw what the call did with an array of the code's own.
+            foreach (object? value in values)
+            {
+                if (value is Allocation array && IsKept(path, array))
+                    Empty(path, array, Unknown);
+            }
+
             if (call.Steps is not null)
                 path.Steps = path.Steps.AddRange(call.Steps);
 
@@ -1533,9 +1584,9 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         }
 
         /// <summary>
-        ///     Follows a call that reads or writes a field, or empties a collection, through reflection, as if
-        ///     the code had named the member. Any other that writes or runs something can't be read, and it
-        ///     returns <see langword="null"/> for the rest.
+        ///     Follows a call that reads or writes a field, or runs a method, through reflection, as if the code
+        ///     had named the member. One whose member or arguments nobody knows can't be read, and it returns
+        ///     <see langword="null"/> for the rest.
         /// </summary>
         private bool? Reflect(Path path, int at, MethodBase method, object?[] values)
         {
@@ -1572,6 +1623,24 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                     open.Push(open.Pop().Push(null));
                     return true;
+
+                case MethodBase looked when method.Name == nameof(MethodBase.GetParameters):
+                    open.Push(path.Push(looked.GetParameters()));
+                    return true;
+
+                case MethodInfo run when method.Name == nameof(MethodBase.Invoke)
+                    && values.Length == 3
+                    && HasResult(run)
+                    && ItemsOf(path, values[2]) is
+                        { } given:
+                    // Running it with another number of arguments throws.
+                    if (given.Length != run.GetParameters().Length)
+                        return true;
+
+                    foreach (object? value in run.IsStatic ? given : given.Prepend(values[1]))
+                        path.Push(value);
+
+                    return FollowCall(path, at, run, run.IsVirtual ? "callvirt" : "call");
 
                 default:
                     return method.Name is "SetValue" or "Invoke" ? false : null;

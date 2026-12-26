@@ -169,11 +169,12 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     {
         Type type = method.DeclaringType!;
 
+        // A mod can make the command that the game's own cards ask for.
+        if (type == typeof(DamageCmd) || (type == typeof(AttackCommand) && method.IsConstructor))
+            return new Call(new Attack(arguments[^1]));
+
         if (type == typeof(AttackCommand))
             return ReadAttack(method, arguments, at);
-
-        if (type == typeof(DamageCmd))
-            return new Call(new Attack(arguments[0]));
 
         // The game swaps the card for the one it is given, once the card is done.
         if (type == typeof(CardModel) && method.Name == "set_TransformIntoAfterPlay")
