@@ -335,6 +335,19 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
+    ///     Draws every bar's marks and the open tooltip again, in the room that the window now has.
+    /// </summary>
+    public static void RefreshAll()
+    {
+        bars.RemoveAll(b => !GodotObject.IsInstanceValid(b.Bar));
+
+        foreach (BarMarks marks in bars)
+            Draw(marks);
+
+        ShowTip();
+    }
+
+    /// <summary>
     ///     Sets out the power icons in <paramref name="container"/> again, after the game has.
     /// </summary>
     public static void Arrange(NPowerContainer container)
