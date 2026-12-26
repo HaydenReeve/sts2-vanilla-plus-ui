@@ -31,10 +31,12 @@ internal sealed class PlayerTurns
     /// </summary>
     public bool Again { get; }
 
-    /// <summary>The steps of the round.</summary>
-    public IEnumerable<RoundStep> Steps => Again
-        ? Enum.GetValues<RoundStep>().Where(s => s.IsTurnOf(Side.Player))
-        : Enum.GetValues<RoundStep>();
+    /// <summary>
+    ///     The steps of the round, up to the last one before the players' next turn starts.
+    /// </summary>
+    public IEnumerable<RoundStep> Steps => Enum
+        .GetValues<RoundStep>()
+        .Where(s => s < (Again ? RoundStep.EnemyTurnStartBefore : RoundStep.PlayerTurnStartBefore));
 
     /// <summary>
     ///     Reads the turns of <paramref name="combat"/>, as if <paramref name="played"/> had been played.

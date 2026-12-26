@@ -118,7 +118,7 @@ internal static class ForecastLog
         };
         CombatManager.Instance.PlayerEndedTurn += (player, _) => Guard(() => OnPlayerEndedTurn(player));
         CombatManager.Instance.PlayerUnendedTurn += _ => pending = null;
-        CombatManager.Instance.TurnStarted += combat => Guard(() => OnTurnStarted(combat));
+        CombatManager.Instance.TurnEnded += combat => Guard(() => OnTurnEnded(combat));
         CombatManager.Instance.PlayerActionsDisabledChanged += combat => Guard(() => OnPlayerActionsChanged(combat));
         CombatManager.Instance.CombatEnded += room => Guard(() => OnCombatEnded(room));
     }
@@ -356,8 +356,9 @@ internal static class ForecastLog
         }
     }
 
-    private static void OnTurnStarted(CombatState combat)
+    private static void OnTurnEnded(CombatState combat)
     {
+        // The players' next turn is up, and nothing of it has run. The forecast ends here.
         if (combat.CurrentSide == CombatSide.Player)
             LogResult(combat, _ => true);
     }

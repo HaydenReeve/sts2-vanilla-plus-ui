@@ -253,7 +253,10 @@ internal sealed class PatchReader : IReactiveReader
         List<string> models = all
             .Where(l => ModelCode
                 .ActingMethods(l.Model.GetType())
-                .Where(m => m.Name != SCALES && (areCommanded || l.Model is not OrbModel || RunsByItself(m, l.Model)))
+                .Where(m => m.Name != SCALES
+                    && !ModelCode.NextTurn.Contains(m.Name)
+                    && (areCommanded || l.Model is not OrbModel || RunsByItself(m, l.Model))
+                )
                 .Any(m => Changes(m, l.Holder, m.GetParameters().Select(_ => CodeTracer.Unknown).Prepend(l.Model)))
             )
             .Select(l => l.Model.Id.ToString())

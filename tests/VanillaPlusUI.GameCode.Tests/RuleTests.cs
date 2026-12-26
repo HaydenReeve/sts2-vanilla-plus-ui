@@ -278,30 +278,27 @@ public sealed class RuleTests : IDisposable
     }
 
     /// <summary>
-    ///     The rule heals the enemies as the second round starts, which is where the first forecast ends.
+    ///     The rule heals the enemies as the second round starts, just after the first forecast's end.
     /// </summary>
     [GameFact]
-    public void ARuleThatWaitsForARoundLeavesAMarkInTheOneBefore()
+    public void ARuleThatActsAsTheNextRoundStartsLeavesNoMark()
     {
         using Fight fight = new(2, rule: typeof(DawnRule));
 
-        fight.Play().Unread.ShouldBe(["MODIFIER.DAWN_RULE"]);
-
-        Comparison second = fight.EndTurn().Play();
-        second.Unread.ShouldBeEmpty();
-        second.Differences.ShouldBeEmpty();
+        fight.AssertRight();
+        fight.AssertRight();
     }
 
     /// <summary>
-    ///     Your hand is empty now, and the next one isn't.
+    ///     Your next hand comes after the forecast's end.
     /// </summary>
     [GameFact]
-    public void ARuleThatLooksAtTheNextHandLeavesAMark()
+    public void ARuleThatLooksAtTheNextHandLeavesNoMark()
     {
         using Fight fight = new(rule: typeof(GraspRule));
         fight.Add(PileType.Draw, typeof(StrikeIronclad));
 
-        fight.Play().Unread.ShouldBe(["MODIFIER.GRASP_RULE"]);
+        fight.AssertRight();
     }
 
     /// <summary>
@@ -356,6 +353,11 @@ public sealed class RuleTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public virtual Task OnTurnEnd(CharmRule rule, CombatSide side)
+        {
+            return Task.CompletedTask;
+        }
+
         public virtual void OnHit(CharmRule rule, Creature dealer) { }
 
         public virtual void OnLoss(Creature creature) { }
@@ -403,9 +405,9 @@ public sealed class RuleTests : IDisposable
 
     private sealed class Momentum : Charm
     {
-        public override async Task OnTurnStart(CharmRule rule, ICombatState combat, CombatSide side)
+        public override async Task OnTurnEnd(CharmRule rule, CombatSide side)
         {
-            if (side != CombatSide.Player)
+            if (side != CombatSide.Enemy)
                 return;
 
             foreach (Creature enemy in rule.Landed.ToList())
@@ -480,6 +482,17 @@ public sealed class RuleTests : IDisposable
                 await charm!.OnTurnStart(this, combatState, side);
 
             Landed.Clear();
+        }
+
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            Walk walk = new(Charms);
+            while (walk.Next(out Charm? charm))
+                await charm!.OnTurnEnd(this, side);
         }
 
         public override Task AfterDamageGiven(

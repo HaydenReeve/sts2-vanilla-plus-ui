@@ -16,7 +16,13 @@ using VanillaPlusUI.Forecast.Cards;
 namespace VanillaPlusUI.Forecast;
 
 /// <summary>
-///     Finds whom the code of a model can change apart from its holder, once per type. It never looks at
+///     Whom the code of a model can change: the creature that holds it, that creature's foes, and the
+///     others on its side.
+/// </summary>
+internal readonly record struct Reach(bool Holder, bool Foes, bool Friends);
+
+/// <summary>
+///     Finds whom the code of a model can change, once per type. It never looks at
 ///     the fight, so any thread can ask. A command counts wherever it stands in the code, as one that
 ///     waits for a condition may still run.
 /// </summary>
@@ -24,7 +30,7 @@ namespace VanillaPlusUI.Forecast;
 /// <param name="owner">Stands for the creature that has the model.</param>
 internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
 {
-    private static readonly ConcurrentDictionary<Type, (bool Foes, bool Friends)> known = new();
+    private static readonly ConcurrentDictionary<Type, Reach> known = new();
 
     /// <summary>
     ///     The commands that only ever help whom they name.
@@ -35,14 +41,15 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
         nameof(OstyCmd.Summon),
     ];
 
+    private bool holder;
     private bool foes;
     private bool friends;
 
     /// <summary>
-    ///     Returns whether a model of <paramref name="type"/> can change the holder's foes, and whether it
-    ///     can change others on the holder's side, in any of its <paramref name="hooks"/>.
+    ///     Returns whom a model of <paramref name="type"/> can change in any of its
+    ///     <paramref name="hooks"/>.
     /// </summary>
-    public static (bool Foes, bool Friends) Of(Type type, IReadOnlyCollection<string> hooks)
+    public static Reach Of(Type type, IReadOnlyCollection<string> hooks)
     {
         return known.GetOrAdd(type, static (t, asked) => Read(t, asked), hooks);
     }
@@ -55,7 +62,7 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
         known.Clear();
     }
 
-    private static (bool Foes, bool Friends) Read(Type type, IReadOnlyCollection<string> hooks)
+    private static Reach Read(Type type, IReadOnlyCollection<string> hooks)
     {
         Stub creature = new(typeof(Creature));
         Stub player = new(typeof(Player));
@@ -66,16 +73,16 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
             .With(player, "<Creature>k__BackingField", creature);
         EffectReach reach = new(model, creature);
 
-        foreach (string hook in hooks.Where(h => ModelCode.Answers(type, h)))
+        // An orb and a card have hooks that no other model has.
+        foreach (MethodInfo method in OverrideFinder.OverridesIn(type, hooks, typeof(AbstractModel).Assembly))
         {
-            MethodInfo method = ModelCode.HookOf(type, hook);
             IEnumerable<object?> given = method.GetParameters().Select(_ => CodeTracer.Unknown);
             // What the code does with a number of things that nobody knows can't be followed to its end.
             if (ModelCode.Follow(new CodeTracer(reach), method, [model, .. given], held) is null)
                 reach.Search(method, type);
         }
 
-        return (reach.foes, reach.friends);
+        return new Reach(reach.holder, reach.foes, reach.friends);
     }
 
     /// <inheritdoc/>
@@ -95,12 +102,12 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
         if (!Changes(method))
             return new Call(CodeTracer.Unknown);
 
-        if (PlaysItself(method, arguments)
-            && model.Type!.GetMethod("OnPlay", BindingFlags.Instance | BindingFlags.NonPublic) is
-                { } play
-            && at.Follow(play, [model, .. play.GetParameters().Select(_ => CodeTracer.Unknown)]) is not null)
+        if (ItsOwn(method, arguments) is
+                { } own
+            && at.Follow(own, [model, .. own.GetParameters().Select(_ => CodeTracer.Unknown)]) is not null)
             return new Call(CodeTracer.Unknown);
 
+        holder = true;
         ParameterInfo? target = Array.Find(
             method.GetParameters(),
             p => p.Name is "target" or "targets" or "creature" or "creatures"
@@ -150,15 +157,24 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
     }
 
     /// <summary>
-    ///     Whether the model is a card that this call plays. One of the game's own that plays the top of the
-    ///     draw pile waits to be there.
+    ///     Returns the code of the model that a call to <paramref name="method"/> runs, when that is all it
+    ///     does: a card that it plays, or an orb that it triggers. A card of the game's own that plays the
+    ///     top of the draw pile waits to be there.
     /// </summary>
-    private bool PlaysItself(MethodBase method, IReadOnlyList<object?> arguments)
+    private MethodInfo? ItsOwn(MethodBase method, IReadOnlyList<object?> arguments)
     {
-        return model.Type!.IsAssignableTo(typeof(CardModel))
+        const BindingFlags INSTANCE = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        Type type = model.Type!;
+        bool playsItself = type.IsAssignableTo(typeof(CardModel))
             && ((method.Name == nameof(CardCmd.AutoPlay) && arguments.Contains(model))
                 || (method.Name == nameof(CardPileCmd.AutoPlayFromDrawPile)
-                    && model.Type.Assembly == typeof(CardModel).Assembly));
+                    && type.Assembly == typeof(CardModel).Assembly));
+        return playsItself ? type.GetMethod("OnPlay", INSTANCE) :
+            UnreadEffects.TriggersOrb(method) && Equals(arguments[0], model) ? type.GetMethod(
+                nameof(OrbModel.Passive),
+                INSTANCE
+            ) : null;
     }
 
     private void Note(MethodBase method)
@@ -186,7 +202,11 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
                     if (CodeSearch.IsReflection(called))
                         return true;
 
-                    if (Changes(called) && !helping.Contains(called.Name))
+                    if (!Changes(called))
+                        continue;
+
+                    holder = true;
+                    if (!helping.Contains(called.Name))
                         Note(called);
                 }
 
@@ -199,7 +219,7 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
                     : []
         );
         if (isLost)
-            foes = friends = true;
+            holder = foes = friends = true;
 
         bool IsOfMod(Type declarer)
         {

@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
@@ -40,7 +41,7 @@ public class ModdedRelicTests
     ];
 
     /// <summary>
-    ///     The relic hits every enemy as your next turn starts, and never again.
+    ///     The relic hits every enemy as their turn ends, and never again.
     /// </summary>
     [GameFact]
     public void ARelicThatActsOnceIsForecastOnce()
@@ -61,7 +62,7 @@ public class ModdedRelicTests
     [GameTheory]
     [InlineData(10, 80 - 10 + 1)]
     [InlineData(50, 80 - 50 + 4)]
-    public void ARelicThatHealsAsTheNextTurnStartsIsForecast(int damage, int hp)
+    public void ARelicThatHealsAsTheEnemiesTurnEndsIsForecast(int damage, int hp)
     {
         using Fight fight = new(damage: damage);
         fight.GiveRelic(typeof(Balm));
@@ -72,7 +73,7 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     The relic writes down that the enemy has hurt you, and looks at that as your next turn starts.
+    ///     The relic writes down that the enemy has hurt you, and looks at that as its turn ends.
     /// </summary>
     [GameTheory]
     [InlineData(0, 8)]
@@ -82,13 +83,12 @@ public class ModdedRelicTests
         using Fight fight = new(damage: damage);
         fight.GiveRelic(typeof(Cairn)).EndTurn();
 
+        BlockLeft(fight).ShouldBe(block);
         Check(fight.Play());
-
-        fight.You.Block.ShouldBe(block);
     }
 
     /// <summary>
-    ///     Leech hurts you in an earlier pass of the turn's start than the relic that you got first, which
+    ///     Leech hurts you in an earlier pass of the turn's end than the relic that you got first, which
     ///     then goes by that.
     /// </summary>
     [GameTheory]
@@ -101,24 +101,22 @@ public class ModdedRelicTests
         for (int i = 0; i < turnsBefore; i++)
             fight.EndTurn();
 
+        BlockLeft(fight).ShouldBe(0);
         Check(fight.Play());
-
         fight.You.CurrentHp.ShouldBe(hp);
-        fight.You.Block.ShouldBe(0);
     }
 
     /// <summary>
-    ///     Noxious Fumes gives 2 Poison just before the relic counts it.
+    ///     Poison has gone down by one when the relic counts it.
     /// </summary>
     [GameFact]
-    public void ARelicThatCountsAPowerSeesWhatIsGivenJustBefore()
+    public void ARelicThatCountsAPowerSeesWhatTheRoundLeavesOfIt()
     {
         using Fight fight = new(damage: 0);
-        fight.GiveRelic(typeof(Vial)).Give<PoisonPower>(fight.Enemies[0], 5).Give<NoxiousFumesPower>(fight.You, 2);
+        fight.GiveRelic(typeof(Vial)).Give<PoisonPower>(fight.Enemies[0], 5);
 
+        BlockLeft(fight).ShouldBe(5 - 1);
         Check(fight.Play());
-
-        fight.You.Block.ShouldBe(5 - 1 + 2);
     }
 
     /// <summary>
@@ -141,8 +139,8 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     One relic writes down a hit where the forecast doesn't look, and the other counts a hand that
-    ///     isn't there yet.
+    ///     One relic writes down a hit where the forecast doesn't look, and the other counts what the round
+    ///     leaves in the hand.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(Splint), "RELIC.SPLINT")]
@@ -156,17 +154,17 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     A hand never needs more than ten cards.
+    ///     Your next hand comes after the forecast's end. Centennial Puzzle draws as soon as you are hurt.
     /// </summary>
     [GameTheory]
-    [InlineData(4, true)]
-    [InlineData(12, false)]
-    public void ARelicThatWaitsForAShuffleOnlyLeavesAMarkWhenOneMayCome(int cards, bool isMarked)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARelicThatWaitsForAShuffleOnlyLeavesAMarkWhenSomethingDraws(bool isMarked)
     {
         using Fight fight = new();
-        fight.GiveRelic(typeof(Riffle));
-        for (int i = 0; i < cards; i++)
-            fight.Add(PileType.Draw, typeof(DefendIronclad));
+        fight.GiveRelic(typeof(Riffle)).Add(PileType.Draw, typeof(DefendIronclad));
+        if (isMarked)
+            fight.GiveRelic(typeof(CentennialPuzzle));
 
         Comparison comparison = fight.Play();
 
@@ -219,6 +217,11 @@ public class ModdedRelicTests
         result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.ShouldBe(["RELIC.DYNAMO"]);
     }
 
+    private static int BlockLeft(Fight fight)
+    {
+        return fight.Forecast()!.Outcomes.Single().Ledger[CreatureMap.IdOf(fight.You)].Block;
+    }
+
     private static void Check(Comparison comparison)
     {
         comparison.Refused.ShouldBeNull();
@@ -227,20 +230,24 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Heals its owner by 2 % as their turn starts, or by 5 % below half of their HP.
+    ///     Heals its owner by 2 % as the enemies' turn ends, or by 5 % below half of their HP.
     /// </summary>
     private sealed class Balm : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Common;
 
-        public override Task AfterPlayerTurnStart(PlayerChoiceContext choiceContext, Player player)
+        public override Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
         {
-            if (player != Owner)
+            if (side != CombatSide.Enemy)
                 return Task.CompletedTask;
 
-            int healed = Share(player.Creature.MaxHp, player.Creature.CurrentHp);
+            int healed = Share(Owner.Creature.MaxHp, Owner.Creature.CurrentHp);
             Flash();
-            return CreatureCmd.Heal(player.Creature, healed);
+            return CreatureCmd.Heal(Owner.Creature, healed);
         }
 
         private static int Share(int maxHp, int hp)
@@ -251,7 +258,8 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Gives its owner 8 Block as their turn starts, unless they lost HP to a hit since the last one.
+    ///     Gives its owner 8 Block as the enemies' turn ends, unless they lost HP to a hit since the last
+    ///     one.
     /// </summary>
     private sealed class Cairn : RelicModel
     {
@@ -275,13 +283,17 @@ public class ModdedRelicTests
             return Task.CompletedTask;
         }
 
-        public override async Task AfterPlayerTurnStart(PlayerChoiceContext choiceContext, Player player)
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
         {
-            if (player != Owner)
+            if (side != CombatSide.Enemy)
                 return;
 
             if (hasTurn && !isHurt)
-                await CreatureCmd.GainBlock(player.Creature, 8m, ValueProp.Unpowered, null);
+                await CreatureCmd.GainBlock(Owner.Creature, 8m, ValueProp.Unpowered, null);
 
             hasTurn = true;
             isHurt = false;
@@ -289,7 +301,8 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Heals its owner by 3 as their turn starts, if they have lost HP in any way since the last one.
+    ///     Heals its owner by 3 as the enemies' turn ends, if they have lost HP in any way since the last
+    ///     one.
     /// </summary>
     private sealed class Splint : RelicModel
     {
@@ -305,30 +318,38 @@ public class ModdedRelicTests
             return Task.CompletedTask;
         }
 
-        public override async Task AfterPlayerTurnStart(PlayerChoiceContext choiceContext, Player player)
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
         {
-            if (player != Owner || !isHurt)
+            if (side != CombatSide.Enemy || !isHurt)
                 return;
 
             isHurt = false;
-            await CreatureCmd.Heal(player.Creature, 3m);
+            await CreatureCmd.Heal(Owner.Creature, 3m);
         }
     }
 
     /// <summary>
-    ///     Costs its owner 2 HP before anything else as their turn starts.
+    ///     Costs its owner 2 HP before anything else as the enemies' turn ends.
     /// </summary>
     private sealed class Leech : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Common;
 
-        public override async Task AfterPlayerTurnStartEarly(PlayerChoiceContext choiceContext, Player player)
+        public override async Task BeforeSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
         {
-            if (player == Owner)
+            if (side == CombatSide.Enemy)
             {
                 await CreatureCmd.Damage(
                     choiceContext,
-                    player.Creature,
+                    Owner.Creature,
                     2m,
                     ValueProp.Unblockable | ValueProp.Unpowered,
                     null,
@@ -339,40 +360,44 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Gives its owner 1 Block for each Poison on an enemy as their turn starts.
+    ///     Gives its owner 1 Block for each Poison on an enemy as the enemies' turn ends.
     /// </summary>
     private sealed class Vial : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Common;
 
-        public override async Task AfterSideTurnStart(
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
             CombatSide side,
-            IReadOnlyList<Creature> participants,
-            ICombatState combatState
+            IEnumerable<Creature> participants
         )
         {
-            int poison = combatState.Enemies.Where(e => e.IsAlive).Sum(e => e.GetPowerAmount<PoisonPower>());
-            if (side == CombatSide.Player && poison > 0)
+            int poison = Owner.Creature.CombatState!.Enemies.Where(e => e.IsAlive).Sum(e => e.GetPowerAmount<PoisonPower>());
+            if (side == CombatSide.Enemy && poison > 0)
                 await CreatureCmd.GainBlock(Owner.Creature, poison, ValueProp.Unpowered, null);
         }
     }
 
     /// <summary>
-    ///     Heals its owner by 1 for each card in the hand that they start a turn with.
+    ///     Heals its owner by 1 for each card in their hand as the enemies' turn ends.
     /// </summary>
     private sealed class Tally : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Common;
 
-        public override async Task AfterPlayerTurnStart(PlayerChoiceContext choiceContext, Player player)
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
         {
-            if (player == Owner)
-                await CreatureCmd.Heal(player.Creature, PileType.Hand.GetPile(player).Cards.Count);
+            if (side == CombatSide.Enemy)
+                await CreatureCmd.Heal(Owner.Creature, PileType.Hand.GetPile(Owner).Cards.Count);
         }
     }
 
     /// <summary>
-    ///     Hits every enemy for 3 at the start of one turn in each fight.
+    ///     Hits every enemy for 3 at the end of one of their turns in each fight.
     /// </summary>
     private sealed class Firework : RelicModel
     {
@@ -380,28 +405,36 @@ public class ModdedRelicTests
 
         public override RelicRarity Rarity => RelicRarity.Common;
 
-        public override async Task AfterPlayerTurnStartLate(PlayerChoiceContext choiceContext, Player player)
+        public override async Task AfterSideTurnEndLate(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
         {
-            if (isSpent || player != Owner)
+            if (isSpent || side != CombatSide.Enemy)
                 return;
 
             isSpent = true;
-            foreach (Creature enemy in player.Creature.CombatState!.Enemies.ToList())
-                await CreatureCmd.Damage(choiceContext, enemy, 3m, ValueProp.Unpowered, player.Creature, null, null);
+            foreach (Creature enemy in Owner.Creature.CombatState!.Enemies.ToList())
+                await CreatureCmd.Damage(choiceContext, enemy, 3m, ValueProp.Unpowered, Owner.Creature, null, null);
         }
     }
 
     /// <summary>
-    ///     Summons 2 as its owner's turn starts.
+    ///     Summons 2 as the enemies' turn ends.
     /// </summary>
     private sealed class Whistle : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Common;
 
-        public override async Task AfterPlayerTurnStart(PlayerChoiceContext choiceContext, Player player)
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
         {
-            if (player == Owner)
-                await OstyCmd.Summon(choiceContext, player, 2m, this);
+            if (side == CombatSide.Enemy)
+                await OstyCmd.Summon(choiceContext, Owner, 2m, this);
         }
     }
 

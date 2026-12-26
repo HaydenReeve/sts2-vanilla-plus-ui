@@ -317,6 +317,7 @@ internal sealed class Fight : IDisposable
             player.Creature.Died += c => died.Add(c);
 
         List<Ledger> ends = result.Outcomes.Select(o => o.Ledger).ToList();
+        string? last = null;
 
         if (card is not null)
         {
@@ -329,27 +330,40 @@ internal sealed class Fight : IDisposable
             return new Comparison(null, differences) { Unread = unread };
 
         List<RealRound> rounds = Follow();
+        CombatManager.Instance.TurnEnded += Look;
 
         try
         {
             EndTurn();
-            Compare("at the next turn", ends, false);
+            Compare("before the next turn", ends, false);
             differences.AddRange(rounds.SelectMany(r => r.Differences(players.All(p => p.Creature.IsDead))));
         }
         finally
         {
+            CombatManager.Instance.TurnEnded -= Look;
             rounds.ForEach(r => r.Dispose());
         }
 
         return new Comparison(null, differences) { Unread = unread, Receipts = rounds.Count };
 
+        void Look(CombatState _)
+        {
+            if (combat.CurrentSide == CombatSide.Player)
+                last ??= Real(false);
+        }
+
+        string Real(bool withPowers)
+        {
+            return players.All(p => died.Contains(p.Creature))
+                ? DEAD
+                : string.Join(", ", creatures.Select(c => died.Contains(c) ? DEAD : Text(c, withPowers)));
+        }
+
         // The game stops when the last player dies, and the forecast goes on to count how far short you fall.
         void Compare(string when, IEnumerable<Ledger> forecasts, bool withPowers)
         {
             List<CreatureId> all = players.Select(p => CreatureMap.IdOf(p.Creature)).ToList();
-            string real = players.All(p => died.Contains(p.Creature))
-                ? DEAD
-                : string.Join(", ", creatures.Select(c => died.Contains(c) ? DEAD : Text(c, withPowers)));
+            string real = last ?? Real(withPowers);
             List<string> expected = forecasts
                 .Select(l =>
                     !all.Exists(p => l[p].IsAlive)

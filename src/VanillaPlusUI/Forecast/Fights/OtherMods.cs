@@ -61,6 +61,8 @@ internal static class OtherMods
         nameof(Hook.ModifyPowerAmountGiven), nameof(Hook.ModifyPowerAmountReceived), nameof(Hook.ModifyOrbValue),
         nameof(Hook.ShouldAllowHitting), nameof(Hook.AfterCardPlayed), "GetResultLocationForCardPlay",
         nameof(CardModel.GetKeywordsWithSources),
+        // The players' next turn comes after the forecast's end.
+        "SetupPlayerTurn", "RunAutoPrePlayPhase", nameof(OrbQueue.AfterTurnStart),
     ];
 
     private static readonly MethodInfo afterPlay = AccessTools.Method(typeof(Hook), nameof(Hook.AfterCardPlayed));
@@ -339,7 +341,10 @@ internal static class OtherMods
         Type own = method.DeclaringType!;
         HashSet<MethodBase> found =
         [
-            method, .. IsHook(method) ? AccessTools.GetDeclaredMethods(own).Where(IsHook) : [],
+            method,
+            .. IsHook(method)
+                ? AccessTools.GetDeclaredMethods(own).Where(m => IsHook(m) && !ModelCode.NextTurn.Contains(m.Name))
+                : [],
         ];
 
         if (own.Namespace == typeof(CreatureCmd).Namespace
