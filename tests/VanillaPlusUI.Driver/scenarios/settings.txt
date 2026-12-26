@@ -1,0 +1,26 @@
+# The tickbox in the game's settings switches the forecast, and shows what the key has switched.
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+power POISON_POWER 6 1
+wait 3
+screenshot settings-1-forecast-on
+settings open
+wait 1.5
+settings row
+wait 1
+screenshot settings-2-row-is-ticked
+settings press
+wait 1
+screenshot settings-3-row-is-empty
+settings close
+wait 1.5
+screenshot settings-4-forecast-off
+switch
+wait 1.5
+screenshot settings-5-switched-on-by-key
+settings open
+wait 1.5
+settings row
+wait 1
+screenshot settings-6-row-is-ticked-again
+settings close

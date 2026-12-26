@@ -17,8 +17,9 @@ namespace VanillaPlusUI;
 
 /// <summary>
 ///     Entry point the game calls when it loads the mod. It also holds the two ways out of the mod
-///     during play: the failsafe, and a key that switches the forecast off and on. The key also brings
-///     the mod back after the failsafe has switched it off.
+///     during play: the failsafe, and a switch that turns the forecast off and on. The player has a
+///     key and a tickbox in the settings for it. The switch also brings the mod back after the
+///     failsafe has turned it off.
 /// </summary>
 [ModInitializer(nameof(Initialize))]
 public static class ModEntry
@@ -59,6 +60,8 @@ public static class ModEntry
             ModelReader.CompileAhead();
             Window window = ((SceneTree)Engine.GetMainLoop()).Root;
             window.SizeChanged += OnResized;
+            Failsafe.Attempt(() => SettingsRow.Attach(harmony));
+            Failsafe.Attempt(RestoreSwitch);
             // Last, so the key can't bring back a mod that never finished loading.
             window.WindowInput += OnInput;
             Log.Info("[VanillaPlusUI] Initialized.");
@@ -70,13 +73,26 @@ public static class ModEntry
         }
     }
 
-    /// <summary>Does what the key does.</summary>
+    /// <summary>
+    ///     Does what the key and the tickbox do, and remembers it for the next session.
+    /// </summary>
     internal static void Switch()
     {
+        bool isOn = Failsafe.Tripped || !ForecastDisplay.IsOn;
+
         if (Failsafe.Tripped)
             Failsafe.Arm(PutOn);
         else
             Failsafe.Run(ForecastDisplay.Toggle);
+
+        Failsafe.Attempt(SettingsRow.Refresh);
+        Failsafe.Attempt(() => SavedSwitch.Save(isOn));
+    }
+
+    private static void RestoreSwitch()
+    {
+        if (SavedSwitch.IsOff)
+            ForecastDisplay.StartOff();
     }
 
     /// <summary>
@@ -104,7 +120,7 @@ public static class ModEntry
     {
         ForecastFeed.Attach();
         ForecastDisplay.AddAll();
-        Log.Info("[VanillaPlusUI] Switched on by key after an error.");
+        Log.Info("[VanillaPlusUI] Switched on again after an error.");
     }
 
     private static void PutBack()
@@ -113,5 +129,6 @@ public static class ModEntry
         Failsafe.Attempt(ForecastFeed.EndPreview);
         Failsafe.Attempt(ForecastFeed.Detach);
         Failsafe.Attempt(ForecastDisplay.Remove);
+        Failsafe.Attempt(SettingsRow.Refresh);
     }
 }

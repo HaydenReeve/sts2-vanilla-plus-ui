@@ -60,7 +60,9 @@ A faded intent belongs to an enemy that never gets to act.
 
 Press F9 to switch the forecast off or on during play.
 
-When a forecast fails, its numbers carry a `?`. Some errors switch the mod off instead, and F9 switches it on again. Both write the reason to the game's log.
+The **Vanilla+ UI** tickbox in the game's General settings does the same. It is below Modding, and a controller can reach it. The mod remembers your choice.
+
+When a forecast fails, its numbers carry a `?`. Some errors switch the mod off instead, and F9 or the tickbox switches it on again. Both write the reason to the game's log.
 
 ## Co-op
 

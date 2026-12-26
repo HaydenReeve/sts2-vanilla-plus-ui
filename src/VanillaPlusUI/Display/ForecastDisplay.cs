@@ -128,7 +128,15 @@ internal static class ForecastDisplay
 
         WriteIntents();
         ForecastFeed.Restart();
-        Log.Info($"[VanillaPlusUI] Switched {(IsOn ? "on" : "off")} by key.");
+        Log.Info($"[VanillaPlusUI] Switched {(IsOn ? "on" : "off")}.");
+    }
+
+    /// <summary>
+    ///     Leaves the forecast off as the game starts, before there is anything to draw on.
+    /// </summary>
+    public static void StartOff()
+    {
+        IsOn = false;
     }
 
     /// <summary>
