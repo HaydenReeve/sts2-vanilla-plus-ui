@@ -90,6 +90,17 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     private bool? answersPowers;
 
     /// <summary>
+    ///     Whether anything in the fight gives a power for an orb that is channelled or evoked. Nobody has
+    ///     looked while this is <see langword="null"/>.
+    /// </summary>
+    private bool? orbsGivePowers;
+
+    /// <summary>
+    ///     What answers the card with the code being read, or <see langword="null"/> for the card's own.
+    /// </summary>
+    public AbstractModel? Answering { get; set; }
+
+    /// <summary>
     ///     Every model that the game tells of what happens in the fight, in order.
     /// </summary>
     public object?[] Listeners { get; }
@@ -167,6 +178,10 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             case "get_CombatState" when arguments[0] is CardModel owned && card is not null:
                 return new Call(owned.Owner.Creature.CombatState);
 
+            // The game and CardReader both stop a card whose player dies, so whatever still runs finds them alive.
+            case "get_IsAlive" or "get_IsDead" when card is not null && arguments[0] == card.Owner.Creature:
+                return new Call(method.Name == "get_IsAlive" ? 1 : 0);
+
             case nameof(CombatHistoryEntry.HappenedThisTurn):
                 return new Call(
                     arguments[0] is not CombatHistoryEntry entry || arguments[1] is not ICombatState now
@@ -224,7 +239,11 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// <inheritdoc/>
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
-        return IsChanged(method, arguments, card, at);
+        // PatchReader asks about the patches behind the damage as each hit lands.
+        return !(method.DeclaringType == typeof(CreatureCmd)
+                && method.Name == nameof(CreatureCmd.Damage)
+                && !OtherMods.IsPatched(method))
+            && IsChanged(method, arguments, card, at);
     }
 
     /// <inheritdoc/>
@@ -235,29 +254,33 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             return field.Name is "<Side>k__BackingField" or "<Player>k__BackingField";
 
         // The forecast runs the stages apart from the trace, so it never sees what they write.
-        if (at.Steps.Count > 0 && ModelCode.IsWrittenByStage(field))
+        // Most code reads the fight before it takes any step.
+        bool acted = at.Steps.Count > 0;
+        if (acted && ModelCode.IsWrittenByStage(field))
             return false;
 
-        bool answered = at.Steps.Any(IsAnswered);
-        bool damaged = answered || at.Steps.Any(s => s is CardDamage or CardMaxHp);
-        bool empowered = at.Steps.Any(s => s is CardPower);
+        bool answered = acted && at.Steps.Any(IsAnswered);
+        bool damaged = answered || (acted && at.Steps.Any(s => s is CardDamage or CardMaxHp));
+        bool empowered = acted && at.Steps.Any(s => s is CardPower || (s is CardOrbs && OrbsGivePowers()));
 
         return holder switch
         {
-            Creature => field.Name switch
+            Creature creature => field.Name switch
             {
                 "_currentHp" or "_maxHp" => !damaged,
-                "_block" => !damaged && !at.Steps.Any(s => s is CardBlock),
-                "_powers" => !empowered && !at.Steps.Any(s => MayHit(s, (Creature)holder)),
+                "_block" => !damaged && !(acted && at.Steps.Any(s => s is CardBlock)),
+                "_powers" => !empowered && !(acted && MayHit(at.Steps, creature)),
                 _ => true,
             },
-            PowerModel power => (!empowered && !at.Steps.Any(s => MayHit(s, power.Owner)))
+            PowerModel power => (!empowered && !(acted && MayHit(at.Steps, power.Owner)))
                 || field.Name is "_owner" or "_applier" or "_target" or "_dynamicVars",
-            CombatHistory => at.Steps.Count == 0 && !Played,
+            CombatHistory => !acted && !Played,
             CardPile => field.Name != "_cards",
             // The card's cost is still to pay in the live fight.
             PlayerCombatState => field.Name is not ("_energy" or "_stars"),
-            OrbQueue => !at.Steps.Any(s => s is OrbModel),
+            // What an orb has charged or spent, and what a player holds, is in the ledger alone by then.
+            OrbQueue or OrbModel => field.DeclaringType!.IsAssignableFrom(typeof(OrbModel))
+                || !(acted && at.Steps.Any(s => s is CardOrbs)),
             CombatState => !damaged || field.Name is not ("_enemies" or "_allies"),
             _ => !answered || !ReactionReader.MayNoteAnAnswer(field),
         };
@@ -276,13 +299,20 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     }
 
     /// <summary>
-    ///     Whether <paramref name="step"/> gives a power that something may answer, which can change the
-    ///     HP and the block of anyone.
+    ///     Whether <paramref name="step"/> evokes an orb, or gives a power that something may answer. Either
+    ///     can change the HP and the block of anyone.
     /// </summary>
     public bool IsAnswered(object step)
     {
-        return step is CardPower
+        return step is CardOrbs
+            || step is CardPower
             && (answersPowers ??= Listeners.OfType<AbstractModel>().Any(ReactionReader.AnswersPowers));
+    }
+
+    private bool OrbsGivePowers()
+    {
+        return orbsGivePowers
+            ??= Listeners.OfType<AbstractModel>().Any(l => ReactionReader.GivesForOrbs(l.GetType()));
     }
 
     /// <summary>
@@ -311,23 +341,11 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         if (OnlyShows(method) || ChangesCost(method) || type == typeof(Rng))
             return new Call(CodeTracer.Unknown);
 
-        // Nothing in a round gives a player a relic or takes one away, changes the rules of the run, or
-        // leaves the room.
-        switch (method.Name)
-        {
-            case "get_Relics" when arguments is [Player collector]:
-                return new Call(at.LookAll(() => collector.Relics));
-
-            case "get_Modifiers" when arguments is [IRunState run]:
-                return new Call(at.LookAll(() => run.Modifiers));
-
-            case "get_CurrentRoom" when arguments is [IRunState run]:
-                return new Call(at.Look(run, method, () => run.CurrentRoom));
-
-            // Some cards make a new list each time they are asked.
-            case "get_Tags" when arguments is [CardModel tagged]:
-                return new Call(at.LookAll(() => tagged.Tags.Select(t => (object?)(int)t)));
-        }
+        // Few calls look at the fight here, and what the lambdas in these methods hold is only made for those.
+        if (method.Name is "get_Relics" or "get_Modifiers" or "get_CurrentRoom" or "get_Tags"
+            && LookUp(method, arguments, at) is
+                { } found)
+            return found;
 
         if (type == typeof(CombatManager) && method.IsSpecialName)
         {
@@ -340,27 +358,61 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         }
 
         if (IsAsked(method, arguments))
-        {
-            return new Call(
-                arguments is [int pile, Player player]
-                    ? at.Look(player, (method, pile), () => CardPile.Get((PileType)pile, player))
-                    : at.Look(arguments[0]!, method, () => SystemCalls.Plain(method.Invoke(arguments[0], null)))
-            );
-        }
+            return Ask(method, arguments, at);
 
         if (method.Name == "CreateCard" && method.IsGenericMethod)
             return new Call(new Stub(method.GetGenericArguments()[0]));
 
-        // A model's vars stay the same objects for as long as the model does.
         return type == typeof(DynamicVarSet) && method.IsSpecialName && arguments.All(a => a is DynamicVarSet or string)
-            ? new Call(
-                at.Look(
-                    arguments[0]!,
-                    (method, arguments.ElementAtOrDefault(1)),
-                    () => method.Invoke(arguments[0], arguments.Skip(1).ToArray())
-                )
-            )
+            ? ReadVar(method, arguments, at)
             : null;
+    }
+
+    /// <summary>
+    ///     Reads what stays the same throughout a round. Nothing in one gives a player a relic or takes
+    ///     one away, changes the rules of the run, or leaves the room.
+    /// </summary>
+    private static Call? LookUp(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        return method.Name switch
+        {
+            "get_Relics" when arguments is [Player collector] => new Call(at.LookAll(() => collector.Relics)),
+            "get_Modifiers" when arguments is [IRunState run] => new Call(at.LookAll(() => run.Modifiers)),
+            "get_CurrentRoom" when arguments is [IRunState run] => new Call(
+                at.Look(run, method, () => run.CurrentRoom)
+            ),
+            // Some cards make a new list each time they are asked.
+            "get_Tags" when arguments is [CardModel tagged] => new Call(
+                at.LookAll(() => tagged.Tags.Select(t => (object?)(int)t))
+            ),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    ///     Has the game itself answer a call that it <see cref="IsAsked"/>.
+    /// </summary>
+    private static Call Ask(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        return new Call(
+            arguments is [int pile, Player player]
+                ? at.Look(player, (method, pile), () => CardPile.Get((PileType)pile, player))
+                : at.Look(arguments[0]!, method, () => SystemCalls.Plain(method.Invoke(arguments[0], null)))
+        );
+    }
+
+    /// <summary>
+    ///     Reads a var of a model, which stays the same object for as long as the model does.
+    /// </summary>
+    private static Call ReadVar(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        return new Call(
+            at.Look(
+                arguments[0]!,
+                (method, arguments.ElementAtOrDefault(1)),
+                () => method.Invoke(arguments[0], arguments.Skip(1).ToArray())
+            )
+        );
     }
 
     /// <summary>
@@ -395,13 +447,19 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             && type != typeof(CardPile);
     }
 
+    private static bool MayHit(IEnumerable<object> steps, Creature creature)
+    {
+        return steps.Any(s => MayHit(s, creature));
+    }
+
     /// <summary>
     ///     Whether <paramref name="step"/> may damage <paramref name="creature"/>, which can use up its
-    ///     stacks or take all its powers with it when it dies.
+    ///     stacks or take all its powers with it when it dies. An evoked orb can hit any enemy.
     /// </summary>
     private static bool MayHit(object step, Creature creature)
     {
-        return step is CardDamage
+        return (step is CardOrbs && creature.IsEnemy)
+            || step is CardDamage
             {
                 Target: var target,
             }
@@ -523,24 +581,17 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 return new Call(CodeTracer.Unknown);
 
             case (nameof(PlayerCmd), nameof(PlayerCmd.LoseEnergy) or nameof(PlayerCmd.LoseStars)):
-            case (nameof(OrbCmd), nameof(OrbCmd.AddSlots)):
+            case (nameof(OrbCmd), nameof(OrbCmd.AddSlots)) when card is null:
                 return new Call(CodeTracer.Unknown);
 
             case (nameof(PlayerCmd), nameof(PlayerCmd.GainGold) or nameof(PlayerCmd.LoseGold)):
                 Moves.Raised.Add(nameof(AbstractModel.AfterGoldGained));
                 return new Call(CodeTracer.Unknown);
 
-            // A full queue evokes its first orb to make room.
-            case (nameof(OrbCmd), nameof(OrbCmd.Channel)) when method.IsGenericMethod
-                && card is not null
-                && command["player"] == card.Owner
-                && card.Owner.PlayerCombatState!.OrbQueue is var queue
-                && queue.Orbs.Count + at.Steps.Count(s => s is OrbModel) < queue.Capacity:
-                Moves.Raised.Add(nameof(AbstractModel.AfterOrbChanneled));
-                return new Call(
-                    CodeTracer.Unknown,
-                    [ModelDb.GetById<OrbModel>(ModelDb.GetId(method.GetGenericArguments()[0]))]
-                );
+            case (nameof(OrbCmd), _) when card is not null
+                && OrbCalls.Read(method, command) is
+                    { } orbs:
+                return new Call(CodeTracer.Unknown, [new CardOrbs(orbs)]);
 
             case (nameof(ForgeCmd), nameof(ForgeCmd.Forge)):
                 Moves.Create();
@@ -609,6 +660,21 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 && (command.Has("dealer") ? command["dealer"] == owner : source is not null):
                 return Each(t => new CardDamage(t, amount.Value, 1, flags.Value) { FromCard = source is not null });
 
+            // A rule of the run can hurt somebody with nobody behind it.
+            case nameof(CreatureCmd.Damage) when amount is not null
+                && flags is not null
+                && source is null
+                && command.Has("dealer")
+                && command["dealer"] is null
+                && Answering is
+                    { } answering
+                && answering.Id != card.Id:
+                return Each(t => new CardDamage(t, amount.Value, 1, flags.Value)
+                    {
+                        FromCard = false, Source = answering.Id.ToString(),
+                    }
+                );
+
             case nameof(CreatureCmd.GainMaxHp) when amount is not null:
                 return Each(t => new CardMaxHp(t, (int)amount));
 
@@ -618,7 +684,8 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 && command["applier"] == owner
                 && PowerKeys.ModelOf(method.GetGenericArguments()[0]) is
                     { } power
-                && ModelCode.CanForecast(power, Holder(command["target"] ?? command["targets"])):
+                && Holder(command["target"] ?? command["targets"]) is var holder
+                && (ModelCode.CanForecast(power, holder) || ReactionReader.FollowsOrbs(power, holder)):
                 if (ReactionReader.AnswersPowers(power.GetType()))
                     answersPowers = true;
 

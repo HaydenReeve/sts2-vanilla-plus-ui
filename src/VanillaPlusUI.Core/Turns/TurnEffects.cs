@@ -77,19 +77,44 @@ public sealed class TurnEffects
     }
 
     /// <summary>
-    ///     <paramref name="owner"/> hits one opponent at random.
+    ///     <paramref name="owner"/> hits <paramref name="target"/>, unless something has killed it.
     /// </summary>
-    public ForecastEffect HitRandom(CreatureId owner, decimal amount, string source)
+    public ForecastEffect HitOne(CreatureId owner, CreatureId target, decimal amount, string source)
     {
         return While(
             owner,
-            _ =>
-            [
-                new RandomChoice(
-                    ledger => Opponents(owner, ledger),
-                    t => [new Hit(new DamageRequest(t, amount, owner, DamageFlags.Unpowered, source))]
-                ),
-            ]
+            ledger => ledger[target].IsAlive
+                ? [new Hit(new DamageRequest(target, amount, owner, DamageFlags.Unpowered, source))]
+                : []
+        );
+    }
+
+    /// <summary>
+    ///     <paramref name="owner"/> hits one opponent at random. <paramref name="then"/> returns what comes
+    ///     after the hit on the one that chance picked, or on nobody.
+    /// </summary>
+    public ForecastEffect HitRandom(
+        CreatureId owner,
+        decimal amount,
+        string source,
+        Func<IReadOnlyList<CreatureId>, IReadOnlyList<ForecastEffect>>? then = null
+    )
+    {
+        return While(
+            owner,
+            now => then is not null && Opponents(owner, now).Count == 0
+                ? then([])
+                :
+                [
+                    new RandomChoice(
+                        ledger => Opponents(owner, ledger),
+                        t =>
+                        [
+                            new Hit(new DamageRequest(t, amount, owner, DamageFlags.Unpowered, source)),
+                            .. then?.Invoke([t]) ?? [],
+                        ]
+                    ),
+                ]
         );
     }
 
@@ -120,7 +145,10 @@ public sealed class TurnEffects
         return new Deferred(ledger => ledger[creature].IsAlive && stages.FightContinues(ledger) ? effects(ledger) : []);
     }
 
-    private List<CreatureId> Opponents(CreatureId owner, Ledger ledger)
+    /// <summary>
+    ///     Returns the opponents of <paramref name="owner"/> that can be hit.
+    /// </summary>
+    public IReadOnlyList<CreatureId> Opponents(CreatureId owner, Ledger ledger)
     {
         Side side = ledger[owner].Side == Side.Enemy ? Side.Player : Side.Enemy;
         return ledger.Alive(side).Select(c => c.Id).Where(t => stages.CanBeHit(t, ledger)).ToList();

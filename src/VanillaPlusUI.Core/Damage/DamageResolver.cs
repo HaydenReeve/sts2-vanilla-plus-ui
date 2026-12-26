@@ -41,10 +41,7 @@ public sealed class DamageResolver
             {
                 CreatureState struck = after[fallen.Id];
                 ledger = ledger.With(
-                    (fallen with { Block = struck.Block }).WithAftermath(
-                        standing[fallen.Id].Hp - struck.Hp,
-                        request.Source
-                    )
+                    (fallen with { Block = struck.Block }).WithAftermath(standing[fallen.Id].Hp - struck.Hp)
                 );
             }
 
@@ -78,6 +75,7 @@ public sealed class DamageResolver
         if ((int)blocked > 0)
             ledger = ledger.With(ledger[blockHolder] with { Block = block - (int)blocked });
 
+        bool meetsBlock = blocked > 0m || (target.Block > 0 && !request.Flags.HasFlag(DamageFlags.Unblockable));
         remaining -= blocked;
         decimal unblocked = stages.ModifyHpLost(
             request,
@@ -119,13 +117,16 @@ public sealed class DamageResolver
         }
 
         if (overkill > 0m)
-            ledger = ledger.With(ledger[request.Target].WithAftermath((int)overkill, request.Source));
+            ledger = ledger.With(ledger[request.Target].WithAftermath((int)overkill));
 
         // The game tells these powers they changed the hit once its damage has applied.
         events.AddRange(modifiers.Select(m => new HpLossModified(m.Owner, m.PowerId)));
         int lost = target.Hp - ledger[target.Id].Hp;
         events.Add(
-            new HitLanded(target.Id, request.Dealer, request.Flags, (int)blocked, lost) { Source = request.Source }
+            new HitLanded(target.Id, request.Dealer, request.Flags, (int)blocked, lost)
+            {
+                Source = request.Source, WasBlocked = meetsBlock && (int)unblocked == 0,
+            }
         );
         events.AddRange(redirected);
         return ledger;

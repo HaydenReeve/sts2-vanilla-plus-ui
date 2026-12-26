@@ -40,7 +40,16 @@ internal static class KnownAnswers
     /// </summary>
     public static T Get<T>(ICombatState combat, object question, T meanwhile, Func<Reads, T> find)
     {
-        return Get(new Question(combat, question, r => find(r)), meanwhile);
+        return TryGet(combat, question, null, out T? known) ? known! : Ask(combat, question, null, meanwhile, find);
+    }
+
+    /// <summary>
+    ///     Whether <see cref="GetForNow"/> has an answer to <paramref name="question"/> about
+    ///     <paramref name="subject"/> already, for one that takes some work to ask for.
+    /// </summary>
+    public static bool TryGetForNow<T>(ICombatState combat, object question, object subject, out T? answer)
+    {
+        return TryGet(combat, question, (version, subject), out answer);
     }
 
     /// <summary>
@@ -51,17 +60,29 @@ internal static class KnownAnswers
     /// </summary>
     public static T GetForNow<T>(ICombatState combat, object question, object subject, T meanwhile, Func<Reads, T> find)
     {
-        return Get(new Question(combat, question, r => find(r)) { Moment = (version, subject) }, meanwhile);
+        return TryGetForNow(combat, question, subject, out T? known)
+            ? known!
+            : Ask(combat, question, (version, subject), meanwhile, find);
     }
 
-    private static T Get<T>(Question asked, T meanwhile)
+    private static bool TryGet<T>(ICombatState combat, object question, object? moment, out T? answer)
     {
-        Dictionary<object, Known> known = fights.GetOrCreateValue(asked.Combat);
-        if ((collects || asked.Moment is null)
-            && known.TryGetValue(asked.Asked, out Known last)
-            && Equals(last.Moment, asked.Moment)
+        if ((collects || moment is null)
+            && fights.GetOrCreateValue(combat).TryGetValue(question, out Known last)
+            && Equals(last.Moment, moment)
             && last.Reads.Hold())
-            return (T)last.Answer!;
+        {
+            answer = (T?)last.Answer;
+            return true;
+        }
+
+        answer = default(T?);
+        return false;
+    }
+
+    private static T Ask<T>(ICombatState combat, object question, object? moment, T meanwhile, Func<Reads, T> find)
+    {
+        Question asked = new(combat, question, r => find(r)) { Moment = moment };
 
         if (collects)
         {
@@ -70,7 +91,7 @@ internal static class KnownAnswers
         }
 
         Known found = asked.Find();
-        known[asked.Asked] = found;
+        fights.GetOrCreateValue(combat)[question] = found;
         return (T)found.Answer!;
     }
 
@@ -178,16 +199,25 @@ internal static class KnownAnswers
     /// <summary>
     ///     A list of values that is part of a question.
     /// </summary>
-    public sealed class Values(IEnumerable<object?> items) : IEquatable<Values>
+    public sealed class Values(object?[] items) : IEquatable<Values>
     {
-        private readonly object?[] items = items.ToArray();
+        private static readonly Values none = new([]);
+        private readonly object?[] items = items;
 
         /// <inheritdoc/>
         public bool Equals(Values? other)
         {
-            return other is not null
-                && items.Length == other.items.Length
-                && items.Zip(other.items).All(p => Reads.AreSame(p.First, p.Second));
+            return other is not null && Reads.AreAllSame(items, other.items);
+        }
+
+        /// <summary>
+        ///     Returns what <paramref name="before"/> has written, and where.
+        /// </summary>
+        public static Values Of(Trace before)
+        {
+            return before.Memory.IsEmpty
+                ? none
+                : new Values([.. before.Memory.SelectMany(m => new[] { m.Key.Holder, m.Key.Name, m.Value })]);
         }
 
         /// <inheritdoc/>

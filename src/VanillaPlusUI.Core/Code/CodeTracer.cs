@@ -2,10 +2,10 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
-using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace VanillaPlusUI.Core.Code;
@@ -42,11 +42,38 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     /// </summary>
     private const int MAX_WAYS = 16;
 
+    /// <summary>
+    ///     The position that marks an <see cref="Allocation"/> as the state machine of a call.
+    /// </summary>
+    private const int MACHINE = -1;
+
+    private const BindingFlags MEMBERS = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    /// <summary>
+    ///     The numbers that a comparison leaves on the stack.
+    /// </summary>
+    private static readonly object no = 0;
+
+    private static readonly object yes = 1;
+
+    /// <summary>
+    ///     What an <c>async</c> method's state machine has as its state when the method is called.
+    /// </summary>
+    private static readonly object unstarted = -1;
+
+
     private static readonly ConcurrentDictionary<MethodBase, Body> bodies = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<FieldInfo>> fieldsOf = new();
     private static readonly ConcurrentDictionary<(MethodBase, Type), MethodBase> overrides = new();
+    private static readonly ConcurrentDictionary<MethodBase, ParameterInfo[]> parametersOf = new();
 
     private readonly ICallReader calls = reader;
+
+    /// <summary>
+    ///     The methods in this trace that used it all up, though all they do is work something out.
+    /// </summary>
+    private readonly HashSet<MethodBase> endless = [];
+
     private readonly Dictionary<MethodBase, bool> harmless = new();
 
     /// <summary>
@@ -78,8 +105,9 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     public Trace? Trace(MethodBase method, IReadOnlyList<object?> values, Trace? before = null)
     {
         spent = 0;
+        endless.Clear();
         before ??= Code.Trace.Empty;
-        return Follow(method, values, new Path { Memory = before.Memory, Steps = before.Steps }, 0);
+        return Follow(method, values, new Path(this, null, 0) { Memory = before.Memory, Steps = before.Steps }, 0);
     }
 
     /// <summary>
@@ -89,10 +117,11 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> values, Trace before)
     {
         spent = 0;
+        endless.Clear();
         return calls.IsChanged(
             method,
             values,
-            new Point(this, new Path { Memory = before.Memory, Steps = before.Steps }, 0)
+            new Path(this, null, 0) { Memory = before.Memory, Steps = before.Steps }
         );
     }
 
@@ -102,23 +131,34 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         if (depth >= MAX_DEPTH)
             return null;
 
-        foreach (Variable variable in values.OfType<Variable>())
-            from = from.Store((variable, nameof(Variable)), variable.Initial);
+        Path here = new(this, null, depth) { Caller = from, Memory = from.Memory, Steps = from.Steps };
+        object?[] passed = [.. values];
 
-        object?[] passed = values
-            .Select(v => v is Variable variable ? new Address((variable, nameof(Variable))) : v)
-            .ToArray();
-        if (calls.IsChanged(method, values, new Point(this, from, depth))
-            || Run(method, passed, from, depth) is not
+        for (int i = 0; i < passed.Length; i++)
+        {
+            if (passed[i] is not Variable variable)
+                continue;
+
+            here.Store((variable, nameof(Variable)), variable.Initial);
+            passed[i] = new Address((variable, nameof(Variable)));
+        }
+
+        if (calls.IsChanged(method, values, here)
+            || Run(method, passed, here, depth) is not
             {
                 Count: > 0,
             } ends
-            || ends.Any(e => !e.Steps.SequenceEqual(ends[0].Steps)))
+            || ends.Exists(e => !SameSteps(e.Steps, ends[0].Steps)))
             return null;
 
         return ends
-            .Select(e => new Trace(e.Steps, e.Stack[0], Kept(e.Memory)))
+            .Select(e => new Trace(e.Steps, e.Result, Kept(e.Memory)))
             .Aggregate((one, other) => one.Or(other));
+    }
+
+    private static bool SameSteps(ImmutableList<object> steps, ImmutableList<object> others)
+    {
+        return ReferenceEquals(steps, others) || steps.SequenceEqual(others);
     }
 
     /// <summary>
@@ -129,23 +169,27 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         ImmutableDictionary<(object Holder, object Name), object?> memory
     )
     {
-        HashSet<object?> handed = memory.Where(m => m.Key.Holder is Variable).Select(m => m.Value).ToHashSet();
-        return memory
-            .RemoveRange(memory.Keys.Where(k => k.Holder is Allocation or Cursor && !handed.Contains(k.Holder)))
-            .SetItems(
-                memory
-                    .Where(m => m.Key.Holder is not (Allocation or Cursor or Variable)
-                        && m.Value is Allocation or Cursor
-                    )
-                    .Select(m => KeyValuePair.Create(m.Key, (object?)Unknown))
-            );
+        List<object?> handed = [.. memory.Where(m => m.Key.Holder is Variable).Select(m => m.Value)];
+        ImmutableDictionary<(object Holder, object Name), object?>.Builder kept = memory.ToBuilder();
+        foreach (((object Holder, object Name) place, object? value) in memory)
+        {
+            if (place.Holder is Allocation or Cursor)
+            {
+                if (!handed.Contains(place.Holder))
+                    kept.Remove(place);
+            }
+            else if (place.Holder is not Variable && value is Allocation or Cursor)
+                kept[place] = Unknown;
+        }
+
+        return kept.ToImmutable();
     }
 
     /// <summary>
-    ///     Returns each way through <paramref name="method"/>, with what it returns on the stack, or
-    ///     <see langword="null"/> when some of it can't be read.
+    ///     Returns each way through <paramref name="method"/>, or <see langword="null"/> when some of it
+    ///     can't be read.
     /// </summary>
-    private IReadOnlyList<Path>? Run(MethodBase method, IReadOnlyList<object?> values, Path from, int depth)
+    private List<Path>? Run(MethodBase method, IReadOnlyList<object?> values, Path from, int depth)
     {
         // A method made at run time belongs to no class, and .NET won't show its code.
         return depth < MAX_DEPTH
@@ -167,7 +211,12 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         if (!harmless.TryGetValue(lambda.Method, out bool known))
         {
             int count = lambda.Method.GetParameters().Length + (lambda.Method.IsStatic ? 0 : 1);
-            Trace? trace = Follow(lambda.Method, Enumerable.Repeat(Unknown, count).ToArray(), new Path(), depth);
+            Trace? trace = Follow(
+                lambda.Method,
+                Enumerable.Repeat(Unknown, count).ToArray(),
+                new Path(this, null, depth),
+                depth
+            );
             harmless[lambda.Method] = known = trace is
             {
                 Steps.Count: 0, Memory.Count: 0,
@@ -222,8 +271,18 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         );
     }
 
+    private static IReadOnlyList<FieldInfo> FieldsOf(Type type)
+    {
+        List<FieldInfo> fields = [];
+        for (Type? at = type; at is not null; at = at.BaseType)
+            fields.AddRange(at.GetFields(MEMBERS | BindingFlags.DeclaredOnly));
+
+        return fields;
+    }
+
     /// <summary>
-    ///     A method's IL, or that of the state machine the compiler moved it into.
+    ///     A method's IL, or that of the state machine the compiler moved it into. An instruction that
+    ///     names an argument or a local variable holds its place among the variables of a call.
     /// </summary>
     private sealed record Body
     (
@@ -235,23 +294,43 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     )
     {
         /// <summary>
-        ///     The names of the arguments and local variables that a call can have in memory.
+        ///     Where each field of the state machine is among the variables of a call.
         /// </summary>
-        public IReadOnlyList<object> Variables { get; } = VariablesOf(Method, Code, Names);
+        public Dictionary<object, int> Fields { get; private init; } = new();
 
-        private static IReadOnlyList<object> VariablesOf(
-            MethodBase method,
-            IReadOnlyList<Instruction> code,
-            IReadOnlyList<string[]> names
-        )
+        /// <summary>
+        ///     Where each value that the method is given goes among the variables, or
+        ///     <see langword="null"/> for one that the state machine leaves out.
+        /// </summary>
+        public IReadOnlyList<int?> Given { get; private init; } = [];
+
+        /// <summary>
+        ///     How many variables a call has: the arguments, the local variables, and then the fields of the
+        ///     state machine.
+        /// </summary>
+        public int Size { get; private init; }
+
+        /// <summary>
+        ///     Where the state machine keeps how far it has come.
+        /// </summary>
+        public int State { get; private init; }
+
+        /// <summary>
+        ///     How many values the code can have on the stack at once.
+        /// </summary>
+        public int StackSize { get; private init; }
+
+        /// <summary>
+        ///     Finds the place of a variable, which an <see cref="Address"/> names by that place, or by the
+        ///     field when the state machine holds it.
+        /// </summary>
+        public bool TryPlace(object name, out int place)
         {
-            IEnumerable<int> arguments = Enumerable.Range(0, method.GetParameters().Length + 1);
-            // Locals sit below zero, where no argument does.
-            IEnumerable<int> locals = code
-                .Zip(names)
-                .Where(i => i.Second[0] is "stloc" or "ldloca")
-                .Select(i => ~Search.Index(i.Second, i.First.Operand));
-            return arguments.Concat(locals).Distinct().Cast<object>().ToList();
+            if (name is not int known)
+                return Fields.TryGetValue(name, out place);
+
+            place = known;
+            return true;
         }
 
         public static Body Read(MethodBase method)
@@ -262,20 +341,65 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             if (moved.DeclaringType is
                 {
                     ContainsGenericParameters: true,
-                } machine)
+                } generic)
             {
                 Type[] types = [.. method.DeclaringType!.GetGenericArguments(), .. method.GetGenericArguments()];
-                moved = MethodBase.GetMethodFromHandle(moved.MethodHandle, machine.MakeGenericType(types).TypeHandle)!;
+                moved = MethodBase.GetMethodFromHandle(moved.MethodHandle, generic.MakeGenericType(types).TypeHandle)!;
             }
 
+            Type? machine = moved == method ? null : moved.DeclaringType;
             IReadOnlyList<Instruction> code = Instruction.Read(moved, out IReadOnlyList<Finally> finallies);
+            List<string[]> names = code.Select(i => i.Op.Name!.Split('.')).ToList();
+            MethodBody? il = moved.GetMethodBody();
+            int arguments = moved.GetParameters().Length + (moved.IsStatic ? 0 : 1);
+            int locals = il?.LocalVariables.Count ?? 0;
+            Dictionary<object, int> fields = new();
+            foreach (FieldInfo field in machine is null ? [] : fieldsOf.GetOrAdd(machine, FieldsOf))
+                fields[field] = arguments + locals + fields.Count;
+
+            // The state machine holds the method's arguments in fields of the same names.
+            IEnumerable<string> held = method.GetParameters().Select(p => p.Name!);
+            if (!method.IsStatic)
+                held = held.Prepend("<>4__this");
+
             return new Body(
                 method,
-                moved == method ? null : moved.DeclaringType,
-                code,
-                code.Select(i => i.Op.Name!.Split('.')).ToList(),
+                machine,
+                code.Zip(names, (i, n) => i with { Operand = OperandOf(n, i.Operand) }).ToList(),
+                names,
                 finallies
-            );
+            )
+            {
+                Fields = fields,
+                Given = machine is null
+                    ? Enumerable.Range(0, arguments).Cast<int?>().ToList()
+                    : held
+                        .Select(n => machine.GetField(n, MEMBERS) is
+                            { } field
+                            ? fields[field]
+                            : (int?)null
+                        )
+                        .ToList(),
+                Size = arguments + locals + fields.Count,
+                State = machine is null ? 0 : fields[machine.GetField("<>1__state", MEMBERS)!],
+                StackSize = il?.MaxStackSize ?? 0,
+            };
+
+            object? OperandOf(string[] name, object? operand)
+            {
+                return name[0] switch
+                {
+                    "ldarg" or "ldarga" or "starg" => Index(),
+                    "ldloc" or "ldloca" or "stloc" => arguments + Index(),
+                    "ldc" when operand is null => name[2] == "m1" ? -1 : int.Parse(name[2]),
+                    _ => operand,
+                };
+
+                int Index()
+                {
+                    return operand as int? ?? int.Parse(name[1]);
+                }
+            }
         }
     }
 
@@ -283,69 +407,281 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     private sealed record Address((object Holder, object Name) Place);
 
     /// <summary>
-    ///     One way through the code, up to the next instruction.
+    ///     One way through the code, up to the next instruction. It changes as it goes on, so whatever
+    ///     goes two ways from it, or keeps it as it is, takes a <see cref="Copy"/>.
     /// </summary>
-    private sealed record Path
+    /// <param name="tracer">The tracer.</param>
+    /// <param name="body">
+    ///     The code, or <see langword="null"/> before a call goes into it.
+    /// </param>
+    /// <param name="depth">How deep the call is.</param>
+    private sealed class Path(CodeTracer tracer, Body? body, int depth) : ITracePoint
     {
-        public int At { get; init; }
+        /// <summary>
+        ///     Stands in a variable that the code hasn't written to.
+        /// </summary>
+        private static readonly object unset = new();
+
+        /// <summary>
+        ///     The variables of the call, and then the stack.
+        /// </summary>
+        private object?[] slots = SlotsFor(body);
+
+        /// <summary>
+        ///     Where the next value on the stack goes.
+        /// </summary>
+        private int top = body?.Size ?? 0;
+
+        public int At { get; set; }
+
+        /// <summary>
+        ///     Where the call was made. Other paths can share it, so a write to its variables makes a copy.
+        /// </summary>
+        public Path? Caller { get; set; }
 
         /// <summary>
         ///     Where the path goes once the <c>finally</c> block it is in ends.
         /// </summary>
-        public ImmutableList<int> Leaving { get; init; } = [];
+        public ImmutableStack<int> Leaving { get; set; } = [];
 
-        public ImmutableDictionary<(object Holder, object Name), object?> Memory { get; init; }
+        /// <summary>
+        ///     What the code has written, apart from the variables of the calls that are still running.
+        /// </summary>
+        public ImmutableDictionary<(object Holder, object Name), object?> Memory { get; set; }
             = Code.Trace.Empty.Memory;
 
         /// <summary>
-        ///     What an <c>async</c> method has set as its result.
+        ///     What the method returns, or what an <c>async</c> one has set as its result.
         /// </summary>
-        public object? Result { get; init; }
+        public object? Result { get; set; }
 
-        public ImmutableArray<object?> Stack { get; init; } = [];
-        public ImmutableList<object> Steps { get; init; } = [];
+        /// <summary>The values on the stack.</summary>
+        public ReadOnlySpan<object?> Stack => slots.AsSpan(Size, top - Size);
+
+        public ImmutableList<object> Steps { get; set; } = [];
+
+        private Body? Body { get; } = body;
+        private int Depth { get; } = depth;
+        private int Size { get; } = body?.Size ?? 0;
+        private Span<object?> Variables => slots.AsSpan(0, Size);
+
+        private static object?[] SlotsFor(Body? body)
+        {
+            if (body is null)
+                return [];
+
+            object?[] slots = new object?[body.Size + body.StackSize];
+            slots.AsSpan(0, body.Size).Fill(unset);
+            return slots;
+        }
+
+        public Path Copy()
+        {
+            Path copy = (Path)MemberwiseClone();
+            copy.slots = [.. slots];
+            return copy;
+        }
 
         /// <summary>
-        ///     Returns the path at the next instruction, with <paramref name="value"/> on the stack in place
-        ///     of its top <paramref name="count"/> values. It copies the path once, because a trace takes
-        ///     this step thousands of times.
+        ///     Goes on to the next instruction, with <paramref name="value"/> on the stack in place of its
+        ///     top <paramref name="count"/> values.
         /// </summary>
         public Path Swap(int count, object? value)
         {
-            object?[] stack = new object?[Stack.Length - count + 1];
-            Stack.CopyTo(0, stack, 0, Stack.Length - count);
-            stack[^1] = value;
-            return this with { At = At + 1, Stack = ImmutableCollectionsMarshal.AsImmutableArray(stack) };
+            At++;
+            top -= count;
+            return Push(value);
         }
 
         public Path Push(object? value)
         {
-            return this with { Stack = Stack.Add(value) };
+            slots[top++] = value;
+            return this;
         }
 
-        public Path Pop(int count, out ImmutableArray<object?> values)
+        public object? Pop()
         {
-            values = Stack[^count..];
-            return this with { Stack = Stack[..^count] };
+            return slots[--top];
         }
 
-        public Path Store((object, object) place, object? value)
+        public object?[] Pop(int count)
         {
-            return this with { Memory = Memory.SetItem(place, value) };
+            top -= count;
+            return slots.AsSpan(top, count).ToArray();
         }
 
         /// <summary>
-        ///     Returns this path with <paramref name="now"/> everywhere <paramref name="was"/> is kept.
+        ///     Jumps out of a guarded block, which leaves nothing on the stack.
+        /// </summary>
+        public Path Leave(int target)
+        {
+            At = target;
+            top = Size;
+            return this;
+        }
+
+        /// <summary>
+        ///     Ends the path with what the method returns, and nothing left of its variables.
+        /// </summary>
+        public void Return(object? result)
+        {
+            Result = result;
+            Leaving = [];
+            slots = [];
+            top = 0;
+        }
+
+        /// <summary>
+        ///     Returns the variable at <paramref name="place"/> in this call.
+        /// </summary>
+        public object? Load(int place)
+        {
+            return slots[place] == unset ? Unknown : slots[place];
+        }
+
+        public Path Store(int place, object? value)
+        {
+            slots[place] = value;
+            return this;
+        }
+
+        /// <summary>
+        ///     Finds what the code has written to a variable of any call that is running, or to a field.
+        /// </summary>
+        public bool TryLoad(object holder, object name, out object? value)
+        {
+            if (!IsCall(holder))
+                return Memory.TryGetValue((holder, name), out value);
+
+            Path? call = CallOf(holder, name, out int place);
+            value = call?.slots[place];
+            return call is not null && value != unset;
+        }
+
+        public Path Store((object Holder, object Name) to, object? value)
+        {
+            if (!IsCall(to.Holder))
+                Memory = Memory.SetItem(to, value);
+            else if (CallOf(to.Holder, to.Name, out int place) is
+                     { } call)
+            {
+                if (call == this)
+                    slots[place] = value;
+                else
+                    Caller = Caller!.With(call, place, value);
+            }
+
+            return this;
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="holder"/> stands for a call, which has its variables in a path.
+        /// </summary>
+        private static bool IsCall(object holder)
+        {
+            return holder is Frame or Allocation
+            {
+                Position: MACHINE,
+            };
+        }
+
+        /// <summary>
+        ///     Returns the call that <paramref name="holder"/> stands for, and where it has the variable, or
+        ///     <see langword="null"/> when that call has ended.
+        /// </summary>
+        private Path? CallOf(object holder, object name, out int place)
+        {
+            (int at, MethodBase? method) = holder is Allocation machine
+                ? (machine.Copy, machine.Method)
+                : (((Frame)holder).Depth, null);
+
+            for (Path? call = this; call is not null; call = call.Caller)
+            {
+                if (call.Depth == at
+                    && call.Body is
+                        { } code
+                    && (method is null || method == code.Method)
+                    && code.TryPlace(name, out place))
+                    return call;
+            }
+
+            place = 0;
+            return null;
+        }
+
+        /// <summary>
+        ///     Returns a copy of this path in which the variable at <paramref name="place"/> of
+        ///     <paramref name="call"/>, here or further out, holds <paramref name="value"/>.
+        /// </summary>
+        private Path With(Path call, int place, object? value)
+        {
+            Path copy = Copy();
+            if (call == this)
+                copy.slots[place] = value;
+            else
+                copy.Caller = Caller!.With(call, place, value);
+
+            return copy;
+        }
+
+        /// <summary>
+        ///     Puts <paramref name="now"/> everywhere <paramref name="was"/> is kept.
         /// </summary>
         public Path Replace(object was, object? now)
         {
-            return this with
+            Replace(slots.AsSpan(0, top), was, now);
+            Caller = Caller?.With(was, now);
+
+            foreach (((object, object) place, object? value) in Memory)
             {
-                Stack = [.. Stack.Select(v => ReferenceEquals(v, was) ? now : v)],
-                Memory = Memory.SetItems(
-                    Memory.Where(m => ReferenceEquals(m.Value, was)).Select(m => KeyValuePair.Create(m.Key, now))
-                ),
-            };
+                if (ReferenceEquals(value, was))
+                    Memory = Memory.SetItem(place, now);
+            }
+
+            return this;
+        }
+
+        private static void Replace(Span<object?> values, object was, object? now)
+        {
+            foreach (ref object? value in values)
+            {
+                if (ReferenceEquals(value, was))
+                    value = now;
+            }
+        }
+
+        /// <summary>
+        ///     Returns this path with <paramref name="now"/> in each variable, here or further out, that
+        ///     holds <paramref name="was"/>, which makes a copy when there is one.
+        /// </summary>
+        private Path With(object was, object? now)
+        {
+            Path? caller = Caller?.With(was, now);
+            bool holds = false;
+            foreach (object? value in Variables)
+                holds |= ReferenceEquals(value, was);
+
+            if (!holds && caller == Caller)
+                return this;
+
+            Path copy = Copy();
+            copy.Caller = caller;
+            Replace(copy.Variables, was, now);
+            return copy;
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="made"/> is still in use anywhere.
+        /// </summary>
+        public bool Holds(Allocation made)
+        {
+            for (Path? call = this; call is not null; call = call.Caller)
+            {
+                if (Array.IndexOf(call.slots, made, 0, call.top) >= 0)
+                    return true;
+            }
+
+            return Memory.ContainsValue(made);
         }
 
         /// <summary>
@@ -354,15 +690,24 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         public int Outline()
         {
-            int outline = HashCode.Combine(Stack.Length, Steps.Count, Memory.Count);
+            int outline = HashCode.Combine(top, Steps.Count, Memory.Count);
 
-            foreach (((object _, object name), object? value) in Memory)
+            for (Path? call = this; call is not null; call = call.Caller)
             {
-                if (value is ValueType and IConvertible)
-                    outline += HashCode.Combine(name, value);
+                Span<object?> variables = call.Variables;
+                for (int i = 0; i < variables.Length; i++)
+                    outline += PlainHash(i, variables[i]);
             }
 
+            foreach (((object _, object name), object? value) in Memory)
+                outline += PlainHash(name, value);
+
             return outline;
+
+            static int PlainHash<T>(T name, object? value)
+            {
+                return value is ValueType and IConvertible ? HashCode.Combine(name, value) : 0;
+            }
         }
 
         /// <summary>
@@ -371,19 +716,56 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         public bool Matches(Path other)
         {
             return Equals(Result, other.Result)
-                && Stack.SequenceEqual(other.Stack)
-                && Steps.SequenceEqual(other.Steps)
+                && slots.AsSpan(0, top).SequenceEqual(other.slots.AsSpan(0, other.top))
+                && SameSteps(Steps, other.Steps)
                 && Leaving.SequenceEqual(other.Leaving)
+                && HoldTheSame(Caller, other.Caller)
                 && Memory.Count == other.Memory.Count
-                && Memory.All(m => other.Memory.TryGetValue(m.Key, out object? value) && Equals(m.Value, value));
+                && IsKnownTo(other.Memory, false);
         }
-    }
 
-    /// <summary>Where a call reader is asked from.</summary>
-    private sealed class Point(CodeTracer tracer, Path path, int depth) : ITracePoint
-    {
-        public ImmutableDictionary<(object Holder, object Name), object?> Memory => path.Memory;
-        public ImmutableList<object> Steps => path.Steps;
+        /// <summary>
+        ///     Whether the path has taken no step since <paramref name="from"/> made the call, and has
+        ///     written to nothing but objects of its own.
+        /// </summary>
+        public bool OnlyReads(Path from)
+        {
+            return Steps.Count == from.Steps.Count && HoldTheSame(Caller, from) && IsKnownTo(from.Memory, true);
+        }
+
+        /// <summary>
+        ///     Whether the variables of two calls, and of those further out, hold the same.
+        /// </summary>
+        private static bool HoldTheSame(Path? call, Path? other)
+        {
+            for (; call != other; call = call.Caller, other = other.Caller)
+            {
+                if (call is null || other is null || !call.Variables.SequenceEqual(other.Variables))
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="memory"/> holds all that this path has written.
+        ///     <paramref name="orMade"/> allows for what is in the objects that the code made.
+        /// </summary>
+        private bool IsKnownTo(ImmutableDictionary<(object Holder, object Name), object?> memory, bool orMade)
+        {
+            if (ReferenceEquals(memory, Memory))
+                return true;
+
+            foreach (((object Holder, object Name) place, object? value) in Memory)
+            {
+                if (memory.TryGetValue(place, out object? known)
+                        ? !Equals(value, known)
+                        : !orMade || place.Holder is not Allocation)
+                    return false;
+            }
+
+            return true;
+        }
 
         public object? Look(object holder, object name, Func<object?> read)
         {
@@ -397,9 +779,11 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
         public Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Trace? after = null)
         {
-            Path from = after is null ? path : new Path { Memory = after.Memory, Steps = after.Steps };
+            Path from = after is null
+                ? this
+                : new Path(tracer, null, Depth) { Memory = after.Memory, Steps = after.Steps };
             int spent = tracer.spent;
-            Trace? trace = tracer.Follow(method, values, from, depth + 1);
+            Trace? trace = tracer.Follow(method, values, from, Depth + 1);
             // A side question that goes nowhere mustn't use up what the trace has left.
             tracer.spent = spent;
             return trace;
@@ -411,11 +795,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         public object? Look(object holder, FieldInfo field)
         {
-            return Look(
-                holder,
-                field,
-                () => SystemCalls.Plain(field.IsStatic ? StaticFields.Read(field) : field.GetValue(holder))
-            );
+            return tracer.noted is null ? Reads.Find(holder, field) : tracer.noted.Note(holder, field);
         }
     }
 
@@ -424,23 +804,21 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     /// </summary>
     private sealed class Search(CodeTracer tracer, Body body, int depth)
     {
-        private readonly Frame frame = new(depth);
-        private readonly Allocation machine = new(body.Machine, body.Method, -1, depth);
-        private readonly Stack<Path> open = new();
+        private readonly Allocation? machine
+            = body.Machine is null ? null : new Allocation(body.Machine, body.Method, MACHINE, depth);
+
+        /// <summary>The paths still to follow.</summary>
+        private Open open;
 
         /// <summary>
-        ///     The paths that have reached each choice, so the search follows equal ones once.
+        ///     The different paths that have reached each choice, each with its <see cref="Path.Outline"/>, so
+        ///     the search follows equal ones once.
         /// </summary>
-        private readonly Dictionary<(int At, int Outline), List<Path>> seen = new();
+        private Dictionary<int, List<(int Outline, Path Path)>>? seen;
 
-        /// <summary>
-        ///     How many different paths have reached each choice.
-        /// </summary>
-        private readonly Dictionary<int, int> ways = new();
-
-        public IReadOnlyList<Path>? Run(IReadOnlyList<object?> values, Path from)
+        public List<Path>? Run(IReadOnlyList<object?> values, Path from)
         {
-            List<Path> ends = new();
+            List<Path> ends = new(1);
             open.Push(Enter(values, from));
 
             while (open.TryPop(out Path? path))
@@ -456,19 +834,12 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     continue;
                 }
 
-                object? result = body.Machine is null ? path.Stack.LastOrDefault() : path.Result;
-                Path end = new()
-                {
-                    Memory = path.Memory.RemoveRange(
-                        body
-                            .Variables.Select(v => ((object)frame, v))
-                            .Concat(body.Machine is null ? [] : PlacesOf(path, machine))
-                    ),
-                    Stack = [result],
-                    Steps = path.Steps,
-                };
-                if (!ends.Any(end.Matches))
-                    ends.Add(end);
+                path.Return(
+                    machine is not null ? path.Result :
+                    path.Stack.IsEmpty ? null : path.Stack[^1]
+                );
+                if (ends.Count == 0 || !ends.Exists(path.Matches))
+                    ends.Add(path);
             }
 
             return ends;
@@ -479,40 +850,16 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private Path Enter(IReadOnlyList<object?> values, Path from)
         {
-            Path start = new() { Memory = from.Memory, Steps = from.Steps };
-            if (body.Machine is null)
-                return start with { Memory = start.Memory.SetItems(values.Select((v, i) => Item((frame, i), v))) };
+            Path start = new(tracer, body, depth) { Caller = from, Memory = from.Memory, Steps = from.Steps };
 
-            // The state machine holds the method's arguments in fields of the same names.
-            IEnumerable<string> names = body.Method.GetParameters().Select(p => p.Name!);
-            if (!body.Method.IsStatic)
-                names = names.Prepend("<>4__this");
-
-            return start with
+            for (int i = 0; i < values.Count && i < body.Given.Count; i++)
             {
-                Memory = start
-                    .Memory.SetItem((frame, 0), machine)
-                    .SetItem((machine, Field("<>1__state")!), -1)
-                    .SetItems(
-                        names
-                            .Zip(values)
-                            .Where(n => Field(n.First) is not null)
-                            .Select(n => Item((machine, Field(n.First)!), n.Second))
-                    ),
-            };
-
-            FieldInfo? Field(string name)
-            {
-                return body.Machine.GetField(
-                    name,
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
-                );
+                if (body.Given[i] is
+                    { } place)
+                    start.Store(place, values[i]);
             }
 
-            static KeyValuePair<(object, object), object?> Item((object, object) place, object? value)
-            {
-                return KeyValuePair.Create(place, value);
-            }
+            return machine is null ? start : start.Store(0, machine).Store(body.State, unstarted);
         }
 
         /// <summary>
@@ -520,34 +867,22 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private bool Follow(Path path)
         {
-            (OpCode op, object? operand) = body.Code[path.At];
-            string[] name = body.Names[path.At];
-            ImmutableArray<object?> stack = path.Stack;
+            int at = path.At;
+            (OpCode op, object? operand) = body.Code[at];
+            string[] name = body.Names[at];
+            ReadOnlySpan<object?> stack = path.Stack;
 
             switch (name[0])
             {
-                case "ldarg":
-                    open.Push(path.Swap(0, Load(path, frame, Index(name, operand))));
+                case "ldarg" or "ldloc":
+                    open.Push(path.Swap(0, path.Load((int)operand!)));
                     return true;
 
-                // Locals sit below zero, where no argument does.
-                case "ldloc":
-                    open.Push(path.Swap(0, Load(path, frame, ~Index(name, operand))));
+                case "ldarga" or "ldloca":
+                    open.Push(path.Swap(0, new Address((new Frame(depth), operand!))));
                     return true;
 
-                case "ldarga":
-                    open.Push(path.Swap(0, new Address((frame, operand!))));
-                    return true;
-
-                case "ldloca":
-                    open.Push(path.Swap(0, new Address((frame, ~(int)operand!))));
-                    return true;
-
-                case "ldc" when operand is not null || name[1] == "i4":
-                    open.Push(path.Swap(0, operand ?? (name[2] == "m1" ? -1 : int.Parse(name[2]))));
-                    return true;
-
-                case "ldstr" or "ldftn":
+                case "ldc" or "ldstr" or "ldftn":
                     open.Push(path.Swap(0, operand));
                     return true;
 
@@ -638,8 +973,8 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                             2,
                             Test(name[0], stack[^2..], op.Name!.Contains(".un")) switch
                             {
-                                true => 1,
-                                false => 0,
+                                true => yes,
+                                false => no,
                                 null => Unknown,
                             }
                         )
@@ -659,7 +994,8 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     return true;
 
                 case "br":
-                    open.Push(path with { At = (int)operand! });
+                    path.At = (int)operand!;
+                    open.Push(path);
                     return true;
 
                 case "leave":
@@ -667,7 +1003,9 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     return true;
 
                 case "endfinally":
-                    open.Push(path with { At = path.Leaving[0], Leaving = path.Leaving.RemoveAt(0) });
+                    path.Leaving = path.Leaving.Pop(out int target);
+                    path.At = target;
+                    open.Push(path);
                     return true;
 
                 case "throw" or "rethrow":
@@ -675,44 +1013,48 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                 case "cpobj" or "cpblk" or "initblk" or "calli" or "jmp":
                     return false;
+
+                case "brtrue" or "brfalse" or "beq" or "bne" or "bge" or "bgt" or "ble" or "blt":
+                    int sides = op.StackBehaviourPop == StackBehaviour.Popi ? 1 : 2;
+                    Choose(path, sides, Test(name[0], stack[^sides..], op.Name!.Contains(".un")), (int)operand!);
+                    return true;
+
+                case "switch":
+                    Choose(path, (int[])operand!);
+                    return true;
             }
 
-            Path next = path with { At = path.At + 1 };
+            path.At++;
 
             switch (name[0])
             {
-                case "starg":
-                    next = next.Pop(1, out ImmutableArray<object?> argument);
-                    open.Push(next.Store((frame, operand!), argument[0]));
-                    return true;
-
-                case "stloc":
-                    next = next.Pop(1, out ImmutableArray<object?> local);
-                    open.Push(next.Store((frame, ~Index(name, operand)), local[0]));
+                case "starg" or "stloc":
+                    open.Push(path.Store((int)operand!, path.Pop()));
                     return true;
 
                 case "stfld":
-                    next = next.Pop(2, out ImmutableArray<object?> stored);
-                    if (stored[0] is null)
+                    object? stored = path.Pop();
+                    object? into = path.Pop();
+                    if (into is null)
                         return true;
 
                     open.Push(
-                        stored[0] is Address part
-                            ? Rewrite(next, part, (FieldInfo)operand!, stored[1], path.At)
-                            : next.Store((stored[0]!, operand!), stored[1])
+                        into is Address part
+                            ? Rewrite(path, part, (FieldInfo)operand!, stored, at)
+                            : path.Store((into, operand!), stored)
                     );
-                    return stored[0] is Address or Stub
-                        || (stored[0] != Unknown && tracer.calls.CanWrite((FieldInfo)operand!));
+                    return into is Address or Stub
+                        || (into != Unknown && tracer.calls.CanWrite((FieldInfo)operand!));
 
                 case "stsfld":
-                    FieldInfo target = (FieldInfo)operand!;
-                    next = next.Pop(1, out ImmutableArray<object?> kept);
-                    bool generated = IsGenerated(target.DeclaringType!);
-                    open.Push(generated ? next : next.Store((target.DeclaringType!, target), kept[0]));
-                    return generated || tracer.calls.CanWrite(target);
+                    FieldInfo to = (FieldInfo)operand!;
+                    object? kept = path.Pop();
+                    bool generated = IsGenerated(to.DeclaringType!);
+                    open.Push(generated ? path : path.Store((to.DeclaringType!, to), kept));
+                    return generated || tracer.calls.CanWrite(to);
 
                 case "initobj":
-                    next = next.Pop(1, out ImmutableArray<object?> cleared);
+                    object? cleared = path.Pop();
                     bool empty = operand is Type
                     {
                         IsValueType: false,
@@ -720,63 +1062,46 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     {
                         IsGenericType: true, Name: "Nullable`1",
                     };
-                    open.Push(cleared[0] is Address blank ? next.Store(blank.Place, empty ? null : Unknown) : next);
+                    open.Push(cleared is Address blank ? path.Store(blank.Place, empty ? null : Unknown) : path);
                     // A constructor clears the struct it is about to fill in.
-                    return cleared[0] is Address or Allocation;
+                    return cleared is Address or Allocation;
 
                 case "stobj" or "stind":
-                    next = next.Pop(2, out ImmutableArray<object?> written);
-                    open.Push(written[0] is Address there ? next.Store(there.Place, written[1]) : next);
-                    return written[0] is Address
+                    object? written = path.Pop();
+                    object? over = path.Pop();
+                    open.Push(over is Address there ? path.Store(there.Place, written) : path);
+                    return over is Address
                     {
                         Place.Holder: Stub or Variable,
                     };
 
                 case "stelem":
-                    open.Push(next.Pop(3, out ImmutableArray<object?> element));
+                    object?[] element = path.Pop(3);
+                    open.Push(path);
                     return element[0] is Allocation;
 
                 case "newarr":
-                    open.Push(next.Pop(1, out _).Push(new Allocation(null, body.Method, path.At, depth)));
+                    path.Pop();
+                    open.Push(path.Push(new Allocation(null, body.Method, at, depth)));
                     return true;
 
                 case "conv":
-                    open.Push(path.Stack[^1] is int && name[1] != "i4" ? next.Pop(1, out _).Push(Unknown) : next);
+                    object? converted = path.Pop();
+                    open.Push(path.Push(converted is int && name[1] != "i4" ? Unknown : converted));
                     return true;
 
                 case "castclass" or "box" or "unbox" or "constrained" or "volatile" or "readonly" or "tail" or "nop":
-                    open.Push(next);
-                    return true;
-
-                case "brtrue" or "brfalse" or "beq" or "bne" or "bge" or "bgt" or "ble" or "blt":
-                    next = next.Pop(
-                        op.StackBehaviourPop == StackBehaviour.Popi ? 1 : 2,
-                        out ImmutableArray<object?> sides
-                    );
-                    Choose(path, next, Test(name[0], sides, op.Name!.Contains(".un")), (int)operand!);
-                    return true;
-
-                case "switch":
-                    next = next.Pop(1, out ImmutableArray<object?> choice);
-                    int[] targets = (int[])operand!;
-
-                    if (choice[0] is int picked)
-                        open.Push(picked >= 0 && picked < targets.Length ? next with { At = targets[picked] } : next);
-                    else if (IsNew(path))
-                    {
-                        open.Push(next);
-                        foreach (int way in targets.Distinct())
-                            open.Push(next with { At = way });
-                    }
-
+                    open.Push(path);
                     return true;
 
                 case "call" or "callvirt" or "newobj":
-                    return FollowCall(path, next, (MethodBase)operand!, name[0]);
+                    return FollowCall(path, at, (MethodBase)operand!, name[0]);
 
                 default:
-                    next = next.Pop(PopCount(op), out _);
-                    open.Push(op.StackBehaviourPush == StackBehaviour.Push0 ? next : next.Push(Unknown));
+                    for (int i = PopCount(op); i > 0; i--)
+                        path.Pop();
+
+                    open.Push(op.StackBehaviourPush == StackBehaviour.Push0 ? path : path.Push(Unknown));
                     return true;
             }
         }
@@ -785,34 +1110,34 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         ///     Reads an item of a live array. It is apart from <see cref="Follow(Path)"/>, where what the
         ///     lambda holds would be made anew for every instruction.
         /// </summary>
-        private object? ItemAt(Path path, Array items, int place)
+        private static object? ItemAt(Path path, Array items, int place)
         {
-            return new Point(tracer, path, depth).Look(items, place, () => SystemCalls.Plain(items.GetValue(place)));
+            return path.Look(items, place, () => SystemCalls.Plain(items.GetValue(place)));
         }
 
-        private bool FollowCall(Path path, Path next, MethodBase method, string kind)
+        private bool FollowCall(Path path, int at, MethodBase method, string kind)
         {
-            ParameterInfo[] parameters = method.GetParameters();
+            ParameterInfo[] parameters = parametersOf.GetOrAdd(method, static m => m.GetParameters());
             bool creates = kind == "newobj";
             int self = method.IsStatic || creates ? 0 : 1;
-            next = next.Pop(parameters.Length + self, out ImmutableArray<object?> raw);
+            object?[] raw = path.Pop(parameters.Length + self);
 
             if (creates && typeof(Delegate).IsAssignableFrom(method.DeclaringType))
             {
-                open.Push(next.Push(raw[1] is MethodBase code ? new Lambda(raw[0], code) : Unknown));
+                open.Push(path.Push(raw[1] is MethodBase code ? new Lambda(raw[0], code) : Unknown));
                 return raw[1] is MethodBase;
             }
 
-            object?[] values = raw.Select(v => Value(path, v)).ToArray();
+            object?[] values = Values(path, raw);
 
             if (SystemCalls.IsAwait(method))
             {
-                open.Push(HasResult(method) ? next.Push(method.Name == "get_IsCompleted" ? 1 : values[0]) : next);
+                open.Push(HasResult(method) ? path.Push(method.Name == "get_IsCompleted" ? yes : values[0]) : path);
                 return true;
             }
 
             if (method.DeclaringType?.Namespace == typeof(MemberInfo).Namespace
-                && Reflect(path, next, method, values) is
+                && Reflect(path, at, method, values) is
                     { } known)
                 return known;
 
@@ -825,14 +1150,14 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                         return true;
 
                     case Cursor cursor:
-                        return Step(path, next, cursor, method.Name);
+                        return Step(path, cursor, method.Name);
 
                     case Lambda lambda when method.Name == "Invoke":
-                        return Enter(next, lambda.Method, Arguments(lambda, values[1..]), method);
+                        return Enter(path, lambda.Method, Arguments(lambda, values[1..]), method);
 
                     case Delegate live when method.Name == "Invoke" && live.GetInvocationList().Length == 1:
                         return Enter(
-                            next,
+                            path,
                             live.Method,
                             Arguments(new Lambda(live.Target, live.Method), values[1..]),
                             method
@@ -853,31 +1178,18 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 }
                 && holder.Equals(machine))
             {
-                open.Push(next with { Result = values.Length > 1 ? values[1] : null });
+                path.Result = values.Length > 1 ? values[1] : null;
+                open.Push(path);
                 return true;
             }
 
-            Point here = new(tracer, path, depth);
             bool isGetter = method.IsSpecialName && method.Name.StartsWith("get_", StringComparison.Ordinal);
-            Call? call = !tracer.calls.IsChanged(method, values, here) ? tracer.calls.Read(method, values, here) :
+            Call? call = !tracer.calls.IsChanged(method, values, path) ? tracer.calls.Read(method, values, path) :
                 isGetter ? new Call(Unknown) : Call.Unreadable;
 
             if (call is null && SystemCalls.Owns(method))
             {
-                // A lambda that .NET runs here and now is followed with what it is given.
-                bool? reads = null;
-                call = SystemCalls.Read(
-                    method,
-                    values,
-                    path.Steps.Count > 0,
-                    (lambda, given) =>
-                    {
-                        object? result = Evaluate(path, lambda, given, out bool pure);
-                        reads = pure && reads != false;
-                        return result;
-                    },
-                    tracer.noted
-                );
+                call = ReadSystemCall(path, method, values, out bool? reads);
 
                 if (call is null && self == 1 && tracer.keepers.TryGetValue(values[0]!, out (object, object) keeper))
                 {
@@ -885,7 +1197,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     Type held = TypeOf(values[0])!;
                     Stub changed = method.Name == "Clear" ? new Emptied(held) : new Stub(held);
                     tracer.keepers[changed] = keeper;
-                    next = next.Replace(values[0]!, changed).Store(keeper, changed);
+                    path.Replace(values[0]!, changed).Store(keeper, changed);
                     call = new Call(Unknown);
                 }
 
@@ -896,7 +1208,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                      {
                          KeepsMethods: false,
                      }
-                     && !AreHarmless(values))
+                     && !MayRun(path, values))
                 return false;
 
             if (call is null)
@@ -913,19 +1225,31 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     call = isGetter ? new Call(Unknown) : Call.Unreadable;
                 else if (creates)
                 {
-                    Allocation created = Allocate(next, method.DeclaringType!, path.At);
-                    next = next with { Memory = next.Memory.RemoveRange(PlacesOf(next, created)) };
-                    return Enter(next, method, [created, .. Passed(0)], method, created);
+                    Allocation created = Allocate(path, method.DeclaringType!, at);
+                    foreach (FieldInfo field in fieldsOf.GetOrAdd(method.DeclaringType!, FieldsOf))
+                        path.Memory = path.Memory.Remove((created, field));
+
+                    return Enter(path, method, [created, .. Passed(method, parameters, raw, values)], method, created);
                 }
-                else if (Enter(next, method, Passed(self), method))
-                    return true;
                 else
                 {
+                    int before = tracer.spent;
+                    if (!tracer.endless.Contains(method)
+                        && Enter(path, method, Passed(method, parameters, raw, values), method))
+                        return true;
+
                     // A getter changes nothing, even when nobody can tell what it returns.
                     IReadOnlyCollection<FieldInfo>? notes = isGetter ? [] :
                         AreHarmless(values) ? tracer.calls.NotesOf(method) : null;
                     if (notes is not null)
-                        next = next with { Memory = Code.Trace.Forget(next.Memory, notes) };
+                    {
+                        path.Memory = Code.Trace.Forget(path.Memory, notes);
+                        if (tracer.spent >= MAX_INSTRUCTIONS)
+                        {
+                            tracer.endless.Add(method);
+                            tracer.spent = before;
+                        }
+                    }
 
                     call = notes is not null ? new Call(Unknown) : Call.Unreadable;
                 }
@@ -935,36 +1259,93 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 return false;
 
             if (call.Steps is not null)
-                next = next with { Steps = next.Steps.AddRange(call.Steps) };
+                path.Steps = path.Steps.AddRange(call.Steps);
 
             if (call.Changes)
-                next = next.Replace(values[0]!, call.Result);
+                path.Replace(values[0]!, call.Result);
 
             for (int i = 0; i < raw.Length; i++)
             {
                 // A getter leaves the value it is called on alone, and any other call through a reference may not.
                 if (raw[i] is Address address && (i >= self || (!isGetter && method.DeclaringType!.IsValueType)))
-                    next = next.Store(address.Place, method.IsConstructor && i < self ? call.Result : Unknown);
+                    path.Store(address.Place, method.IsConstructor && i < self ? call.Result : Unknown);
             }
 
             object? result = creates && call.Result == Unknown
-                ? Allocate(next, method.DeclaringType!, path.At)
+                ? Allocate(path, method.DeclaringType!, at)
                 : call.Result;
-            open.Push(creates || HasResult(method) ? next.Push(result) : next);
+            open.Push(creates || HasResult(method) ? path.Push(result) : path);
             return true;
+        }
 
-            // A method takes a reference as it is only where it asks for one.
-            IEnumerable<object?> Passed(int from)
+        /// <summary>
+        ///     Returns what a call that <see cref="SystemCalls.Owns"/> covers does. Where .NET runs a lambda
+        ///     here and now, <paramref name="reads"/> says whether that only read.
+        /// </summary>
+        private Call? ReadSystemCall(Path path, MethodBase method, object?[] values, out bool? reads)
+        {
+            bool acted = path.Steps.Count > 0;
+
+            // What the lambda below holds is only made where a call is given one, because few are.
+            if (Array.Exists(values, static v => v is Lambda))
             {
-                return raw.Select((v, i) => i < from ? method.DeclaringType!.IsValueType ? v : values[i] :
-                    parameters[i - from].ParameterType.IsByRef ? v : values[i]
+                Path from = path;
+                bool? found = null;
+                Call? call = SystemCalls.Read(
+                    method,
+                    values,
+                    acted,
+                    (lambda, given) =>
+                    {
+                        object? result = Evaluate(from, lambda, given, out bool pure);
+                        found = pure && found != false;
+                        return result;
+                    },
+                    tracer.noted
                 );
+                reads = found;
+                return call;
             }
 
-            bool AreHarmless(IEnumerable<object?> given)
+            reads = null;
+            return SystemCalls.Read(method, values, acted, static (_, _) => Unknown, tracer.noted);
+        }
+
+        /// <summary>
+        ///     Returns what <paramref name="method"/> is passed. It takes a reference as it is only where it
+        ///     asks for one.
+        /// </summary>
+        private static object?[] Passed(
+            MethodBase method,
+            ParameterInfo[] parameters,
+            object?[] raw,
+            object?[] values
+        )
+        {
+            if (raw == values)
+                return values;
+
+            object?[] passed = [.. values];
+            int self = raw.Length - parameters.Length;
+
+            for (int i = 0; i < raw.Length; i++)
             {
-                return given.OfType<Lambda>().All(l => tracer.IsHarmless(l, depth + 1));
+                if (i < self ? method.DeclaringType!.IsValueType : parameters[i - self].ParameterType.IsByRef)
+                    passed[i] = raw[i];
             }
+
+            return passed;
+        }
+
+        private bool AreHarmless(object?[] values)
+        {
+            foreach (object? value in values)
+            {
+                if (value is Lambda lambda && !tracer.IsHarmless(lambda, depth + 1))
+                    return false;
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -972,7 +1353,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         ///     the code had named the member. Any other that writes or runs something can't be read, and it
         ///     returns <see langword="null"/> for the rest.
         /// </summary>
-        private bool? Reflect(Path path, Path next, MethodBase method, object?[] values)
+        private bool? Reflect(Path path, int at, MethodBase method, object?[] values)
         {
             object? on = values.Length > 1 && values[1] != Unknown ? values[1] : null;
 
@@ -982,21 +1363,21 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 {
                     IsStatic: false,
                 } field when values.Length == 2 && on is not null:
-                    open.Push(next.Push(Load(path, on, field)));
+                    open.Push(path.Push(Load(path, on, field)));
                     return true;
 
                 case FieldInfo
                 {
                     IsStatic: false,
                 } field when values.Length == 3 && on is not (null or Stub):
-                    open.Push(next.Store((on, field), values[2]));
+                    open.Push(path.Store((on, field), values[2]));
                     return tracer.calls.CanWrite(field);
 
                 case MethodInfo
                 {
                     Name: "Clear",
                 } clear when values is [_, not null, null] && SystemCalls.Owns(clear):
-                    if (!FollowCall(path, next.Push(on), clear, "callvirt"))
+                    if (!FollowCall(path.Push(on), at, clear, "callvirt"))
                         return false;
 
                     open.Push(open.Pop().Push(null));
@@ -1009,24 +1390,53 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
         /// <summary>
         ///     Goes into <paramref name="method"/> and on from each way out of it, and returns whether it can
-        ///     be read.
+        ///     be read. When it can't, <paramref name="path"/> is as it was.
         /// </summary>
         private bool Enter(
-            Path next,
+            Path path,
             MethodBase method,
-            IEnumerable<object?> values,
+            object?[] values,
             MethodBase called,
             object? created = null
         )
         {
-            if (tracer.Run(method, values.ToArray(), next, depth + 1) is not
+            if (tracer.Run(method, values, path, depth + 1) is not
                 { } ends)
                 return false;
 
             foreach (Path end in ends)
             {
-                Path after = next with { Memory = end.Memory, Steps = end.Steps };
-                open.Push(created is not null || HasResult(called) ? after.Push(created ?? end.Stack[0]) : after);
+                Path after = ends.Count == 1 ? end.Caller! : end.Caller!.Copy();
+                after.Memory = end.Memory;
+                after.Steps = end.Steps;
+                open.Push(created is not null || HasResult(called) ? after.Push(created ?? end.Result) : after);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        ///     Goes on as if a call may have run each lambda in <paramref name="values"/>, so that only what
+        ///     they write is in doubt, and returns whether none of them takes a step or writes to a variable
+        ///     of a call.
+        /// </summary>
+        private bool MayRun(Path path, object?[] values)
+        {
+            foreach (object? value in values)
+            {
+                if (value is not Lambda lambda || tracer.IsHarmless(lambda, depth + 1))
+                    continue;
+
+                object?[] given = lambda.Method.GetParameters().Select(_ => Unknown).ToArray();
+                if (tracer.Run(lambda.Method, Arguments(lambda, given), path, depth + 1) is not
+                    {
+                        Count: > 0,
+                    } ends
+                    || ends.Exists(e => e.Steps.Count > path.Steps.Count || e.Caller != path))
+                    return false;
+
+                Trace before = new(path.Steps, null, path.Memory);
+                path.Memory = ends.Aggregate(before, (all, e) => all.Or(new Trace(e.Steps, null, e.Memory))).Memory;
             }
 
             return true;
@@ -1037,43 +1447,42 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private object? Evaluate(Path path, Lambda lambda, object?[] values, out bool pure)
         {
-            IReadOnlyList<Path>? ends = tracer.Run(lambda.Method, Arguments(lambda, values), path, depth + 1);
-            pure = ends is not null
-                && ends.All(e => e.Steps.Count == path.Steps.Count
-                    && e.Memory.All(m => path.Memory.TryGetValue(m.Key, out object? value)
-                        ? Equals(m.Value, value)
-                        : m.Key.Holder is Allocation
-                    )
-                );
-            return ends is
-                {
-                    Count: > 0,
-                }
-                && ends.All(e => Equals(e.Stack[0], ends[0].Stack[0]))
-                    ? ends[0].Stack[0]
-                    : Unknown;
+            List<Path>? ends = tracer.Run(lambda.Method, Arguments(lambda, values), path, depth + 1);
+            pure = ends is not null;
+            object? result = ends?.Count > 0 ? ends[0].Result : Unknown;
+
+            foreach (Path end in ends ?? [])
+            {
+                pure &= end.OnlyReads(path);
+                if (!Equals(end.Result, result))
+                    result = Unknown;
+            }
+
+            return result;
         }
 
         /// <summary>
         ///     Moves a loop on by one, or reads where it is.
         /// </summary>
-        private bool Step(Path path, Path next, Cursor cursor, string call)
+        private bool Step(Path path, Cursor cursor, string call)
         {
             int at = path.Memory.TryGetValue((cursor, nameof(Cursor)), out object? position) ? (int)position! : -1;
 
             switch (call)
             {
                 case "MoveNext":
-                    next = next.Store((cursor, nameof(Cursor)), at + 1);
-                    open.Push(next.Push(at + 1 < cursor.Items.Length ? 1 : 0));
+                    path.Store((cursor, nameof(Cursor)), at + 1);
+                    open.Push(path.Push(at + 1 < cursor.Items.Length ? yes : no));
                     return true;
 
                 case "get_Current":
-                    open.Push(next.Push(cursor.Items[at]));
+                    open.Push(path.Push(cursor.Items[at]));
                     return true;
 
                 case "Dispose":
-                    open.Push(next);
+                    path.Replace(cursor, null);
+                    path.Memory = path.Memory.Remove((cursor, nameof(Cursor)));
+                    open.Push(path);
                     return true;
 
                 default:
@@ -1089,63 +1498,47 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         {
             if (address.Place.Holder is Allocation
                 {
-                    Type.IsValueType: true, Position: >= 0,
+                    Type.IsValueType: true, Position: not MACHINE,
                 })
                 return path.Store(address.Place, Unknown);
 
             object? was = Load(path, address.Place.Holder, address.Place.Name);
-            Allocation now = Allocate(path, field.DeclaringType, at);
-            List<KeyValuePair<(object, object), object?>> fields = PlacesOf(path, was)
-                .Select(p => KeyValuePair.Create(((object)now, p.Name), path.Memory[p]))
-                .ToList();
-            return path with
-            {
-                Memory = path
-                    .Memory.RemoveRange(PlacesOf(path, now))
-                    .SetItems(fields)
-                    .SetItem((now, field), value)
-                    .SetItem(address.Place, now),
-            };
-        }
 
-        /// <summary>
-        ///     Returns the fields of <paramref name="holder"/> that the memory holds. It looks up those an
-        ///     object of a known type can have, because the memory often holds hundreds of others.
-        /// </summary>
-        private static IEnumerable<(object Holder, object Name)> PlacesOf(Path path, object? holder)
-        {
-            return holder is Allocation
+            // Code can take a struct apart and put the same values back.
+            if (was is not null && Load(path, was, field) is var had && had != Unknown && Equals(had, value))
+                return path;
+
+            Allocation now = Allocate(path, field.DeclaringType, at);
+            ImmutableDictionary<(object Holder, object Name), object?>.Builder memory = path.Memory.ToBuilder();
+
+            // What an earlier object from the same place held is still in the memory.
+            foreach (FieldInfo old in fieldsOf.GetOrAdd(field.DeclaringType!, FieldsOf))
+                memory.Remove((now, old));
+
+            // The memory often holds hundreds of other fields.
+            IEnumerable<object> names = was is Allocation
             {
                 Type:
                 { } type,
             }
-                ? fieldsOf
-                    .GetOrAdd(type, FieldsOf)
-                    .Select(f => (Holder: holder, Name: (object)f))
-                    .Where(path.Memory.ContainsKey)
-                : path.Memory.Keys.Where(k => k.Holder.Equals(holder));
-        }
+                ? fieldsOf.GetOrAdd(type, FieldsOf)
+                : path.Memory.Keys.Where(k => k.Holder.Equals(was)).Select(k => k.Name);
 
-        private static IReadOnlyList<FieldInfo> FieldsOf(Type type)
-        {
-            List<FieldInfo> fields = [];
-
-            for (Type? at = type; at is not null; at = at.BaseType)
+            foreach (object copied in names)
             {
-                fields.AddRange(
-                    at.GetFields(
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly
-                    )
-                );
+                if (path.Memory.TryGetValue((was!, copied), out object? held))
+                    memory[(now, copied)] = held;
             }
 
-            return fields;
+            memory[(now, field)] = value;
+            path.Memory = memory.ToImmutable();
+            return path.Store(address.Place, now);
         }
 
         private Allocation Allocate(Path path, Type? type, int at)
         {
             Allocation created = new(type, body.Method, at, 0);
-            while (path.Stack.Contains(created) || path.Memory.ContainsValue(created))
+            while (path.Holds(created))
                 created = created with { Copy = created.Copy + 1 };
 
             return created;
@@ -1157,32 +1550,68 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         }
 
         /// <summary>
-        ///     Goes both ways from a choice the trace can't make.
+        ///     Goes both ways from a choice the trace can't make, which rests on the top
+        ///     <paramref name="sides"/> values.
         /// </summary>
-        private void Choose(Path path, Path next, bool? jumps, int target)
+        private void Choose(Path path, int sides, bool? jumps, int target)
         {
             if (jumps is null && !IsNew(path))
                 return;
 
-            if (jumps != true)
-                open.Push(next);
+            for (; sides > 0; sides--)
+                path.Pop();
 
-            if (jumps != false)
-                open.Push(next with { At = target });
+            if (jumps is null)
+            {
+                Path other = path.Copy();
+                other.At++;
+                open.Push(other);
+            }
+
+            path.At = jumps == false ? path.At + 1 : target;
+            open.Push(path);
+        }
+
+        /// <summary>
+        ///     Goes to the one of <paramref name="targets"/> that the top value picks, or on past them, and
+        ///     every way when the trace doesn't know the value.
+        /// </summary>
+        private void Choose(Path path, int[] targets)
+        {
+            int? picked = path.Stack[^1] as int?;
+            if (picked is null && !IsNew(path))
+                return;
+
+            path.Pop();
+            path.At = picked >= 0 && picked < targets.Length ? targets[picked.Value] : path.At + 1;
+            open.Push(path);
+
+            if (picked is not null)
+                return;
+
+            foreach (int way in targets.Distinct())
+            {
+                Path other = path.Copy();
+                other.At = way;
+                open.Push(other);
+            }
         }
 
         private bool IsNew(Path path)
         {
-            (int, int) key = (path.At, path.Outline());
-            if (!seen.TryGetValue(key, out List<Path>? paths))
-                seen[key] = paths = new List<Path>();
+            seen ??= new Dictionary<int, List<(int, Path)>>();
+            int outline = path.Outline();
+            if (!seen.TryGetValue(path.At, out List<(int Outline, Path Path)>? ways))
+                seen[path.At] = ways = [];
 
-            if (paths.Any(path.Matches))
-                return false;
+            foreach ((int other, Path way) in ways)
+            {
+                if (other == outline && path.Matches(way))
+                    return false;
+            }
 
-            paths.Add(path);
-            ways[path.At] = ways.GetValueOrDefault(path.At) + 1;
-            if (ways[path.At] > MAX_WAYS)
+            ways.Add((outline, path.Copy()));
+            if (ways.Count > MAX_WAYS)
                 tracer.spent = MAX_INSTRUCTIONS;
 
             return true;
@@ -1193,12 +1622,18 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private void Leave(Path path, int target)
         {
-            ImmutableList<int> route =
-            [
-                .. body.Finallies.Where(f => Guards(f, path.At) && !Guards(f, target)).Select(f => f.Handler),
-                target, .. path.Leaving,
-            ];
-            open.Push(path with { At = route[0], Leaving = route.RemoveAt(0), Stack = [] });
+            int next = target;
+
+            for (int i = body.Finallies.Count - 1; i >= 0; i--)
+            {
+                if (!Guards(body.Finallies[i], path.At) || Guards(body.Finallies[i], target))
+                    continue;
+
+                path.Leaving = path.Leaving.Push(next);
+                next = body.Finallies[i].Handler;
+            }
+
+            open.Push(path.Leave(next));
 
             return;
 
@@ -1206,6 +1641,21 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             {
                 return at >= block.Start && at < block.End;
             }
+        }
+
+        /// <summary>
+        ///     Returns <paramref name="raw"/> with what each reference in it leads to in its place.
+        /// </summary>
+        private object?[] Values(Path path, object?[] raw)
+        {
+            if (!Array.Exists(raw, static v => v is Address))
+                return raw;
+
+            object?[] values = new object?[raw.Length];
+            for (int i = 0; i < raw.Length; i++)
+                values[i] = Value(path, raw[i]);
+
+            return values;
         }
 
         private object? Value(Path path, object? value)
@@ -1218,10 +1668,8 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private object? Load(Path path, object holder, object name)
         {
-            if (path.Memory.TryGetValue((holder, name), out object? value))
-                return value;
-
-            if (path.Memory.TryGetValue((Anything, name), out value))
+            if (path.TryLoad(holder, name, out object? value)
+                || path.Memory.TryGetValue((Anything, name), out value))
                 return value;
 
             if (holder is Stub
@@ -1229,12 +1677,10 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 || (!field.IsStatic && !field.DeclaringType!.IsInstanceOfType(holder)))
                 return Unknown;
 
-            object? live = field.IsStatic ? null : holder;
-            Point here = new(tracer, path, depth);
-            if (!tracer.calls.IsCurrent(field, live, here))
+            if (!tracer.calls.IsCurrent(field, field.IsStatic ? null : holder, path))
                 return Unknown;
 
-            value = here.Look(holder, field);
+            value = path.Look(holder, field);
             // What code keeps for the length of a call says nothing about the next one.
             if (value?.GetType() is
                 {
@@ -1253,9 +1699,9 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         ///     Whether a jump is taken or a comparison holds, or <see langword="null"/> when the values don't
         ///     say.
         /// </summary>
-        private static bool? Test(string test, IReadOnlyList<object?> sides, bool unsigned)
+        private static bool? Test(string test, ReadOnlySpan<object?> sides, bool unsigned)
         {
-            if (sides.Any(s => s == Unknown))
+            if (sides[0] == Unknown || sides[^1] == Unknown)
                 return null;
 
             if (sides is [int first, ..] && sides[^1] is int second)
@@ -1318,10 +1764,19 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
         /// <summary>
         ///     Returns the exact type of an object, or <see langword="null"/> when the trace doesn't know it.
+        ///     An interface doesn't say what the object is.
         /// </summary>
         private static Type? TypeOf(object? value)
         {
-            return value is Stub stub ? stub.Type : value == Unknown ? null : value?.GetType();
+            return value switch
+            {
+                Stub
+                {
+                    Type.IsInterface: true,
+                } => null,
+                Stub stub => stub.Type,
+                _ => value == Unknown ? null : value?.GetType(),
+            };
         }
 
         private static bool HasResult(MethodBase method)
@@ -1338,11 +1793,6 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             return type.Name.StartsWith('<');
         }
 
-        public static int Index(string[] name, object? operand)
-        {
-            return operand as int? ?? int.Parse(name[1]);
-        }
-
         private static int PopCount(OpCode op)
         {
             return op.StackBehaviourPop switch
@@ -1354,6 +1804,35 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     or StackBehaviour.Popref_popi_popref or StackBehaviour.Popref_popi_pop1 => 3,
                 _ => 2,
             };
+        }
+    }
+
+    /// <summary>
+    ///     The paths that a search has still to follow, the latest first. Most code has one at a time.
+    /// </summary>
+    private struct Open
+    {
+        private Path? latest;
+        private Stack<Path>? earlier;
+
+        public void Push(Path path)
+        {
+            if (latest is not null)
+                (earlier ??= new Stack<Path>()).Push(latest);
+
+            latest = path;
+        }
+
+        public Path Pop()
+        {
+            return TryPop(out Path? path) ? path : throw new InvalidOperationException("The search has ended.");
+        }
+
+        public bool TryPop([NotNullWhen(true)] out Path? path)
+        {
+            path = latest;
+            latest = null;
+            return path is not null || earlier?.TryPop(out path) == true;
         }
     }
 

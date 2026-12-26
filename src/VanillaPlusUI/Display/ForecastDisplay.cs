@@ -47,11 +47,6 @@ internal static class ForecastDisplay
     /// </summary>
     private const float SAME_ROW = 60f;
 
-    /// <summary>
-    ///     The least of a shield that keeps its colours while an attack gets past the block.
-    /// </summary>
-    private const float LEAST_SHIELD = 0.12f;
-
     private static readonly Color dimmed = new(1f, 1f, 1f, 0.4f);
 
     private static readonly string doom = PowerKeys.Of<DoomPower>();
@@ -230,14 +225,23 @@ internal static class ForecastDisplay
             Sum? sum = SumOf(creature, shown, card);
             // The rows don't move for a hovered card, so the round without it decides.
             Sum? settled = shownBefore is null ? sum : SumOf(creature, shownBefore, null);
-            IReadOnlySet<PowerModel> said = settled?.Loss > 0
+            IReadOnlySet<PowerModel> said = settled?.HasResult == true
                 ? PowerRows.SaidBy(settled.Terms, creature.Powers.Where(p => p.IsVisible))
                 : noPowers;
-            LineText? line = sum?.Loss > 0
-                ? OddsOf(creature, sum) ?? TextOf(creature, sum, shownBefore is null ? null : settled ?? Sum.Nothing)
-                : TextWithoutLoss(creature, said);
+            LineText? line = sum?.HasResult == true
+                ? OddsOf(creature, sum)
+                ?? TextOf(
+                    creature,
+                    sum,
+                    shownBefore is null ? null : settled ?? Sum.Nothing with { Block = creature.Block }
+                )
+                : TextWithoutResult(creature, said);
             int had = WorstOf(creature, shown)?.Block ?? creature.Block;
-            texts[creature] = (new ShieldBlock(sum?.Block ?? had, had), line, said);
+            ShieldBlock block = new(sum?.Block ?? had, had)
+            {
+                Left = creature.Side == CombatSide.Player ? sum?.Left : null,
+            };
+            texts[creature] = (block, line, said);
         }
 
         foreach (BarMarks marks in bars)
@@ -545,7 +549,7 @@ internal static class ForecastDisplay
             said,
             block.Shown,
             block.FromCard,
-            HoldOf(creature),
+            block.Share,
             RoomFor(marks)
         );
     }
@@ -625,8 +629,8 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Writes the line of <paramref name="creature"/>, which loses HP or may lose it. While a card is
-    ///     hovered, <paramref name="before"/> is the sum without it.
+    ///     Writes the line of <paramref name="creature"/>, which may lose HP, or whose block stops every
+    ///     hit. While a card is hovered, <paramref name="before"/> is the sum without it.
     /// </summary>
     private static LineText TextOf(Creature creature, Sum sum, Sum? before)
     {
@@ -644,11 +648,11 @@ internal static class ForecastDisplay
                 .Select(t => (t with { ShowsCard = creature.Side == CombatSide.Player },
                     before is null || t.Stopped || (sameAttacks && t.IsAttack)
                         ? Change.None
-                        : ChangeFrom(t.Amount - before.AmountOf(t)))
+                        : ChangeFrom(sum.GainOver(before, t)))
                 )
                 .ToList(),
             sum.Loss,
-            before is null ? Change.None : ChangeFrom(before.Loss - sum.Loss),
+            before is null ? Change.None : ChangeFrom(sum.Balance - before.Balance),
             inDoubt,
             new HeartState(
                 creature.CurrentHp / max,
@@ -656,7 +660,7 @@ internal static class ForecastDisplay
                 forecast.BestHp / max,
                 sum.PoisonLoss / max
             )
-        );
+        ) { BlockLeft = sum.EndsInBlock ? sum.Left : null };
 
         Change ChangeFrom(int gain)
         {
@@ -749,12 +753,13 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Writes the line of <paramref name="creature"/>, which loses nothing. While a hovered card stops
-    ///     all the damage, the block of the powers in <paramref name="said"/> keeps its place on the line,
-    ///     as far as it still comes, and so do the attacks of the enemies it kills. An effect that the
-    ///     forecast can't tell leaves a question mark, but not on an enemy with no number for it to mark.
+    ///     Writes the line of <paramref name="creature"/> when its sum has no result. While a hovered card
+    ///     stops all the damage, the block of the powers in <paramref name="said"/> keeps its place on the
+    ///     line, as far as it still comes, and so do the attacks of the enemies it kills. An effect that
+    ///     the forecast can't tell leaves a question mark, but not on an enemy with no number for it to
+    ///     mark.
     /// </summary>
-    private static LineText? TextWithoutLoss(Creature creature, IReadOnlySet<PowerModel> said)
+    private static LineText? TextWithoutResult(Creature creature, IReadOnlySet<PowerModel> said)
     {
         IReadOnlyList<ReceiptLine> lines = WorstOf(creature, shown)?.Lines ?? [];
         List<(Term, Change)> terms = said
@@ -776,8 +781,8 @@ internal static class ForecastDisplay
 
     /// <summary>
     ///     Adds up the worst way the round of <paramref name="result"/> can go for
-    ///     <paramref name="creature"/>, or returns <see langword="null"/> when it loses nothing and gains
-    ///     no block. Without a receipt, it gives the loss alone.
+    ///     <paramref name="creature"/>, or returns <see langword="null"/> when nothing in it is worth
+    ///     telling. Without a receipt, it gives the loss alone.
     /// </summary>
     private static Sum? SumOf(Creature creature, ForecastResult? result, string? cardId)
     {
@@ -787,7 +792,7 @@ internal static class ForecastDisplay
 
         if (WorstOf(creature, result) is
             { } worst)
-            return Sum.Of(worst, cardId, poison, Art.StandsApart);
+            return Sum.Of(worst, cardId, poison, Art.StandsApart, creature.Side == CombatSide.Player);
 
         int loss = forecast.Outcomes.Max(o => o.Loss);
         return loss > 0 ? new Sum(creature.Block, [], loss, 0) : null;
@@ -811,25 +816,6 @@ internal static class ForecastDisplay
         return damage > 0 ? [new Term(HpLoss.ATTACK, -damage) { Stopped = true }] : [];
     }
 
-    /// <summary>
-    ///     Returns the share of the creature's shield that keeps its colours: how far its block goes
-    ///     against the attacks. An enemy's block faces none, so its shield stays whole.
-    /// </summary>
-    private static float HoldOf(Creature creature)
-    {
-        if (creature.Side == CombatSide.Enemy
-            || ForecastOf(creature) is not
-                { } own)
-            return 1f;
-
-        BlockCover cover = BlockCover.Of(
-            creature.Block,
-            own.Likeliest.BlockArriving,
-            creature.Pets.Select(p => ForecastOf(p)).OfType<CreatureForecast>().Prepend(own)
-        );
-        return Math.Max(LEAST_SHIELD, cover.Level);
-    }
-
     private static CreatureForecast? ForecastOf(Creature creature)
     {
         return ForecastOf(creature, shown);
@@ -845,13 +831,19 @@ internal static class ForecastDisplay
 
     /// <summary>
     ///     Returns the receipt of the worst way the round can go for <paramref name="creature"/>, if it
-    ///     can cost it HP or bring it block.
+    ///     can cost it HP or bring it block, or if block on your side stops a hit in it.
     /// </summary>
     private static Receipt? WorstOf(Creature creature, ForecastResult? result)
     {
-        return ForecastOf(creature, result)?.Outcomes.Any(o => o.Loss > 0 || o.BlockArriving > 0) == true
-            ? result!.Receipts.GetValueOrDefault(CreatureMap.IdOf(creature))
-            : null;
+        if (ForecastOf(creature, result) is not
+            { } forecast)
+            return null;
+
+        Receipt? worst = result!.Receipts.GetValueOrDefault(CreatureMap.IdOf(creature));
+        return forecast.Outcomes.Any(o => o.Loss > 0 || o.BlockArriving > 0)
+            || (creature.Side == CombatSide.Player && worst?.Lines.Any(l => l.MeetsBlock) == true)
+                ? worst
+                : null;
     }
 
     /// <summary>

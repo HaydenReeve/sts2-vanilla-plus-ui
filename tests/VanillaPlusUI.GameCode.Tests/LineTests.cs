@@ -28,6 +28,7 @@ public class LineTests
     private const string PLATING = "POWER.PLATING_POWER";
     private const string POISON = "POWER.POISON_POWER";
     private const string STRENGTH = "POWER.STRENGTH_POWER";
+    private const string THORNS = "POWER.THORNS_POWER";
     private const string VULNERABLE = "POWER.VULNERABLE_POWER";
     private const string WEAK = "POWER.WEAK_POWER";
     private const string DEFEND = "CARD.DEFEND_IRONCLAD";
@@ -126,6 +127,109 @@ public class LineTests
         ReceiptLine[] lines = [Hit(HpLoss.ATTACK, 16, 5, 10, 1, new Modifier(VULNERABLE, 8))];
 
         Assert.Equal("5 -15 ATTACK = -10", Text(5, lines));
+    }
+
+    /// <summary>
+    ///     When block stops every hit, the line ends in the block left after the last one. Block that
+    ///     comes later doesn't count, and a hovered card's is in the shield already.
+    /// </summary>
+    [Fact]
+    public void ARoundThatBlockStopsEndsInTheBlockLeft()
+    {
+        ReceiptLine burn = Hit(BURN, 2, 6, 0, 3);
+        ReceiptLine attack = Hit(HpLoss.ATTACK, 8, 12, 0, 1, new Modifier(VULNERABLE, 4));
+
+        Blocked(8, [burn, Cleared(2)]).ShouldBe("8 -6 Burn = 2");
+        Blocked(8, [Gain(PLATING, 4), burn]).ShouldBe("8 +4 Plating -6 Burn = 6");
+        Blocked(8, [burn, Gain(PLATING, 4), Cleared(6)]).ShouldBe("8 -6 Burn = 2");
+        Blocked(8, [Gain(DEFEND, 5), burn, Gain(PLATING, 5), attack], DEFEND)
+            .ShouldBe("13 +5 Plating -8 ATTACK -4 Vulnerable -6 Burn = 0");
+        Blocked(8, [burn with { Chance = 0.5 }]).ShouldBe("8 -6? Burn = 2");
+        // The card hits first, and its own block comes after what hits you back.
+        Blocked(5, [Hit(THORNS, 2, 2, 0), Gain(DEFEND, 8)], DEFEND).ShouldBe("13 -2 Thorns = 11");
+    }
+
+    /// <summary>
+    ///     A hit that a summon or Buffer takes the rest of got past the block, so the line has no block
+    ///     left to end in, and neither has one that no hit meets.
+    /// </summary>
+    [Fact]
+    public void ARoundWithNoBlockedHitOrOneThatGetsPastHasNoBlockLeft()
+    {
+        ReceiptLine healed = new(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.Healed, "POWER.REGEN_POWER", 4)
+        {
+            HpChange = 4,
+        };
+
+        Blocked(8, []).ShouldBeNull();
+        Blocked(8, [Gain(PLATING, 4), Cleared(12)]).ShouldBeNull();
+        Blocked(8, [Hit(BURN, 2, 2, 0), Hit(HpLoss.ATTACK, 14, 6, 0)]).ShouldBeNull();
+        Blocked(8, [Hit(BURN, 2, 2, 0), Hit(POISON, 3, 0, 3), healed]).ShouldBeNull();
+        Blocked(8, [Hit(BURN, 2, 2, 0), healed]).ShouldBe("8 -2 Burn = 6");
+    }
+
+    /// <summary>
+    ///     Defend gives 5 block, and the attack for 8 is the same with and without it. Before it, 5 block
+    ///     stop a part of the attack and a summon takes the rest, or 8 block stop all of it and Beckon
+    ///     costs HP. No cause changes in either, and what you are left with gets better.
+    /// </summary>
+    [Fact]
+    public void ACardThatOnlyHelpsChangesNoCause()
+    {
+        Sum behindYou = Of(5, [Hit(HpLoss.ATTACK, 8, 5, 0)]);
+        Sum defended = Of(5, [Gain(DEFEND, 5), Hit(HpLoss.ATTACK, 8, 8, 0)], DEFEND);
+        Sum beckoned = Of(8, [Hit(HpLoss.ATTACK, 8, 8, 0), Hit(BURN, 6, 0, 6)]);
+        Sum without = Of(8, [Hit(HpLoss.ATTACK, 8, 8, 0)]);
+
+        defended.GainOver(behindYou, defended.Terms.Single()).ShouldBe(0);
+        (behindYou.Balance, defended.Balance).ShouldBe((0, 2));
+        without.GainOver(beckoned, without.Terms.Single()).ShouldBe(0);
+        (beckoned.Balance, without.Balance).ShouldBe((-6, 0));
+    }
+
+    /// <summary>
+    ///     A cause that the line has both times is compared as the line shows it, so a card that gives
+    ///     Buffer makes the attacks better. One attack that is sure and one in doubt are the same cause.
+    /// </summary>
+    [Fact]
+    public void ACardThatChangesACauseSaysHowMuch()
+    {
+        Sum attacked = Of(0, [Hit(HpLoss.ATTACK, 10, 0, 20, 2)]);
+        Sum buffered = Of(0, [Hit(HpLoss.ATTACK, 10, 0, 10, 2)]);
+        Sum vulnerable = Of(30, [Hit(HpLoss.ATTACK, 10, 30, 0, 2, new Modifier(VULNERABLE, 5))]);
+        ReceiptLine[] two = [Hit(HpLoss.ATTACK, 11, 0, 11), Hit(HpLoss.ATTACK, 16, 0, 16) with { Chance = 0.5 }];
+
+        buffered.GainOver(attacked, buffered.Terms.Single()).ShouldBe(10);
+        vulnerable.Terms.Select(t => vulnerable.GainOver(Sum.Nothing, t)).ShouldBe([-20, -10]);
+        Sum inDoubt = Of(0, two);
+        inDoubt.Terms.Select(t => inDoubt.GainOver(inDoubt, t)).ShouldBe([0, 0]);
+    }
+
+    /// <summary>
+    ///     In the game's own round, 8 block and 2 from Frost stop a Burn for 2 and an attack for 5, with
+    ///     or without a summon behind the block. What the summon takes is on its own line alone.
+    /// </summary>
+    [GameFact]
+    public void TheBlockLeftIsWhatTheGameLeaves()
+    {
+        using Fight fight = new(1, 5);
+        fight.You.GainBlockInternal(8);
+        fight.AddOrb(typeof(FrostOrb), 3).Add(PileType.Hand, typeof(Burn));
+        Left().ShouldBe((8, 3, 3));
+
+        fight.SummonOsty(7);
+        Left().ShouldBe((8, 3, 3));
+
+        fight.Attack(fight.Enemies[0], 12, 1);
+        Left().ShouldBeNull();
+        return;
+
+        (int Block, int Terms, int? Left)? Left()
+        {
+            Receipt worst = fight.Forecast()!.Receipts[CreatureMap.IdOf(fight.You)];
+            Sum sum = Sum.Of(worst, null, POISON, Art.StandsApart, true);
+            return sum.EndsInBlock ? (sum.Block, sum.Terms.Count, sum.Left) : null;
+        }
     }
 
     /// <summary>HP regained is a term above zero.</summary>
@@ -233,6 +337,20 @@ public class LineTests
     }
 
     /// <summary>
+    ///     The shield is as tall as the heart and narrower, so the line ends sooner.
+    /// </summary>
+    [Fact]
+    public void AShieldTakesItsOwnWidth()
+    {
+        LineLayout line = LineLayout.Of([], new ResultWidth(26f, 10f, true, 0.9f), true, 1000f, LineSize.Beside);
+
+        line.SlotHeight.ShouldBe(38f);
+        line.SlotWidth.ShouldBe(34.2f, 0.001f);
+        line.Number.ShouldBe(line.Slot + 4.1f, 0.001f);
+        line.Mark.ShouldBe(line.Slot + 35.2f, 0.001f);
+    }
+
+    /// <summary>
     ///     The heart grows until a number of three digits fits in it.
     /// </summary>
     [Fact]
@@ -258,6 +376,7 @@ public class LineTests
             typeof(IntangiblePower),
         ];
         int count = 0;
+        int blocked = 0;
 
         for (int seed = 0; seed < 300; seed++)
         {
@@ -299,10 +418,18 @@ public class LineTests
                 }
 
                 count += sum.Loss > 0 ? 1 : 0;
+                Sum stopped = Sum.Of(worst, null, PowerKeys.Of<PoisonPower>(), Art.StandsApart, true);
+                if (!stopped.EndsInBlock)
+                    continue;
+
+                stopped.Left.ShouldBe(stopped.Block + stopped.Terms.Sum(t => t.Amount));
+                stopped.Left!.Value.ShouldBeInRange(0, worst.Lines.Max(l => l.BlockAfter));
+                blocked++;
             }
         }
 
         Assert.InRange(count, 500, int.MaxValue);
+        blocked.ShouldBeGreaterThan(20);
     }
 
     private static bool Close(TermPlace first, TermPlace second)
@@ -322,14 +449,32 @@ public class LineTests
         int terms = sum.Terms.Sum(t => t.Amount);
         bool blockCounts = sum.Block + terms == -sum.Loss && sum.Block > 0;
         Assert.True(blockCounts || terms == -sum.Loss, $"{sum.Block} and {terms} don't make {-sum.Loss}");
-        return string.Join(
-            " ",
-            [
-                blockCounts ? $"{sum.Block}" : $"({sum.Block})",
-                .. sum.Terms.Select(t => $"{t.Amount:+0;-0}{(t.InDoubt ? "?" : "")} {Name(t.Source!)}"),
-                $"= -{sum.Loss}",
-            ]
-        );
+        return $"{(blockCounts ? $"{sum.Block}" : $"({sum.Block})")} {Terms(sum)} = -{sum.Loss}";
+    }
+
+    /// <summary>
+    ///     Writes the sum of <paramref name="lines"/> when block stops every hit.
+    /// </summary>
+    private static string? Blocked(int block, IReadOnlyList<ReceiptLine> lines, string? card = null)
+    {
+        Sum sum = Of(block, lines, card);
+        return sum.EndsInBlock ? $"{sum.Block} {Terms(sum)} = {sum.Left}" : null;
+    }
+
+    /// <summary>
+    ///     Adds up <paramref name="lines"/> as the display does for a player, after it fills in the block
+    ///     after each of them.
+    /// </summary>
+    private static Sum Of(int block, IReadOnlyList<ReceiptLine> lines, string? card = null)
+    {
+        int left = block;
+        List<ReceiptLine> run = lines.Select(l => l with { BlockAfter = left += l.BlockChange }).ToList();
+        return Sum.Of(new Receipt(80, block, run), card, POISON, s => s is VULNERABLE or WEAK, true);
+    }
+
+    private static string Terms(Sum sum)
+    {
+        return string.Join(" ", sum.Terms.Select(t => $"{t.Amount:+0;-0}{(t.InDoubt ? "?" : "")} {Name(t.Source!)}"));
     }
 
     private static string Name(string source)

@@ -76,9 +76,6 @@ internal sealed class CreatureTally
                 .Where(h => breakdown.HasBreakdownOf(h with { Aftermath = default(Aftermath) }))
                 .MaxBy(h => h.Weight)
                 .Aftermath;
-        return new HpOutcome(hp, chance, breakdown.HpLosses, breakdown.BlockArriving, aftermath.Overkill)
-        {
-            AttackOverkill = aftermath.Attacks,
-        };
+        return new HpOutcome(hp, chance, breakdown.HpLosses, breakdown.BlockArriving, aftermath.Overkill);
     }
 }

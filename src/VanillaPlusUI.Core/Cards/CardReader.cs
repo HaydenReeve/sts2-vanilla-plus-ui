@@ -5,6 +5,7 @@ using System.Linq;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Turns;
 
 namespace VanillaPlusUI.Core.Cards;
 
@@ -15,14 +16,23 @@ namespace VanillaPlusUI.Core.Cards;
 public sealed class CardReader : IEffectReader
 {
     private readonly Func<Ledger, bool> fightContinues;
+    private readonly OrbEffects? orbs;
     private readonly CardPlay play;
     private readonly ICardStages stages;
 
     /// <summary>
     ///     Creates a reader for <paramref name="play"/> over the game's modifiers.
+    ///     <paramref name="orbs"/> plays out what the card does to orbs, which only one with a
+    ///     <see cref="CardOrbs"/> needs.
     /// </summary>
-    public CardReader(CardPlay play, ICardStages stages, Func<Ledger, bool> fightContinues)
+    public CardReader(
+        CardPlay play,
+        ICardStages stages,
+        Func<Ledger, bool> fightContinues,
+        OrbEffects? orbs = null
+    )
     {
+        this.orbs = orbs;
         this.fightContinues = fightContinues;
         this.play = play;
         this.stages = stages;
@@ -63,11 +73,14 @@ public sealed class CardReader : IEffectReader
     /// <summary>
     ///     Applies the step to one creature, unless something before it has killed that creature.
     /// </summary>
-    private Deferred On(CreatureId target, CardStep step)
+    private ForecastEffect On(CreatureId target, CardStep step)
     {
-        return step is CardDamage damage
-            ? new Deferred(ledger => ledger[target].IsAlive ? [Hit(damage, [target])] : [])
-            : Give(step, target, play.CardId, stages, fightContinues);
+        return step switch
+        {
+            CardDamage damage => new Deferred(ledger => ledger[target].IsAlive ? [Hit(damage, [target])] : []),
+            CardOrbs change when orbs is not null => orbs.Do(change.Command, RoundStep.CardPlay),
+            _ => Give(step, target, play.CardId, stages, fightContinues),
+        };
     }
 
     /// <summary>
@@ -107,9 +120,10 @@ public sealed class CardReader : IEffectReader
 
     private Hit Hit(CardDamage damage, IEnumerable<CreatureId> targets)
     {
-        CreatureId dealer = damage.Dealer ?? play.Owner;
+        CreatureId? dealer = damage.Source is null ? damage.Dealer ?? play.Owner : null;
         DamageFlags flags = Flags(damage, damage.Flags);
-        return new Hit(targets.Select(t => new DamageRequest(t, damage.Amount, dealer, flags, play.CardId)).ToList());
+        string source = damage.Source ?? play.CardId;
+        return new Hit(targets.Select(t => new DamageRequest(t, damage.Amount, dealer, flags, source)).ToList());
     }
 
     private static DamageFlags Flags(CardStep step, DamageFlags flags)

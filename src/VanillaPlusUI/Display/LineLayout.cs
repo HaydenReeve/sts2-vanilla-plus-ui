@@ -86,7 +86,11 @@ internal readonly record struct TermPlace(float Icon, float Number, float Mark);
 /// <param name="HasEquals">
 ///     Whether an equals sign stands before it.
 /// </param>
-internal readonly record struct ResultWidth(float Number, float Mark, bool HasEquals = true);
+/// <param name="Shape">
+///     How wide the picture behind the number is for each pixel of its height.
+/// </param>
+internal readonly record struct ResultWidth
+    (float Number, float Mark, bool HasEquals = true, float Shape = LineLayout.HEART_SHAPE);
 
 /// <summary>
 ///     Where everything on a line is, from the bar's right end and its middle line.
@@ -100,7 +104,8 @@ internal readonly record struct ResultWidth(float Number, float Mark, bool HasEq
 /// </param>
 /// <param name="TermsEnd">Where the last term ends.</param>
 /// <param name="EqualsSign">Where the equals sign starts.</param>
-/// <param name="Slot">Where the heart, or the skull, starts.</param>
+/// <param name="Slot">Where the heart, the skull, or the shield starts.</param>
+/// <param name="SlotWidth">Its width.</param>
 /// <param name="SlotHeight">Its height.</param>
 /// <param name="Number">Where the number starts.</param>
 /// <param name="Mark">Where its question mark starts.</param>
@@ -112,6 +117,7 @@ internal sealed record LineLayout
     float TermsEnd,
     float EqualsSign,
     float Slot,
+    float SlotWidth,
     float SlotHeight,
     float Number,
     float Mark
@@ -122,6 +128,11 @@ internal sealed record LineLayout
     ///     was.
     /// </summary>
     public const float CLEARANCE = 8f;
+
+    /// <summary>
+    ///     How wide the heart is for each pixel of its height, which is the same for the skull.
+    /// </summary>
+    public const float HEART_SHAPE = 85f / 69f;
 
     /// <summary>
     ///     How far above the middle line the terms go when the line has no room for them.
@@ -139,11 +150,6 @@ internal sealed record LineLayout
     private const float HEART = 38f;
 
     /// <summary>
-    ///     How wide the heart is for each pixel of its height.
-    /// </summary>
-    private const float HEART_SHAPE = 85f / 69f;
-
-    /// <summary>
     ///     How far past the bar's end, or the shield, a heart is that no equals sign stands before.
     /// </summary>
     private const float ALONE = 6f;
@@ -155,11 +161,6 @@ internal sealed record LineLayout
     ///     How wide an icon can count as when its number tucks under it.
     /// </summary>
     private const float TUCK = 38f;
-
-    /// <summary>
-    ///     How wide the slot is, which is the same for a heart and for a skull.
-    /// </summary>
-    public float SlotWidth => SlotHeight * HEART_SHAPE;
 
     /// <summary>
     ///     How large the heart or the skull is, next to one beside a creature.
@@ -200,9 +201,9 @@ internal sealed record LineLayout
             x = end + mark + (GAP * size.Scale);
         }
 
-        // A number of three digits widens the heart.
-        float height = Math.Max(HEART * size.Scale, (result.Number - (0.02f * HEART * size.Scale)) / HEART_SHAPE);
-        float width = height * HEART_SHAPE;
+        // A number of three digits widens the picture behind it.
+        float height = Math.Max(HEART * size.Scale, (result.Number - (0.02f * HEART * size.Scale)) / result.Shape);
+        float width = height * result.Shape;
         LineLayout line = End(x, 0f, 0f);
         if (EndOf(line) <= room)
             return line;
@@ -233,6 +234,7 @@ internal sealed record LineLayout
                 x - (GAP * size.Scale),
                 from,
                 slot,
+                width,
                 height,
                 slot + ((width - result.Number) / 2f),
                 slot + width + (MARK_GAP * size.Scale)

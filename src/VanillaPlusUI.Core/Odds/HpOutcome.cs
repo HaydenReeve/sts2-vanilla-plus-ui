@@ -41,11 +41,6 @@ public sealed record HpOutcome
     /// </summary>
     internal const double ROUNDING = 1e-9;
 
-    /// <summary>
-    ///     The attack damage that got past the creature's block after its HP ran out.
-    /// </summary>
-    public int AttackOverkill { get; init; }
-
     /// <summary>Whether the creature dies.</summary>
     public bool Dies => Hp == 0;
 

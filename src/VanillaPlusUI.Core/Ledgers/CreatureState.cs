@@ -39,6 +39,11 @@ public sealed record CreatureState
     public object? NewMove { get; internal init; }
 
     /// <summary>
+    ///     The orbs of a player, or <see langword="null"/> for a creature that can't hold any.
+    /// </summary>
+    public OrbRow? Orbs { get; init; }
+
+    /// <summary>
     ///     The likeliest ways the creature can have come to this state.
     /// </summary>
     internal ImmutableArray<History> Histories { get; init; } = untouched;
@@ -79,6 +84,7 @@ public sealed record CreatureState
             && OwnerId == other.OwnerId
             && HasLeft == other.HasLeft
             && Equals(NewMove, other.NewMove)
+            && Equals(Orbs, other.Orbs)
             && HasPowersOf(other);
     }
 
@@ -119,9 +125,9 @@ public sealed record CreatureState
     ///     Returns this dead creature after <paramref name="lost"/> more HP it no longer has. See
     ///     <see cref="Aftermath.After"/>.
     /// </summary>
-    internal CreatureState WithAftermath(int lost, string? source, int above = 0)
+    internal CreatureState WithAftermath(int lost, int above = 0)
     {
-        return WithHistories(h => h with { Aftermath = h.Aftermath.After(lost, source, above) });
+        return WithHistories(h => h with { Aftermath = h.Aftermath.After(lost, above) });
     }
 
     /// <summary>

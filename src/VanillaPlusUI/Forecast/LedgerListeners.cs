@@ -459,14 +459,25 @@ internal sealed class LedgerListeners
     }
 
     /// <summary>
+    ///     Whether the round has given <paramref name="creature"/> a power, or changed or taken one.
+    /// </summary>
+    public bool HasOtherPowers(CreatureState creature)
+    {
+        return !ReferenceEquals(creature.Powers, baseline[creature.Id].Powers);
+    }
+
+    /// <summary>
     ///     Makes a detached power for each one <paramref name="creature"/> has gained since the start of
     ///     the round, or for each whose type is <paramref name="wanted"/>.
     /// </summary>
     public IEnumerable<PowerModel> Gained(CreatureState creature, Func<Type, bool>? wanted = null)
     {
+        return HasOtherPowers(creature) ? MakeGained(creature, wanted) : [];
+    }
+
+    private IEnumerable<PowerModel> MakeGained(CreatureState creature, Func<Type, bool>? wanted)
+    {
         CreatureState start = baseline[creature.Id];
-        if (ReferenceEquals(creature.Powers, start.Powers))
-            yield break;
 
         foreach ((string key, int amount) in creature.Powers)
         {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 using HarmonyLib;
@@ -45,6 +46,7 @@ public sealed class PatchTests : IDisposable
 {
     public void Dispose()
     {
+        OtherMod.Answer = null;
         OtherMod.Changes = "";
         OtherMod.Chosen = null;
         OtherMod.HasReduced = false;
@@ -245,6 +247,30 @@ public sealed class PatchTests : IDisposable
 
         Assert.Empty(fight.Play().Unread);
     }
+
+    /// <summary>
+    ///     A mod can leave a place for another to answer in its stead, which may come along later.
+    /// </summary>
+    [GameFact]
+    public void AQuestionActsOnTheGameOnlyOnceSomeoneAnswersIt()
+    {
+        MethodInfo asking = typeof(OtherMod).GetMethod(nameof(OtherMod.IsReady))!;
+
+        StartFight();
+        OtherMods.NotesOf(asking).ShouldNotBeNull();
+
+        OtherMod.Answer = () => true;
+        StartFight();
+        OtherMods.NotesOf(asking).ShouldBeNull();
+
+        return;
+
+        static void StartFight()
+        {
+            using Fight fight = new();
+            OtherMods.LookAgain(fight.You.CombatState!);
+        }
+    }
 }
 
 // Harmony finds these by their names.
@@ -254,6 +280,9 @@ public sealed class PatchTests : IDisposable
 /// </summary>
 internal static class OtherMod
 {
+    /// <summary>What answers for <see cref="IsReady"/>.</summary>
+    public static Func<bool>? Answer;
+
     public static string Changes { get; set; } = "";
     public static int Hits { get; private set; }
 
@@ -265,6 +294,11 @@ internal static class OtherMod
     /// </summary>
     public static bool HasReduced { get; set; }
 
+    public static bool IsReady()
+    {
+        return Answer?.Invoke() ?? true;
+    }
+
     public static void Load(Harmony harmony)
     {
         foreach (Type patch in new[]
@@ -273,6 +307,7 @@ internal static class OtherMod
                      typeof(Attacks), typeof(Losses), typeof(Turns), typeof(Amounts), typeof(FreeBlock),
                      typeof(Repeats), typeof(Listeners), typeof(Lists), typeof(Blocks), typeof(Reduces),
                      typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters), typeof(Upgrades),
+                     typeof(Confirms),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -401,6 +436,25 @@ internal static class OtherMod
         {
             if (Changes == "damage")
                 amount *= 2;
+        }
+    }
+
+    /// <summary>
+    ///     Runs what another patch keeps for a hit, which is nothing.
+    /// </summary>
+    [HarmonyPatch(typeof(CreatureCmd), "ApplyDamageResults")]
+    private static class Confirms
+    {
+        private static readonly ConditionalWeakTable<DamageResult, List<Action>> kept = new();
+
+        private static void Prefix(DamageResults results)
+        {
+            if (!kept.TryGetValue(results.original, out List<Action>? confirming))
+                return;
+
+            kept.Remove(results.original);
+            foreach (Action confirm in confirming)
+                confirm();
         }
     }
 

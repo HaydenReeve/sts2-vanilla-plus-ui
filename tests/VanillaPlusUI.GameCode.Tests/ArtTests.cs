@@ -54,7 +54,7 @@ public sealed class ArtTests : IDisposable
             AccessTools.Method(typeof(LocString), nameof(LocString.GetFormattedText)),
             postfix: new HarmonyMethod(typeof(ArtTests), nameof(Text))
         );
-        string rule = ModelDb.GetId(RuleTests.Added.Single()).ToString();
+        string rule = ModelDb.GetId(RuleTests.Added[0]).ToString();
 
         Art.TitleOf(rule).ShouldBe(name);
         Art.NameOf(rule).ShouldBe(name);

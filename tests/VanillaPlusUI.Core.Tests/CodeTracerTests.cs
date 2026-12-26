@@ -39,6 +39,27 @@ public class CodeTracerTests
         Assert.Null(Trace(nameof(Cards.DifferentHits)));
     }
 
+    /// <summary>
+    ///     A write on one side of a choice that nobody knows must not show on the other.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(Cards.ChangesALocal))]
+    [InlineData(nameof(Cards.ChangesALocalAtOnce))]
+    [InlineData(nameof(Cards.ChangesAReference))]
+    [InlineData(nameof(Cards.ChangesALocalAfterACall))]
+    public void AWriteOnOneSideOfAChoiceStaysThere(string card)
+    {
+        Trace(card).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(nameof(Cards.GetsTheSameEitherWay))]
+    [InlineData(nameof(Cards.PassesAReferenceOn))]
+    public void AMethodWritesThroughAReference(string card)
+    {
+        Trace(card).ShouldBe(["Hit 6", "Hit 3"]);
+    }
+
     [Fact]
     public void ALoopWithAnUnknownCountCannotBeRead()
     {
@@ -93,6 +114,18 @@ public class CodeTracerTests
     public void ALambdaHandedToSomethingElseCannotTakeAStep()
     {
         Assert.Null(Trace(nameof(Cards.HitsAnyTime)));
+    }
+
+    /// <summary>
+    ///     The lambda fills in the note only while that is empty, and nobody knows when it runs.
+    /// </summary>
+    [Theory]
+    [InlineData(6, "Hit 6")]
+    [InlineData(0, null)]
+    public void ALambdaHandedToSomethingElseOnlyPutsInDoubtWhatItWrites(int kept, string? first)
+    {
+        Trace(nameof(Cards.HitsAfterALateLook), new Memo { Kept = kept, Other = 3 })
+            .ShouldBe([first ?? $"Hit {CodeTracer.Unknown}", "Hit 3"]);
     }
 
     [Fact]
@@ -168,6 +201,16 @@ public class CodeTracerTests
     }
 
     [Fact]
+    public void AStructPutBackTogetherIsTheSameStruct()
+    {
+        (int, string) pair = (4, "four");
+
+        new CodeTracer(new HitReader())
+            .Trace(typeof(Cards).GetMethod(nameof(Cards.PutBackTogether))!, [pair])!
+            .Result.ShouldBe(pair);
+    }
+
+    [Fact]
     public void AListEmptiedThroughReflectionIsEmpty()
     {
         Pile pile = new() { Damages = { 4, 7 } };
@@ -200,6 +243,41 @@ public class CodeTracerTests
     {
         Assert.Empty(Trace(nameof(Cards.RunsNothing))!);
         Assert.Null(Trace(nameof(Cards.RunsAHit)));
+    }
+
+    [Fact]
+    public void NothingIsInAnEmptyCollection()
+    {
+        Trace(nameof(Cards.HitsTheMarked), new HashSet<int>(), new Dictionary<int, int>(), CodeTracer.Unknown)
+            .ShouldBe(["Hit 6"]);
+    }
+
+    /// <summary>
+    ///     What an inner loop leaves behind would make each pass of the outer one look new.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(Cards.LooksAtEach))]
+    [InlineData(nameof(Cards.LooksAtEachAtOnce))]
+    public void ALoopThatHasEndedLeavesNothingBehind(string card)
+    {
+        Trace(card).ShouldBe(["Hit 6"]);
+    }
+
+    /// <summary>
+    ///     The reader says that the slow code only keeps notes, so the rest can still be read.
+    /// </summary>
+    [Fact]
+    public void ACallThatTakesTooLongToFollowLeavesTimeForTheRest()
+    {
+        Trace(nameof(Cards.HitsAfterALongLook)).ShouldBe(["Hit 6"]);
+    }
+
+    [Fact]
+    public void AListKnownOnlyByItsInterfaceCanHoldAnything()
+    {
+        Trace(nameof(Cards.HitsAfterACount), new Stub(typeof(IReadOnlyList<int>))).ShouldBe(["Hit 6"]);
+        // It can be a list as well.
+        Trace(nameof(Cards.HitsUnlessAList), new Stub(typeof(IReadOnlyList<int>))).ShouldBeNull();
     }
 
     [Fact]
@@ -266,6 +344,9 @@ public class CodeTracerTests
 
         public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
         {
+            if (method.Name == nameof(Cards.Later))
+                return new Call(CodeTracer.Unknown);
+
             if (method.Name != nameof(Cards.Hit))
                 return null;
 
@@ -290,7 +371,7 @@ public class CodeTracerTests
 
         public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
         {
-            return method.Name == nameof(Cards.Run) ? [] : null;
+            return method.Name is nameof(Cards.Run) or nameof(Cards.LookForLong) ? [] : null;
         }
     }
 
@@ -337,6 +418,56 @@ public class CodeTracerTests
             await Hit(strong ? 9 : 6);
         }
 
+        public static async Task ChangesALocal(bool strong)
+        {
+            int damage = 6;
+            if (strong)
+                damage = 9;
+
+            await Hit(damage);
+        }
+
+        public static Task ChangesALocalAtOnce(bool strong)
+        {
+            int damage = 6;
+            if (strong)
+                damage = 9;
+
+            return Hit(damage);
+        }
+
+        public static async Task ChangesAReference(bool strong)
+        {
+            int damage = 6;
+            Strengthen(strong, ref damage);
+            await Hit(damage);
+        }
+
+        public static async Task ChangesALocalAfterACall(bool strong)
+        {
+            int damage = 6;
+            if (Either(strong) == 1)
+                damage = 9;
+
+            await Hit(damage);
+        }
+
+        public static async Task GetsTheSameEitherWay(bool fancy)
+        {
+            Pick(fancy, out int damage);
+            await Hit(damage);
+            await Hit(3);
+        }
+
+        public static async Task PassesAReferenceOn(bool fancy)
+        {
+            int damage = 3;
+            int rest = damage;
+            PassOn(fancy, ref damage);
+            await Hit(damage);
+            await Hit(rest);
+        }
+
         public static async Task HitsPerCard(int cards)
         {
             for (int i = 0; i < cards; i++)
@@ -365,6 +496,19 @@ public class CodeTracerTests
         public static async Task HitsAnyTime()
         {
             await Task.Run(() => Hit(3));
+        }
+
+        public static async Task HitsAfterALateLook(Memo memo)
+        {
+            Later(() => memo.Look());
+            await Hit(memo.Kept);
+            await Hit(memo.Other);
+        }
+
+        public static void Later(Action work)
+        {
+            Unread();
+            work();
         }
 
         public static async Task HitsEach(List<int> damages)
@@ -403,6 +547,19 @@ public class CodeTracerTests
             {
                 await Hit(1);
             }
+        }
+
+        public static (int, string) PutBackTogether((int, string) pair)
+        {
+            (string name, int number) = Swap(pair);
+            pair.Item1 = number;
+            pair.Item2 = name;
+            return pair;
+        }
+
+        private static (string, int) Swap((int, string) pair)
+        {
+            return (pair.Item2, pair.Item1);
         }
 
         public static async Task HitsFromAStruct()
@@ -449,6 +606,54 @@ public class CodeTracerTests
             await Hit(6);
         }
 
+        public static async Task HitsTheMarked(HashSet<int> marked, Dictionary<int, int> damages, int place)
+        {
+            if (marked.Contains(place))
+                await Hit(1);
+
+            await Hit(damages.GetValueOrDefault(place, 6));
+        }
+
+        public static async Task LooksAtEach(IEnumerable<object> creatures)
+        {
+            foreach (object _ in creatures)
+            {
+                foreach (int damage in damages.AsEnumerable())
+                    GC.KeepAlive(damage);
+            }
+
+            await Hit(6);
+        }
+
+        public static Task LooksAtEachAtOnce(IEnumerable<object> creatures)
+        {
+            foreach (object _ in creatures)
+            {
+                foreach (int damage in damages.AsEnumerable())
+                    GC.KeepAlive(damage);
+            }
+
+            return Hit(6);
+        }
+
+        public static async Task HitsUnlessAList(IReadOnlyList<int> creatures)
+        {
+            if (creatures is not List<int>)
+                await Hit(6);
+        }
+
+        public static async Task HitsAfterALongLook(int creatures)
+        {
+            LookForLong(creatures);
+            await Hit(6);
+        }
+
+        public static async Task HitsAfterACount(IReadOnlyList<int> creatures)
+        {
+            GC.KeepAlive(creatures.Count);
+            await Hit(6);
+        }
+
         public static async Task RunsNothing()
         {
             Run(static () => { });
@@ -465,6 +670,34 @@ public class CodeTracerTests
         {
             Unread();
             work();
+        }
+
+        public static void LookForLong(int creatures)
+        {
+            for (int i = 0; i < creatures; i++)
+                GC.KeepAlive(i);
+        }
+
+        private static int Either(bool strong)
+        {
+            return strong ? 1 : 2;
+        }
+
+        private static void Strengthen(bool strong, ref int damage)
+        {
+            if (strong)
+                damage = 9;
+        }
+
+        private static string Pick(bool fancy, out int damage)
+        {
+            damage = 6;
+            return fancy ? "Fancy" : "Plain";
+        }
+
+        private static void PassOn(bool fancy, ref int damage)
+        {
+            GC.KeepAlive(Pick(fancy, out damage));
         }
 
         private static int Helper()
@@ -500,6 +733,21 @@ public class CodeTracerTests
         public static readonly MethodInfo Clear = typeof(List<int>).GetMethod(nameof(List<int>.Clear))!;
         public static readonly FieldInfo[] Fields = [typeof(Pile).GetField(nameof(Damages))!];
         public readonly List<int> Damages = [];
+    }
+
+    /// <summary>
+    ///     Works something out once, and keeps it.
+    /// </summary>
+    private sealed class Memo
+    {
+        public int Kept { get; set; }
+        public int Other { get; init; }
+
+        public void Look()
+        {
+            if (Kept == 0)
+                Kept = 4;
+        }
     }
 
     /// <summary>

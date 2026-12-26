@@ -395,6 +395,19 @@ public class ReceiptTests
         (line.Amount, line.Overkill).ShouldBe((20, 10));
     }
 
+    [Fact]
+    public void WhenNoWayCostsHpTheReceiptTellsTheOneThatLeavesTheLeastBlock()
+    {
+        // Two times in three the orb kills the enemy before it attacks into your block.
+        RandomChoice orb = new(_ => [enemyA, enemyA, enemyB], t => [Strike(t, 40, LIGHTNING)]);
+        Ledger start = new([Player(20, 9), Enemy(enemyA, 40), Enemy(enemyB, 50)]);
+
+        ReceiptLine line = game.Receipt(you, start, [Orbs(orb), Attack(enemyA, 7)]).Lines.ShouldHaveSingleItem();
+
+        (line.BlockAfter, line.HpChange).ShouldBe((2, 0));
+        line.Chance.ShouldBe(1d / 3d, 1e-9);
+    }
+
     /// <summary>
     ///     The display asks for every creature's receipt, which takes no more of the round than one.
     /// </summary>

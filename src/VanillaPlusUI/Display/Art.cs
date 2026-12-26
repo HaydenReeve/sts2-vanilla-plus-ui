@@ -91,6 +91,11 @@ internal static class Art
     public static readonly Color DarkGreen = new("0F2600");
 
     /// <summary>
+    ///     The outline of the number on the game's shield.
+    /// </summary>
+    public static readonly Color DarkBlue = new(0.042f, 0.3318f, 0.42f);
+
+    /// <summary>
     ///     The game's heart, shield, and small arrow, as the tooltip draws them.
     /// </summary>
     public static readonly Icon HeartIcon = new(

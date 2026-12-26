@@ -58,8 +58,14 @@ public sealed class HandReader : IEffectReader
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         return step == RoundStep.PlayerTurnEndActions && hands.TryGetValue(actor, out Hand? hand)
-            ? [effects.While(actor, _ => Effects(actor, hand).ToList())]
+            ? [Play(actor, hand)]
             : [];
+    }
+
+    // Apart from Read, where what the lambda holds would be made at every step.
+    private ForecastEffect Play(CreatureId owner, Hand hand)
+    {
+        return effects.While(owner, _ => Effects(owner, hand).ToList());
     }
 
     /// <summary>

@@ -41,6 +41,39 @@ public class ShieldBlockTests
     }
 
     /// <summary>
+    ///     The shield keeps its colours for the block that the hits leave, out of what it says. All of it
+    ///     is dark only when nothing is left, and more block than it says keeps it whole.
+    /// </summary>
+    [Theory]
+    [InlineData(8, null, 1f)]
+    [InlineData(8, 8, 1f)]
+    [InlineData(8, 2, 0.25f)]
+    [InlineData(8, 12, 1f)]
+    [InlineData(40, 1, 0.12f)]
+    [InlineData(8, 0, 0f)]
+    public void TheShieldShowsTheBlockLeft(int shown, int? left, float share)
+    {
+        new ShieldBlock(shown, 8) { Left = left }.Share.ShouldBe(share);
+    }
+
+    /// <summary>
+    ///     8 of the 13 block come from the creature and 5 from a hovered card, and hits will take 6. Once
+    ///     the card is played nothing else changes. A potion's block is left over whole, and a hit that
+    ///     lands takes only what it was going to.
+    /// </summary>
+    [Theory]
+    [InlineData(8, 7)]
+    [InlineData(13, 7)]
+    [InlineData(25, 19)]
+    [InlineData(10, 7)]
+    [InlineData(7, 7)]
+    [InlineData(2, 2)]
+    public void TheBlockLeftFollowsTheBlock(int now, int left)
+    {
+        new ShieldBlock(13, 8) { Left = 7 }.After(now).Left.ShouldBe(left);
+    }
+
+    /// <summary>
     ///     A forecast that is out of date stays so, also when the block comes back to what it was.
     /// </summary>
     [Fact]

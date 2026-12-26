@@ -83,7 +83,7 @@ public class DoubtTests
     private static LineText? LineOf(Creature creature)
     {
         return (LineText?)AccessTools
-            .Method(typeof(ForecastDisplay), "TextWithoutLoss")
+            .Method(typeof(ForecastDisplay), "TextWithoutResult")
             .Invoke(null, [creature, new HashSet<PowerModel>()]);
     }
 }

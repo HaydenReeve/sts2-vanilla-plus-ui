@@ -45,12 +45,21 @@ internal readonly record struct Term(string? Source, int Amount)
     ///     Whether a hovered card stops it, so it is shown but not part of the sum.
     /// </summary>
     public bool Stopped { get; init; }
+
+    /// <summary>
+    ///     Whether <paramref name="other"/> stands for the same thing.
+    /// </summary>
+    public bool HasCauseOf(Term other)
+    {
+        return Source == other.Source && Of == other.Of;
+    }
 }
 
 /// <summary>
 ///     What the worst way the round can go costs a creature, as the sum on the line beside its bar.
 ///     The terms add up to the loss, together with <see cref="Block"/> when that is used up. Block
-///     that stops every hit in full isn't part of the sum, because nothing that costs HP met it.
+///     that stops every hit in full isn't part of the sum, because nothing that costs HP met it. When
+///     nothing costs HP, the terms and the block can add up to <see cref="Left"/>.
 /// </summary>
 /// <param name="Block">
 ///     The block the shield shows: what the creature has now, and what the hovered card gives.
@@ -73,16 +82,51 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
     public static readonly Sum Nothing = new(0, [], 0, 0);
 
     /// <summary>
-    ///     What the attacks do in all, with everything that changes them.
+    ///     How much of <see cref="Block"/> is left after the last hit that meets it, or
+    ///     <see langword="null"/> when no hit does.
     /// </summary>
-    public int Attacks => Terms.Where(t => t.IsAttack).Sum(t => t.Amount);
+    public int? Left { get; private init; }
 
     /// <summary>
-    ///     Returns what this sum has for the same cause as <paramref name="term"/>.
+    ///     Whether block stops every hit, so that the terms and the block add up to <see cref="Left"/>.
     /// </summary>
-    public int AmountOf(Term term)
+    public bool EndsInBlock { get; private init; }
+
+    /// <summary>
+    ///     Whether the terms add up to something: a loss, or the block left.
+    /// </summary>
+    public bool HasResult => Loss > 0 || EndsInBlock;
+
+    /// <summary>
+    ///     What the creature is left with, to compare two sums: its block, or the HP lost below zero.
+    /// </summary>
+    public int Balance => Loss > 0 ? -Loss : Left ?? Block;
+
+    /// <summary>
+    ///     What the attacks do in all, with everything that changes them, whether block stops them or not.
+    /// </summary>
+    public int Attacks => Whole.Where(t => t.IsAttack).Sum(t => t.Amount);
+
+    /// <summary>
+    ///     Every cause in the round with all that it does before anything stops it.
+    /// </summary>
+    private IReadOnlyList<Term> Whole { get; init; } = [];
+
+    /// <summary>
+    ///     Returns how much more HP and block the cause of <paramref name="term"/> leaves than in
+    ///     <paramref name="before"/>. A cause that has no term there, because block stops it, is compared
+    ///     by all that it does.
+    /// </summary>
+    public int GainOver(Sum before, Term term)
     {
-        return Terms.Where(t => t.Source == term.Source && t.Of == term.Of).Sum(t => t.Amount);
+        return before.Terms.Any(term.HasCauseOf)
+            ? AmountIn(Terms) - AmountIn(before.Terms)
+            : AmountIn(Whole) - AmountIn(before.Whole);
+
+        int AmountIn(IReadOnlyList<Term> terms)
+        {
+            return terms.Where(term.HasCauseOf).Sum(t => t.Amount);
+        }
     }
 
     /// <summary>
@@ -99,11 +143,18 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
     /// <param name="standsApart">
     ///     Whether a modifier has a term of its own.
     /// </param>
-    public static Sum Of(Receipt worst, string? card, string poison, Func<string, bool> standsApart)
+    /// <param name="mayEndInBlock">
+    ///     Whether the sum <see cref="EndsInBlock"/> when it can.
+    /// </param>
+    public static Sum Of(
+        Receipt worst,
+        string? card,
+        string poison,
+        Func<string, bool> standsApart,
+        bool mayEndInBlock = false
+    )
     {
-        ILookup<bool, ReceiptLine> lines = worst.Lines.ToLookup(l =>
-            card is not null && l.Source == card && l.Event == ReceiptEvent.BlockGained
-        );
+        ILookup<bool, ReceiptLine> lines = worst.Lines.ToLookup(l => IsBlockOf(card, l));
         int block = worst.Block + lines[true].Sum(l => l.BlockChange);
         int loss = worst.Lines.Sum(Cost);
         int poisoned = -worst.Lines.Where(l => l.Source == poison).Sum(l => l.HpChange);
@@ -116,7 +167,32 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
         if (terms.Sum(t => t.Amount) + (blockIsSpent ? block : 0) != -loss)
             terms = TermsOf(worst.Lines, [], standsApart);
 
-        return new Sum(block, terms, loss, poisoned);
+        List<ReceiptLine> uncleared = worst.Lines.TakeWhile(l => l.Event != ReceiptEvent.BlockCleared).ToList();
+        int last = uncleared.FindLastIndex(l => l.MeetsBlock);
+        // A hit that a summon or Buffer takes the rest of gets past the block too.
+        bool endsInBlock = mayEndInBlock
+            && loss <= 0
+            && last >= 0
+            && uncleared.TrueForAll(l => l.Event != ReceiptEvent.Hit || Damage(l) == -l.BlockChange);
+
+        if (endsInBlock)
+        {
+            List<ReceiptLine> met = uncleared
+                .Take(last + 1)
+                .Where(l => l.BlockChange != 0 && !IsBlockOf(card, l))
+                .ToList();
+            terms = TermsOf(met, [.. met], standsApart);
+        }
+
+        return new Sum(block, terms, loss, poisoned)
+        {
+            Left = last < 0
+                ? null
+                : uncleared[last].BlockAfter
+                + uncleared.Skip(last + 1).Where(l => IsBlockOf(card, l)).Sum(l => l.BlockChange),
+            EndsInBlock = endsInBlock,
+            Whole = WholeOf(lines[false], standsApart),
+        };
     }
 
     /// <summary>
@@ -202,18 +278,45 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
 
             List<Term> group = line.Source != HpLoss.ATTACK ? others : inDoubt ? attacksInDoubt : attacks;
             // Only the whole damage of a hit splits into its parts. What a hit costs after a cap doesn't.
-            List<Term> apart = !inDoubt && -amount == Damage(line)
-                ? line
-                    .Modifiers.Where(m => m.Source is not null && standsApart(m.Source))
-                    .Select(m => new Term(m.Source, -m.Share * line.Times) { Of = line.Source })
-                    .ToList()
-                : [];
+            List<Term> apart = !inDoubt && -amount == Damage(line) ? ApartFrom(line, standsApart) : [];
             Add(group, new Term(line.Source, amount - apart.Sum(t => t.Amount)) { InDoubt = inDoubt });
             foreach (Term modifier in apart)
                 Add(group, modifier);
         }
 
         return [.. gains, .. attacks, .. attacksInDoubt, .. others];
+    }
+
+    /// <summary>
+    ///     Returns a term for each cause among <paramref name="lines"/> with all that it does. Any that
+    ///     clears block isn't one.
+    /// </summary>
+    private static List<Term> WholeOf(IEnumerable<ReceiptLine> lines, Func<string, bool> standsApart)
+    {
+        List<Term> whole = [];
+
+        foreach (ReceiptLine line in lines.Where(l => l.Event != ReceiptEvent.BlockCleared))
+        {
+            bool isHit = line.Event == ReceiptEvent.Hit;
+            List<Term> apart = isHit ? ApartFrom(line, standsApart) : [];
+            int amount = isHit ? -Damage(line) : line.HpChange + line.BlockChange;
+            Add(whole, new Term(line.Source, amount - apart.Sum(t => t.Amount)));
+            foreach (Term modifier in apart)
+                Add(whole, modifier);
+        }
+
+        return whole;
+    }
+
+    /// <summary>
+    ///     Returns the terms of the modifiers of <paramref name="line"/> that stand apart from it.
+    /// </summary>
+    private static List<Term> ApartFrom(ReceiptLine line, Func<string, bool> standsApart)
+    {
+        return line
+            .Modifiers.Where(m => m.Source is not null && standsApart(m.Source))
+            .Select(m => new Term(m.Source, -m.Share * line.Times) { Of = line.Source })
+            .ToList();
     }
 
     /// <summary>
@@ -229,6 +332,14 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
             terms.Add(term);
         else
             terms[same] = term with { Amount = terms[same].Amount + term.Amount };
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="line"/> is block that the hovered <paramref name="card"/> gives.
+    /// </summary>
+    private static bool IsBlockOf(string? card, ReceiptLine line)
+    {
+        return card is not null && line.Source == card && line.Event == ReceiptEvent.BlockGained;
     }
 
     private static int Cost(ReceiptLine line)

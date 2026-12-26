@@ -149,7 +149,7 @@ public class BreakdownTests
 
         ForecastResult result = Run(start, [Attack(enemyA, 17), poison]);
 
-        Assert.Equal((5, 2), (result.For(you).Likeliest.Overkill, result.For(you).Likeliest.AttackOverkill));
+        Assert.Equal(5, result.For(you).Likeliest.Overkill);
         Assert.Equal(15, result.For(you).Likeliest.Loss);
         Assert.Equal(44, result.For(enemyA).Likeliest.Hp);
     }

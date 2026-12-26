@@ -32,9 +32,6 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </summary>
 internal sealed class TurnReaders
 {
-    private static readonly AccessTools.FieldRef<GlassOrb, decimal> glassDamage
-        = AccessTools.FieldRefAccess<GlassOrb, decimal>("_passiveVal");
-
     /// <summary>
     ///     The game's own types with an effect at a turn boundary that these readers forecast, or that
     ///     acts only on the first turn of a fight, before any forecast starts.
@@ -72,11 +69,11 @@ internal sealed class TurnReaders
 
     private readonly ICombatState combat;
     private readonly TurnEffects effects;
-    private readonly Func<AbstractModel, IEnumerable<OwnedEffect>> gifts;
     private readonly CreatureMap map;
     private readonly OwnedRules owned;
     private readonly PlayedCard? played;
     private readonly PowerRules powers;
+    private readonly ReactionReader reactions;
     private readonly ITurnStages stages;
     private readonly PlayerTurns turns;
 
@@ -91,20 +88,21 @@ internal sealed class TurnReaders
     public IReadOnlyList<IReactiveReader> Reactions { get; }
 
     /// <summary>
-    ///     Creates the readers. <paramref name="gifts"/> returns the powers that a power or a relic gives
-    ///     at a turn boundary. <paramref name="played"/> is the card being previewed, which has left the
-    ///     hand by the end of the turn.
+    ///     Creates the readers. <paramref name="reactions"/> follows what a power or a relic gives at a turn
+    ///     boundary, or does to orbs there. <paramref name="played"/> is the card being previewed, which has
+    ///     left the hand by the end of the turn.
     /// </summary>
     public TurnReaders(
         ICombatState combat,
         CreatureMap map,
         ITurnStages stages,
         PlayerTurns turns,
-        Func<AbstractModel, IEnumerable<OwnedEffect>> gifts,
+        ReactionReader reactions,
+        OrbEffects orbs,
         PlayedCard? played = null
     )
     {
-        this.gifts = gifts;
+        this.reactions = reactions;
         this.turns = turns;
         this.played = played;
         this.combat = combat;
@@ -121,9 +119,16 @@ internal sealed class TurnReaders
                 combat.Creatures.ToDictionary(
                     CreatureMap.IdOf,
                     c => (IReadOnlyList<string>)c.Powers.Select(PowerKeys.Of).ToList()
-                )
+                ),
+                reactions.GiftsOfGained
             ),
-            Orbs(), Hands(),
+            new OrbReader(
+                orbs,
+                PowerKeys.Of<LoopPower>(),
+                id => map[id].Powers.FirstOrDefault(p => p is HibernatePower or LoopPower) is HibernatePower,
+                effects
+            ),
+            Hands(),
         ];
         Reactions = AllReactions();
     }
@@ -215,7 +220,7 @@ internal sealed class TurnReaders
             PowerRules.EndsWithTurn(PowerKeys.Of<ShadowmeldPower>()), .. lendingFocus,
             powers.BlockNextTurn(PowerKeys.Of<BlockNextTurnPower>()),
             powers.BlockNextTurn(PowerKeys.Of<SelfFormingClayPower>()),
-            powers.Coolant(PowerKeys.Of<CoolantPower>(), OrbKinds),
+            powers.Coolant(PowerKeys.Of<CoolantPower>(), o => OrbsOf(o).Select(b => b.Source).Distinct().Count()),
             powers.CrimsonMantle(
                 PowerKeys.Of<CrimsonMantlePower>(),
                 id => SelfDamage(map[id].GetPower<CrimsonMantlePower>())
@@ -263,27 +268,26 @@ internal sealed class TurnReaders
             : map[owner].GetPower<PlatingPower>()?.DynamicVars["Decrement"].IntValue ?? combat.Players.Count;
     }
 
-    private bool HasFrostForHailstorm(CreatureId owner)
+    private bool HasFrostForHailstorm(CreatureState owner)
     {
         // A card preview can forecast a Hailstorm the player doesn't have yet, which declares the same number.
-        HailstormPower hailstorm = map[owner].GetPower<HailstormPower>() ?? ModelDb.Power<HailstormPower>();
-        return OrbsOf(owner).Count(o => o is FrostOrb) >= hailstorm.DynamicVars["FrostOrbs"].IntValue;
+        HailstormPower hailstorm = map[owner.Id].GetPower<HailstormPower>() ?? ModelDb.Power<HailstormPower>();
+        return OrbsOf(owner).Count(o => o.Model is FrostOrb) >= hailstorm.DynamicVars["FrostOrbs"].IntValue;
     }
 
-    private IReadOnlyList<OrbModel> OrbsOf(CreatureId owner)
+    private static IEnumerable<Orb> OrbsOf(CreatureState owner)
     {
-        IReadOnlyList<OrbModel> held = map[owner].Player?.PlayerCombatState?.OrbQueue.Orbs ?? [];
-        return played?.Play.Owner == owner ? [.. held, .. played.Channelled] : held;
+        return owner.Orbs?.Orbs ?? [];
     }
 
     private IEnumerable<OwnedEffect> Owned()
     {
         IEnumerable<OwnedEffect> fromPowers = combat
             .Creatures.SelectMany(c => c.Powers)
-            .SelectMany(p => OfPower(p).Concat(gifts(p)).Select(e => e with { Power = PowerKeys.Of(p) }));
+            .SelectMany(p => OfPower(p).Concat(reactions.Gifts(p)).Select(e => e with { Power = PowerKeys.Of(p) }));
         IEnumerable<OwnedEffect> fromRelics = combat
             .Players.SelectMany(LedgerListeners.RelicsOf)
-            .SelectMany(r => OfRelic(r).Concat(gifts(r)));
+            .SelectMany(r => OfRelic(r).Concat(reactions.Gifts(r)));
         return fromPowers.Concat(fromRelics);
     }
 
@@ -444,69 +448,6 @@ internal sealed class TurnReaders
             || CombatManager.Instance.History.CardPlaysFinished.Any(e =>
                 e.HappenedThisTurn(combat) && e.CardPlay.Card.Type == CardType.Attack && e.CardPlay.Player == player
             );
-    }
-
-    private OrbReader Orbs()
-    {
-        Dictionary<CreatureId, IReadOnlyList<Orb>> orbs = combat.Players.ToDictionary(
-            p => CreatureMap.IdOf(p.Creature),
-            p => (IReadOnlyList<Orb>)OrbsOf(CreatureMap.IdOf(p.Creature)).Select(ToOrb).ToList()
-        );
-        return new OrbReader(
-            orbs,
-            PowerKeys.Of<HibernatePower>(),
-            PowerKeys.Of<LoopPower>(),
-            id => map[id].Powers.FirstOrDefault(p => p is HibernatePower or LoopPower) is HibernatePower,
-            effects
-        );
-    }
-
-    /// <summary>
-    ///     Counts the kinds of orb <paramref name="owner"/> has by the start of the next turn, when
-    ///     Spinner has just channelled Glass.
-    /// </summary>
-    private int OrbKinds(CreatureState owner)
-    {
-        IEnumerable<ModelId> kinds = OrbsOf(owner.Id).Select(o => o.Id);
-        if (owner.PowerAmount(PowerKeys.Of<SpinnerPower>()) > 0)
-            kinds = kinds.Append(ModelDb.GetId<GlassOrb>());
-
-        return kinds.Distinct().Count();
-    }
-
-    private Orb ToOrb(OrbModel orb)
-    {
-        OrbPassive passive = orb switch
-        {
-            _ when !LedgerListeners.IsFromGame(orb) => OrbPassive.None,
-            LightningOrb => OrbPassive.HitRandom,
-            FrostOrb => OrbPassive.Block,
-            GlassOrb => OrbPassive.HitAll,
-            _ => OrbPassive.None,
-        };
-        int triggers = combat
-            .IterateHookListeners()
-            .Where(LedgerListeners.IsFromGame)
-            .Aggregate(1, (count, listener) => listener.ModifyOrbPassiveTriggerCounts(orb, count));
-        string focus = PowerKeys.Of<FocusPower>();
-        CreatureId owner = CreatureMap.IdOf(orb.Owner.Creature);
-        // Focus stops a value at zero, which hides what it started from, so the start is written here.
-        decimal start = orb switch
-        {
-            GlassOrb glass => glassDamage(glass),
-            FrostOrb => 2m,
-            _ => 3m,
-        };
-        int focusNow = orb.Owner.Creature.GetPowerAmount<FocusPower>();
-        return new Orb(orb.Id.ToString(), passive, triggers, Amount);
-
-        decimal Amount(Ledger ledger, int past)
-        {
-            // Each trigger takes one from Glass, never below zero, and Focus comes on top. The game adds
-            // the Focus of now, so this passes the difference.
-            decimal spent = orb is GlassOrb ? Math.Min(past, start) : 0m;
-            return Hook.ModifyOrbValue(combat, orb, ((start - spent) + ledger[owner].PowerAmount(focus)) - focusNow);
-        }
     }
 
     private HandReader Hands()

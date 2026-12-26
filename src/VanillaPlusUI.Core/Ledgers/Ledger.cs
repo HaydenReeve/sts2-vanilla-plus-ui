@@ -46,7 +46,7 @@ public sealed class Ledger : IEquatable<Ledger>
     /// </summary>
     public bool Contains(CreatureId id)
     {
-        return Creatures.Any(c => c.Id == id);
+        return Find(id) >= 0;
     }
 
     /// <summary>
@@ -146,12 +146,22 @@ public sealed class Ledger : IEquatable<Ledger>
 
     private int PositionOf(CreatureId id)
     {
+        int position = Find(id);
+        return position >= 0 ? position : throw new KeyNotFoundException($"The ledger holds no creature {id.Value}.");
+    }
+
+    /// <summary>
+    ///     Returns where the creature with <paramref name="id"/> is, or -1 when the ledger doesn't hold
+    ///     it.
+    /// </summary>
+    private int Find(CreatureId id)
+    {
         for (int i = 0; i < Creatures.Length; i++)
         {
             if (Creatures[i].Id == id)
                 return i;
         }
 
-        throw new KeyNotFoundException($"The ledger holds no creature {id.Value}.");
+        return -1;
     }
 }

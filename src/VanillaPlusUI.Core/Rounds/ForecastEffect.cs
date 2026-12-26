@@ -113,6 +113,11 @@ public sealed record Spare(CreatureId Target, string Source, int Amount) : Forec
 public sealed record ReplaceMove(CreatureId Target, object Move) : ForecastEffect;
 
 /// <summary>
+///     The orbs of the target, or its slots, become <paramref name="Orbs"/>.
+/// </summary>
+public sealed record ChangeOrbs(CreatureId Target, OrbRow Orbs) : ForecastEffect;
+
+/// <summary>
 ///     Another enemy joins the fight. It takes no turn before the forecast ends, but it can draw a
 ///     random hit away from the others, so the forecast leaves out <see cref="Source"/> for whoever
 ///     could take one.

@@ -37,7 +37,7 @@ namespace VanillaPlusUI.Driver;
 /// </summary>
 public sealed class BoardConsoleCmd : AbstractConsoleCmd
 {
-    private const string BOARDS = "mixed|defend|weak|might|coop|strike|dies|saved|lost|late|guard";
+    private const string BOARDS = "mixed|defend|weak|might|coop|strike|dies|saved|lost|late|guard|blocked";
 
     private static ShownBoard? board;
 
@@ -208,6 +208,10 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
             ], null, null),
             "guard" => ([new BoardRound(80, 80, 30).Hit(ids[1], 12, 2).Clear().Hurt(poison, 3, start), nibbit], null,
                 null),
+            "blocked" => (
+            [
+                new BoardRound(31, 75, 8).Gain(Id<FrostOrb>(), 4).Hit(ids[1], 6).Clear(), nibbit,
+            ], null, null),
             "late" => (
             [
                 new BoardRound(46, 80, 12) { NotPreviewed = [Id<EmotionChip>()] }
@@ -319,7 +323,7 @@ internal sealed record BoardRound(int Hp, int MaxHp, int Block = 0)
                 Lines.Where(l => l.HpChange < 0).Select(l => new HpLoss(l.Source, -l.HpChange)).ToList(),
                 Lines.Where(l => l.Event == ReceiptEvent.BlockGained).Sum(l => l.BlockChange),
                 Lines.Sum(l => l.Overkill)
-            ) { AttackOverkill = Lines.Where(l => l.Source == HpLoss.ATTACK).Sum(l => l.Overkill) };
+            );
             return new CreatureForecast([worst, .. Others], DeathBeforeActing) { NotPreviewed = NotPreviewed };
         }
     }

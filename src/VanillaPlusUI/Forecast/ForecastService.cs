@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Runs;
@@ -20,6 +21,7 @@ using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Turns;
 using VanillaPlusUI.Forecast.Cards;
 using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
@@ -65,7 +67,8 @@ internal static class ForecastService
     /// </summary>
     public static ForecastRun? StartPreview(CardModel card, Creature? target)
     {
-        List<Creature> targets = card.CombatState?.Creatures.Where(c => c.IsHittable && card.IsValidTarget(c)).ToList()
+        // Every listener has a say in whether a creature can be hit, so that comes second.
+        List<Creature> targets = card.CombatState?.Creatures.Where(c => card.IsValidTarget(c) && c.IsHittable).ToList()
             ?? [];
         Creature? aim = targets is [var only] ? only : targets.Find(c => c == target);
         return card.CanPlayTargeting(aim) ? Start(card, aim, []) : null;
@@ -120,25 +123,38 @@ internal static class ForecastService
         if (card is not null && played is null)
             return null;
 
+        // The rest of the round makes no difference to a card that can't be read.
+        if (played is
+            {
+                Play.Steps: null,
+            })
+            return ForecastRun.Refuse(played.Play.CardId);
+
         (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
         LedgerListeners listeners = new(run, combat, map, ledger);
         IReadOnlyList<TurnLossCounter> counters = TurnLossCaps.Counters(map);
         GameTurnStages stages = new(combat, map, listeners);
 
-        if (played is not null)
-        {
-            GameCardStages modifiers = new(played.Card, combat, map, listeners);
-            extra = [.. extra, new CardReader(played.Play, modifiers, stages.FightContinues)];
-        }
-
         PlayerTurns playerTurns = new(combat, card);
         FightCode code = new(combat, map, listeners, stages, playerTurns)
         {
-            InDoubt = played?.InDoubt ?? Trace.Empty.Memory,
+            InDoubt = (played?.InDoubt ?? Trace.Empty).Memory,
         };
         ReactionReader reactions = new(played?.Play.CardId, combat, map, listeners, code, playerTurns);
-        TurnReaders turns = new(combat, map, stages, playerTurns, reactions.Gifts, played);
-        PatchReader patches = new(combat, map, card);
+        OrbEffects orbs = new(
+            new GameOrbStages(played?.Play.CardId, map, listeners, code, reactions),
+            new TurnEffects(stages),
+            PowerKeys.Of<HibernatePower>()
+        );
+        code.Orbs = orbs;
+        TurnReaders turns = new(combat, map, stages, playerTurns, reactions, orbs, played);
+        PatchReader patches = new(combat, map, played);
+        if (played is not null)
+        {
+            GameCardStages modifiers = new(played.Card, combat, map, listeners);
+            extra = [.. extra, new CardReader(played.Play, modifiers, stages.FightContinues, orbs)];
+        }
+
         GameDamageStages damage = new(map, listeners, card);
         ReceiptRecorder recorder = new(
             ledger.Creatures.Select(c => c.Id).ToList(),

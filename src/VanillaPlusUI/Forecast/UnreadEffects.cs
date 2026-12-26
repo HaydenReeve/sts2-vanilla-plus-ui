@@ -69,6 +69,24 @@ internal static class UnreadEffects
 
     private static readonly OverrideFinder finder = new(typeof(AbstractModel).Assembly, hooks, ChangesHpOrBlock);
 
+    private static readonly OverrideFinder orbs = new(
+        typeof(AbstractModel).Assembly,
+        ReactionReader.TurnHooks,
+        CommandsOrbs
+    );
+
+    private static readonly OverrideFinder orbsElsewhere = new(
+        typeof(AbstractModel).Assembly,
+        hooks.Except(ReactionReader.TurnHooks),
+        CommandsOrbs
+    );
+
+    private static readonly OverrideFinder withoutOrbs = new(
+        typeof(AbstractModel).Assembly,
+        hooks,
+        m => ChangesHpOrBlock(m) && !CommandsOrbs(m)
+    );
+
     /// <summary>
     ///     What gives a power while the enemies' turn is still to come. The readers know what each of the
     ///     game's own models gives then, and none of what a mod's does.
@@ -114,8 +132,7 @@ internal static class UnreadEffects
         ));
 
     /// <summary>
-    ///     What moves cards, or gives powers, stars, or orbs at a turn boundary, each with what may answer
-    ///     it.
+    ///     What moves cards, or gives powers or stars at a turn boundary, each with what may answer it.
     /// </summary>
     private static readonly IReadOnlyList<(OverrideFinder Starts, OverrideFinder Answers)> chains =
     [
@@ -133,7 +150,6 @@ internal static class UnreadEffects
             hooks.Except(ReactionReader.TurnHooks)
         ),
         Chain(typeof(PlayerCmd), nameof(PlayerCmd.GainStars), nameof(AbstractModel.AfterStarsGained)),
-        Chain(typeof(OrbCmd), nameof(OrbCmd.Channel), nameof(AbstractModel.AfterOrbChanneled)),
     ];
 
     /// <summary>
@@ -142,6 +158,7 @@ internal static class UnreadEffects
     public static void ReadAhead(Type type)
     {
         Acts(type);
+        ActsOnOrbsAlone(type);
         EffectReach.Of(type, Acting);
         Draws.ReadAhead(type);
 
@@ -169,14 +186,14 @@ internal static class UnreadEffects
             .Where(l => l is not BadgeModel
                 && FightCode.HolderOf(l) is null
                 && !TurnReaders.Reads(l)
-                && ModelCode.Acts(l, combat)
+                && ModelCode.Acts(l, combat, played)
             )
             .Select(l => l.Id.ToString())
             .ToList();
 
         foreach (Creature creature in living)
         {
-            IEnumerable<AbstractModel> held = creature.Powers.Where(p => MayAct(p, played));
+            IEnumerable<AbstractModel> held = creature.Powers;
             if (creature.Player is
                 { } player)
                 held = held.Concat(HeldBy(player));
@@ -214,38 +231,6 @@ internal static class UnreadEffects
     }
 
     /// <summary>
-    ///     Whether <paramref name="power"/> may do something before the forecast ends, where its state
-    ///     says more than its code.
-    /// </summary>
-    private static bool MayAct(PowerModel power, PlayedCard? played)
-    {
-        return power switch
-        {
-            SpinnerPower => SpinsForHp(power, played),
-            _ => true,
-        };
-    }
-
-    /// <summary>
-    ///     Whether the Glass that <paramref name="spinner"/> channels as the next turn starts does
-    ///     anything by then. It needs a full queue, which evokes an orb to make room, or an empty one,
-    ///     where Loop triggers the new orb.
-    /// </summary>
-    private static bool SpinsForHp(PowerModel spinner, PlayedCard? played)
-    {
-        if (spinner.Owner.Player?.PlayerCombatState?.OrbQueue is not
-            { } queue)
-            return false;
-
-        CreatureId owner = CreatureMap.IdOf(spinner.Owner);
-        int orbs = queue.Orbs.Count + (played?.Play.Owner == owner ? played.Channelled.Count : 0);
-        bool loops = spinner.Owner.HasPower<LoopPower>()
-            || played?.Play.Steps?.OfType<CardPower>().Any(p => p.PowerId == PowerKeys.Of<LoopPower>()) == true;
-        // The game adds the first slot for a player who has none.
-        return orbs + spinner.Amount > Math.Max(1, queue.Capacity) || (orbs == 0 && loops);
-    }
-
-    /// <summary>
     ///     Whether a model of <paramref name="type"/> has code that can change HP or block between the end
     ///     of the players' turn and the start of their next. Cacophony has 33 cards to go when it is
     ///     given, and Speedster leaves out the hand that is drawn then.
@@ -260,7 +245,22 @@ internal static class UnreadEffects
     private static bool Acts(Type type)
     {
         return !GameplayMods.IsCosmetic(type)
-            && (finder.Matches(type) || (type.Assembly != typeof(AbstractModel).Assembly && givers.Matches(type)));
+            && ((finder.Matches(type) && !ReactionReader.FollowsOrbs(type))
+                || (type.Assembly != typeof(AbstractModel).Assembly && givers.Matches(type)));
+    }
+
+    /// <summary>
+    ///     Whether all that a model of <paramref name="type"/> can do to HP or block between two turns goes
+    ///     through the game's commands for orbs, in the hooks that <see cref="ReactionReader"/> follows.
+    /// </summary>
+    public static bool ActsOnOrbsAlone(Type type)
+    {
+        return orbs.Matches(type) && !orbsElsewhere.Matches(type) && !withoutOrbs.Matches(type);
+    }
+
+    private static bool CommandsOrbs(MethodBase method)
+    {
+        return method.DeclaringType == typeof(OrbCmd);
     }
 
     /// <summary>

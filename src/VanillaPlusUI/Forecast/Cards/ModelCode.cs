@@ -108,7 +108,7 @@ internal static class ModelCode
 
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> acting = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> answers = new();
-    private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> hooks = new();
+    private static readonly ConcurrentDictionary<Type, MethodInfo[]> hooks = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<object>> lookups = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<FieldInfo>> written = new();
@@ -170,20 +170,27 @@ internal static class ModelCode
 
     /// <summary>
     ///     Whether a hook of <paramref name="listener"/> may do something before the round is over, apart
-    ///     from the stages the forecast asks, when it runs in the fight as it is now.
+    ///     from the stages the forecast asks, when it runs in the fight as it is now, or once
+    ///     <paramref name="played"/> has written down what it may.
     /// </summary>
-    public static bool Acts(AbstractModel listener, ICombatState combat)
+    public static bool Acts(AbstractModel listener, ICombatState combat, PlayedCard? played = null)
     {
-        return KnownAnswers.Get(combat, (nameof(Acts), listener), false, reads => Acts(listener, combat, reads));
+        Trace before = played?.InDoubt ?? Trace.Empty;
+        return KnownAnswers.Get(
+            combat,
+            (nameof(Acts), listener, KnownAnswers.Values.Of(before)),
+            false,
+            reads => Acts(listener, combat, before, reads)
+        );
     }
 
-    private static bool Acts(AbstractModel listener, ICombatState combat, Reads reads)
+    private static bool Acts(AbstractModel listener, ICombatState combat, Trace before, Reads reads)
     {
         CodeTracer tracer = new(new AnyMoment(FirstPlayer(combat, reads), null, false), reads);
         List<MethodInfo> round = Hooks(listener.GetType())
             .Where(h => !stages.Contains(h.Name) && !idle.Contains(h.Name) && !IsElsewhere(h))
             .ToList();
-        Trace noted = Trace.Empty;
+        Trace noted = before;
         int known;
 
         // One hook can write down what makes another act.
@@ -519,7 +526,7 @@ internal static class ModelCode
     /// </summary>
     public static bool HasHooks(Type type)
     {
-        return Hooks(type).Count > 0;
+        return Hooks(type).Length > 0;
     }
 
     /// <summary>
@@ -536,7 +543,7 @@ internal static class ModelCode
     /// </summary>
     public static bool Answers(Type type, string hook)
     {
-        return Hooks(type).Any(h => h.Name == hook);
+        return FindHook(type, hook) is not null;
     }
 
     /// <summary>
@@ -545,7 +552,18 @@ internal static class ModelCode
     /// </summary>
     public static MethodInfo HookOf(Type type, string hook)
     {
-        return Hooks(type).First(h => h.Name == hook);
+        return FindHook(type, hook) ?? throw new MissingMethodException(type.Name, hook);
+    }
+
+    private static MethodInfo? FindHook(Type type, string name)
+    {
+        foreach (MethodInfo hook in Hooks(type))
+        {
+            if (hook.Name == name)
+                return hook;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -615,7 +633,7 @@ internal static class ModelCode
     /// <summary>
     ///     Returns the hooks that <paramref name="type"/> or a base of it answers.
     /// </summary>
-    private static IReadOnlyList<MethodInfo> Hooks(Type type)
+    private static MethodInfo[] Hooks(Type type)
     {
         return hooks.GetOrAdd(
             type,
@@ -630,7 +648,7 @@ internal static class ModelCode
                         && IsHook(m.GetBaseDefinition())
                         && m.DeclaringType != m.GetBaseDefinition().DeclaringType
                     )
-                    .ToList()
+                    .ToArray()
         );
     }
 
