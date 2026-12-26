@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 using Godot;
 
@@ -13,6 +15,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Saves.Runs;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
@@ -44,6 +47,17 @@ internal static class ForecastLog
     private static readonly HashSet<string> told = [];
 
     /// <summary>
+    ///     Why each rule or relic of another mod was last found to do something in the round. The
+    ///     background thread writes here as well.
+    /// </summary>
+    private static readonly ConcurrentDictionary<AbstractModel, string> reasons = new(
+        ReferenceEqualityComparer.Instance
+    );
+
+    /// <summary>A number as long as a Steam ID.</summary>
+    private static readonly Regex longNumber = new(@"\d{12}");
+
+    /// <summary>
     ///     The cards whose question mark has had its place logged in this fight.
     /// </summary>
     private static readonly HashSet<ModelId> placed = [];
@@ -53,10 +67,12 @@ internal static class ForecastLog
     [Conditional("UAT")]
     public static void Attach()
     {
-        CombatManager.Instance.CombatSetUp += _ =>
+        CombatManager.Instance.CombatSetUp += combat =>
         {
             told.Clear();
             placed.Clear();
+            reasons.Clear();
+            Guard(() => LogRules(combat));
         };
         CombatManager.Instance.PlayerEndedTurn += (player, _) => Guard(() => OnPlayerEndedTurn(player));
         CombatManager.Instance.PlayerUnendedTurn += _ => pending = null;
@@ -87,12 +103,45 @@ internal static class ForecastLog
     }
 
     /// <summary>
+    ///     Notes that <paramref name="model"/> may do something in <paramref name="hook"/>, or that its code
+    ///     can't be followed past <paramref name="stopped"/>.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    public static void Acts(AbstractModel model, MethodInfo hook, (MethodBase In, object? At)? stopped)
+    {
+        reasons[model] = hook.Name + (stopped is null ? ", which does something" : PlaceOf(stopped));
+    }
+
+    /// <summary>
+    ///     Returns words for where a trace gave up, or nothing when it didn't.
+    /// </summary>
+    private static string PlaceOf((MethodBase In, object? At)? stopped)
+    {
+        return stopped switch
+        {
+            null => string.Empty,
+            (var place, MemberInfo met) => $", where {NameOf(place)} meets {NameOf(met)}",
+            var (place, _) => $", where {NameOf(place)} can't be read",
+        };
+
+        static string NameOf(MemberInfo member)
+        {
+            return $"{member.DeclaringType?.Name}.{member.Name}";
+        }
+    }
+
+    /// <summary>
     ///     Notes that the forecast can't read a card because of <paramref name="cause"/>, in
     ///     <paramref name="model"/> when it is the code of one.
     /// </summary>
     [Conditional("DEBUG")]
     [Conditional("UAT")]
-    public static void Stops(string cause, AbstractModel? model = null)
+    public static void Stops(
+        string cause,
+        AbstractModel? model = null,
+        (MethodBase In, object? At)? stopped = null
+    )
     {
         if (model is not null)
             cause += $" of {model.Id}";
@@ -100,6 +149,7 @@ internal static class ForecastLog
         if (model is not null && !LedgerListeners.IsFromGame(model))
             cause += $" from {GameplayMods.NameOf(model.GetType().Assembly)}";
 
+        cause += PlaceOf(stopped);
         if (changed is not null)
         {
             cause
@@ -227,9 +277,38 @@ internal static class ForecastLog
             $"[VanillaPlusUI] Forecast as round {combat.RoundNumber} ends (truncated {forecast.Truncated}):\n{Lines(creatures, c => $"{State(c)} -> {Describe(forecast, c)}")}"
         );
 
-        List<string> notPreviewed = forecast.Creatures.Values.SelectMany(c => c.NotPreviewed).ToList();
+        List<string> notPreviewed = forecast
+            .Creatures.Where(c => c.Value.NotPreviewed.Count > 0)
+            .Select(c => $"#{c.Key.Value} {string.Join(", ", c.Value.NotPreviewed)}")
+            .ToList();
         if (notPreviewed.Count > 0)
-            Log.Info($"[VanillaPlusUI] Not previewed: {string.Join(", ", notPreviewed)}");
+            Log.Info($"[VanillaPlusUI] Not previewed: {string.Join("; ", notPreviewed)}");
+
+        HashSet<string> marking = [.. forecast.Creatures.SelectMany(c => c.Value.NotPreviewed)];
+        foreach ((AbstractModel model, string reason) in reasons)
+        {
+            string line = $"[VanillaPlusUI] The ? of {model.Id} comes from {reason}.";
+            if (marking.Contains(model.Id.ToString()) && told.Add(line))
+                Log.Info(line);
+        }
+    }
+
+    /// <summary>
+    ///     Logs what other mods' rules of the run are set to, as the game saves it. It leaves out what is
+    ///     long, which is a history, and what may name a player.
+    /// </summary>
+    private static void LogRules(CombatState combat)
+    {
+        foreach (ModifierModel rule in combat.RunState.Modifiers.Where(m => !LedgerListeners.IsFromGame(m)))
+        {
+            SavedProperties? saved = rule.ToSerializable().Props;
+            IEnumerable<string> lists = (saved?.intArrays ?? [])
+                .Select(p => $"{p.name} [{string.Join(", ", p.value)}]");
+            IEnumerable<string> texts = (saved?.strings ?? [])
+                .Where(p => p.value.Length is > 0 and <= 200 && !longNumber.IsMatch(p.value))
+                .Select(p => $"{p.name} {p.value}");
+            Log.Info($"[VanillaPlusUI] Rule {rule.Id}: {string.Join("; ", lists.Concat(texts))}.");
+        }
     }
 
     private static void OnTurnStarted(CombatState combat)

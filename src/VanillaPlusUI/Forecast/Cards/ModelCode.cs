@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 
@@ -176,16 +177,118 @@ internal static class ModelCode
     /// </summary>
     public static bool Acts(AbstractModel listener, ICombatState combat, bool again, PlayedCard? played = null)
     {
-        Trace before = played?.InDoubt ?? Trace.Empty;
+        return Acts(listener, combat, again, played, false);
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="listener"/> may do something, or write something down, when the game runs
+    ///     its <paramref name="hook"/> in the fight as it is now. The code of a mod's rule can do a great
+    ///     deal there, and most often the run has given it nothing to do.
+    /// </summary>
+    public static bool MayAnswer(AbstractModel listener, ICombatState combat, string hook)
+    {
+        return ReactionsOf(listener.GetType()).ContainsKey(hook)
+            && (LedgerListeners.IsFromGame(listener)
+                || NotesIn([hook], listener, combat, null) is not
+                {
+                    Memory.Count: 0,
+                });
+    }
+
+    /// <summary>
+    ///     Returns a trace of the fields that <paramref name="listener"/> may write to when the game runs
+    ///     any of its <paramref name="hooks"/> in the fight as it is now, each as unknown, or
+    ///     <see langword="null"/> when it may do more than that. While nobody knows yet, it returns
+    ///     <paramref name="meanwhile"/>.
+    /// </summary>
+    public static Trace? NotesIn(
+        IReadOnlyList<string> hooks,
+        AbstractModel listener,
+        ICombatState combat,
+        Trace? meanwhile
+    )
+    {
         return KnownAnswers.Get(
             combat,
-            (nameof(Acts), listener, again, KnownAnswers.Values.Of(before)),
-            false,
+            (nameof(NotesIn), listener, new KnownAnswers.Values([.. hooks])),
+            meanwhile,
+            Find
+        );
+
+        Trace? Find(Reads reads)
+        {
+            Shortcuts shortcuts = new();
+            AnyMoment moment = new(FightCode.HolderOf(listener) ?? FirstPlayer(combat, reads), null, null);
+            CodeTracer tracer = new(moment, reads) { Shortcuts = shortcuts };
+            IReadOnlyDictionary<string, MethodInfo> answering = AnswersOf(listener.GetType());
+            List<(MethodInfo, object?[])> answers = hooks
+                .Where(answering.ContainsKey)
+                .Select(h => (answering[h],
+                        ArgumentsOf(answering[h], listener, combat, CombatSide.Player, reads, CodeTracer.Unknown))
+                )
+                .ToList();
+            Trace? notes;
+            do notes = Written(tracer, answers);
+            while (notes?.Memory.Count != 0 && shortcuts.CanLookCloser());
+
+            return notes;
+        }
+
+        // One hook can write down what makes another do more.
+        static Trace? Written(CodeTracer tracer, IReadOnlyList<(MethodInfo, object?[])> answers)
+        {
+            Trace noted = Trace.Empty;
+            int known;
+
+            do
+            {
+                known = noted.Memory.Count;
+
+                foreach ((MethodInfo hook, object?[] values) in answers)
+                {
+                    if (Follow(tracer, hook, values, noted) is not
+                        {
+                            Steps.Count: 0,
+                        } trace)
+                        return null;
+
+                    noted = noted.Or(trace);
+                }
+            } while (noted.Memory.Count > known);
+
+            return noted;
+        }
+    }
+
+    /// <summary>
+    ///     Whether <see cref="ReactionReader"/> follows all that <paramref name="listener"/> may do before
+    ///     the round is over. Its other hooks then do nothing, and write down nothing that the ones it
+    ///     follows could look up.
+    /// </summary>
+    public static bool IsFollowed(AbstractModel listener, ICombatState combat, bool again, PlayedCard? played)
+    {
+        return !Acts(listener, combat, again, played, true);
+    }
+
+    private static bool Acts(
+        AbstractModel listener,
+        ICombatState combat,
+        bool again,
+        PlayedCard? played,
+        bool besideFollowed
+    )
+    {
+        Trace before = played?.InDoubt ?? Trace.Empty;
+        return KnownAnswers.GetAfter(
+            combat,
+            before,
+            (nameof(Acts), listener, again, besideFollowed),
+            besideFollowed,
             reads =>
             {
                 Shortcuts shortcuts = new();
                 bool acts;
-                do acts = Acts(listener, combat, again, before, reads, shortcuts);
+                do acts = Acts(listener, combat, again, before, reads, shortcuts, besideFollowed);
                 while (acts && shortcuts.CanLookCloser());
 
                 return acts;
@@ -199,19 +302,24 @@ internal static class ModelCode
         bool again,
         Trace before,
         Reads reads,
-        Shortcuts shortcuts
+        Shortcuts shortcuts,
+        bool besideFollowed
     )
     {
         Creature about = FightCode.HolderOf(listener) ?? FirstPlayer(combat, reads);
         Dictionary<(CombatSide, bool), CodeTracer> tracers = new();
-        CodeTracer anyTime = new(new AnyMoment(about, null, false), reads) { Shortcuts = shortcuts };
+        CodeTracer anyTime = new(new AnyMoment(about, null, null), reads) { Shortcuts = shortcuts };
         List<MethodInfo> round = Hooks(listener.GetType())
             .Where(h => !stages.Contains(h.Name)
+                && !(besideFollowed && ReactionReader.Follows(h.Name))
                 && (h.Name == nameof(AbstractModel.AfterShuffle)
                     ? MayShuffle(listener, combat, reads)
                     : !idle.Contains(h.Name) && !IsElsewhere(h))
             )
             .ToList();
+        // The game only revives an Osty that is in the fight already.
+        object?[] fallen = reads.NoteAll(() => combat.Allies.Where(c => c.Monster is Osty));
+        object?[] anyone = [CodeTracer.Unknown];
         Trace noted = before;
         int known;
 
@@ -224,10 +332,11 @@ internal static class ModelCode
             {
                 // Most hooks don't say whose turn it is.
                 CombatSide[] sides = SaysSide(hook) ? [CombatSide.Player, CombatSide.Enemy] : [CombatSide.Player];
+                object?[] creatures = hook.Name == nameof(AbstractModel.AfterOstyRevived) ? fallen : anyone;
 
-                foreach (CombatSide side in sides)
+                foreach ((CombatSide side, object? creature) in sides.SelectMany(s => creatures.Select(c => (s, c))))
                 {
-                    if (Pass(hook, side) is not
+                    if (Pass(hook, side, creature) is not
                         { } trace)
                         return true;
 
@@ -236,19 +345,21 @@ internal static class ModelCode
             }
         } while (noted.Memory.Count > known);
 
-        return false;
+        return besideFollowed && noted.Memory.Count > before.Memory.Count;
 
-        Trace? Pass(MethodInfo hook, CombatSide side)
+        Trace? Pass(MethodInfo hook, CombatSide side, object? creature)
         {
-            object?[] values = ArgumentsOf(hook, listener, combat, side, reads);
+            object?[] values = ArgumentsOf(hook, listener, combat, side, reads, creature);
             CodeTracer tracer = TracerFor(TurnOf(hook, side));
             bool isTask = hook.ReturnType == typeof(Task);
             // The shortcuts go by the last trace, so that has to be the one that may stop.
             object? usual = isTask ? null : Follow(tracer, hook.GetBaseDefinition(), values)?.Result;
             Trace? trace = Follow(tracer, hook, values, noted);
-            return trace?.Steps.Count == 0 && (isTask || Equals(trace.Result, usual))
-                    ? trace
-                    : null;
+            if (trace?.Steps.Count == 0 && (isTask || Equals(trace.Result, usual)))
+                return trace;
+
+            ForecastLog.Acts(listener, hook, trace is null ? tracer.Stopped : null);
+            return null;
         }
 
         // The number of the round doesn't change for a turn that a player takes again.
@@ -261,7 +372,7 @@ internal static class ModelCode
 
             if (!tracers.TryGetValue(known, out CodeTracer? tracer))
             {
-                tracers[known] = tracer = new CodeTracer(new AnyMoment(about, null, false) { Turn = known }, reads)
+                tracers[known] = tracer = new CodeTracer(new AnyMoment(about, null, null) { Turn = known }, reads)
                 {
                     Shortcuts = shortcuts,
                 };
@@ -308,14 +419,16 @@ internal static class ModelCode
 
     /// <summary>
     ///     Returns what the game gives a <paramref name="hook"/> of <paramref name="listener"/> in the
-    ///     turn of <paramref name="side"/>, as far as that is sure.
+    ///     turn of <paramref name="side"/>, as far as that is sure. The hook is told of
+    ///     <paramref name="creature"/>.
     /// </summary>
     private static object?[] ArgumentsOf(
         MethodInfo hook,
         AbstractModel listener,
         ICombatState combat,
         CombatSide side,
-        Reads reads
+        Reads reads,
+        object? creature
     )
     {
         return hook
@@ -324,6 +437,7 @@ internal static class ModelCode
                 p.ParameterType == hook.ReturnType ? Given :
                 p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
                 p.ParameterType == typeof(ICombatState) ? combat :
+                p.ParameterType == typeof(Creature) ? creature :
                 p.Name == "participants" ? reads.NoteAll(() => combat.Creatures.Where(c => c.Side == side)) :
                 CodeTracer.Unknown
             )
@@ -438,15 +552,26 @@ internal static class ModelCode
 
         IReadOnlySet<object> Find(Reads reads)
         {
-            AnyMoment moment = new(FirstPlayer(combat, reads), null, false);
+            AnyMoment moment = new(FirstPlayer(combat, reads), null, null);
             CodeTracer tracer = new(moment, reads);
-            IEnumerable<MethodInfo> asked = Hooks(listener.GetType()).Where(h => stages.Contains(h.Name));
-            return asked.All(h =>
-                Follow(tracer, h, ArgumentsOf(h, listener, combat, CombatSide.Enemy, reads)) is not null
+            return StagesOf(listener.GetType()).All(h =>
+                Follow(
+                    tracer,
+                    h,
+                    ArgumentsOf(h, listener, combat, CombatSide.Enemy, reads, CodeTracer.Unknown)
+                ) is not null
             )
                 ? moment.Asked
                 : new HashSet<object> { "get_CurrentHp", "get_Block", "get_Powers" };
         }
+    }
+
+    /// <summary>
+    ///     Returns the hooks of <paramref name="type"/> whose results the forecast asks the game for.
+    /// </summary>
+    public static IEnumerable<MethodInfo> StagesOf(Type type)
+    {
+        return Hooks(type).Where(h => stages.Contains(h.Name));
     }
 
     /// <summary>
@@ -459,7 +584,7 @@ internal static class ModelCode
             type,
             static t =>
             {
-                List<object> used = Hooks(t).Where(h => stages.Contains(h.Name)).SelectMany(OperandsOf).ToList();
+                List<object> used = StagesOf(t).SelectMany(OperandsOf).ToList();
                 used.AddRange(
                     used
                         .OfType<MethodInfo>()
@@ -484,16 +609,26 @@ internal static class ModelCode
     }
 
     /// <summary>
-    ///     Whether a stage writes to <paramref name="field"/>, which belongs to a model or to the data it
-    ///     keeps.
+    ///     Returns the class of the model that <paramref name="field"/> belongs to, whether the model has it
+    ///     or the data it keeps does, or <see langword="null"/> when it belongs to none.
     /// </summary>
-    public static bool IsWrittenByStage(FieldInfo field)
+    public static Type? ModelOf(FieldInfo field)
     {
         Type? model = field.DeclaringType;
         while (model?.IsAssignableTo(typeof(AbstractModel)) == false)
             model = model.DeclaringType;
 
-        return model is not null
+        return model;
+    }
+
+    /// <summary>
+    ///     Whether a stage writes to <paramref name="field"/>, which belongs to a model or to the data it
+    ///     keeps.
+    /// </summary>
+    public static bool IsWrittenByStage(FieldInfo field)
+    {
+        return ModelOf(field) is
+                { } model
             && written
                 .GetOrAdd(
                     model,

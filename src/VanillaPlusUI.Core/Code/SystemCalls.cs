@@ -148,7 +148,7 @@ public static class SystemCalls
             && arguments[1] is Stub
             {
                 Type: not null,
-            })
+            } and not Blank)
             return new Call(0);
 
         // What a dictionary keeps by type is no part of the fight.

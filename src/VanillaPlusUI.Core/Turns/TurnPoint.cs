@@ -70,6 +70,22 @@ public static class TurnPoints
     }
 
     /// <summary>
+    ///     Returns which pass of its step <paramref name="point"/> comes in for a creature on
+    ///     <paramref name="side"/>. The game goes through everything in the fight once for each hook, and
+    ///     a step can hold several. Most effects come in pass 0.
+    /// </summary>
+    public static int Pass(this TurnPoint point, Side side)
+    {
+        return point switch
+        {
+            // Four hooks come in between, and only other mods act in them.
+            TurnPoint.EnergyReset => -5,
+            TurnPoint.AfterEndLate when side == Side.Enemy => 1,
+            _ => 0,
+        };
+    }
+
+    /// <summary>
     ///     Whether <paramref name="step"/> falls in the turn of <paramref name="side"/>.
     /// </summary>
     public static bool IsTurnOf(this RoundStep step, Side side)

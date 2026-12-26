@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.ValueProps;
@@ -39,7 +40,7 @@ public sealed class RuleTests : IDisposable
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(CharmRule), typeof(TollRule), typeof(DebtRule), typeof(PanelRule), typeof(DawnRule), typeof(GraspRule),
-        typeof(DetourRule),
+        typeof(DetourRule), typeof(ReturnRule), typeof(FuryRule),
     ];
 
     public void Dispose()
@@ -178,6 +179,46 @@ public sealed class RuleTests : IDisposable
     }
 
     /// <summary>
+    ///     Ascender's Bane exhausts at the end of the turn if the card leaves it in your hand.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(Spite), PileType.Draw, false)]
+    [InlineData(typeof(Spite), PileType.Hand, false)]
+    [InlineData(typeof(Cinder), PileType.Draw, true)]
+    public void ACardThatDrawsHasAPreviewUnlessARuleActsOnAnExhaust(Type charm, PileType pile, bool isRefused)
+    {
+        CharmRule.Charms = [(Charm)Activator.CreateInstance(charm)!];
+        using Fight fight = new(rule: typeof(CharmRule));
+        fight.Add(pile, typeof(AscendersBane));
+
+        Comparison comparison = fight.Play(fight.Add(PileType.Hand, typeof(ShrugItOff)), null);
+
+        (comparison.Refused is not null).ShouldBe(isRefused);
+        comparison.Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     An orb hits an enemy, and the rule listens to hits. It never changes which charms it has, and
+    ///     Diary only keeps whom the last hit was on, but Reprisal goes by the hits it has noted.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(Zap), typeof(Spite), false)]
+    [InlineData(typeof(Dualcast), typeof(Spite), false)]
+    [InlineData(typeof(Dualcast), typeof(Diary), false)]
+    [InlineData(typeof(Dualcast), typeof(Reprisal), true)]
+    public void AnOrbOnlyCastsDoubtOnWhatARuleNotes(Type card, Type charm, bool isRefused)
+    {
+        CharmRule.Charms = [(Charm)Activator.CreateInstance(charm)!];
+        using Fight fight = new(rule: typeof(CharmRule));
+        fight.AddOrb(typeof(LightningOrb), 3);
+
+        Comparison comparison = fight.Play(fight.Add(PileType.Hand, card), null);
+
+        (comparison.Refused is not null).ShouldBe(isRefused);
+        comparison.Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
     ///     The rule takes apart where each card goes and puts it together again, and sends only your Bash
     ///     elsewhere. Feel No Pain answers a card that exhausts.
     /// </summary>
@@ -242,6 +283,44 @@ public sealed class RuleTests : IDisposable
         fight.Play().Unread.ShouldBe(["MODIFIER.GRASP_RULE"]);
     }
 
+    /// <summary>
+    ///     Nobody deals the damage of Demise and Insatiable Dominion, and the owner deals the others.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(DemisePower), true)]
+    [InlineData(typeof(ConstrictPower), true)]
+    [InlineData(typeof(DisintegrationPower), true)]
+    [InlineData(typeof(PoisonPower), true)]
+    [InlineData(typeof(DemisePower), false)]
+    [InlineData(typeof(InsatiableDominionPower), false)]
+    public void ARuleThatRaisesWhatCreaturesDealOnlyRaisesDealtDamage(Type power, bool isOnEnemy)
+    {
+        using Fight fight = new(rule: typeof(FuryRule));
+        fight.Give(isOnEnemy ? fight.Enemies[0] : fight.You, power, 8);
+
+        fight.Play().Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     The game tells the rule of an Osty that comes back, and that is never an enemy.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false, CombatSide.Player, false)]
+    [InlineData(true, CombatSide.Player, true)]
+    [InlineData(true, CombatSide.Enemy, false)]
+    public void ARuleThatWaitsForOstyOnlyLeavesAMarkWhenOneCanComeBack(bool hasOsty, CombatSide side, bool isMarked)
+    {
+        ReturnRule.Side = side;
+        using Fight fight = new(rule: typeof(ReturnRule));
+        if (hasOsty)
+            fight.SummonOsty(6);
+
+        Comparison comparison = fight.Play();
+
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.ShouldBe(isMarked ? ["MODIFIER.RETURN_RULE"] : []);
+    }
+
     private static Comparison Play(Type? type)
     {
         using Fight fight = new(2, rule: typeof(CharmRule));
@@ -258,7 +337,19 @@ public sealed class RuleTests : IDisposable
 
         public virtual void OnHit(CharmRule rule, Creature dealer) { }
 
+        public virtual void OnLoss(Creature creature) { }
+
         public virtual Task OnDeath(Creature dying)
+        {
+            return Task.CompletedTask;
+        }
+
+        public virtual Task OnExhaust(CardModel card)
+        {
+            return Task.CompletedTask;
+        }
+
+        public virtual Task OnPlay(CharmRule rule, CardPlay play)
         {
             return Task.CompletedTask;
         }
@@ -266,6 +357,14 @@ public sealed class RuleTests : IDisposable
         public virtual decimal Strengthen(Creature dealer)
         {
             return 1m;
+        }
+    }
+
+    private sealed class Cinder : Charm
+    {
+        public override async Task OnExhaust(CardModel card)
+        {
+            await CreatureCmd.GainBlock(card.Owner.Creature, 3m, ValueProp.Unpowered, null);
         }
     }
 
@@ -295,6 +394,31 @@ public sealed class RuleTests : IDisposable
         public override void OnHit(CharmRule rule, Creature dealer)
         {
             rule.Landed.Add(dealer);
+        }
+    }
+
+    private sealed class Diary : Charm
+    {
+        private Creature? last;
+
+        public override void OnLoss(Creature creature)
+        {
+            if (creature != last)
+                last = creature;
+        }
+    }
+
+    private sealed class Reprisal : Charm
+    {
+        public override void OnHit(CharmRule rule, Creature dealer)
+        {
+            rule.Landed.Add(dealer);
+        }
+
+        public override async Task OnPlay(CharmRule rule, CardPlay play)
+        {
+            foreach (Creature enemy in rule.Landed.ToList())
+                await CreatureCmd.GainBlock(enemy, 3m, ValueProp.Unpowered, null);
         }
     }
 
@@ -357,11 +481,38 @@ public sealed class RuleTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public override Task AfterCurrentHpChanged(Creature creature, decimal delta)
+        {
+            Walk walk = new(Charms);
+            while (walk.Next(out Charm? charm))
+                charm!.OnLoss(creature);
+
+            return Task.CompletedTask;
+        }
+
         public override async Task BeforeDeath(Creature creature)
         {
             Walk walk = new(Charms);
             while (walk.Next(out Charm? charm))
                 await charm!.OnDeath(creature);
+        }
+
+        public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+        {
+            Walk walk = new(Charms);
+            while (walk.Next(out Charm? charm))
+                await charm!.OnPlay(this, cardPlay);
+        }
+
+        public override async Task AfterCardExhausted(
+            PlayerChoiceContext choiceContext,
+            CardModel card,
+            bool causedByEthereal
+        )
+        {
+            Walk walk = new(Charms);
+            while (walk.Next(out Charm? charm))
+                await charm!.OnExhaust(card);
         }
 
         public override decimal ModifyDamageMultiplicative(
@@ -569,6 +720,41 @@ public sealed class RuleTests : IDisposable
         {
             if (PileType.Hand.GetPile(player).Cards.Count > 0)
                 await CreatureCmd.Damage(choiceContext, player.Creature, 1m, ValueProp.Unblockable, null, null, null);
+        }
+    }
+
+    /// <summary>
+    ///     Doubles all damage that a creature deals.
+    /// </summary>
+    private sealed class FuryRule : ModifierModel
+    {
+        public override decimal ModifyDamageMultiplicative(
+            Creature? target,
+            decimal amount,
+            ValueProp props,
+            Creature? dealer,
+            CardModel? cardSource,
+            CardPlay? cardPlay
+        )
+        {
+            return dealer is null ? 1m : 2m;
+        }
+    }
+
+    /// <summary>
+    ///     Heals every enemy by 2 when a creature on <see cref="Side"/> comes back.
+    /// </summary>
+    private sealed class ReturnRule : ModifierModel
+    {
+        public static CombatSide Side { get; set; }
+
+        public override async Task AfterOstyRevived(Creature osty)
+        {
+            if (osty.Side != Side)
+                return;
+
+            foreach (Creature enemy in osty.CombatState!.Enemies.ToList())
+                await CreatureCmd.Heal(enemy, 2m);
         }
     }
 

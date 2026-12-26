@@ -275,6 +275,12 @@ public class CodeTracerTests
     }
 
     [Fact]
+    public void AnEmptyStructHoldsNothingUntilTheCodeWritesToIt()
+    {
+        Assert.Equal(["Hit 0", "Hit 5"], Trace(nameof(Cards.HitsFromAnEmptyStruct)));
+    }
+
+    [Fact]
     public void ACopyOfAStructIsAStructOfItsOwn()
     {
         Assert.Equal(["Hit 4", "Hit 7"], Trace(nameof(Cards.HitsFromTwoStructs)));
@@ -705,6 +711,19 @@ public class CodeTracerTests
                 await Hit(damage);
         }
 
+        public static async Task HitsFromAnEmptyStruct()
+        {
+            Mark mark = default;
+            if (mark.IsSet || mark.Name is not null)
+                await Hit(9);
+
+            await Hit(mark.Damage);
+
+            mark.Damage = 5;
+            if (!mark.IsSet)
+                await Hit(mark.Damage);
+        }
+
         public static async Task HitsFromTwoStructs()
         {
             Row first = new(damages);
@@ -854,6 +873,8 @@ public class CodeTracerTests
     }
 
     /// <summary>A row of numbers to go along.</summary>
+    private record struct Mark(string? Name, int Damage, bool IsSet);
+
     private struct Row(int[] numbers)
     {
         private readonly int[] numbers = numbers;

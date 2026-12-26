@@ -350,6 +350,17 @@ public class TurnEffectsTests
     }
 
     [Fact]
+    public void AnEarlierPassOfAStepIsDoneFirst()
+    {
+        // The heal is lost at full HP, so it only counts once the relic after it has hurt you: 80 - 10 + 5.
+        OwnedEffect heals = new(RoundStep.PlayerSetUp, you, _ => [new Heal(you, 5, POWER)]);
+        OwnedEffect hurts = owned.HurtsAfterTurn(RoundStep.PlayerSetUp, you, null, 10m, POWER) with { Pass = -1 };
+        Ledger start = new([Player(you, 80), Enemy(enemyA, 30)]);
+
+        Assert.Equal(75, End(start, [new TurnReader([], [heals, hurts], none)])[you].Hp);
+    }
+
+    [Fact]
     public void ParryingShieldCountsTheBlockLeftAfterTheTurn()
     {
         // 7 block and 4 Plating make 11, which is at least the 10 it needs. Without the Plating it does nothing.

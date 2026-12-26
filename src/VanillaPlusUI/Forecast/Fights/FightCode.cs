@@ -106,15 +106,16 @@ internal sealed class FightCode
     {
         object?[] targets = combat.PlayerCreatures.ToArray<object?>();
         object?[] values = move.Method.IsStatic ? [targets] : [move.Target, targets];
+        ImmutableDictionary<(object, object), object?> notes = Notes(ledger);
         (_, Trace? trace) = Follow(
             monster.Monster!,
             RoundStep.EnemyActions,
             move.Method,
             values,
-            Notes(ledger),
+            notes,
             ledger
         );
-        return trace is null ? null : Effects(trace, monster.Monster!, attack, RoundStep.EnemyActions, ledger);
+        return trace is null ? null : Effects(trace, monster.Monster!, attack, RoundStep.EnemyActions, notes, ledger);
     }
 
     /// <summary>
@@ -139,8 +140,12 @@ internal sealed class FightCode
             .Select(p => arguments.GetValueOrDefault(p.Name!, CodeTracer.Unknown));
         ImmutableDictionary<(object, object), object?> notes = Notes(ledger);
         bool plays = step == RoundStep.CardPlay;
+        bool isFollowed = UnreadEffects.MayFollow(listener.GetType());
         if (plays)
             notes = notes.SetItems(InDoubt);
+        // Nothing else says that the card may have changed what the relic goes by.
+        else if (isFollowed && !InDoubt.IsEmpty)
+            notes = InDoubt.SetItems(notes);
 
         (FightVocabulary vocabulary, Trace? trace) = Follow(
             listener,
@@ -164,10 +169,10 @@ internal sealed class FightCode
             ];
         }
 
-        if (trace is null || (plays && (Forgets(trace, notes) || GivesUnread(trace))))
+        if (trace is null || ((plays || isFollowed) && Forgets(trace, notes)) || (plays && GivesUnread(trace)))
             return unread(ledger);
 
-        IReadOnlyList<ForecastEffect> effects = Effects(trace, listener, _ => [], step, ledger);
+        IReadOnlyList<ForecastEffect> effects = Effects(trace, listener, _ => [], step, notes, ledger);
         // The round marks who such a change reaches, and a card has a preview only without one.
         return plays
             && effects.Any(e => e is LeaveOut or ChangePower
@@ -181,11 +186,13 @@ internal sealed class FightCode
 
     /// <summary>
     ///     Whether <paramref name="trace"/> writes down something, on top of <paramref name="notes"/>,
-    ///     that the ledger has no place for.
+    ///     that the ledger has no place for. What is in doubt already stays so for whoever reads it next.
     /// </summary>
     private static bool Forgets(Trace trace, ImmutableDictionary<(object, object), object?> notes)
     {
-        return trace.Memory.Any(m => !(notes.TryGetValue(m.Key, out object? was) && Equals(was, m.Value))
+        return trace.Memory.Any(m => !((notes.TryGetValue(m.Key, out object? was)
+                    || notes.TryGetValue((CodeTracer.Anything, m.Key.Name), out was))
+                && (was == CodeTracer.Unknown || Equals(was, m.Value)))
             && !(m is
                 {
                     Key.Holder: AbstractModel model, Value: int,
@@ -282,11 +289,12 @@ internal sealed class FightCode
         AbstractModel model,
         Func<MoveAttack, IEnumerable<ForecastEffect>> attack,
         RoundStep at,
+        ImmutableDictionary<(object, object), object?> notes,
         Ledger ledger
     )
     {
         GameCardStages modifiers = new(null, combat, map, listeners);
-        return [.. trace.Steps.SelectMany(ToEffects), .. NewNotes(trace, ledger)];
+        return [.. trace.Steps.SelectMany(ToEffects), .. NewNotes(trace, notes, ledger)];
 
         IEnumerable<ForecastEffect> ToEffects(object step)
         {
@@ -341,14 +349,20 @@ internal sealed class FightCode
     }
 
     /// <summary>
-    ///     Returns the changes to those fields in <paramref name="trace"/>, for the ledger to hold how far
-    ///     each has moved. One the modifiers read must be known.
+    ///     Returns the changes to those fields in <paramref name="trace"/>, which began with
+    ///     <paramref name="notes"/>, for the ledger to hold how far each has moved. One the modifiers read
+    ///     must be known, and the game only gives them what a power has written down.
     /// </summary>
-    private static IEnumerable<ForecastEffect> NewNotes(Trace trace, Ledger ledger)
+    private static IEnumerable<ForecastEffect> NewNotes(
+        Trace trace,
+        ImmutableDictionary<(object, object), object?> notes,
+        Ledger ledger
+    )
     {
         foreach (((object holder, object name), object? value) in trace.Memory)
         {
-            if (holder is not AbstractModel model
+            if ((notes.TryGetValue((holder, name), out object? was) && Equals(was, value))
+                || holder is not AbstractModel model
                 || name is not FieldInfo field
                 || HolderOf(model) is not
                     { } creature)
@@ -356,8 +370,10 @@ internal sealed class FightCode
 
             CreatureId id = CreatureMap.IdOf(creature);
             string note = PowerKeys.Note(model, field.Name);
+            bool isAsked = ModelCode.LookupsOf(model.GetType()).Contains(field);
 
             if (value is int now
+                && !(isAsked && UnreadEffects.MayFollow(model.GetType()))
                 && Whole(field.GetValue(model)) is
                     { } live)
             {
@@ -365,7 +381,7 @@ internal sealed class FightCode
                 if (change != 0)
                     yield return new ChangePower(id, note, change);
             }
-            else if (ModelCode.LookupsOf(model.GetType()).Contains(field))
+            else if (isAsked)
                 yield return new LeaveOut(id, model.Id.ToString());
         }
 

@@ -139,7 +139,7 @@ internal static class Draws
     /// </summary>
     private static bool ActsWithin(AbstractModel effect, Creature holder, int draws, Reads reads)
     {
-        CodeTracer tracer = new(new AnyMoment(holder, null, false), reads);
+        CodeTracer tracer = new(new AnyMoment(holder, null, null), reads);
         List<MethodInfo> hooks = answering.Select(h => OwnHook(effect.GetType(), h)).OfType<MethodInfo>().ToList();
         Trace left = Trace.Empty;
 

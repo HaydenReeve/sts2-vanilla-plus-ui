@@ -167,14 +167,14 @@ internal sealed class TurnReaders
 
     /// <summary>
     ///     Whether anything that acts by the end of the turn counts the cards in the player's hand, or is
-    ///     one of them.
+    ///     one of them. An Ethereal card only matters when something <paramref name="answersExhaust"/>.
     /// </summary>
-    public static bool ReadsHand(Player player)
+    public static bool ReadsHand(Player player, Func<bool> answersExhaust)
     {
+        IReadOnlyList<CardModel> hand = PileType.Hand.GetPile(player).Cards;
         return LedgerListeners.RelicsOf(player).Any(r => r is CloakClasp or ScreamingFlagon or ObsidianVice)
-            || PileType
-                .Hand.GetPile(player)
-                .Cards.Any(c => c.HasTurnEndInHandEffect || c.Keywords.Contains(CardKeyword.Ethereal));
+            || hand.Any(c => c.HasTurnEndInHandEffect)
+            || (hand.Any(c => c.Keywords.Contains(CardKeyword.Ethereal)) && answersExhaust());
     }
 
     /// <summary>
@@ -215,7 +215,8 @@ internal sealed class TurnReaders
             powers.HurtsAfterTurn(
                 PowerKeys.Of<DemisePower>(),
                 TurnPoint.AfterEnd,
-                DamageFlags.Unblockable | DamageFlags.Unpowered
+                DamageFlags.Unblockable | DamageFlags.Unpowered,
+                false
             ),
             powers.HurtsAfterTurn(PowerKeys.Of<DisintegrationPower>(), TurnPoint.AfterEndLate),
             PowerRules.EndsWithTurn(PowerKeys.Of<ShadowmeldPower>()), .. lendingFocus,
@@ -327,7 +328,8 @@ internal sealed class TurnReaders
                     owner,
                     null,
                     dominion.DynamicVars.Damage.BaseValue,
-                    source
+                    source,
+                    false
                 ),
             ],
             SandpitPower

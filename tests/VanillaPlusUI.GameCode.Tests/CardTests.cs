@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
 
+using HarmonyLib;
+
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
@@ -9,6 +11,7 @@ using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 
 using Shouldly;
 
@@ -68,6 +71,28 @@ public class CardTests
                 return fight.TryPlay(card);
             }
         );
+    }
+
+    /// <summary>
+    ///     Pen Nib counts your attacks, and doubles only the tenth. The two around that change what it
+    ///     says of a later hit.
+    /// </summary>
+    [GameTheory]
+    [InlineData(0, 34, false)]
+    [InlineData(7, 34, false)]
+    [InlineData(8, 40, true)]
+    [InlineData(9, 40, true)]
+    public void AnAttackThatPenNibCountsHasAPreviewUntilTheNinth(int attacks, int hp, bool isRefused)
+    {
+        using Fight fight = new();
+        fight.GiveRelic(typeof(PenNib));
+        AccessTools.PropertySetter(typeof(PenNib), nameof(PenNib.AttacksPlayed)).Invoke(fight.Me.Relics[^1], [attacks]);
+
+        Comparison comparison = fight.Play(fight.Add(PileType.Hand, typeof(StrikeIronclad)), fight.Enemies[0]);
+
+        (comparison.Refused is not null).ShouldBe(isRefused);
+        comparison.Differences.ShouldBeEmpty();
+        fight.Enemies[0].CurrentHp.ShouldBe(hp);
     }
 
     /// <summary>

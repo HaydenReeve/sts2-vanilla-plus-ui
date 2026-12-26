@@ -112,6 +112,22 @@ public sealed record Trace
 public record Stub(Type? Type);
 
 /// <summary>
+///     A struct that the code has yet to put anything in.
+/// </summary>
+internal sealed record Blank(Type Type) : Stub(Type)
+{
+    /// <summary>
+    ///     Returns what a variable of <paramref name="type"/> holds before the code writes to it.
+    /// </summary>
+    public static object? Of(Type type)
+    {
+        return !type.IsValueType || Nullable.GetUnderlyingType(type) is not null ? null :
+            type.IsPrimitive || type.IsEnum || type == typeof(decimal)
+                ? SystemCalls.Plain(Activator.CreateInstance(type)) : new Blank(type);
+    }
+}
+
+/// <summary>
 ///     A collection that the code has taken everything out of.
 /// </summary>
 internal sealed record Emptied(Type Type) : Stub(Type);

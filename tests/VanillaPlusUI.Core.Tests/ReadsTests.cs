@@ -103,6 +103,27 @@ public class ReadsTests
     }
 
     [Fact]
+    public void ATraceMeetsOnlyWhatIsWrittenWhereItRead()
+    {
+        Counter counter = new();
+        Reads reads = ReadsOf(nameof(Counter.IsHigh), counter);
+
+        reads.MeetAny(Written(counter, nameof(Counter.Count))).ShouldBeTrue();
+        reads.MeetAny(Written(CodeTracer.Anything, nameof(Counter.Count))).ShouldBeTrue();
+        reads.MeetAny(Written(new Counter(), nameof(Counter.Count))).ShouldBeFalse();
+        reads.MeetAny(Written(counter, nameof(Counter.Like))).ShouldBeFalse();
+        reads.MeetAny(Written(CodeTracer.Anything, nameof(Counter.Like))).ShouldBeFalse();
+
+        static Trace Written(object holder, string field)
+        {
+            return Trace.Empty with
+            {
+                Memory = Trace.Empty.Memory.SetItem((holder, typeof(Counter).GetField(field)!), CodeTracer.Unknown),
+            };
+        }
+    }
+
+    [Fact]
     public void AReadThatFailedHoldsNoLongerThanItFails()
     {
         Counter counter = new();

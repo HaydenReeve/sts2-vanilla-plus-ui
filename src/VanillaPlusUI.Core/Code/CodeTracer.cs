@@ -102,6 +102,12 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     private int spent;
 
     /// <summary>
+    ///     The method in which the last trace gave up, and what it met there, such as the method it
+    ///     couldn't follow. That is <see langword="null"/> when the code goes on for too long.
+    /// </summary>
+    public (MethodBase In, object? At)? Stopped { get; private set; }
+
+    /// <summary>
     ///     Which calls the traces can pass by, or <see langword="null"/> to follow every one.
     /// </summary>
     public Shortcuts? Shortcuts { get; init; }
@@ -129,6 +135,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         limit = MAX_INSTRUCTIONS;
         Shortcuts?.Start();
         endless.Clear();
+        Stopped = null;
         before ??= Code.Trace.Empty;
         return Follow(method, values, new Path(this, null, 0) { Memory = before.Memory, Steps = before.Steps }, 0);
     }
@@ -889,12 +896,20 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     path = Join(path);
 
                 if (tracer.spent++ >= tracer.limit || path.At >= body.Code.Count)
+                {
+                    tracer.Stopped ??= (body.Method, null);
                     return null;
+                }
 
-                if (body.Code[path.At].Op != OpCodes.Ret)
+                int at = path.At;
+
+                if (body.Code[at].Op != OpCodes.Ret)
                 {
                     if (!Follow(path))
+                    {
+                        tracer.Stopped ??= (body.Method, body.Code[at].Operand);
                         return null;
+                    }
 
                     continue;
                 }
@@ -1142,14 +1157,13 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                 case "initobj":
                     object? cleared = path.Pop();
-                    bool empty = operand is Type
+                    object? nothing = operand is Type
                     {
-                        IsValueType: false,
-                    } or Type
-                    {
-                        IsGenericType: true, Name: "Nullable`1",
-                    };
-                    open.Push(cleared is Address blank ? path.Store(blank.Place, empty ? null : Unknown) : path);
+                        IsGenericParameter: false,
+                    } kind
+                        ? Blank.Of(kind)
+                        : Unknown;
+                    open.Push(cleared is Address blank ? path.Store(blank.Place, nothing) : path);
                     // A constructor clears the struct it is about to fill in.
                     return cleared is Address or Allocation;
 
@@ -1347,6 +1361,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                     if (notes is not null)
                     {
+                        tracer.Stopped = null;
                         path.Memory = Code.Trace.Forget(path.Memory, notes);
 
                         if (isEndless)
@@ -1672,7 +1687,11 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
             // What an earlier object from the same place held is still in the memory.
             foreach (FieldInfo old in fieldsOf.GetOrAdd(field.DeclaringType!, FieldsOf))
+            {
                 memory.Remove((now, old));
+                if (was is Blank)
+                    memory[(now, old)] = Blank.Of(old.FieldType);
+            }
 
             // The memory often holds hundreds of other fields.
             IEnumerable<object> names = was is Allocation
@@ -1834,6 +1853,9 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                 return value;
             }
+
+            if (holder is Blank && name is FieldInfo empty)
+                return Blank.Of(empty.FieldType);
 
             if (holder is Stub
                 || name is not FieldInfo field

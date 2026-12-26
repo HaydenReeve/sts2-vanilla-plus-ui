@@ -118,7 +118,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             ? KnownAnswers.Keep(
                 combat,
                 nameof(Listeners),
-                () => card.Owner.RunState.IterateHookListeners(combat).ToArray<object?>()
+                () => combat.RunState.IterateHookListeners(combat).ToArray<object?>()
             )
             : [];
 
@@ -126,6 +126,12 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     ///     What the code did to cards, and every hook it raises that its steps don't show.
     /// </summary>
     public CardMoves Moves { get; } = new(card);
+
+    /// <summary>
+    ///     What other mods may write down once the card has acted, or <see langword="null"/> when nobody
+    ///     has looked.
+    /// </summary>
+    public AnswerNotes? Notes { get; init; }
 
     /// <summary>
     ///     What is paid for the card, or <see langword="null"/> when something may pay with more stars for
@@ -298,7 +304,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             OrbQueue or OrbModel => field.DeclaringType!.IsAssignableFrom(typeof(OrbModel))
                 || !(acted && at.Steps.Any(s => s is CardOrbs)),
             CombatState => !damaged || field.Name is not ("_enemies" or "_allies"),
-            _ => !answered || !ReactionReader.MayNoteAnAnswer(field),
+            _ => !(answered && (Notes?.MayBeIn(field) ?? ReactionReader.MayNoteAnAnswer(field))),
         };
     }
 

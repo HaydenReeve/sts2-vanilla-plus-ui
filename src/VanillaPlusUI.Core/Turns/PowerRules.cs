@@ -88,11 +88,20 @@ public sealed class PowerRules
 
     /// <summary>
     ///     Damage equal to the power's amount, which the owner takes after their turn ends, such as
-    ///     Constrict.
+    ///     Constrict. Nobody deals it when <paramref name="isDealt"/> is <see langword="false"/>.
     /// </summary>
-    public PowerEffect HurtsAfterTurn(string power, TurnPoint point, DamageFlags flags = DamageFlags.Unpowered)
+    public PowerEffect HurtsAfterTurn(
+        string power,
+        TurnPoint point,
+        DamageFlags flags = DamageFlags.Unpowered,
+        bool isDealt = true
+    )
     {
-        return new PowerEffect(point, power, (owner, amount) => [effects.HitSelf(owner.Id, amount, power, flags)]);
+        return new PowerEffect(
+            point,
+            power,
+            (owner, amount) => [effects.HitSelf(owner.Id, amount, power, flags, isDealt)]
+        );
     }
 
     /// <summary>

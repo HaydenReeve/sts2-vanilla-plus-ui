@@ -82,6 +82,21 @@ internal sealed class IntentReader : IEffectReader
 
     private IEnumerable<ForecastEffect> Planned(Creature monster, CreatureId actor, Ledger ledger)
     {
+        IEnumerable<ForecastEffect> planned = InPlan(monster, actor, ledger);
+        // Another mod's patch on the move can do anything, and no intent says so. The move itself is still
+        // the best guess.
+        return monster.Monster?.NextMove is
+                { } next
+            && PatchReader.ChangesMove(monster, FightCode.Of(next))
+                ? [.. planned, .. ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)))]
+                : planned;
+    }
+
+    /// <summary>
+    ///     Returns what <paramref name="monster"/> does in the move it plans, as the game has it.
+    /// </summary>
+    private IEnumerable<ForecastEffect> InPlan(Creature monster, CreatureId actor, Ledger ledger)
+    {
         List<ForecastEffect> hits = MonsterAttack
             .Hits(actor, Attacks(Shown(monster)), Attacks(Planned(monster)), CanBeHit)
             .ToList();
@@ -90,10 +105,6 @@ internal sealed class IntentReader : IEffectReader
             { } planned
             ? FightCode.Of(planned)
             : null;
-        // Another mod's patch on the move can do anything, and no intent says so.
-        if (next is not null && PatchReader.ChangesMove(monster, next))
-            return [.. hits, .. ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)))];
-
         if (hits.Count > 0 && PatchReader.ChangesAttack(monster))
         {
             hits.AddRange(

@@ -18,6 +18,7 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
@@ -103,6 +104,39 @@ public sealed class PatchTests : IDisposable
         OtherMod.Changes = changes;
 
         Assert.Equal([source], fight.Play().Unread);
+    }
+
+    /// <summary>
+    ///     The Nibbit slices in the second round, which also gives it block.
+    /// </summary>
+    [GameFact]
+    public void AMoveThatAPatchMayChangeStillCountsAsItIs()
+    {
+        using Fight fight = new(typeof(NibbitsWeak));
+        fight.EndTurn();
+        CreatureId nibbit = CreatureMap.IdOf(fight.Enemies[0]);
+        int block = fight.Forecast()!.Outcomes.Single().Ledger[nibbit].Block;
+        OtherMod.Changes = "turn";
+
+        ForecastResult result = fight.Forecast()!;
+
+        block.ShouldBeGreaterThan(0);
+        result.For(nibbit).NotPreviewed.ShouldBe(["MONSTER.NIBBIT"]);
+        result.Outcomes.Single().Ledger[nibbit].Block.ShouldBe(block);
+    }
+
+    /// <summary>
+    ///     The patch only follows up on a heal for someone who is alive.
+    /// </summary>
+    [GameFact]
+    public void APatchThatLeavesARevivalAloneLeavesTheNumber()
+    {
+        using Fight fight = new(damage: 15);
+        Fight.SetHp(fight.You, 10, 80);
+        fight.GiveRelic(typeof(LizardTail));
+        OtherMod.Changes = "heal";
+
+        fight.AssertRight(40);
     }
 
     [GameFact]
@@ -223,7 +257,7 @@ public sealed class PatchTests : IDisposable
     {
         using Fight fight = new();
         OtherMod.Changes = "characters";
-        CodeTracer tracer = new(new AnyMoment(fight.You, null, false));
+        CodeTracer tracer = new(new AnyMoment(fight.You, null, null));
 
         tracer
             .IsChanged(AccessTools.PropertyGetter(typeof(ModelDb), nameof(ModelDb.AllCharacters)), [], Trace.Empty)
@@ -489,6 +523,25 @@ internal static class OtherMod
             if (Changes == "powers" && target.IsEnemy)
                 amount++;
         }
+    }
+
+    [HarmonyPatch(typeof(CreatureCmd), nameof(CreatureCmd.Heal))]
+    private static class Heals
+    {
+        private static void Prefix(Creature creature, out Healing __state)
+        {
+            __state = default;
+            if (Changes == "heal" && creature.IsAlive)
+                __state = new Healing(creature, creature.CurrentHp, true);
+        }
+
+        private static void Postfix(Healing __state, ref Task __result)
+        {
+            if (__state.IsFollowed)
+                __result = CreatureCmd.GainBlock(__state.Creature, __state.Before, ValueProp.Unpowered, null);
+        }
+
+        private readonly record struct Healing(Creature Creature, int Before, bool IsFollowed);
     }
 
     /// <summary>

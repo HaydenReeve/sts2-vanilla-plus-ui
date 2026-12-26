@@ -18,10 +18,10 @@ namespace VanillaPlusUI.Forecast.Fights;
 /// <summary>
 ///     Knows of the fight only what holds until the round is over, to find out whether another mod's
 ///     code would do anything to <paramref name="about"/> at any moment of it, or while
-///     <paramref name="card"/> is played. <paramref name="lives"/> says that the creature is alive
-///     then.
+///     <paramref name="card"/> is played. <paramref name="lives"/> says whether the creature is alive
+///     then, if that is sure.
 /// </summary>
-internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : ICallReader
+internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : ICallReader
 {
     /// <summary>
     ///     The names of what the code has asked creatures for.
@@ -48,8 +48,11 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
                 { } turn)
             return turn;
 
-        if (lives && method.Name is "get_IsAlive" or "get_IsDead" && arguments is [Creature asked] && asked == about)
-            return new Call(method.Name == "get_IsAlive" ? 1 : 0);
+        if (lives is not null
+            && method.Name is "get_IsAlive" or "get_IsDead"
+            && arguments is [Creature asked]
+            && asked == about)
+            return new Call(method.Name == "get_IsAlive" == lives ? 1 : 0);
 
         return CardVocabulary.ReadAnywhere(method, arguments, at)
             ?? (method.DeclaringType!.Namespace == typeof(CreatureCmd).Namespace ? Call.Unreadable : null);
@@ -62,15 +65,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
 
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
     {
-        return IsFixed(field, holder)
-            && (card is not null
-                || holder switch
-                {
-                    CardPile => field.Name != "_cards",
-                    CombatHistory => false,
-                    PlayerCombatState => field.Name is not ("_energy" or "_stars" or "_phase"),
-                    _ => true,
-                });
+        return card is null ? IsLasting(field, holder) : IsFixed(field, holder);
     }
 
     public bool CanWrite(FieldInfo field)
@@ -109,6 +104,22 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
                 ? at.Look(counter, (method, turn), () => now() + (turn.IsNext ? 1 : 0))
                 : CodeTracer.Unknown;
         }
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="field"/> of <paramref name="holder"/> is <see cref="IsFixed"/>, and the
+    ///     end of the turn leaves it alone as well.
+    /// </summary>
+    public static bool IsLasting(FieldInfo field, object? holder)
+    {
+        return IsFixed(field, holder)
+            && holder switch
+            {
+                CardPile => field.Name != "_cards",
+                CombatHistory => false,
+                PlayerCombatState => field.Name is not ("_energy" or "_stars" or "_phase"),
+                _ => true,
+            };
     }
 
     /// <summary>
