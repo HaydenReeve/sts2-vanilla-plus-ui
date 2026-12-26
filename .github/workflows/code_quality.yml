@@ -18,7 +18,7 @@ jobs:
   code_quality:
     name: Code quality
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       ## A depth of 2 includes the base branch, which the check compares the pull request with.
       - name: Check out
