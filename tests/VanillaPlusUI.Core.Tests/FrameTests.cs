@@ -107,6 +107,8 @@ public class FrameTests
             );
     }
 
+#if DEBUG || UAT
+    // A release build leaves out every call that counts work.
     [Fact]
     public void NestedWorkCountsOnceAndUncountedWorkNotAtAll()
     {
@@ -133,6 +135,7 @@ public class FrameTests
             ModTime.Exit();
         }
     }
+#endif
 
     [Fact]
     public void AFrameAllocatesNothing()
