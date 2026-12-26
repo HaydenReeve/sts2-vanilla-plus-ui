@@ -82,6 +82,11 @@ internal sealed class CardPlays
         nameof(AbstractModel.AfterModifyingPowerAmountReceived), nameof(AbstractModel.AfterPowerAmountChanged),
     ];
 
+    /// <summary>
+    ///     What the log says of a card that another mod plays in its own way.
+    /// </summary>
+    private const string HOW_IT_PLAYS = "how the game plays any card";
+
     private readonly CardModel card;
     private readonly ICombatState combat;
     private readonly bool exhausts;
@@ -133,6 +138,7 @@ internal sealed class CardPlays
     {
         this.card = card;
         this.combat = combat;
+        CardVocabulary.NoteKeywords(card);
         exhausts = card.Keywords.Contains(CardKeyword.Exhaust);
         usual = AccessTools.Method(card.GetType(), "GetResultLocationForCardPlay").DeclaringType == typeof(CardModel)
             ? new CardLocation(card.Owner, UsualPile(), CardPilePosition.Bottom)
@@ -259,7 +265,7 @@ internal sealed class CardPlays
     {
         if (GameplayMods.Any && IsPlayChanged())
         {
-            ForecastLog.Stops("how the game plays any card");
+            ForecastLog.Stops(HOW_IT_PLAYS);
             return null;
         }
 
@@ -294,6 +300,12 @@ internal sealed class CardPlays
         if (trace?.Steps.Count > own || vocabulary.Moves.Raised.Count > raised)
             trace = Notes(trace);
 
+        if (trace is not null && GameplayMods.Any && IsEndChanged(trace))
+        {
+            ForecastLog.Stops(HOW_IT_PLAYS);
+            return null;
+        }
+
         return trace;
     }
 
@@ -302,23 +314,45 @@ internal sealed class CardPlays
     /// </summary>
     private bool IsPlayChanged()
     {
-        // What ends the play runs once the card has changed the fight, so the fight as it is now only
-        // tells what begins it.
-        CodeTracer lasting = new(new AnyMoment(card.Owner.Creature, card, true));
-        return IsChanged(lasting, typeof(Hook), nameof(Hook.AfterCardPlayed))
-            || (IsChanged(lasting, typeof(CardModel), nameof(CardModel.OnPlayWrapper))
-                && IsChanged(tracer, typeof(CardModel), nameof(CardModel.OnPlayWrapper)));
+        return IsChanged(Lasting(), typeof(CardModel), nameof(CardModel.OnPlayWrapper), Trace.Empty)
+            && IsChanged(tracer, typeof(CardModel), nameof(CardModel.OnPlayWrapper), Trace.Empty);
+    }
+
+    /// <summary>
+    ///     Whether another mod changes what ends the play, once the card has done what it does in
+    ///     <paramref name="done"/>. A mod can go by the keywords of the card, which a power that it gives
+    ///     may change.
+    /// </summary>
+    private bool IsEndChanged(Trace done)
+    {
+        return IsChanged(
+                Lasting(),
+                typeof(Hook),
+                nameof(Hook.AfterCardPlayed),
+                Trace.Empty with { Memory = done.Memory }
+            )
+            || (CardVocabulary.GivesKeywords(done.Steps)
+                && OtherMods.IsPatched(AccessTools.Method(typeof(Hook), nameof(Hook.AfterCardPlayed))));
+    }
+
+    /// <summary>
+    ///     Returns a reader that goes by nothing the card may have changed in the fight by the time it is
+    ///     asked.
+    /// </summary>
+    private CodeTracer Lasting()
+    {
+        return new CodeTracer(new AnyMoment(card.Owner.Creature, card, true));
     }
 
     /// <summary>
     ///     Whether another mod changes a method that the game plays the card with, as far as
-    ///     <paramref name="reader"/> can tell.
+    ///     <paramref name="reader"/> can tell once <paramref name="before"/> has been written down.
     /// </summary>
-    private bool IsChanged(CodeTracer reader, Type type, string name)
+    private bool IsChanged(CodeTracer reader, Type type, string name, Trace before)
     {
         MethodInfo method = AccessTools.Method(type, name);
         IEnumerable<object?> given = method.GetParameters().Select(p => p.Name == "isAutoPlay" ? 0 : ArgumentFor(p));
-        return reader.IsChanged(method, method.IsStatic ? [.. given] : [card, .. given], Trace.Empty);
+        return reader.IsChanged(method, method.IsStatic ? [.. given] : [card, .. given], before);
     }
 
     private PileType UsualPile()
@@ -667,13 +701,33 @@ internal sealed class CardPlays
         return from;
     }
 
+    /// <summary>
+    ///     Returns what <paramref name="listener"/> does in <paramref name="hook"/> after
+    ///     <paramref name="from"/>, or <see langword="null"/> when that can't be read. A mod's listener may
+    ///     only wait for cards from a pile of the mod's own.
+    /// </summary>
     private Trace? Answer(object listener, MethodInfo hook, Trace from)
+    {
+        Trace? any = Answer(listener, hook, from, CodeTracer.Unknown);
+        return any is null
+            && !vocabulary.Moves.AreByAnotherMod
+            && ModelCode.SaysPile(hook)
+                ? ModelCode.InEachPile(p => Answer(listener, hook, from, p))
+                : any;
+    }
+
+    private Trace? Answer(object listener, MethodInfo hook, Trace from, object? pile)
     {
         vocabulary.Answering = listener as AbstractModel;
         Trace? trace = ModelCode.Follow(
             tracer,
             hook,
-            [listener, .. hook.GetParameters().Select(p => ArgumentFor(p, hook.ReturnType))],
+            [
+                listener,
+                .. hook
+                    .GetParameters()
+                    .Select(p => ModelCode.IsPileLeft(p) ? pile : ArgumentFor(p, hook.ReturnType)),
+            ],
             from
         );
         vocabulary.Answering = null;

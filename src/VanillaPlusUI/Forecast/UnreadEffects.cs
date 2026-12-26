@@ -81,6 +81,32 @@ internal static class UnreadEffects
         CommandsOrbs
     );
 
+    /// <summary>
+    ///     What has an orb act, or channels or evokes one, by itself, or as it answers something.
+    /// </summary>
+    private static readonly OverrideFinder orbCommands = new(
+        typeof(AbstractModel).Assembly,
+        [
+            .. Acting, nameof(AbstractModel.AfterBlockBroken), nameof(AbstractModel.AfterDamageGiven),
+            nameof(AbstractModel.AfterDamageReceived), nameof(AbstractModel.AfterDeath),
+            nameof(AbstractModel.AfterOrbEvoked),
+        ],
+        CommandsOrbs
+    );
+
+    /// <summary>
+    ///     What moves a card, or has an orb act that may hold one.
+    /// </summary>
+    private static readonly OverrideFinder movers = new(
+        typeof(AbstractModel).Assembly,
+        [
+            .. Acting, nameof(AbstractModel.AfterBlockBroken), nameof(AbstractModel.AfterDamageGiven),
+            nameof(AbstractModel.AfterDamageReceived), nameof(AbstractModel.AfterDeath),
+            nameof(AbstractModel.AfterOrbEvoked),
+        ],
+        m => m.DeclaringType == typeof(CardPileCmd) || m.DeclaringType == typeof(CardCmd) || CommandsOrbs(m)
+    );
+
     private static readonly OverrideFinder withoutOrbs = new(
         typeof(AbstractModel).Assembly,
         hooks,
@@ -229,8 +255,8 @@ internal static class UnreadEffects
                     || (!TurnReaders.Reads(m)
                         && m is not SpeedsterPower
                         && Acts(m.GetType())
-                        // A mod's relic often waits for a turn, or for something it writes down itself.
-                        && (m is not RelicModel
+                        // A mod's model often waits for a turn, or for something it writes down itself.
+                        && (m is not (RelicModel or PowerModel)
                             || LedgerListeners.IsFromGame(m)
                             || (ModelCode.Acts(m, combat, again, played)
                                 && !(MayFollow(m.GetType()) && ModelCode.IsFollowed(m, combat, again, played)))))
@@ -265,13 +291,13 @@ internal static class UnreadEffects
     }
 
     /// <summary>
-    ///     Whether a relic of <paramref name="type"/>, which another mod adds, changes HP or block in a way
-    ///     that <see cref="ReactionReader"/> can follow. What gives a power before the enemies' turn,
-    ///     triggers an orb, or has a card or an attack played isn't one.
+    ///     Whether a relic or a power of <paramref name="type"/>, which another mod adds, changes HP or
+    ///     block in a way that <see cref="ReactionReader"/> can follow. What gives a power before the
+    ///     enemies' turn, triggers an orb, or has a card or an attack played isn't one.
     /// </summary>
     public static bool MayFollow(Type type)
     {
-        return type.IsAssignableTo(typeof(RelicModel))
+        return (type.IsAssignableTo(typeof(RelicModel)) || type.IsAssignableTo(typeof(PowerModel)))
             && type.Assembly != typeof(AbstractModel).Assembly
             && !GameplayMods.IsCosmetic(type)
             && finder.Matches(type)
@@ -304,6 +330,32 @@ internal static class UnreadEffects
     public static bool TriggersOrb(MethodBase method)
     {
         return method.DeclaringType == typeof(OrbModel) && method.Name == nameof(OrbModel.TriggerPassive);
+    }
+
+    /// <summary>
+    ///     Whether a model of <paramref name="type"/> may have an orb act, or channel or evoke one, between
+    ///     the end of the players' turn and the start of their next.
+    /// </summary>
+    public static bool MayCommandOrbs(Type type)
+    {
+        return orbCommands.Matches(type);
+    }
+
+    /// <summary>
+    ///     Whether a model of <paramref name="type"/> may move a card between the end of the players' turn
+    ///     and the start of their next.
+    /// </summary>
+    public static bool MayMoveCards(Type type)
+    {
+        return movers.Matches(type);
+    }
+
+    /// <summary>
+    ///     Whether an orb of <paramref name="type"/> has its passive act as a turn ends or starts.
+    /// </summary>
+    public static bool TriggersItself(Type type)
+    {
+        return triggers.Matches(type);
     }
 
     private static bool CommandsOrbs(MethodBase method)
@@ -394,10 +446,15 @@ internal static class UnreadEffects
             .Exhaust.GetPile(player)
             .Cards.Where(c => !c.HasTurnEndInHandEffect && c is not IAmInvincible)
             .Concat(PileType.Draw.GetPile(player).Cards.OfType<IAmInvincible>());
+        // A mod's card can play itself as it is drawn, and the order of the pile is hidden.
+        IEnumerable<CardModel> drawn = PileType
+            .Draw.GetPile(player)
+            .Cards.Concat(PileType.Discard.GetPile(player).Cards)
+            .Where(c => !LedgerListeners.IsFromGame(c) && Draws.WaitsForDraws(c.GetType()) && Draws.MayBeDrawn(c));
         IEnumerable<RelicModel> relics = LedgerListeners
             .RelicsOf(player)
             .Where(r => r is not TheAbacus || Draws.MayShuffle(player));
-        return [.. relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. piled];
+        return [.. relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. piled, .. drawn];
     }
 
     /// <summary>
@@ -414,6 +471,8 @@ internal static class UnreadEffects
             || (type == typeof(CardPileCmd) && method.Name == nameof(CardPileCmd.AutoPlayFromDrawPile))
             || (type == typeof(OrbCmd)
                 && method.Name is nameof(OrbCmd.Channel) or nameof(OrbCmd.EvokeNext) or nameof(OrbCmd.EvokeLast)
-                    or nameof(OrbCmd.Passive));
+                    or nameof(OrbCmd.Passive))
+            // Nobody can say what a mod runs through reflection without a name to go by.
+            || CodeSearch.IsReflection(method);
     }
 }

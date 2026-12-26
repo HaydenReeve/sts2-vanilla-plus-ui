@@ -1,21 +1,36 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
+using Godot;
+
+using HarmonyLib;
+
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.ValueProps;
+
+using Shouldly;
+
+using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Forecast;
 
 using Xunit;
 
 namespace VanillaPlusUI.GameCode.Tests;
 
 /// <summary>
-///     Plays cards that add to a power from another mod before they hit for 6.
+///     Plays rounds and cards with powers and cards from another mod.
 /// </summary>
 public class ModdedPowerTests
 {
@@ -24,8 +39,52 @@ public class ModdedPowerTests
     /// </summary>
     public static IReadOnlyList<Type> Added { get; } =
     [
-        typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow),
+        typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
+        typeof(Flicker),
     ];
+
+    /// <summary>
+    ///     The card plays itself when your next hand draws it, and hits an enemy at random through
+    ///     reflection. Its owner and the enemies are in doubt, and the other player isn't.
+    /// </summary>
+    [GameTheory]
+    [InlineData(PileType.Draw, true)]
+    [InlineData(PileType.Discard, true)]
+    [InlineData(PileType.Exhaust, false)]
+    public void ACardThatPlaysItselfWhenDrawnMarksWhomItCanHit(PileType pile, bool isInDoubt)
+    {
+        using Fight fight = new(2, playerCount: 2);
+        fight.Add(pile, typeof(Flicker));
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        IEnumerable<Creature> reached = isInDoubt ? [fight.You, .. fight.Enemies] : [];
+        forecast
+            .Creatures.Where(c => c.Value.NotPreviewed.Count > 0)
+            .Select(c => c.Key)
+            .ShouldBe(reached.Select(CreatureMap.IdOf), true);
+    }
+
+    /// <summary>
+    ///     The power takes HP as the enemy's turn starts and gives it back as that ends, but no more than
+    ///     it took. Nobody can say how much that is. The enemy therefore stays in doubt. You don't.
+    /// </summary>
+    [GameTheory]
+    [InlineData(5, 70)]
+    [InlineData(40, 80)]
+    public void APowerThatHurtsAnEnemyBeforeItsMoveIsForecast(int amount, int left)
+    {
+        using Fight fight = new();
+        fight.Give<SappedPower>(fight.Enemies[0], amount);
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        CreatureForecast you = forecast.For(CreatureMap.IdOf(fight.You));
+        (you.Likeliest.Hp, you.NotPreviewed.Count).ShouldBe((left, 0));
+        forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NeverActs.ShouldBe(amount == 40);
+        fight.EndTurn();
+        fight.You.CurrentHp.ShouldBe(left);
+    }
 
     [GameTheory]
     [InlineData(0, 32)]
@@ -81,7 +140,143 @@ public class ModdedPowerTests
         }
     }
 
+    private sealed class Flicker() : CardModel(1, CardType.Attack, CardRarity.Common, TargetType.RandomEnemy)
+    {
+        private static readonly MethodInfo[] damage = typeof(CreatureCmd)
+            .GetMethods()
+            .Where(m => m.Name == nameof(CreatureCmd.Damage))
+            .ToArray();
+
+        public override async Task AfterCardDrawn(PlayerChoiceContext choiceContext, CardModel card, bool fromHandDraw)
+        {
+            if (card == this)
+                await CardCmd.AutoPlay(choiceContext, this, null);
+        }
+
+        protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+        {
+            Creature hit = CombatState!.HittableEnemies[0];
+            object?[] given = [choiceContext, hit, 4m, ValueProp.Move, Owner.Creature];
+            await (Task)damage
+                .Single(m => m.GetParameters() is [_, var on, var amount, _, _]
+                    && on.ParameterType == typeof(Creature)
+                    && amount.ParameterType == typeof(decimal)
+                    && m.GetParameters()[4].ParameterType == typeof(Creature)
+                )
+                .Invoke(null, given)!;
+        }
+    }
+
     private sealed class BruisedPower : Bruise;
+
+    private sealed class SappedPower : PowerModel
+    {
+        private int? most;
+        private bool waits;
+
+        public override PowerType Type => PowerType.Debuff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override Task AfterApplied(Creature? applier, CardModel? cardSource)
+        {
+            waits = true;
+            return Task.CompletedTask;
+        }
+
+        public override async Task AfterSideTurnStart(
+            CombatSide side,
+            IReadOnlyList<Creature> participants,
+            ICombatState combatState
+        )
+        {
+            if (!Owner.IsAlive || !participants.Contains(Owner))
+                return;
+
+            Flash();
+            IEnumerable<DamageResult> results = await CreatureCmd.Damage(
+                new ThrowingPlayerChoiceContext(),
+                Owner,
+                Amount,
+                ValueProp.Unblockable | ValueProp.Unpowered,
+                null,
+                null
+            );
+            most = Owner.Side == CombatSide.Enemy
+                ? results.Where(r => r.Receiver == Owner).Sum(r => r.UnblockedDamage)
+                : null;
+            waits = false;
+            Bars.Refresh(Owner);
+        }
+
+        public override async Task BeforeSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (!Owner.IsAlive
+                || waits
+                || side != Owner.Side
+                || !participants.Contains(Owner)
+                || (Owner.Side == CombatSide.Enemy && Owner.GetPowerAmount<DoomPower>() >= Owner.CurrentHp))
+                return;
+
+            int healed = most is
+                { } cap
+                ? Math.Min(Amount, cap)
+                : Amount;
+            most = null;
+            Task heal;
+            using (new Cap(Owner, healed))
+                heal = CreatureCmd.Heal(Owner, healed);
+
+            waits = true;
+            Bars.Refresh(Owner);
+            await heal;
+        }
+
+        private sealed class Cap : IDisposable
+        {
+            [ThreadStatic]
+            private static Creature? on;
+
+            [ThreadStatic]
+            private static decimal most;
+
+            private readonly Creature? before = on;
+            private readonly decimal mostBefore = most;
+
+            public Cap(Creature target, decimal cap)
+            {
+                on = target;
+                most = Math.Max(0m, cap);
+            }
+
+            public void Dispose()
+            {
+                on = before;
+                most = mostBefore;
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Draws the bars again that the mod has changed.
+    /// </summary>
+    private static class Bars
+    {
+        private static readonly ConditionalWeakTable<NHealthBar, object> all = new();
+
+        public static void Refresh(Creature creature)
+        {
+            foreach (KeyValuePair<NHealthBar, object> bar in all)
+            {
+                if (GodotObject.IsInstanceValid(bar.Key)
+                    && Traverse.Create(bar.Key).Field("_creature").GetValue<Creature>() == creature)
+                    bar.Key.RefreshValues();
+            }
+        }
+    }
 
     private sealed class CountedPower : Bruise
     {

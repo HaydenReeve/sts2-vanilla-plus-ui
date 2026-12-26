@@ -24,11 +24,17 @@ public sealed class RoundInPlay
     public ForecastResult Left { get; private set; }
 
     /// <summary>
-    ///     Starts at the beginning of the round that <paramref name="forecast"/> tells.
+    ///     Starts at the beginning of the round that <paramref name="forecast"/> tells. A creature without
+    ///     a receipt can't be followed, so nothing is left for it.
     /// </summary>
     public RoundInPlay(ForecastResult forecast)
     {
-        Left = forecast;
+        Left = forecast with
+        {
+            Creatures = forecast
+                .Creatures.Where(c => forecast.Receipts.ContainsKey(c.Key))
+                .ToDictionary(c => c.Key, c => c.Value),
+        };
         creatures = forecast.Receipts.ToDictionary(r => r.Key, r => new Followed(r.Value, forecast.For(r.Key)));
     }
 

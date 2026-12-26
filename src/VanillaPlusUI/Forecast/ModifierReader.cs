@@ -46,7 +46,7 @@ internal sealed class ModifierReader : IModifierReader
             (request, damage.Card(request)),
             request.Amount,
             listeners.ForDamage(ledger),
-            states => (damage.ModifyDamage(request, states, out IEnumerable<AbstractModel> changed), changed.Count())
+            states => (damage.ModifyDamage(request, states, out IEnumerable<AbstractModel> changed), Count(changed))
         );
     }
 
@@ -65,7 +65,7 @@ internal sealed class ModifierReader : IModifierReader
             listeners.For(ledger),
             states => (
                 damage.ModifyHpLost(request, receiver, amount, phase, states, out IEnumerable<AbstractModel> changed),
-                changed.Count())
+                Count(changed))
         );
     }
 
@@ -77,8 +77,17 @@ internal sealed class ModifierReader : IModifierReader
             amount,
             listeners.For(ledger),
             states => (turns.ModifyBlock(target, amount, states, out IEnumerable<AbstractModel> changed),
-                changed.Count())
+                Count(changed))
         );
+    }
+
+    /// <summary>
+    ///     Counts the modifiers that a hook of the game says it <paramref name="found"/>. Harmony empties
+    ///     that argument when a mod's patch on the hook asks for all the arguments at once.
+    /// </summary>
+    private static int Count(IEnumerable<AbstractModel>? found)
+    {
+        return found?.Count() ?? 0;
     }
 
     private IReadOnlyList<Modifier> Read(

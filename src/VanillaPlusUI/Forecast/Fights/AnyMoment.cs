@@ -44,9 +44,9 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
             return new Call(PlayersOf(combat, at));
 
         // While a card is played, these are all as they are now.
-        if (card is null && ReadTurn(method, arguments, at) is
-                { } turn)
-            return turn;
+        if ((card is null ? ReadTurn(method, arguments, at) : CardVocabulary.ReadKeywords(method, arguments, at)) is
+            { } now)
+            return now;
 
         if (lives is not null
             && method.Name is "get_IsAlive" or "get_IsDead"

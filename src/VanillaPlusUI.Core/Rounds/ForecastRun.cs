@@ -24,6 +24,11 @@ public sealed class ForecastRun
     /// </summary>
     public const int PACE = 32;
 
+    /// <summary>
+    ///     What stands for an effect that threw, where the display names what a forecast leaves out.
+    /// </summary>
+    public const string FAULT = "fault";
+
     private readonly List<LedgerEvent> events = new();
 
     /// <summary>
@@ -33,6 +38,7 @@ public sealed class ForecastRun
     private readonly Dictionary<CreatureId, IReadOnlyList<string>> leftOut;
 
     private readonly int maxBranches;
+    private readonly Action<Exception>? onFault;
 
     /// <summary>
     ///     The players alive at the start. One who dies in the round goes on needing more HP for all that
@@ -97,9 +103,11 @@ public sealed class ForecastRun
         IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed,
         bool canWin,
         Func<RoundStep, CreatureId, bool>? takesPart,
-        ReceiptRecorder? recorder
+        ReceiptRecorder? recorder,
+        Action<Exception>? onFault
     )
     {
+        this.onFault = onFault;
         this.takesPart = takesPart;
         this.recorder = recorder;
         this.resolver = resolver;
@@ -133,6 +141,21 @@ public sealed class ForecastRun
     public static ForecastRun Refuse(string source)
     {
         return new ForecastRun(source);
+    }
+
+    /// <summary>
+    ///     Returns a finished run in which <paramref name="source"/> leaves everyone in
+    ///     <paramref name="start"/> in doubt, for a round that nobody can say anything about.
+    /// </summary>
+    public static ForecastRun Doubt(Ledger start, string source)
+    {
+        Dictionary<CreatureId, IReadOnlyList<string>> everyone = start.Creatures.ToDictionary(
+            c => c.Id,
+            _ => (IReadOnlyList<string>)[source]
+        );
+        ForecastRun run = new(null!, [], [], 1, start, [], everyone, true, null, null, null);
+        run.Advance(TimeSpan.MaxValue);
+        return run;
     }
 
     /// <summary>
@@ -191,11 +214,11 @@ public sealed class ForecastRun
                             yield return null;
 
                         Ledger ledger = branches[i].Ledger;
-                        IReadOnlyList<ForecastEffect> effects = Listed(reader.Read(step, actor, ledger));
+                        IReadOnlyList<ForecastEffect> effects = Read(reader, step, actor, ledger);
 
                         if (effects.Count == 0
                             && HasFallen(actor, ledger)
-                            && Listed(reader.Read(step, actor, Standing(actor, ledger))) is
+                            && Read(reader, step, actor, Standing(actor, ledger)) is
                             {
                                 Count: > 0,
                             } missed)
@@ -257,6 +280,33 @@ public sealed class ForecastRun
         {
             Receipts = recorder?.Receipts ?? new Dictionary<CreatureId, Receipt>(),
         };
+    }
+
+    /// <summary>
+    ///     Returns what <paramref name="reader"/> has happen, or what stands for it when that throws.
+    /// </summary>
+    private IReadOnlyList<ForecastEffect> Read(IEffectReader reader, RoundStep step, CreatureId actor, Ledger ledger)
+    {
+        try
+        {
+            return Listed(reader.Read(step, actor, ledger));
+        }
+        catch (Exception ex) when (onFault is not null)
+        {
+            return Missed(ex, step, ledger);
+        }
+    }
+
+    /// <summary>
+    ///     Reports <paramref name="fault"/>, and returns what stands for the effect that threw it. Nobody
+    ///     knows whom that would have reached.
+    /// </summary>
+    private IReadOnlyList<ForecastEffect> Missed(Exception fault, RoundStep step, Ledger ledger)
+    {
+        onFault!(fault);
+        return step == RoundStep.CardPlay
+            ? [new NotPreviewed(FAULT)]
+            : ledger.Creatures.Select(c => new LeaveOut(c.Id, FAULT)).ToList();
     }
 
     /// <summary>
@@ -409,7 +459,16 @@ public sealed class ForecastRun
 
             foreach (Branch current in branches)
             {
-                Apply(current, effects[i], step, depth, next, actor);
+                try
+                {
+                    Apply(current, effects[i], step, depth, next, actor);
+                }
+                catch (Exception ex) when (onFault is not null)
+                {
+                    // The output is still empty, because that comes last.
+                    work.Push(ApplyAll(current, Missed(ex, step, current.Ledger), step, depth + 1, next, actor));
+                }
+
                 yield return null;
             }
 

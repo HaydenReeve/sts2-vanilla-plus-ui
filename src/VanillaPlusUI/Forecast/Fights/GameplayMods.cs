@@ -126,6 +126,17 @@ internal static class GameplayMods
     }
 
     /// <summary>
+    ///     Whether <paramref name="type"/> belongs to a mod that changes gameplay.
+    /// </summary>
+    public static bool ChangesGameplay(Type type)
+    {
+        return OwnerOf(type.Assembly) is
+        {
+            ChangesGameplay: true,
+        };
+    }
+
+    /// <summary>
     ///     Returns the name of the mod that <paramref name="code"/> belongs to, or its own when that isn't
     ///     known.
     /// </summary>

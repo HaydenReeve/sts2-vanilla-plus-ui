@@ -40,7 +40,7 @@ public sealed class RuleTests : IDisposable
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(CharmRule), typeof(TollRule), typeof(DebtRule), typeof(PanelRule), typeof(DawnRule), typeof(GraspRule),
-        typeof(DetourRule), typeof(ReturnRule), typeof(FuryRule),
+        typeof(DetourRule), typeof(ReturnRule), typeof(FuryRule), typeof(SlotRule),
     ];
 
     public void Dispose()
@@ -72,6 +72,27 @@ public sealed class RuleTests : IDisposable
         CharmRule.Charms = [new Mending()];
 
         Assert.Equal(["MODIFIER.CHARM_RULE"], Play(null).Unread);
+    }
+
+    /// <summary>
+    ///     The rule only answers a card that leaves a pile of the mod's own, and nothing here takes one from
+    ///     there.
+    /// </summary>
+    [GameTheory]
+    [InlineData(null)]
+    [InlineData(typeof(StrikeIronclad))]
+    [InlineData(typeof(ShrugItOff))]
+    public void ARuleThatWatchesAModsPileLeavesNoMark(Type? type)
+    {
+        using Fight fight = new(2, rule: typeof(SlotRule));
+        fight.Add(PileType.Draw, typeof(DefendIronclad));
+        CardModel? card = type is null ? null : fight.Add(PileType.Hand, type);
+
+        Comparison comparison = fight.Play(card, card is null ? null : fight.TargetFor(card));
+
+        comparison.Refused.ShouldBeNull();
+        comparison.Unread.ShouldBeEmpty();
+        comparison.Differences.ShouldBeEmpty();
     }
 
     [GameFact]
@@ -576,6 +597,24 @@ public sealed class RuleTests : IDisposable
                 await CreatureCmd.Damage(choiceContext, player, owed, ValueProp.Unblockable, null, null, null);
 
             owed = 0;
+        }
+    }
+
+    /// <summary>
+    ///     Heals the owner of a card that leaves the mod's own pile.
+    /// </summary>
+    private sealed class SlotRule : ModifierModel
+    {
+        private static PileType Slot { get; set; } = (PileType)4_711;
+
+        public override async Task AfterCardChangedPilesLate(
+            CardModel card,
+            PileType oldPileType,
+            AbstractModel? clonedBy
+        )
+        {
+            if (oldPileType == Slot && card.Pile?.Type != Slot)
+                await CreatureCmd.Heal(card.Owner.Creature, 1m);
         }
     }
 

@@ -294,9 +294,13 @@ internal sealed class Fight : IDisposable
         // The game works out the card's numbers to draw it, and remembers some of what it finds.
         card?.UpdateDynamicVarPreview(CardPreviewMode.Normal, target, card.DynamicVars);
         byte[] before = SyncedState();
+        int faults = ForecastLog.Faults;
         AfterCard spy = new();
         ForecastRun run = Start(card, target, spy);
         run.Advance(TimeSpan.MaxValue);
+        if (ForecastLog.Faults > faults)
+            return new Comparison(null, ["a part of the forecast failed"]);
+
         if (!before.AsSpan().SequenceEqual(SyncedState()))
             return new Comparison(null, ["the forecast changed the fight"]);
 
@@ -432,9 +436,9 @@ internal sealed class Fight : IDisposable
     /// <summary>
     ///     Forecasts the round, or returns <see langword="null"/> when it can't.
     /// </summary>
-    public ForecastResult? Forecast()
+    public ForecastResult? Forecast(params IEffectReader[] extra)
     {
-        ForecastRun run = Start(null, null);
+        ForecastRun run = Start(null, null, extra);
         run.Advance(TimeSpan.MaxValue);
         return run.Result;
     }

@@ -63,6 +63,18 @@ internal static class OtherMods
         nameof(CardModel.GetKeywordsWithSources),
     ];
 
+    private static readonly MethodInfo afterPlay = AccessTools.Method(typeof(Hook), nameof(Hook.AfterCardPlayed));
+
+    /// <summary>
+    ///     What the game runs for a card that a player plays from their hand, before
+    ///     <see cref="afterPlay"/>.
+    /// </summary>
+    private static readonly IReadOnlyList<MethodInfo> playStarts =
+    [
+        AccessTools.Method(typeof(CardPileCmd), nameof(CardPileCmd.AddDuringManualCardPlay)),
+        AccessTools.Method(typeof(CardModel), nameof(CardModel.OnPlayWrapper)),
+    ];
+
     private static readonly ConcurrentDictionary<MethodBase, IReadOnlyList<MethodBase>> behind = new();
     private static readonly ConcurrentDictionary<MethodBase, IReadOnlyList<IReadOnlyList<Patch>>> doubts = new();
     private static readonly ConcurrentDictionary<MethodBase, Code> codes = new();
@@ -231,19 +243,11 @@ internal static class OtherMods
 
         try
         {
-            return behind
-                .GetOrAdd(method, Behind)
-                .SelectMany(m => patches
-                    .GetOrAdd(m, PatchesOn)
-                    .SelectMany(p =>
-                        p.ReturnType != typeof(IEnumerable<CodeInstruction>)
-                            ? [new Patch(m, p, p.Module)]
-                            : CallsAdded(m, p)?.Select(c => new Patch(m, c, p.Module)) ?? [new Patch(m, null, p.Module)]
-                    )
-                )
-                .Distinct()
+            // What a mod writes down as a card's play begins can decide what it does as the play ends.
+            List<Patch> earlier = method == afterPlay ? playStarts.SelectMany(PatchesBehind).ToList() : [];
+            return PatchesBehind(method)
                 .GroupBy(p => p.Mod)
-                .Select(mod => Deciding(mod.ToList()))
+                .Select(mod => Deciding(mod.ToList(), earlier.Where(p => p.Mod == mod.Key).ToList()))
                 .Where(mod => mod.Count > 0)
                 .ToList();
         }
@@ -258,10 +262,29 @@ internal static class OtherMods
     }
 
     /// <summary>
-    ///     Returns those of a mod's <paramref name="patches"/> that may do something, and those that write
-    ///     what these read.
+    ///     Returns the patches of every mod on <paramref name="method"/>, and on what it runs that no trace
+    ///     follows, in the order they run.
     /// </summary>
-    private static IReadOnlyList<Patch> Deciding(IReadOnlyList<Patch> patches)
+    private static IEnumerable<Patch> PatchesBehind(MethodBase method)
+    {
+        return behind
+            .GetOrAdd(method, Behind)
+            .SelectMany(m => patches
+                .GetOrAdd(m, PatchesOn)
+                .SelectMany(p =>
+                    p.ReturnType != typeof(IEnumerable<CodeInstruction>)
+                        ? [new Patch(m, p, p.Module)]
+                        : CallsAdded(m, p)?.Select(c => new Patch(m, c, p.Module)) ?? [new Patch(m, null, p.Module)]
+                )
+            )
+            .Distinct();
+    }
+
+    /// <summary>
+    ///     Returns those of a mod's <paramref name="patches"/> that may do something, and those that write
+    ///     what these read. The <paramref name="earlier"/> ones count only for what they write.
+    /// </summary>
+    private static IReadOnlyList<Patch> Deciding(IReadOnlyList<Patch> patches, IReadOnlyList<Patch> earlier)
     {
         // Nothing reads around a change to the code itself, so such a mod needs no more to be in doubt.
         if (patches.Any(p => p.Method is null))
@@ -285,7 +308,11 @@ internal static class OtherMods
             );
         } while (deciding.Count > count);
 
-        return patches.Where(deciding.Contains).ToList();
+        HashSet<FieldInfo> asked = [.. deciding.SelectMany(p => CodeOf(p.Method!).Fields)];
+        return earlier
+            .Where(p => p.Method is not null && CodeOf(p.Method).Notes.Overlaps(asked))
+            .Concat(patches.Where(deciding.Contains))
+            .ToList();
     }
 
     /// <summary>

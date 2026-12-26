@@ -42,6 +42,12 @@ internal sealed class PatchReader : IReactiveReader
     private static readonly MethodInfo kill = OnOne(nameof(CreatureCmd.Kill));
 
     /// <summary>
+    ///     What the game asks of a power only as an enemy in a co-op fight is given it, and never of one
+    ///     that the enemy has already.
+    /// </summary>
+    private const string SCALES = nameof(PowerModel.GetScaledAmountForMultiplayer);
+
+    /// <summary>
     ///     What the game runs between the end of the players' turn and the start of their next.
     /// </summary>
     private static readonly IReadOnlyList<MethodInfo> turns = AccessTools
@@ -83,6 +89,7 @@ internal sealed class PatchReader : IReactiveReader
             PowerChanged given when !PowerKeys.IsNote(given.PowerId) => new Question(apply, change.Creature)
             {
                 Power = given.PowerId,
+                IsNew = given.Delta > 0 && ledger[given.Creature].PowerAmount(given.PowerId) == given.Delta,
             },
             _ => null,
         };
@@ -93,7 +100,7 @@ internal sealed class PatchReader : IReactiveReader
         // The game tells a hit that isn't the card's of no card, even while one is played.
         asked = asked with { Plays = plays && !(change is HitLanded any && !any.Flags.HasFlag(DamageFlags.Card)) };
         if (!known.TryGetValue(asked, out bool changes))
-            known[asked] = changes = Changes(asked);
+            known[asked] = changes = Changes(asked) || (asked.IsNew && IsScaleChanged(asked));
 
         if (changes && plays)
         {
@@ -133,6 +140,24 @@ internal sealed class PatchReader : IReactiveReader
             asked.Lives,
             played?.InDoubt ?? Trace.Empty
         );
+    }
+
+    /// <summary>
+    ///     Whether another mod changes how much of a new power an enemy gets in a co-op fight.
+    /// </summary>
+    private bool IsScaleChanged(Question given)
+    {
+        Creature target = map[given.Creature];
+        PowerModel power = PowerKeys.ModelOf(given.Power!);
+        return target.IsEnemy
+            && combat.Players.Count > 1
+            && power.ShouldScaleInMultiplayer
+            && Changes(
+                // Some powers have a static method by the same name.
+                power.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).Single(m => m.Name == SCALES),
+                target,
+                [new Stub(power.GetType()), combat, CodeTracer.Unknown, CodeTracer.Unknown, target, CodeTracer.Unknown]
+            );
     }
 
     /// <summary>
@@ -220,9 +245,15 @@ internal sealed class PatchReader : IReactiveReader
         if (!GameplayMods.Any)
             return new Dictionary<CreatureId, IReadOnlyList<string>>();
 
-        List<string> models = held
+        List<(AbstractModel Model, Creature Holder)> all = held.ToList();
+        // A rule of the run that acts leaves everyone in doubt already.
+        bool areCommanded = all.Any(l => UnreadEffects.MayCommandOrbs(l.Model.GetType())
+            && (LedgerListeners.IsFromGame(l.Model) || ModelCode.Acts(l.Model, combat, true, played))
+        );
+        List<string> models = all
             .Where(l => ModelCode
                 .ActingMethods(l.Model.GetType())
+                .Where(m => m.Name != SCALES && (areCommanded || l.Model is not OrbModel || RunsByItself(m, l.Model)))
                 .Any(m => Changes(m, l.Holder, m.GetParameters().Select(_ => CodeTracer.Unknown).Prepend(l.Model)))
             )
             .Select(l => l.Model.Id.ToString())
@@ -239,6 +270,20 @@ internal sealed class PatchReader : IReactiveReader
             )
             .Where(c => c.Changed.Count > 0)
             .ToDictionary(c => c.Id, c => c.Changed);
+    }
+
+    /// <summary>
+    ///     Whether an <paramref name="orb"/> that nothing commands runs its <paramref name="method"/>
+    ///     between two turns.
+    /// </summary>
+    private static bool RunsByItself(MethodInfo method, AbstractModel orb)
+    {
+        return method.Name switch
+        {
+            nameof(OrbModel.Evoke) => false,
+            nameof(OrbModel.Passive) => UnreadEffects.TriggersItself(orb.GetType()),
+            _ => true,
+        };
     }
 
     private static bool Changes(
@@ -283,6 +328,12 @@ internal sealed class PatchReader : IReactiveReader
     {
         public int? Amount { get; init; }
         public CreatureId? Dealer { get; init; }
+
+        /// <summary>
+        ///     Whether the creature didn't have any of <see cref="Power"/> before.
+        /// </summary>
+        public bool IsNew { get; init; }
+
         public bool? Lives { get; init; }
         public bool Plays { get; init; }
         public string? Power { get; init; }

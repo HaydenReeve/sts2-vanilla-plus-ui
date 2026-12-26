@@ -73,6 +73,16 @@ internal sealed class CardMoves(CardModel? card)
     public HashSet<string> Raised { get; } = [];
 
     /// <summary>
+    ///     What answers the card with the code being read, or <see langword="null"/> for the card's own.
+    /// </summary>
+    public AbstractModel? Answering { get; set; }
+
+    /// <summary>
+    ///     Whether the code of another mod moves a card, which it may take from a pile of its own.
+    /// </summary>
+    public bool AreByAnotherMod { get; private set; }
+
+    /// <summary>
     ///     Whether any card but the one being played may change piles.
     /// </summary>
     public bool MovesCards => Raised.Contains(nameof(AbstractModel.AfterCardChangedPiles));
@@ -109,6 +119,9 @@ internal sealed class CardMoves(CardModel? card)
 
     private void Raise(IEnumerable<string> raised)
     {
+        AreByAnotherMod |= (Answering ?? card) is
+                { } mover
+            && !LedgerListeners.IsFromGame(mover);
         Raised.UnionWith(raised);
         Raised.Add(nameof(AbstractModel.AfterCardChangedPiles));
         Raised.Add(nameof(AbstractModel.AfterCardChangedPilesLate));

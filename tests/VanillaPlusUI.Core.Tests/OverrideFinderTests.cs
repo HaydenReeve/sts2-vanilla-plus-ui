@@ -18,6 +18,7 @@ public class OverrideFinderTests
     [InlineData(typeof(HurtsThroughAHelper))]
     [InlineData(typeof(HurtsInALambda))]
     [InlineData(typeof(HurtsThroughItsBase))]
+    [InlineData(typeof(HurtsThroughReflection))]
     public void ATypeWhoseOverrideReachesTheCallMatches(Type type)
     {
         Assert.True(finder.Matches(type));
@@ -70,6 +71,20 @@ public class OverrideFinderTests
         public virtual Task TurnStart()
         {
             return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    ///     A mod does this to run on more than one version of the game.
+    /// </summary>
+    private sealed class HurtsThroughReflection : Model
+    {
+        private static readonly MethodInfo[] found =
+            Array.FindAll(typeof(Command).GetMethods(), m => m.Name == nameof(Command.Hurt));
+
+        public override Task TurnEnd()
+        {
+            return (Task)Array.Find(found, m => m.GetParameters().Length == 0)!.Invoke(null, null)!;
         }
     }
 

@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Godot;
 
@@ -51,6 +52,11 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     ///     Whether each type only shows something. A trace asks about the type of every call it meets.
     /// </summary>
     private static readonly ConcurrentDictionary<Type, bool> onlyShowing = new();
+
+    /// <summary>
+    ///     The keywords of each card that a forecast has played, as they last were.
+    /// </summary>
+    private static readonly ConditionalWeakTable<CardModel, object?[]> keywords = new();
 
     private static readonly HashSet<Type> showing =
     [
@@ -107,7 +113,11 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// <summary>
     ///     What answers the card with the code being read, or <see langword="null"/> for the card's own.
     /// </summary>
-    public AbstractModel? Answering { get; set; }
+    public AbstractModel? Answering
+    {
+        get => Moves.Answering;
+        set => Moves.Answering = value;
+    }
 
     /// <summary>
     ///     Every model that the game tells of what happens in the fight, in order.
@@ -174,6 +184,10 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             return new Call(sole);
 
         CostHolds &= !ChangesCost(method);
+        if ((card is null ? null : ReadKeywords(method, arguments, at)) is
+            { } held)
+            return held;
+
         if (ReadAnywhere(method, arguments, at) is
             { } shared)
             return shared;
@@ -388,6 +402,48 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         return type == typeof(DynamicVarSet) && method.IsSpecialName && arguments.All(a => a is DynamicVarSet or string)
             ? ReadVar(method, arguments, at)
             : null;
+    }
+
+    /// <summary>
+    ///     Asks for the keywords of <paramref name="card"/>, as it is about to be read. Every listener has a
+    ///     say in them, so only the main thread may call it.
+    /// </summary>
+    public static void NoteKeywords(CardModel card)
+    {
+        keywords.AddOrUpdate(card, card.Keywords.Select(k => (object?)(int)k).ToArray());
+    }
+
+    /// <summary>
+    ///     Reads the keywords of the card that is played, or returns <see langword="null"/> once the code may
+    ///     have changed them.
+    /// </summary>
+    public static Call? ReadKeywords(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        return method.Name == "get_Keywords"
+            && arguments is [CardModel held]
+            && keywords.TryGetValue(held, out _)
+            && !at.Memory.Keys.Any(k => k.Name is FieldInfo
+                {
+                    Name: "_keywords",
+                }
+            )
+            && !GivesKeywords(at.Steps)
+                ? new Call(at.LookAll(() => keywords.TryGetValue(held, out object?[]? now) ? now : []))
+                : null;
+    }
+
+    /// <summary>
+    ///     Whether any of <paramref name="steps"/> gives a power that changes the keywords of cards.
+    /// </summary>
+    public static bool GivesKeywords(IEnumerable<object> steps)
+    {
+        return steps
+            .OfType<CardPower>()
+            .Any(p => ModelCode.Answers(
+                    PowerKeys.ModelOf(p.PowerId).GetType(),
+                    nameof(AbstractModel.TryModifyKeywordsInCombat)
+                )
+            );
     }
 
     /// <summary>

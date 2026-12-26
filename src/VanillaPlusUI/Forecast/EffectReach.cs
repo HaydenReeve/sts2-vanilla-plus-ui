@@ -170,18 +170,22 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
     }
 
     /// <summary>
-    ///     Counts every command that <paramref name="method"/> leads to in its own code as one that may
-    ///     change another creature, unless it helps whom it names.
+    ///     Counts every command that <paramref name="method"/> leads to in its own code, or in that of its
+    ///     mod, as one that may change another creature, unless it helps whom it names. What nobody can
+    ///     follow may reach anyone.
     /// </summary>
     private void Search(MethodInfo method, Type type)
     {
-        CodeSearch.Reaches(
+        bool isLost = CodeSearch.Reaches(
             method,
             200,
             (_, code) =>
             {
-                foreach (MethodBase called in code.Select(i => i.Operand).OfType<MethodBase>())
+                foreach (MethodBase called in CodeSearch.CallsIn(code))
                 {
+                    if (CodeSearch.IsReflection(called))
+                        return true;
+
                     if (Changes(called) && !helping.Contains(called.Name))
                         Note(called);
                 }
@@ -190,9 +194,16 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
             },
             called => called.DeclaringType is
                 { } declarer
-                && (declarer == type || declarer.DeclaringType == type)
-                    ? [called]
+                && (declarer == type || declarer.DeclaringType == type || IsOfMod(declarer))
+                    ? [OverrideFinder.VersionIn(type, called)]
                     : []
         );
+        if (isLost)
+            foes = friends = true;
+
+        bool IsOfMod(Type declarer)
+        {
+            return declarer.Assembly == type.Assembly && type.Assembly != typeof(AbstractModel).Assembly;
+        }
     }
 }

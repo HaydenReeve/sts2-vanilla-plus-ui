@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Orbs;
 
 using Shouldly;
@@ -20,6 +21,7 @@ using Shouldly;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast;
+using VanillaPlusUI.Forecast.Cards;
 using VanillaPlusUI.Forecast.Fights;
 
 using Xunit;
@@ -67,6 +69,39 @@ public class FeedTests
 
         frames.ShouldBeInRange(4, 9_999);
         AccessTools.Field(typeof(ForecastDisplay), "shown").GetValue(null).ShouldBeNull();
+    }
+
+    /// <summary>
+    ///     Something throws as the round is set up, or only as the hovered card is read. The card then has
+    ///     no preview, and the round that fails leaves everyone in doubt.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(TurnLossCaps), nameof(TurnLossCaps.Counters), true)]
+    [InlineData(typeof(CardPlays), nameof(CardPlays.Read), false)]
+    public void AForecastThatCantStartCostsOnlyItself(Type type, string method, bool isRound)
+    {
+        using Fight fight = new();
+        Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Failing");
+        harmony.Patch(AccessTools.Method(type, method), new HarmonyMethod(typeof(FeedTests), nameof(Throw)));
+
+        try
+        {
+            Hover(fight.Add(PileType.Hand, typeof(StrikeIronclad)), fight.Enemies[0]);
+            Finish();
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+
+        ForecastDisplay.Refused.ShouldBe(Refusal.Unreadable);
+        ForecastFeed.Last!.Creatures.Count.ShouldBe(2);
+        ForecastFeed.Last.Creatures.Values.ShouldAllBe(c => c.NotPreviewed.Contains(ForecastRun.FAULT) == isRound);
+    }
+
+    private static void Throw()
+    {
+        throw new InvalidOperationException("broken");
     }
 
     [GameFact]
@@ -298,6 +333,81 @@ public class FeedTests
         static void Note(Player player, bool canBackOut)
         {
             AccessTools.Method(typeof(ForecastLog), "OnPlayerEndedTurn").Invoke(null, [player]);
+        }
+    }
+
+    /// <summary>
+    ///     Only the enemy with the Poison comes out wrong.
+    /// </summary>
+    [GameFact]
+    public void ARoundThatComesOutWrongNamesWhatChangedTheCreature()
+    {
+        using Fight fight = new(2);
+        Creature enemy = fight.Enemies[0];
+
+        string log = PlayWithUnseenPoison(fight, enemy);
+
+        log.ShouldContain("Result of round 1: MISMATCH");
+        log.ShouldContain($"#{enemy.CombatId} HP 40 -> 37 by PoisonPower");
+        log.ShouldNotContain($"#{fight.Enemies[1].CombatId} HP");
+    }
+
+    /// <summary>
+    ///     Doom would kill the enemy after its attack, and the Poison does so before that. So its HP is
+    ///     right, and your block isn't.
+    /// </summary>
+    [GameFact]
+    public void AFightThatEndsWithOtherBlockThanForecastIsNoMatch()
+    {
+        using Fight fight = new(damage: 10);
+        Creature enemy = fight.Enemies[0];
+        Fight.SetHp(enemy, 3, 40);
+        fight.Give<DoomPower>(enemy, 3);
+        fight.You.GainBlockInternal(12m);
+
+        string log = PlayWithUnseenPoison(fight, enemy);
+
+        log.ShouldContain("Result of round 1: BLOCK MISMATCH, only the HP fits, at 100%");
+        log.ShouldContain("12 block, MISMATCH, forecast 80 HP 2 block");
+    }
+
+    /// <summary>
+    ///     Plays a round in which <paramref name="enemy"/> is given 3 Poison once the forecast is made, and
+    ///     returns what the log says of its result.
+    /// </summary>
+    private static string PlayWithUnseenPoison(Fight fight, Creature enemy)
+    {
+        ICombatState combat = enemy.CombatState!;
+        List<string> lines = [];
+        Hover(null, null);
+        Finish();
+        Log.LogCallback += Listen;
+        CombatManager.Instance.PlayerEndedTurn += Note;
+
+        try
+        {
+            fight.EndTurn();
+            AccessTools.Method(typeof(ForecastLog), "OnPlayerActionsChanged").Invoke(null, [combat]);
+            AccessTools.Method(typeof(ForecastLog), "OnTurnStarted").Invoke(null, [combat]);
+        }
+        finally
+        {
+            CombatManager.Instance.PlayerEndedTurn -= Note;
+            Log.LogCallback -= Listen;
+        }
+
+        return string.Join("\n", lines);
+
+        void Note(Player player, bool canBackOut)
+        {
+            AccessTools.Method(typeof(ForecastLog), "OnPlayerEndedTurn").Invoke(null, [player]);
+            fight.Give<PoisonPower>(enemy, 3);
+        }
+
+        void Listen(LogLevel level, string line, int skipFrames)
+        {
+            if (line.Contains("Result of", StringComparison.Ordinal) || line.Contains("What changed", StringComparison.Ordinal))
+                lines.Add(line);
         }
     }
 #endif

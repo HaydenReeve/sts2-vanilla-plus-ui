@@ -442,6 +442,65 @@ public class ForecastRunnerTests
         Assert.Equal(67, result.For(you).Likeliest.Hp);
     }
 
+    /// <summary>
+    ///     A reader fails, or something that only runs as its effect applies, or what answers a change. The
+    ///     hit on the player still counts, and everyone is in doubt.
+    /// </summary>
+    [Theory]
+    [InlineData("reader")]
+    [InlineData("effect")]
+    [InlineData("answer")]
+    public void AnEffectThatFailsCostsOnlyItself(string part)
+    {
+        Ledger start = new([Player(), new CreatureState(enemyA, Side.Enemy, 20, 30)]);
+        List<Exception> faults = [];
+        ForecastRunner runner = Failing(part, RoundStep.PlayerTurnEnd, faults.Add);
+
+        ForecastResult result = runner.Run(start, Steps);
+
+        result.For(you).Likeliest.Hp.ShouldBe(67);
+        result.For(you).NotPreviewed.ShouldBe([ForecastRun.FAULT]);
+        result.For(enemyA).NotPreviewed.ShouldBe([ForecastRun.FAULT]);
+        faults.ShouldHaveSingleItem().Message.ShouldBe("broken");
+        Should.Throw<InvalidOperationException>(() => Failing(part, RoundStep.PlayerTurnEnd, null).Run(start, Steps));
+    }
+
+    [Theory]
+    [InlineData("reader")]
+    [InlineData("effect")]
+    [InlineData("answer")]
+    public void ACardWithAPartThatFailsHasNoPreview(string part)
+    {
+        Ledger start = new([Player(), new CreatureState(enemyA, Side.Enemy, 20, 30)]);
+
+        ForecastRun run = Failing(part, RoundStep.CardPlay, _ => { }).Start(start, [RoundStep.CardPlay, .. Steps]);
+        run.Advance(TimeSpan.MaxValue);
+
+        (run.Result, run.NotPreviewed).ShouldBe((null, ForecastRun.FAULT));
+    }
+
+    private static ForecastRunner Failing(string part, RoundStep step, Action<Exception>? onFault)
+    {
+        StepReader fails = new(
+            step,
+            enemyA,
+            _ => part switch
+            {
+                "reader" => throw new InvalidOperationException("broken"),
+                "effect" => [new Deferred(_ => throw new InvalidOperationException("broken"))],
+                _ => [new GainBlock(enemyA, 1)],
+            }
+        );
+        LambdaReactor answers = new((change, _) =>
+            change is BlockGained ? throw new InvalidOperationException("broken") : []
+        );
+        StepReader attack = new(RoundStep.EnemyActions, enemyA, _ => [new Hit(new DamageRequest(you, 3))]);
+        return new ForecastRunner(new DamageResolver(new FakeStages()), [fails, attack], [answers])
+        {
+            OnFault = onFault,
+        };
+    }
+
     [Fact]
     public void ANewEnemyLeavesARandomHitInDoubt()
     {

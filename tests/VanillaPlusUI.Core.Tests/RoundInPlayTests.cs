@@ -205,6 +205,25 @@ public class RoundInPlayTests
         round.Left.Creatures.ShouldNotContainKey(you);
     }
 
+    /// <summary>
+    ///     The loss of the whole round would stay beside HP that the round has taken already.
+    /// </summary>
+    [Fact]
+    public void ACreatureWithoutAReceiptHasNoNumberLeft()
+    {
+        Ledger start = new([Player(you, 30), Player(friend, 30), Enemy(first)]);
+        ReceiptRecorder recorder = new([friend, first], game, game);
+        ForecastRun run = new ForecastRunner(new DamageResolver(recorder), [Attack(first, 5)], [])
+            .Start(start, Steps, recorder: recorder);
+        run.Advance(TimeSpan.MaxValue);
+        run.Result!.For(you).Likeliest.Loss.ShouldBe(5);
+
+        RoundInPlay round = new(run.Result);
+
+        round.Left.Creatures.Keys.ShouldBe([friend, first], true);
+        round.Follow(you, 25, 0).ShouldBeFalse();
+    }
+
     [Fact]
     public void NoChangeAllocatesNothing()
     {
