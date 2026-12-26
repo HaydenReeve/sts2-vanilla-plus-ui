@@ -6,4 +6,4 @@ runs:
   steps:
     - uses: HaydenReeve/.github/actions/unit-tests@v0.7.1
       with:
-        command: dotnet test tests/VanillaPlusUI.Core.Tests
+        command: dotnet test tests/VanillaPlusUI.Core.Tests && dotnet test tests/VanillaPlusUI.Core.Tests -c Release
