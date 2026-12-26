@@ -10,8 +10,7 @@ jobs:
   merge:
     name: Turn on auto-merge
     ## Dependabot puts the kind of update in the branch name. GitHub merges the pull request once its required checks pass.
-    ## A private repository on GitHub's free plan has no auto-merge.
-    if: ${{ !github.event.repository.private && github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/github_actions/') }}
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/github_actions/')
     runs-on: ubuntu-latest
     steps:
       - name: Turn on squash auto-merge

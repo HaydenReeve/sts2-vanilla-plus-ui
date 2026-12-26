@@ -22,8 +22,62 @@
     <InternalsVisibleTo Include="VanillaPlusUI.GameCode.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ModPayloadFile Include="$(TargetPath);$(TargetDir)VanillaPlusUI.Core.dll;$(MSBuildProjectDirectory)\VanillaPlusUI.json" />
+  </ItemGroup>
+
   <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(Sts2GameDir)' != '' And Exists('$(Sts2GameDir)')">
     <MakeDir Directories="$(Sts2ModDeployDir)" />
-    <Copy SourceFiles="$(TargetPath);$(TargetDir)VanillaPlusUI.Core.dll;$(MSBuildProjectDirectory)\VanillaPlusUI.json" DestinationFolder="$(Sts2ModDeployDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(ModPayloadFile)" DestinationFolder="$(Sts2ModDeployDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <PropertyGroup>
+    <WorkshopSourceDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..\..\assets\workshop'))</WorkshopSourceDir>
+    <WorkshopUploadDir>$(ArtifactsPath)\workshop</WorkshopUploadDir>
+    <WorkshopImageMaxBytes>1000000</WorkshopImageMaxBytes>
+  </PropertyGroup>
+
+  <UsingTask TaskName="CheckWorkshopImageSizes" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Images ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <MaxBytes ParameterType="System.Int64" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        foreach (var image in Images)
+        {
+            if (!System.IO.File.Exists(image.ItemSpec))
+            {
+                Log.LogError("Steam Workshop image {0} is missing.", image.ItemSpec);
+                continue;
+            }
+
+            long length = new System.IO.FileInfo(image.ItemSpec).Length;
+            if (length >= MaxBytes)
+            {
+                Log.LogError("Steam Workshop image {0} is {1} bytes; Steam accepts images under {2} bytes.", image.ItemSpec, length, MaxBytes);
+            }
+        }
+
+        if (Log.HasLoggedErrors)
+        {
+            Success = false;
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="PackageWorkshop" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <WorkshopPreview Include="$(WorkshopSourceDir)previews\*" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(WorkshopSourceDir)workshop.json')" Text="Missing Steam Workshop metadata: $(WorkshopSourceDir)workshop.json" />
+    <CheckWorkshopImageSizes Images="$(WorkshopSourceDir)image.png;@(WorkshopPreview)" MaxBytes="$(WorkshopImageMaxBytes)" />
+    <!-- Keep mod_id.txt and uploaded_content.txt, which the uploader writes beside workshop.json. -->
+    <RemoveDir Directories="$(WorkshopUploadDir)\content;$(WorkshopUploadDir)\previews" />
+    <Copy SourceFiles="$(WorkshopSourceDir)workshop.json;$(WorkshopSourceDir)image.png" DestinationFolder="$(WorkshopUploadDir)" />
+    <Copy SourceFiles="$(WorkshopSourceDir)mod_id.txt" DestinationFolder="$(WorkshopUploadDir)" Condition="Exists('$(WorkshopSourceDir)mod_id.txt')" />
+    <Copy SourceFiles="@(WorkshopPreview)" DestinationFolder="$(WorkshopUploadDir)\previews" Condition="'@(WorkshopPreview)' != ''" />
+    <Copy SourceFiles="@(ModPayloadFile)" DestinationFolder="$(WorkshopUploadDir)\content" />
   </Target>
 </Project>
