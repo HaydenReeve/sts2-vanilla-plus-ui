@@ -32,9 +32,9 @@ internal static class HoveredCard
     private static CardModel? card;
 
     /// <summary>
-    ///     Starts to follow the cards of the run that has just started. It takes the game's own event,
-    ///     because a patch on the small methods that lead to it can be passed over: once another mod has
-    ///     patched the hand, the runtime has already built them into the hand's code.
+    ///     Starts to follow the cards of the run that has newly started. It takes the game's own
+    ///     event. A patch on the small methods that lead to it can be passed over. Once another mod
+    ///     has patched the hand, the runtime has already built them into the hand's code.
     /// </summary>
     public static void Follow()
     {

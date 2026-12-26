@@ -143,7 +143,7 @@ internal sealed class Trail : IEquatable<Trail>
     }
 
     /// <summary>
-    ///     Whether the game shows <paramref name="line"/> on the creature. It shows nothing of what the
+    ///     Whether the game shows <paramref name="line"/> on the creature. It doesn't show what the
     ///     creature would still have been through after its death.
     /// </summary>
     private static bool Changes(ReceiptLine line)

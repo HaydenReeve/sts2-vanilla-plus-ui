@@ -8,8 +8,8 @@ namespace VanillaPlusUI.Display;
 
 /// <summary>
 ///     A small card for any card of the game or of a mod: the middle of its picture, in a border of the
-///     colour that its banner has. A shader draws it from the texture that the card itself has loaded,
-///     so a new card costs no picture of its own.
+///     colour that its banner has. A shader draws it from the texture that the card itself has
+///     loaded. A new card therefore doesn't cost a picture of its own.
 /// </summary>
 internal static class CardPicture
 {

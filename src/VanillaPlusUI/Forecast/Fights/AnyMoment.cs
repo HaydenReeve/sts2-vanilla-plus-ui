@@ -60,7 +60,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
         return OtherMods.NotesOf(method);
     }
 
-    // Apart from Read, where what the lambda holds would be made for every call.
+    // Apart from Read, where the lambda's captures would be made for every call.
     private static object?[] PlayersOf(ICombatState combat, ITracePoint at)
     {
         return at.LookAll(() => combat.Players);

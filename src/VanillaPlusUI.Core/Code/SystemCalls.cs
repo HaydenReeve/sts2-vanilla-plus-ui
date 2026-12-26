@@ -46,7 +46,7 @@ public static class SystemCalls
 
     /// <summary>
     ///     Whether <paramref name="method"/> belongs to .NET. Reflection can reach anything, so it doesn't
-    ///     count. Neither does making a tuple, because its code is as easy to follow as any other.
+    ///     count. Neither does making a tuple, because its code can be followed like any other.
     /// </summary>
     public static bool Owns(MethodBase method)
     {

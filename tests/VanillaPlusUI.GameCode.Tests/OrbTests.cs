@@ -26,7 +26,7 @@ public class OrbTests
     ];
 
     /// <summary>
-    ///     Every kind of orb at the front of the row, against one enemy and three.
+    ///     Every kind of orb at the front of the row, against one enemy, and against three.
     /// </summary>
     public static TheoryData<Type, int> Fronts
     {
@@ -103,7 +103,7 @@ public class OrbTests
 
     /// <summary>
     ///     Loop triggers the orb that is first once Spinner has channelled, which is its Glass in an empty
-    ///     row or in one with a single slot.
+    ///     row or in one with only one slot.
     /// </summary>
     [GameTheory]
     [InlineData(3)]
@@ -201,7 +201,7 @@ public class OrbTests
 
     /// <summary>
     ///     Emotion Chip triggers every orb as your next turn starts, if anything hurt you in the turn
-    ///     before it, which can be over by the time of the forecast. Two attacks for 10 meet
+    ///     before it, which can be over by the time of the forecast. A pair of attacks for 10 meets
     ///     <paramref name="block"/> and the 3 that Frost gives first.
     /// </summary>
     [GameTheory]

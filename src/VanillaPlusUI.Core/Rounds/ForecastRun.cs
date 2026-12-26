@@ -114,7 +114,7 @@ public sealed class ForecastRun
     }
 
     /// <summary>
-    ///     Creates a run that has ended before it began. Nothing reads what it leaves out.
+    ///     Creates a run that has ended before it began. What it leaves out is never read.
     /// </summary>
     private ForecastRun(string source)
     {
@@ -826,8 +826,8 @@ public sealed class ForecastRun
     }
 
     /// <summary>
-    ///     Whether effects have nested too deeply, which ends the run. Each may set off the next one for
-    ///     ever.
+    ///     Whether effects have nested too far, which ends the run. Each may set off the next one
+    ///     for ever.
     /// </summary>
     private bool IsTooDeep(int depth)
     {

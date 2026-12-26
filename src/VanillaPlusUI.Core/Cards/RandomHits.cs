@@ -15,7 +15,7 @@ public sealed record RandomHits(IReadOnlyList<(int Damage, int Times)> Hits)
 {
     /// <summary>
     ///     The damage of the hits and their total, as in <c>5x5 (25)</c>, or <see langword="null"/> for a
-    ///     single hit, which the card already tells.
+    ///     one hit, which the card already tells.
     /// </summary>
     public string? Text => Hits.Sum(h => h.Times) > 1
         ? $"{string.Join(" + ", Hits.Select(h => $"{h.Damage}x{h.Times}"))} ({Hits.Sum(h => h.Damage * h.Times)})"
