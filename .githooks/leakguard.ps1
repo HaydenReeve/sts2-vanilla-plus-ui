@@ -54,17 +54,17 @@ if ($allowlistPath -and -not (Test-Path -LiteralPath $allowlistPath -PathType Le
 # --- Terms ---------------------------------------------------------------------
 
 $denyTerms = @($denylistPath ? (Get-Content -LiteralPath $denylistPath -Encoding utf8 |
-        ForEach-Object { $_.Trim() } |
-        Where-Object { $_ -and -not $_.StartsWith('#') } |
-        Select-Object -Unique) : @())
+            ForEach-Object { $_.Trim() } |
+            Where-Object { $_ -and -not $_.StartsWith('#') } |
+            Select-Object -Unique) : @())
 
 # Public strings, longest first, removed from a line in any letter case before the
 # identity and denylist rules test it.
 $allowTerms = @($allowlistPath ? (Get-Content -LiteralPath $allowlistPath -Encoding utf8 |
-        ForEach-Object { $_.Trim() } |
-        Where-Object { $_ -and -not $_.StartsWith('#') } |
-        Select-Object -Unique |
-        Sort-Object Length -Descending) : @())
+            ForEach-Object { $_.Trim() } |
+            Where-Object { $_ -and -not $_.StartsWith('#') } |
+            Select-Object -Unique |
+            Sort-Object Length -Descending) : @())
 
 $identityTerms = [Collections.Generic.List[string]]::new()
 $userName = $settings['user.name']
@@ -107,10 +107,10 @@ $fileFindings = [Collections.Generic.List[object]]::new()
 # credential scan.
 $texts = [Collections.Generic.List[object]]::new()
 # The location to print for each file whose name holds a leak.
-$hiddenFiles = [Collections.Hashtable]::new([StringComparer]::Ordinal)
+$hiddenFiles = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
 
 # Gives each rule that the text breaks.
-function Get-BrokenRules([string]$Text) {
+function Get-BrokenRule([string]$Text) {
     foreach ($rule in $patternRules.Keys) {
         if ($Text -match $patternRules[$rule]) { $rule }
     }
@@ -127,7 +127,7 @@ function Get-BrokenRules([string]$Text) {
 # and its number, and has a location only when the name is new.
 function Test-Text([string]$Text, [string]$Location, [string]$File, [string]$Number) {
     $source = [pscustomobject]@{ Text = $Text; Location = $Location; File = $File; Number = $Number }
-    foreach ($rule in Get-BrokenRules $Text) { Add-TextFinding $rule $source }
+    foreach ($rule in Get-BrokenRule $Text) { Add-TextFinding $rule $source }
     $texts.Add($source)
 }
 
@@ -151,7 +151,7 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
     foreach ($line in $DiffLines) {
         if ($oldLeft -gt 0 -or $newLeft -gt 0) {
             if ($line.StartsWith([char]'+')) {
-                foreach ($rule in Get-BrokenRules $line.Substring(1)) { Add-FileFinding $rule $file $newLine }
+                foreach ($rule in Get-BrokenRule $line.Substring(1)) { Add-FileFinding $rule $file $newLine }
                 $newLine++; $newLeft--
             }
             elseif ($line.StartsWith([char]'-')) { $oldLeft-- }
@@ -182,10 +182,12 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
 }
 
 # Gives the changed files and the changed lines of a diff. PowerShell splits a
-# command's output at a lone carriage return, so git writes the diff to a file.
+# command's output at a lone carriage return, so git writes the diff to a file. It runs
+# in the empty repository, because in a working folder it can read a staged file from
+# disk, with other line endings.
 function Get-Diff([string[]]$GitArgs) {
     $file = Join-Path $temp 'diff'
-    git -c core.quotePath=false @GitArgs --raw --patch -U0 --dst-prefix=b/ --no-color --no-ext-diff "--output=$file"
+    git -C $repository -c core.quotePath=false @GitArgs --raw --patch -U0 "--output=$file"
     if ($LASTEXITCODE -ne 0) { Fail "git $GitArgs did not finish" }
     return [IO.File]::ReadAllText($file) -split "`n"
 }
@@ -204,18 +206,22 @@ function Test-Commit([string]$Sha) {
 }
 
 # Runs gitleaks with the shared rules alone, and gives each credential it finds.
-# With this exit code, only a scan that didn't finish gives another one.
-function Get-Credentials([string[]]$ScanArgs) {
-    $json = gitleaks @ScanArgs "--config=$(Join-Path $PSScriptRoot 'gitleaks.toml')" --ignore-gitleaks-allow `
-        "--gitleaks-ignore-path=$emptyTree" --redact --no-banner --log-level warn --exit-code 0 `
-        --report-format json --report-path -
-    if ($LASTEXITCODE -ne 0) { Fail 'gitleaks did not finish' }
+# When a scan stops early, gitleaks can still exit with 0 and only log an error.
+function Find-Credential([string[]]$ScanArgs) {
+    $output = gitleaks @ScanArgs "--config=$(Join-Path $PSScriptRoot 'gitleaks.toml')" --ignore-gitleaks-allow `
+        "--gitleaks-ignore-path=$repository" --redact --no-banner --log-level error --exit-code 0 `
+        --report-format json --report-path - 2>&1
+    $log, $json = @($output).Where({ $_ -is [Management.Automation.ErrorRecord] }, 'Split')
+    if ($LASTEXITCODE -ne 0 -or $log) {
+        foreach ($line in $log) { [Console]::Error.WriteLine($line) }
+        Fail 'gitleaks did not finish'
+    }
     return $json | ConvertFrom-Json
 }
 
 # Adds a finding for each credential in the files of the commits or the index.
-function Test-FileCredentials([string[]]$ScanArgs) {
-    foreach ($leak in Get-Credentials (@('git', $emptyTree) + $ScanArgs)) {
+function Test-FileCredential([string[]]$ScanArgs) {
+    foreach ($leak in Find-Credential (@('git', $repository) + $ScanArgs)) {
         $commit = $leak.Commit ? "$($leak.Commit.Substring(0, 7)):" : ''
         Add-FileFinding 'credential' "$commit$($leak.File)" $leak.StartLine
     }
@@ -223,7 +229,7 @@ function Test-FileCredentials([string[]]$ScanArgs) {
 
 # Adds a finding for each credential in the text outside the files. The scan slows the
 # commit, so it runs only when there is a finding to hide or new text to block.
-function Test-TextCredentials {
+function Test-TextCredential {
     if (-not $fileFindings -and -not ($texts | Where-Object Location)) { return }
     # Gitleaks skips a file whose first 100,000 bytes look like a program or a
     # document. Text that starts with MZ does, so the file starts with blank lines.
@@ -235,50 +241,102 @@ function Test-TextCredentials {
     # Neither keeps a run of dashes, because the first line of a private key would then
     # look like a whole key beside its own copy.
     $lines = @($texts.Text) + @($texts.Text -replace '[^\w~+=-]|-{3,}', ' ') +
-        @($texts.Text -replace '(?<!\S)[^\w\s]+|[^\w\s]+(?!\S)', ' ')
+    @($texts.Text -replace '(?<!\S)[^\w\s]+|[^\w\s]+(?!\S)', ' ')
+    # Gitleaks reports success without a word when it can't open the file. So the last
+    # line holds a made-up credential, and a scan that misses it didn't finish. Gitleaks
+    # reads a long text in parts, and the empty line keeps the credential in one of them.
+    $lines += '', ('gh' + 'p_R7tYq2WmZ4nBx9KcV6sLd1Hf8JgP3aUe5Xo0')
     $file = Join-Path $temp 'text'
     [IO.File]::WriteAllText($file, "`n" * $blank + ($lines -join "`n"))
-    $found = Get-Credentials 'dir', $file | ForEach-Object { ($_.StartLine - $blank - 1) % $texts.Count }
-    foreach ($index in $found | Sort-Object -Unique) { Add-TextFinding 'credential' $texts[$index] }
+    $found = @(Find-Credential 'dir', $file | ForEach-Object { $_.StartLine - $blank - 1 } | Sort-Object -Unique)
+    if ($found[-1] -ne $lines.Count - 1) { Fail 'gitleaks did not finish' }
+    foreach ($index in $found | Select-Object -SkipLast 1 | ForEach-Object { $_ % $texts.Count } |
+            Sort-Object -Unique) { Add-TextFinding 'credential' $texts[$index] }
 }
 
-# Scans every commit in a range, and gives the number of commits.
-function Test-Range([string[]]$Range) {
-    $commits = @(git rev-list @Range)
+# Points Git and gitleaks at an empty repository that borrows the original's objects. A
+# setting, an attribute, or a .gitleaksignore file can hide text from a scan or change
+# how it looks, and none of them reaches this repository. The commits to scan are under
+# refs/new, and the ones to leave out are under refs/old.
+function Enter-Repository([string[]]$Range) {
+    if ($Range) {
+        $commits = @(git rev-parse @Range)
+        if ($LASTEXITCODE -ne 0) { Fail 'git could not find the commits' }
+    }
+    $format, $objects, $shallow = git rev-parse --path-format=absolute --show-object-format `
+        --git-path objects --git-path shallow
+    if ($LASTEXITCODE -ne 0) { Fail 'git could not find the repository' }
+
+    # A Git that comes with another program finds its own commands with this variable.
+    Get-ChildItem env:GIT_* | Where-Object Name -NE 'GIT_EXEC_PATH' | Remove-Item
+    $env:GIT_CONFIG_NOSYSTEM = $env:GIT_ATTR_NOSYSTEM = 1
+    # Without this one setting, Git for Windows can't read an object at a long path.
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'settings'
+    [IO.File]::WriteAllText($env:GIT_CONFIG_GLOBAL, "[core]`n`tlongpaths = true`n")
+    # Git also looks for the user's attributes here.
+    $env:XDG_CONFIG_HOME = $temp
+    $env:GIT_DEFAULT_REF_FORMAT = 'files'
+    # Gitleaks takes any hint from Git for an error.
+    $env:GIT_ADVICE = 0
+    git init --quiet --bare --template= "--object-format=$format" $repository
+    if ($LASTEXITCODE -ne 0) { Fail 'git could not make a repository for the scan' }
+    [IO.File]::WriteAllText("$repository/objects/info/alternates", "$objects`n")
+    if (Test-Path -LiteralPath $shallow) { Copy-Item -LiteralPath $shallow $repository }
+    $n = 0
+    $refs = foreach ($commit in $commits) {
+        $n++
+        $commit.StartsWith('^') ? "$($commit.Substring(1)) refs/old/$n`n" : "$commit refs/new/$n`n"
+    }
+    [IO.File]::WriteAllText("$repository/packed-refs", -join $refs)
+
+    $env:GIT_DIR = $repository
+    # Points Git at the empty tree for attributes. Git 2.41 and gitleaks then ignore
+    # the repository's .gitattributes, which could hide a text file from the diff. The
+    # tree's name depends on whether the repository uses SHA-1 or SHA-256.
+    $env:GIT_ATTR_SOURCE = git hash-object -t tree /dev/null
+    if ($LASTEXITCODE -ne 0) { Fail 'git could not name the empty tree' }
+}
+
+# Scans every new commit, and gives their number.
+function Test-Range {
+    $range = '--glob=refs/new', '--not', '--glob=refs/old'
+    $commits = @(git rev-list @range)
     if ($LASTEXITCODE -ne 0) { Fail 'git could not read the commits' }
     foreach ($sha in $commits) { Test-Commit $sha }
-    if ($commits) { Test-FileCredentials "--log-opts=--diff-merges=remerge $Range" }
+    if ($commits) { Test-FileCredential "--log-opts=--diff-merges=remerge $range" }
     return $commits.Count
 }
 
 # --- Modes -----------------------------------------------------------------------
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) "leakguard-$([guid]::NewGuid())"
-$emptyTree = Join-Path $temp 'tree'
-$null = New-Item -ItemType Directory $emptyTree
+$repository = Join-Path $temp 'repository'
+$null = New-Item -ItemType Directory $temp
 try {
-    # Gitleaks always obeys a .gitleaksignore file in the folder it scans. So it
-    # scans an empty folder, and these point it at the commits and the index.
-    $env:GIT_DIR, $env:GIT_INDEX_FILE = git rev-parse --path-format=absolute --git-dir --git-path index
-    if ($LASTEXITCODE -ne 0) { Fail 'git could not find the repository' }
-    # Points Git at the empty tree for attributes. Git 2.41 and gitleaks then ignore
-    # the repository's .gitattributes, which could hide a text file from the diff.
-    $env:GIT_ATTR_SOURCE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
-
     if ($Mode -eq 'pre-commit') {
         $scope = 'staged changes'
+        $head = git rev-parse --verify --quiet HEAD
+        $index, $gitFolder = git rev-parse --path-format=absolute --git-path index --git-dir
+        if ($LASTEXITCODE -ne 0) { Fail 'git could not find the staged files' }
+        Enter-Repository
+        if ($head) { [IO.File]::WriteAllText("$repository/HEAD", "$head`n") }
+        if (Test-Path -LiteralPath $index) { Copy-Item -LiteralPath $index "$repository/index" }
+        # Git can keep part of a large index in a second file.
+        Get-ChildItem -LiteralPath $gitFolder -Filter 'sharedindex.*' | Copy-Item -Destination $repository
         Test-Diff (Get-Diff 'diff', '--cached') ''
-        Test-FileCredentials '--pre-commit', '--staged'
-        Test-TextCredentials
+        Test-FileCredential '--pre-commit', '--staged'
+        Test-TextCredential
     }
     elseif ($Mode -eq 'ci') {
         $range, $textFile = $HookArgs
-        $scope = "$(Test-Range $range) commit(s)"
+        if (-not $range) { Fail 'ci needs a range of commits' }
+        Enter-Repository $range
+        $scope = "$(Test-Range) commit(s)"
         if ($textFile) {
             $n = 1
             foreach ($line in @(Get-Content -LiteralPath $textFile -Encoding utf8)) { Test-Text $line "text:$n"; $n++ }
         }
-        Test-TextCredentials
+        Test-TextCredential
     }
     else {
         # pre-push: git passes <remote name> <url>. When pushing straight to a URL
@@ -298,8 +356,12 @@ try {
             Test-Text $remoteRef "$($localSha.Substring(0, 7)):branch name:$n"
             $n++
         }
-        $commitCount = $tips ? (Test-Range ($tips + $exclude)) : 0
-        if ($tips) { Test-TextCredentials }
+        $commitCount = 0
+        if ($tips) {
+            Enter-Repository ($tips + $exclude)
+            $commitCount = Test-Range
+            Test-TextCredential
+        }
         $scope = "$commitCount pushed commit(s)"
     }
 }
