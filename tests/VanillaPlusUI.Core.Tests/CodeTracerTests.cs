@@ -327,6 +327,27 @@ public class CodeTracerTests
     }
 
     /// <summary>
+    ///     The code picks what to give the method by how much that takes, and the other way would throw.
+    /// </summary>
+    [Fact]
+    public void AMethodRunThroughReflectionIsFollowedWithWhatItIsGiven()
+    {
+        Trace(nameof(Cards.HitsThroughReflection), 2).ShouldBe(["Hit 6", "Hit 2"]);
+    }
+
+    /// <summary>
+    ///     Nobody can say what is in an array once the code has put something in a place that isn't known,
+    ///     or has given it to .NET. What another method of the mod puts in it is known.
+    /// </summary>
+    [Fact]
+    public void WhatIsGivenThroughReflectionFollowsTheArray()
+    {
+        Trace(nameof(Cards.HitsWithAnUnknownRow)).ShouldBeNull();
+        Trace(nameof(Cards.HitsWithARowTurnedRound)).ShouldBeNull();
+        Trace(nameof(Cards.HitsWithARowFilledElsewhere)).ShouldBe(["Hit 7"]);
+    }
+
+    /// <summary>
     ///     Nobody can see between two calls what the code keeps for the length of one.
     /// </summary>
     [Fact]
@@ -829,6 +850,44 @@ public class CodeTracerTests
             await Hit(6);
         }
 
+        public static async Task HitsThroughReflection(int second)
+        {
+            await Reflected(6);
+            await Reflected(second);
+        }
+
+        private static Task Reflected(int damage)
+        {
+            object[] given = Memo.Hits.GetParameters().Length == 1 ? [damage] : [damage, damage];
+            return (Task)Memo.Hits.Invoke(null, given)!;
+        }
+
+        public static async Task HitsWithAnUnknownRow(int place)
+        {
+            object[] given = [6];
+            given[place] = 7;
+            await (Task)Memo.Hits.Invoke(null, given)!;
+        }
+
+        public static async Task HitsWithARowTurnedRound()
+        {
+            object[] given = [6];
+            Array.Reverse(given);
+            await (Task)Memo.Hits.Invoke(null, given)!;
+        }
+
+        public static async Task HitsWithARowFilledElsewhere()
+        {
+            object[] given = [6];
+            Fill(given);
+            await (Task)Memo.Hits.Invoke(null, given)!;
+        }
+
+        private static void Fill(object[] row)
+        {
+            row[0] = 7;
+        }
+
         public static async Task HitsAfterALookThroughReflection(object memo)
         {
             GC.KeepAlive(Memo.Notes[0].GetValue(memo));
@@ -939,6 +998,8 @@ public class CodeTracerTests
     {
         public static readonly FieldInfo[] Notes
             = typeof(Memo).GetFields(BindingFlags.Instance | BindingFlags.NonPublic);
+
+        public static readonly MethodInfo Hits = typeof(Cards).GetMethod(nameof(Cards.Hit))!;
 
         public int Asked;
 

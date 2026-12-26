@@ -146,7 +146,7 @@ internal sealed class FightVocabulary
         if (method.IsConstructor && type.Name.StartsWith("<>z__ReadOnlySingleElementList", StringComparison.Ordinal))
             return new Call(new[] { arguments[^1] });
 
-        if (type == typeof(DamageCmd))
+        if (type == typeof(DamageCmd) || (type == typeof(AttackCommand) && method.IsConstructor))
             return new Call(new MoveAttack(Command.Whole(arguments[0]), 1));
 
         if (type == typeof(AttackCommand))

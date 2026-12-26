@@ -458,6 +458,7 @@ internal static class OtherMods
     {
         ParameterInfo[] parameters = patch.GetParameters();
         return patch.ReturnType != typeof(bool)
+            && !PassesOn(patch)
             && parameters.All(p => p.ParameterType.IsByRef
                 ? KeepsResult(p)
                 // Harmony hands over a private list by its name.
@@ -466,6 +467,16 @@ internal static class OtherMods
             && !(parameters.Any(p => p.Name == "__args")
                 && Instruction.Read(patch).Any(i => i.Op == OpCodes.Stelem_Ref))
             && NotesOf(patch) is not null;
+    }
+
+    /// <summary>
+    ///     Whether what the game goes on with is what <paramref name="patch"/> makes of its first argument.
+    /// </summary>
+    private static bool PassesOn(MethodInfo patch)
+    {
+        return patch.ReturnType != typeof(void)
+            && patch.ReturnType != typeof(Exception)
+            && patch.ReturnType == patch.GetParameters().FirstOrDefault()?.ParameterType;
     }
 
     /// <summary>
@@ -702,7 +713,8 @@ internal static class OtherMods
     ///     Returns the methods that <paramref name="patch"/>, which rewrites the code of
     ///     <paramref name="method"/>, makes it call and that may do something, or <see langword="null"/>
     ///     when it changes more. Taking out calls that only show something changes nothing. What the game
-    ///     tells its listeners through may ask a mod which of them to tell.
+    ///     tells its listeners through may ask a mod which of them to tell. A call can also take the value
+    ///     that the code was about to use, and hand back another.
     /// </summary>
     private static IReadOnlyList<MethodInfo>? CallsAdded(MethodBase method, MethodInfo patch)
     {
@@ -711,11 +723,16 @@ internal static class OtherMods
             .GetSortedPatchMethods(method, Harmony.GetPatchInfo(method)!.Transpilers.ToArray())
             .IndexOf(patch);
         bool tells = method.DeclaringType == typeof(Hook) || method.DeclaringType!.DeclaringType == typeof(Hook);
-        List<object> before = CodeAfter(earlier);
-        List<object> after = CodeAfter(earlier + 1);
+        List<CodeInstruction> old = PatchProcessor.GetCurrentInstructions(method, earlier);
+        List<CodeInstruction> code = PatchProcessor.GetCurrentInstructions(method, earlier + 1);
+        List<object> before = old.Select(Essence).OfType<object>().ToList();
+        List<object> after = code.Select(Essence).OfType<object>().ToList();
+        // While the code puts nothing else aside, whatever such a call hands back goes where the value went.
+        bool keepsPlaces = old.Count(MovesValue) == code.Count(MovesValue);
         List<object> added = Without(after, before)
             .Where(o => o is MethodInfo call
                 ? !CardVocabulary.OnlyShows(call)
+                && !(BelongsToFight(call) && call.IsSpecialName && call.Name.StartsWith("get_", StringComparison.Ordinal))
                 && (!tells || BelongsToFight(call) || KnowsGame(call.DeclaringType!.Assembly))
                 : !tells
             )
@@ -728,15 +745,16 @@ internal static class OtherMods
         return Without(before, after).All(o => o is MethodBase gone && CardVocabulary.OnlyShows(gone))
             && added.All(o => o is MethodInfo call
                 && KnowsGame(call.DeclaringType!.Assembly)
-                && (tells || call.ReturnType == typeof(void))
+                && (tells || call.ReturnType == typeof(void) || (keepsPlaces && PassesOn(call)))
                 && call.GetParameters().All(p => !p.ParameterType.IsByRef)
             )
-                ? added.Cast<MethodInfo>().Where(c => NotesOf(c) is null).ToList()
+                ? added.Cast<MethodInfo>().Where(c => NotesOf(c) is null || (!tells && PassesOn(c))).ToList()
                 : null;
 
-        List<object> CodeAfter(int rewrites)
+        static bool MovesValue(CodeInstruction instruction)
         {
-            return PatchProcessor.GetCurrentInstructions(method, rewrites).Select(Essence).OfType<object>().ToList();
+            return instruction.opcode.Name!.Split('.')[0] is "stloc" or "starg" or "stobj" or "stind" or "stelem" or "pop"
+                or "dup";
         }
 
         static bool Commands(MethodBase call)
@@ -1009,9 +1027,7 @@ internal static class OtherMods
         ParameterInfo[] parameters = patch.GetParameters();
         Type owner = patch.DeclaringType!;
         // A number the trace doesn't know still has to come through as it was.
-        bool passesOn = patch.ReturnType != typeof(void)
-            && patch.ReturnType != typeof(Exception)
-            && patch.ReturnType == parameters.FirstOrDefault()?.ParameterType;
+        bool passesOn = PassesOn(patch);
         object?[] before = new object?[parameters.Length];
         object?[] values = new object?[parameters.Length];
 

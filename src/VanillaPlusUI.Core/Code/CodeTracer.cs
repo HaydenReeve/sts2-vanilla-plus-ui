@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -86,6 +87,13 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     ///     can keep a write to the field aside.
     /// </summary>
     private readonly Dictionary<object, (object, object)> keepers = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    ///     The field that each other live collection was read from once the code had taken a step.
+    /// </summary>
+    private readonly Dictionary<object, (object Holder, FieldInfo Field)> sources = new(
+        ReferenceEqualityComparer.Instance
+    );
 
     private readonly Reads? noted = reads;
 
@@ -374,6 +382,11 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         ///     How many values the code can have on the stack at once.
         /// </summary>
         public int StackSize { get; private init; }
+
+        /// <summary>
+        ///     Whether the code runs a method through reflection, which takes its arguments in an array.
+        /// </summary>
+        public bool Reflects { get; } = Code.Any(i => i.Operand is MethodBase run && CodeSearch.IsReflection(run));
 
         /// <summary>
         ///     Finds the place of a variable, which an <see cref="Address"/> names by that place, or by the
@@ -1089,7 +1102,8 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                 case "add" or "sub" or "mul" or "div" or "rem" or "and" or "or" or "xor":
                     if (stack[^2] is not int left || stack[^1] is not int right)
-                        open.Push(path.Swap(2, Unknown));
+                        // Adding 0 leaves a number that nobody knows as it was.
+                        open.Push(path.Swap(2, name[0] == "add" && stack[^1] is 0 ? stack[^2] : Unknown));
                     else if (right != 0 || name[0] is not ("div" or "rem"))
                         open.Push(path.Swap(2, Compute(name[0], left, right)));
 
@@ -1204,12 +1218,17 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                 case "stelem":
                     object?[] element = path.Pop(3);
-                    open.Push(path);
+                    open.Push(
+                        element[0] is Allocation array && IsKept(path, array)
+                            ? element[1] is int ? path.Store((array, element[1]!), element[2]) : Empty(path, array, Unknown)
+                            : path
+                    );
                     return element[0] is Allocation;
 
                 case "newarr":
-                    path.Pop();
-                    open.Push(path.Push(new Allocation(null, body.Method, at, depth)));
+                    object? length = path.Pop();
+                    Allocation row = new(null, body.Method, at, depth);
+                    open.Push((body.Reflects ? Empty(path, row, length) : path).Push(row));
                     return true;
 
                 case "conv":
@@ -1231,6 +1250,40 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     open.Push(op.StackBehaviourPush == StackBehaviour.Push0 ? path : path.Push(Unknown));
                     return true;
             }
+        }
+
+        /// <summary>
+        ///     Forgets what the code has put in an <paramref name="array"/> of its own, and notes how long it
+        ///     is.
+        /// </summary>
+        private static Path Empty(Path path, Allocation array, object? length)
+        {
+            path.Memory = path.Memory.RemoveRange(path.Memory.Keys.Where(k => k.Name is int && array.Equals(k.Holder)));
+            return path.Store((array, nameof(Array.Length)), length);
+        }
+
+        /// <summary>
+        ///     Whether the memory follows what the code puts in an <paramref name="array"/>.
+        /// </summary>
+        private static bool IsKept(Path path, Allocation array)
+        {
+            return path.Memory.ContainsKey((array, nameof(Array.Length)));
+        }
+
+        /// <summary>
+        ///     Returns the items of an array that the code gives a method through reflection, or
+        ///     <see langword="null"/> when nobody knows how many there are.
+        /// </summary>
+        private static object?[]? ItemsOf(Path path, object? array)
+        {
+            return array switch
+            {
+                null => [],
+                Allocation made => path.Memory.GetValueOrDefault((made, nameof(Array.Length))) is int length
+                    ? Enumerable.Range(0, length).Select(i => path.Memory.GetValueOrDefault((made, i))).ToArray()
+                    : null,
+                _ => null,
+            };
         }
 
         /// <summary>
@@ -1413,6 +1466,13 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             if (ReferenceEquals(call, Call.Unreadable))
                 return false;
 
+            // Nobody saw what the call did with an array of the code's own.
+            foreach (object? value in values)
+            {
+                if (value is Allocation array && IsKept(path, array))
+                    Empty(path, array, Unknown);
+            }
+
             if (call.Steps is not null)
                 path.Steps = path.Steps.AddRange(call.Steps);
 
@@ -1439,7 +1499,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private Call? ReadSystemCall(Path path, MethodBase method, object?[] values, out bool? reads)
         {
-            bool acted = path.Steps.Count > 0;
+            bool acted = MayBeStale(path, values);
 
             // What the lambda below holds is only made where a call is given one, because few are.
             if (Array.Exists(values, static v => v is Lambda))
@@ -1532,9 +1592,9 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         }
 
         /// <summary>
-        ///     Follows a call that reads or writes a field, or empties a collection, through reflection, as if
-        ///     the code had named the member. Any other that writes or runs something can't be read, and it
-        ///     returns <see langword="null"/> for the rest.
+        ///     Follows a call that reads or writes a field, or runs a method, through reflection, as if the code
+        ///     had named the member. One whose member or arguments nobody knows can't be read, and it returns
+        ///     <see langword="null"/> for the rest.
         /// </summary>
         private bool? Reflect(Path path, int at, MethodBase method, object?[] values)
         {
@@ -1571,6 +1631,24 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                     open.Push(open.Pop().Push(null));
                     return true;
+
+                case MethodBase looked when method.Name == nameof(MethodBase.GetParameters):
+                    open.Push(path.Push(looked.GetParameters()));
+                    return true;
+
+                case MethodInfo run when method.Name == nameof(MethodBase.Invoke)
+                    && values.Length == 3
+                    && HasResult(run)
+                    && ItemsOf(path, values[2]) is
+                        { } given:
+                    // Running it with another number of arguments throws.
+                    if (given.Length != run.GetParameters().Length)
+                        return true;
+
+                    foreach (object? value in run.IsStatic ? given : given.Prepend(values[1]))
+                        path.Push(value);
+
+                    return FollowCall(path, at, run, run.IsVirtual ? "callvirt" : "call");
 
                 default:
                     return method.Name is "SetValue" or "Invoke" ? false : null;
@@ -1909,10 +1987,40 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 && kept.GetGenericTypeDefinition() == typeof(AsyncLocal<>))
                 return new Stub(kept);
 
-            if (value is not null && SystemCalls.Holds(value.GetType()) && tracer.calls.CanWrite(field))
-                tracer.keepers[value] = (holder, name);
+            if (value is not null && SystemCalls.Holds(value.GetType()))
+            {
+                if (tracer.calls.CanWrite(field))
+                    tracer.keepers[value] = (holder, name);
+                else if (path.Steps.Count > 0)
+                    tracer.sources[value] = (holder, field);
+            }
 
             return value;
+        }
+
+        /// <summary>
+        ///     Whether what a live collection in <paramref name="values"/> holds may have changed since the
+        ///     code took its first step.
+        /// </summary>
+        private bool MayBeStale(Path path, object?[] values)
+        {
+            if (path.Steps.Count == 0)
+                return false;
+
+            bool isKnown = false;
+
+            foreach (object? value in values)
+            {
+                if (value is not IEnumerable or string or object?[])
+                    continue;
+
+                isKnown = tracer.sources.TryGetValue(value, out (object Holder, FieldInfo Field) source)
+                    && tracer.calls.IsCurrent(source.Field, source.Field.IsStatic ? null : source.Holder, path);
+                if (!isKnown)
+                    return true;
+            }
+
+            return !isKnown;
         }
 
         /// <summary>
