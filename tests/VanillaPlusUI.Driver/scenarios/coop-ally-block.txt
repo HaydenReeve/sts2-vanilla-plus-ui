@@ -1,0 +1,15 @@
+# One player gives block to another, before and after the other player ends their turn.
+players IRONCLAD SILENT
+host: fight EXOSKELETONS_WEAK 7
+all: wait combat-started
+host: card LIFT
+host: play LIFT 1
+all: endturn
+all: wait turn-started
+
+host: card LIFT
+client1: endturn
+host: play LIFT 1
+host: endturn
+all: wait turn-started
+all: expect in-sync

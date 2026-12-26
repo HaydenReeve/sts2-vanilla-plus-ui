@@ -2,6 +2,7 @@
   <PropertyGroup>
     <AssemblyName>VanillaPlusUI</AssemblyName>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <DefineConstants Condition="'$(Uat)' == 'true'">$(DefineConstants);UAT</DefineConstants>
     <Sts2GameDir Condition="'$(Sts2GameDir)' == ''">$(STS2_GAME_DIR)</Sts2GameDir>
     <Sts2ModDeployDir>$(Sts2GameDir)\mods\VanillaPlusUI</Sts2ModDeployDir>
   </PropertyGroup>
@@ -13,6 +14,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\VanillaPlusUI.Core\VanillaPlusUI.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The test driver measures the forecast from inside the game. -->
+    <InternalsVisibleTo Include="VanillaPlusUI.Driver" />
   </ItemGroup>
 
   <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(Sts2GameDir)' != '' And Exists('$(Sts2GameDir)')">

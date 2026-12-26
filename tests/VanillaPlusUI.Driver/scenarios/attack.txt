@@ -1,0 +1,15 @@
+# A plain attack with no block, then one with block that covers part of it, then one with block that covers all of it.
+fight NIBBITS_WEAK 7
+wait combat-started
+endturn
+wait turn-started
+fight FUZZY_WURM_CRAWLER_WEAK 7
+wait combat-started
+block 3
+endturn
+wait turn-started
+fight MAWLER_NORMAL 7
+wait combat-started
+block 20
+endturn
+wait turn-started

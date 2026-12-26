@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <Sts2GameDir Condition="'$(Sts2GameDir)' == ''">$(STS2_GAME_DIR)</Sts2GameDir>
+    <DriverDeployDir>$(Sts2GameDir)\mods\VanillaPlusUI.Driver</DriverDeployDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compile-only reference assemblies for sts2, GodotSharp, and 0Harmony; the game supplies the real ones at runtime. -->
+    <PackageReference Include="lamali.StS2.RefLib" Version="[0.115.0]" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\VanillaPlusUI\VanillaPlusUI.csproj" Private="false" />
+  </ItemGroup>
+
+  <!-- Deploys only when asked, so an ordinary build never puts the driver in a game someone plays. -->
+  <Target Name="DeployDriver" AfterTargets="Build" Condition="'$(DeployDriver)' == 'true' And Exists('$(Sts2GameDir)')">
+    <Copy SourceFiles="$(TargetPath);$(MSBuildProjectDirectory)\VanillaPlusUI.Driver.json" DestinationFolder="$(DriverDeployDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

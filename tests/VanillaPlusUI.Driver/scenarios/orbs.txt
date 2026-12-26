@@ -1,0 +1,11 @@
+# Lightning and Frost orbs. Run it as DEFECT.
+fight EXOSKELETONS_WEAK 7
+wait combat-started
+card ZAP
+play ZAP
+wait 1
+card COOLHEADED
+play COOLHEADED
+wait 1
+endturn
+wait turn-started

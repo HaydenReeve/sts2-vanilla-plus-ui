@@ -34,10 +34,12 @@ public sealed class ForecastRun
     /// </summary>
     private readonly Stack<IEnumerator> work = new();
 
+    private int steps;
     private bool truncated;
 
     /// <summary>
-    ///     The finished forecast, or <see langword="null"/> while the run has work left.
+    ///     The finished forecast, or <see langword="null"/> while the run has work left or once it has
+    ///     stopped at <see cref="ForecastRunner.MAX_STEPS"/> or <see cref="ForecastRunner.MAX_EFFECTS"/>.
     /// </summary>
     public ForecastResult? Result { get; private set; }
 
@@ -58,11 +60,10 @@ public sealed class ForecastRun
     }
 
     /// <summary>
-    ///     Works until the run finishes or <paramref name="budget"/> is spent, and returns whether it
-    ///     finished. It always makes progress, and looks at the time after each effect on a branch, and
-    ///     after at most <see cref="PACE"/> branches it only reads, copies, trims, or summarises. Marking
-    ///     the dead and picking the likeliest branches are cheap enough to run whole. Drop the run if this
-    ///     throws.
+    ///     Works until the run ends or <paramref name="budget"/> is spent, and returns whether it ended.
+    ///     It always makes progress, and looks at the time after each effect on a branch, and after at
+    ///     most <see cref="PACE"/> branches it only reads, copies, trims, or summarises. Marking the dead
+    ///     and picking the likeliest branches are cheap enough to run whole. Drop the run if this throws.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     ///     A reader's effects nest deeper than <see cref="ForecastRunner.MAX_DEPTH"/>.
@@ -73,6 +74,12 @@ public sealed class ForecastRun
 
         while (work.TryPeek(out IEnumerator? current))
         {
+            if (++steps > ForecastRunner.MAX_STEPS)
+            {
+                work.Clear();
+                break;
+            }
+
             if (!current.MoveNext())
                 work.Pop();
 
@@ -153,7 +160,7 @@ public sealed class ForecastRun
             yield return null;
         }
 
-        Result = new ForecastResult(start, branches, truncated, creatures);
+        Result = new ForecastResult(branches, truncated, creatures);
     }
 
     /// <summary>
@@ -247,13 +254,19 @@ public sealed class ForecastRun
 
     /// <summary>
     ///     Copies a reader's effects, so the reader does its work now and can reuse its list. Most reads
-    ///     return an empty collection, which needs no copy.
+    ///     return an empty collection, which needs no copy. Too many effects end the run.
     /// </summary>
-    private static IReadOnlyList<ForecastEffect> Listed(IEnumerable<ForecastEffect> effects)
+    private IReadOnlyList<ForecastEffect> Listed(IEnumerable<ForecastEffect> effects)
     {
-        return effects.TryGetNonEnumeratedCount(out int count) && count == 0
-            ? Array.Empty<ForecastEffect>()
-            : effects.ToList();
+        if (effects.TryGetNonEnumeratedCount(out int count) && count == 0)
+            return [];
+
+        List<ForecastEffect> listed = effects.Take(ForecastRunner.MAX_EFFECTS + 1).ToList();
+        if (listed.Count <= ForecastRunner.MAX_EFFECTS)
+            return listed;
+
+        steps = ForecastRunner.MAX_STEPS;
+        return [];
     }
 
     /// <summary>

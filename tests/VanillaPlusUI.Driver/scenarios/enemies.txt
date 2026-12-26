@@ -1,0 +1,11 @@
+# Several enemies, with block that runs out partway through their attacks.
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+block 6
+endturn
+wait turn-started
+block 5
+endturn
+wait turn-started
+endturn
+wait turn-started

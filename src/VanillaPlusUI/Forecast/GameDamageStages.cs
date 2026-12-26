@@ -23,11 +23,11 @@ namespace VanillaPlusUI.Forecast;
 ///     lists through <see cref="ListenerDispatch"/>.
 /// </summary>
 /// <remarks>
-///     Every damage, HP-loss, and redirect listener in the base game only reads, and vanilla's own
-///     previews call the same methods at their own rate. Listeners from other mods can't be checked
-///     from here. Listeners that look a power up, such as Tracking checking for Weak, see the live
-///     powers. The game passes its BeforeWuppy phase through the same HP-loss method, which runs no
-///     listeners for it.
+///     Every damage, HP-loss, and redirect listener in the base game only reads. Listeners from other
+///     mods can't be checked from here, but the game calls the same methods to preview intents and
+///     cards, so each mod already has to keep them free of side effects. Listeners that look a power
+///     up, such as Tracking checking for Weak, see the live powers. The game passes its BeforeWuppy
+///     phase through the same HP-loss method, which runs no listeners for it.
 /// </remarks>
 internal sealed class GameDamageStages : IDamageStages
 {
@@ -74,19 +74,18 @@ internal sealed class GameDamageStages : IDamageStages
             { } listeners
             ? ListenerDispatch.RedirectBeforeBlock(listeners.Combat, target, amount, props, Dealer(request))
             : Hook.ModifyPreBlockDamageTarget(combat, target, amount, props, Dealer(request));
-        return shield is null ? null : CreatureMap.IdOf(shield);
+        return Known(shield, ledger);
     }
 
     public CreatureId RedirectUnblocked(DamageRequest request, decimal amount, Ledger ledger)
     {
         Creature target = map[request.Target];
         ValueProp props = Props(request.Flags);
-        return CreatureMap.IdOf(
-            ledgerListeners.For(ledger) is
-                { } listeners
-                ? ListenerDispatch.RedirectUnblocked(listeners.Combat, target, amount, props, Dealer(request))
-                : Hook.ModifyUnblockedDamageTarget(combat, target, amount, props, Dealer(request))
-        );
+        Creature receiver = ledgerListeners.For(ledger) is
+            { } listeners
+            ? ListenerDispatch.RedirectUnblocked(listeners.Combat, target, amount, props, Dealer(request))
+            : Hook.ModifyUnblockedDamageTarget(combat, target, amount, props, Dealer(request));
+        return Known(receiver, ledger) ?? request.Target;
     }
 
     public decimal ModifyHpLost(
@@ -145,6 +144,19 @@ internal sealed class GameDamageStages : IDamageStages
 
         modifiers = spenders;
         return result;
+    }
+
+    /// <summary>
+    ///     Returns a creature's identifier, or <see langword="null"/> when the forecast doesn't hold it. A
+    ///     summon can arrive while a forecast is in progress, just before the next one starts.
+    /// </summary>
+    private static CreatureId? Known(Creature? creature, Ledger ledger)
+    {
+        return CreatureMap.TryIdOf(creature) is
+                { } id
+            && ledger.Contains(id)
+                ? id
+                : null;
     }
 
     private Creature? Dealer(DamageRequest request)

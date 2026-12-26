@@ -1,0 +1,17 @@
+# Board 6 on the host's screen: three players, one of whom dies and one of whom gains block.
+players SILENT IRONCLAD REGENT
+host: fight EXOSKELETONS_WEAK 7
+all: wait combat-started
+all: endturn
+all: wait turn-started
+host: power VULNERABLE_POWER 2 0
+host: power WEAK_POWER 2 3
+host: board 6
+host: wait 6
+host: layout vanilla
+host: wait 1
+host: screenshot board-6-vanilla
+host: layout a
+host: wait 1
+host: screenshot board-6-a
+all: expect in-sync

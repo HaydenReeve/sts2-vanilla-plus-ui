@@ -1,0 +1,8 @@
+# A five-hit attack, with no block, then with block that covers some of the hits.
+fight TURRET_OPERATOR_WEAK 7
+wait combat-started
+endturn
+wait turn-started
+block 7
+endturn
+wait turn-started

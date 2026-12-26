@@ -25,56 +25,59 @@ internal static class ForecastService
 {
     private static readonly RoundStep[] round = Enum.GetValues<RoundStep>();
 
-    private static CombatId? lastFailedCombat;
-
     /// <summary>
-    ///     Returns the forecast, or <see langword="null"/> outside the players' turn of a combat, off the
-    ///     main thread, or when a reader fails, in which case the display shows the round as not
-    ///     previewed.
+    ///     Returns the whole forecast at once, or <see langword="null"/> when <see cref="Start"/> does or
+    ///     when it doesn't finish within <paramref name="budget"/>. It adds the effects of
+    ///     <paramref name="extra"/> to the round, and throws when a reader fails.
     /// </summary>
-    public static ForecastResult? TryForecast()
+    public static ForecastResult? TryForecast(TimeSpan budget, params IEffectReader[] extra)
     {
-        try
-        {
-            if (!NGame.IsMainThread() || !CombatManager.Instance.IsInProgress || CombatManager.Instance.IsOverOrEnding)
-                return null;
+        ForecastRun? run = Start(extra);
+        if (run is not null)
+            Advance(run, budget);
 
-            Player? me = LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState());
-            if (me?.Creature.CombatState is not
-                {
-                    CurrentSide: CombatSide.Player,
-                } combat)
-                return null;
-
-            return WithPurityCheck(me.RunState, () => Forecast(me.RunState, combat));
-        }
-        catch (Exception ex)
-        {
-            // A failing reader fails on every frame, so log it once per combat.
-            CombatId? combatId = CombatManager.Instance.CurrentCombatId;
-
-            if (combatId != lastFailedCombat)
-            {
-                lastFailedCombat = combatId;
-                Log.Warn($"[VanillaPlusUI] The forecast failed and shows as not previewed: {ex}");
-            }
-
-            return null;
-        }
+        return run?.Result;
     }
 
-    private static ForecastResult Forecast(IRunState run, ICombatState combat)
+    /// <summary>
+    ///     Starts a forecast, or returns <see langword="null"/> off the main thread or outside the
+    ///     players' turn, which includes the set-up before the first one. It throws when a reader fails.
+    /// </summary>
+    public static ForecastRun? Start(params IEffectReader[] extra)
+    {
+        if (!NGame.IsMainThread() || CombatManager.Instance.ShouldSkipCombatEffect)
+            return null;
+
+        Player? me = LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState());
+        return me?.Creature.CombatState is
+        {
+            CurrentSide: CombatSide.Player,
+        } combat
+            ? WithPurityCheck(() => Start(me.RunState, combat, extra))
+            : null;
+    }
+
+    /// <summary>
+    ///     Works on <paramref name="run"/> within <paramref name="budget"/>, and returns whether it
+    ///     finished. It throws when a reader fails.
+    /// </summary>
+    public static bool Advance(ForecastRun run, TimeSpan budget)
+    {
+        return WithPurityCheck(() => run.Advance(budget));
+    }
+
+    private static ForecastRun Start(IRunState run, ICombatState combat, IEffectReader[] extra)
     {
         (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
         ForecastRunner runner = new(
             new DamageResolver(new GameDamageStages(run, combat, map, new LedgerListeners(run, combat, ledger))),
             [
                 new BlockClearReader(map), new PoisonReader(), new IntentReader(map), new DoomReader(),
-                new DurationReader(map),
+                new DurationReader(map), .. extra,
             ],
             [new SlipperyReader(), new BufferReader()]
         );
-        return runner.Run(ledger, round);
+        return runner.Start(ledger, round);
     }
 
     /// <summary>
@@ -82,11 +85,15 @@ internal static class ForecastService
     ///     covers what the co-op checksum covers: HP, block, power amounts, RNG, card piles, orbs, and
     ///     relics. It does not cover power internal data or monster fields.
     /// </summary>
-    private static ForecastResult WithPurityCheck(IRunState run, Func<ForecastResult> forecast)
+    private static T WithPurityCheck<T>(Func<T> forecast)
     {
 #if DEBUG
+        if (RunManager.Instance.DebugOnlyGetState() is not
+            { } run)
+            return forecast();
+
         byte[] before = SyncedState(run);
-        ForecastResult result = forecast();
+        T result = forecast();
         if (!before.AsSpan().SequenceEqual(SyncedState(run)))
             Log.Error("[VanillaPlusUI] The forecast changed the combat's synced state.");
 
@@ -103,7 +110,7 @@ internal static class ForecastService
     /// </summary>
     private static byte[] SyncedState(IRunState run)
     {
-        PacketWriter writer = new();
+        PacketWriter writer = new() { WarnOnGrow = false };
         writer.Write(NetFullCombatState.FromRun(run, null));
         writer.ZeroByteRemainder();
         return writer.Buffer.AsSpan(0, writer.BytePosition).ToArray();

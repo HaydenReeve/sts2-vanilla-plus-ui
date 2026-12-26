@@ -1,0 +1,16 @@
+# Frame times and the forecast's cost in a busy fight: four enemies, and powers that change during the round.
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+block 6
+power BUFFER_POWER 2 0
+power VULNERABLE_POWER 2 0
+power STRENGTH_POWER 3 0
+power POISON_POWER 5 1
+power POISON_POWER 5 2
+power POISON_POWER 5 3
+power POISON_POWER 5 4
+power WEAK_POWER 2 1
+power DOOM_POWER 20 3
+wait 3
+frames 3000
+forecast 600

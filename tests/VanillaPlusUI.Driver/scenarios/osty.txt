@@ -1,0 +1,10 @@
+# A summon that takes hits for its owner. Run it as NECROBINDER.
+fight MAWLER_NORMAL 7
+wait combat-started
+endturn
+wait turn-started
+fight TURRET_OPERATOR_WEAK 7
+wait combat-started
+block 4
+endturn
+wait turn-started

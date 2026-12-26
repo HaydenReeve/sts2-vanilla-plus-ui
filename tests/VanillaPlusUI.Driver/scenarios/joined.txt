@@ -1,0 +1,9 @@
+# The Fabricator builds robots that the forecast doesn't hold, so each result is PARTIAL.
+fight FABRICATOR_NORMAL 2
+wait combat-started
+block 99
+endturn
+wait turn-started
+block 99
+endturn
+wait turn-started

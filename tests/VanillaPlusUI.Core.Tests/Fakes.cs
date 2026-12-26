@@ -167,6 +167,14 @@ internal static class FakeRound
         );
     }
 
+    /// <summary>
+    ///     The chance a creature ends the round on <paramref name="hp"/>.
+    /// </summary>
+    public static double ChanceOf(this CreatureForecast forecast, int hp)
+    {
+        return forecast.Outcomes.Where(o => o.Hp == hp).Sum(o => o.Chance);
+    }
+
     public static ForecastResult Run(
         Ledger start,
         IEnumerable<IEffectReader> readers,

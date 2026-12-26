@@ -4,22 +4,43 @@ A Slay the Spire 2 mod that forecasts the round before you end your turn: the da
 
 It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no game content, and sends nothing over the network, so that it works when you are the only player in the party who has it. A co-op test confirms this before the first release.
 
+Press F9 to switch the forecast off or on during play. If the mod runs into an error, it switches itself off and writes the reason to the game's log. F9 switches it on again.
+
 > [!NOTE]
 > Vanilla+ UI is in early development and has no release yet.
 
 ## Layout
 
-- `src/VanillaPlusUI/` holds the mod's entry point, project file, manifest, and its adapter to the game.
+- `src/VanillaPlusUI/` holds the mod's entry point, project file, manifest, adapter to the game, and display.
 - `src/VanillaPlusUI.Core/` holds the forecast engine, which has no game references.
 - `tests/VanillaPlusUI.Core.Tests/` holds the engine's unit tests.
 - `tests/VanillaPlusUI.Core.Benchmarks/` holds the engine's speed and allocation benchmarks.
+- `tests/VanillaPlusUI.Driver/` holds a second mod that plays scripted fights, for testing in the game.
 - `artifacts/` holds build output and is git-ignored.
 - `.config/` holds the local .NET tool manifest.
 - `.githooks/` holds the leak guard that checks commits and pushes.
 
 ## Building
 
-Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder. Run the engine's tests with `dotnet test`, and its benchmarks with `dotnet run -c Release --project tests/VanillaPlusUI.Core.Benchmarks -- --filter '*' --artifacts artifacts/benchmarks`.
+Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder. For a play test, `dotnet build src/VanillaPlusUI -c Release -p:Uat=true` keeps the log of each forecast against its result. Run the engine's tests with `dotnet test`, and its benchmarks with `dotnet run -c Release --project tests/VanillaPlusUI.Core.Benchmarks -- --filter '*' --artifacts artifacts/benchmarks`.
+
+## Testing in the game
+
+The test driver plays a scripted fight in a copy of the game, so your own saves stay untouched. It needs PowerShell 7.
+
+1. Copy the game folder, leave only an empty `mods` folder in the copy, and set `Sts2GameDir` to the copy.
+2. Run `dotnet build -p:DeployDriver=true` to put both mods in the copy. Add `-c Release` before you measure anything.
+3. Run `pwsh tests/VanillaPlusUI.Driver/run.ps1 attack`, where `attack` is a file in the driver's `scenarios/` folder.
+
+A debug build logs the forecast when the turn ends, then the result once the game has played the round: `MATCH` with the chance the forecast gave it, `MISMATCH`, or `PARTIAL` when a creature joined that the forecast didn't hold, or when a forecast creature couldn't be compared. A round that ends the fight compares HP and not block, and its result says so. `run.ps1` exits with 1 when a copy of the game fails or Vanilla+ UI logs an error or a warning. A `MISMATCH` or `PARTIAL` doesn't change the exit code, so read the results too. Each `-ProfileName` keeps its own saves and log in the copy's `profiles/` folder, and `-Vanilla` switches Vanilla+ UI off. A scenario is a list of the game's console commands plus `endturn`, `wait <seconds>`, `wait combat-started`, and `wait turn-started`. The driver adds these commands:
+
+- `layout <a|vanilla>` turns the display on or off.
+- `board <0-9>` sets up one of the fixed boards that show how the display looks, with a hand-written forecast. `boards`, `board-6`, and `board-9` take a screenshot of each board.
+- `frames <count>` logs frame times, and `forecast <count>` logs what a forecast costs.
+- `cost <label>` logs what the display cost the main thread each frame since the last call.
+- `diverge <net-id>` breaks a co-op run on purpose.
+
+A scenario that starts with `players <CHARACTER> <CHARACTER>` is co-op, with two to four players. `run.ps1` starts one copy of the game per player and connects them on this machine, with Vanilla+ UI on in the host only. Every other line then starts with `host:`, `client1:`, `client2:`, `client3:`, or `all:`, and `expect in-sync` compares the state of every copy. Send console commands from one player only, and play cards with `play <card> [target]`. A run fails if any copy's state diverges, which `coop-diverge` does on purpose.
 
 ## Code quality
 

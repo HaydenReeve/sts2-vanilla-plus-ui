@@ -1,0 +1,6 @@
+# Frame times and the forecast's cost in a fight with one enemy.
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 3
+frames 3000
+forecast 600

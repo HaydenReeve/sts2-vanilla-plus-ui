@@ -1,0 +1,13 @@
+# Doom kills one enemy after it attacks and leaves another alive, then kills one that Poison brings into range.
+fight EXOSKELETONS_WEAK 7
+wait combat-started
+power DOOM_POWER 40 2
+power DOOM_POWER 5 1
+endturn
+wait turn-started
+fight NIBBITS_WEAK 7
+wait combat-started
+power DOOM_POWER 40 1
+power POISON_POWER 6 1
+endturn
+wait 4

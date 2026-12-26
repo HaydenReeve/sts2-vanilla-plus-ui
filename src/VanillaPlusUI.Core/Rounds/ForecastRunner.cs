@@ -24,6 +24,18 @@ public sealed class ForecastRunner
     /// </summary>
     public const int MAX_BRANCHES = 512;
 
+    /// <summary>
+    ///     How many effects one reader may return for one branch. The attack with the most hits is far
+    ///     below this.
+    /// </summary>
+    public const int MAX_EFFECTS = 1_000;
+
+    /// <summary>
+    ///     How much work one forecast may do, counted in the steps between two looks at the time. Each
+    ///     step adds a few branches at most, so this bounds the memory too.
+    /// </summary>
+    public const int MAX_STEPS = 100_000;
+
     private readonly int maxBranches;
     private readonly IReactiveReader[] reactors;
     private readonly IEffectReader[] readers;
@@ -51,13 +63,13 @@ public sealed class ForecastRunner
     ///     chance.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    ///     A reader's effects nest deeper than <see cref="MAX_DEPTH"/>.
+    ///     A reader's effects nest deeper than <see cref="MAX_DEPTH"/>, or the run reached another limit.
     /// </exception>
     public ForecastResult Run(Ledger start, IEnumerable<RoundStep> steps)
     {
         ForecastRun run = Start(start, steps);
         run.Advance(TimeSpan.MaxValue);
-        return run.Result!;
+        return run.Result ?? throw new InvalidOperationException("The forecast reached a limit.");
     }
 
     /// <summary>

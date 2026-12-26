@@ -1,6 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
 
-using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
@@ -8,8 +9,8 @@ using VanillaPlusUI.Core.Rounds;
 namespace VanillaPlusUI.Forecast.Readers;
 
 /// <summary>
-///     Forecasts block clearing at the start of each side's turn, unless the game's hooks say
-///     something, such as Barricade or Blur, retains it.
+///     Forecasts block clearing at the start of each side's turn, unless something of the game's own,
+///     such as Barricade or Blur, retains it.
 /// </summary>
 internal sealed class BlockClearReader : IEffectReader
 {
@@ -30,6 +31,11 @@ internal sealed class BlockClearReader : IEffectReader
                 { } combat)
             return [];
 
-        return Hook.ShouldClearBlock(combat, map[actor], out _) ? [new ClearBlock(actor)] : [];
+        Creature owner = map[actor];
+        bool clears = combat
+            .IterateHookListeners()
+            .Where(ListenerDispatch.IsFromGame)
+            .All(l => l.ShouldClearBlock(owner));
+        return clears ? [new ClearBlock(actor)] : [];
     }
 }

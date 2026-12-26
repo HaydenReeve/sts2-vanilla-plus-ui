@@ -1,0 +1,9 @@
+# An attack that also gives the enemy block, then the enemy's buff turn.
+fight NIBBITS_WEAK 7
+wait combat-started
+endturn
+wait turn-started
+endturn
+wait turn-started
+endturn
+wait turn-started

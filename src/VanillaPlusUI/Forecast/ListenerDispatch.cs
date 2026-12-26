@@ -20,6 +20,16 @@ namespace VanillaPlusUI.Forecast;
 /// </remarks>
 internal static class ListenerDispatch
 {
+    /// <summary>
+    ///     Whether <paramref name="listener"/> is one of the game's own. The game's previews never call
+    ///     the methods outside the damage calculation, so another mod's version of one may do more than
+    ///     read, and the forecast leaves it alone.
+    /// </summary>
+    public static bool IsFromGame(AbstractModel listener)
+    {
+        return listener.GetType().Assembly == typeof(AbstractModel).Assembly;
+    }
+
     public static decimal ModifyDamage(
         IReadOnlyList<AbstractModel> listeners,
         Creature target,

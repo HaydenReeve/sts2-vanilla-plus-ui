@@ -1,0 +1,26 @@
+# What the display costs each frame in a fight with one enemy: while it loads, while cards are played, and while nothing
+# changes.
+cost start
+fight NIBBITS_WEAK 7
+wait combat-started
+cost loading
+wait 3
+cost first-turn
+card DEFEND_IRONCLAD
+play DEFEND_IRONCLAD
+wait 0.5
+play STRIKE_IRONCLAD 1
+wait 0.5
+card INFLAME
+play INFLAME
+wait 1
+cost playing
+wait 5
+cost idle
+endturn
+wait turn-started
+play STRIKE_IRONCLAD 1
+wait 0.5
+play STRIKE_IRONCLAD 1
+wait 1
+cost second-turn

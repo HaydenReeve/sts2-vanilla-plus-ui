@@ -1,0 +1,28 @@
+# The play-test build in co-op on the host only: two rounds in which the other player doesn't block, and the key.
+players IRONCLAD SILENT
+host: fight EXOSKELETONS_WEAK 7
+all: wait combat-started
+host: power POISON_POWER 5 3
+host: card DEFEND_IRONCLAD
+host: play DEFEND_IRONCLAD
+host: wait 3
+host: screenshot uat-coop-1-host-the-list-shows-a-teammate-losing-hp
+client1: endturn
+host: wait 1
+host: screenshot uat-coop-2-host-teammate-is-ready
+host: endturn
+all: wait turn-started
+
+client1: play STRIKE_SILENT 3
+host: wait 2
+host: screenshot uat-coop-3-host-second-round
+client1: screenshot uat-coop-3-teammate-second-round
+host: switch
+host: wait 1
+host: screenshot uat-coop-4-host-switched-off
+host: switch
+host: wait 1.5
+host: screenshot uat-coop-5-host-switched-on-again
+all: endturn
+all: wait turn-started
+all: expect in-sync

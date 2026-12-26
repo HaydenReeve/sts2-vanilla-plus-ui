@@ -53,10 +53,13 @@ public class ForecastRunTests
         {
             CreatureForecast expected = whole.For(id);
             CreatureForecast actual = sliced.For(id);
-            Assert.Equal(expected.HpChances, actual.HpChances);
-            Assert.Equal(expected.HpLosses, actual.HpLosses);
-            Assert.Equal(expected.BlockArriving, actual.BlockArriving);
-            Assert.Equal(expected.Overkill, actual.Overkill);
+            Assert.Equal(
+                expected.Outcomes.Select(o => (o.Hp, o.Chance)),
+                actual.Outcomes.Select(o => (o.Hp, o.Chance))
+            );
+            Assert.Equal(expected.Likeliest.HpLosses, actual.Likeliest.HpLosses);
+            Assert.Equal(expected.Likeliest.BlockArriving, actual.Likeliest.BlockArriving);
+            Assert.Equal(expected.Likeliest.Overkill, actual.Likeliest.Overkill);
             Assert.Equal(expected.DeathBeforeActingChance, actual.DeathBeforeActingChance);
         }
     }
@@ -98,9 +101,9 @@ public class ForecastRunTests
 
         ForecastResult result = Run(start, [effects]);
 
-        Assert.Equal(4d / 9, result.For(enemyC).HpChances[9], 9);
-        Assert.Equal(4d / 9, result.For(enemyC).HpChances[6], 9);
-        Assert.Equal(1d / 9, result.For(enemyC).HpChances[3], 9);
+        Assert.Equal(4d / 9, result.For(enemyC).ChanceOf(9), 9);
+        Assert.Equal(4d / 9, result.For(enemyC).ChanceOf(6), 9);
+        Assert.Equal(1d / 9, result.For(enemyC).ChanceOf(3), 9);
     }
 
     [Fact]
@@ -185,6 +188,60 @@ public class ForecastRunTests
         Assert.True(result.Truncated);
         Assert.Equal(5, result.Outcomes.Count);
         Assert.Equal(5, most);
+    }
+
+    [Fact]
+    public void AReaderWithEndlessEffectsEndsTheRunWithNoResult()
+    {
+        Hit hit = new(new DamageRequest(you, 1));
+        StepReader endless = new(RoundStep.EnemyActions, enemyA, _ => Enumerable.Repeat(hit, int.MaxValue));
+
+        ForecastRun run = Runner([endless]).Start(start, Steps);
+
+        Assert.True(run.Advance(TimeSpan.MaxValue));
+        Assert.Null(run.Result);
+        Assert.True(run.Advance(TimeSpan.MaxValue));
+    }
+
+    [Fact]
+    public void ARunWithTooMuchWorkEndsWithNoResult()
+    {
+        int resolved = 0;
+        Deferred idle = new(_ =>
+            {
+                resolved++;
+                return [];
+            }
+        );
+        IEnumerable<StepReader> busy = Steps
+            .SelectMany(_ => Steps)
+            .Select(step => new StepReader(step, you, _ => Enumerable.Repeat(idle, ForecastRunner.MAX_EFFECTS)));
+
+        ForecastRun run = Runner(busy).Start(start, Steps);
+
+        Assert.True(run.Advance(TimeSpan.MaxValue));
+        Assert.Null(run.Result);
+        Assert.InRange(resolved, 1, ForecastRunner.MAX_STEPS);
+    }
+
+    [Fact]
+    public void ARoundOfEightRandomHitsStaysWellWithinTheWorkLimit()
+    {
+        Ledger crowd = new(
+            [
+                new CreatureState(you, Side.Player, 70, 70),
+                .. Enumerable.Range(10, 5).Select(id => new CreatureState(new CreatureId(id), Side.Enemy, 50, 50)),
+            ]
+        );
+        StepReader orbs = new(RoundStep.PlayerTurnEndActions, you, _ => Enumerable.Repeat(Lightning(3), 8));
+        ForecastRun run = Runner([orbs, Attack(enemyA, 6, 5)]).Start(crowd, Steps);
+
+        int slices = 1;
+        while (!run.Advance(TimeSpan.Zero))
+            slices++;
+
+        Assert.NotNull(run.Result);
+        Assert.InRange(slices, 1, ForecastRunner.MAX_STEPS / 4);
     }
 
     private static ForecastRunner BranchingRound()
