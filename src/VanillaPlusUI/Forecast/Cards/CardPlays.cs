@@ -362,9 +362,9 @@ internal sealed class CardPlays
 
     /// <summary>
     ///     Returns what makes something at the end of the turn depend on cards in a way the card leaves
-    ///     open, if anything does: what is left in the hand once it has moved other cards, a card that
-    ///     plays itself from another pile, or a power that joins with something else to answer what happens
-    ///     there.
+    ///     open, if anything does. This can be what is left in the hand once it has moved other
+    ///     cards. It can also be a card that plays itself from another pile, or a power that joins
+    ///     with something else to answer what happens there.
     /// </summary>
     private string? HiddenTurnEffect(Trace trace)
     {
@@ -727,7 +727,7 @@ internal sealed class CardPlays
                 && MayAlter(l, lookups)
             );
 
-        // Apart from above, where what the lambda holds would be made for every listener.
+        // Apart from above, where the lambda's captures would be made for every listener.
         bool MayAlter(AbstractModel listener, IReadOnlySet<object> lookups)
         {
             return lookups.Any(o => Alters(listener, o));
@@ -755,10 +755,10 @@ internal sealed class CardPlays
     }
 
     /// <summary>
-    ///     Whether the stages of <paramref name="listener"/> answer the same with what the card has them
-    ///     write down as in the live fight, for the card's own damage and block, and for all that comes
-    ///     once it has <paramref name="ended"/>. Pen Nib counts your attacks, and only the tenth is any
-    ///     different.
+    ///     Whether the stages of <paramref name="listener"/> answer the same as in the live fight
+    ///     with what the card has them write down. This covers the card's own damage and block, and
+    ///     all that comes once it has <paramref name="ended"/>. Pen Nib counts your attacks, and
+    ///     only the tenth is any different.
     /// </summary>
     private bool AnswersTheSame(AbstractModel listener, Trace ended)
     {

@@ -3,8 +3,8 @@ using Godot;
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     Moves a question mark up and down as slowly as an enemy's intent, and sways it a little. The
-///     graphics card does it from its own clock, so it costs the game nothing.
+///     Moves a question mark up and down at the slow pace of an enemy's intent, and sways it a
+///     little. The graphics card does it from its own clock, so it costs the game nothing.
 /// </summary>
 internal static class Bob
 {

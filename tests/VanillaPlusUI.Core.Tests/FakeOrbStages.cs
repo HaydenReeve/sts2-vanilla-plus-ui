@@ -13,9 +13,9 @@ namespace VanillaPlusUI.Core.Tests;
 internal sealed record FakeOrb(int Triggers = 1);
 
 /// <summary>
-///     Nothing changes the value of an orb, and a kind to channel is the orb itself. Anything that
-///     answers an orb adds one to a power of its owner, for each orb channelled and each target of an
-///     evoke.
+///     The value of an orb never changes, and a kind to channel is the orb itself. Anything that
+///     answers an orb adds one to a power of its owner, for each orb channelled, and each target of
+///     an evoke.
 /// </summary>
 internal sealed class FakeOrbStages : IOrbStages
 {

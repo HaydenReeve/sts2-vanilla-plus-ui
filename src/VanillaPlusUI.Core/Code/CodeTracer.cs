@@ -320,7 +320,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
     /// <summary>
     ///     A method's IL, or that of the state machine the compiler moved it into. An instruction that
-    ///     names an argument or a local variable holds its place among the variables of a call.
+    ///     names an argument or a local variable keeps its place among the variables of a call.
     /// </summary>
     private sealed record Body
     (
@@ -360,7 +360,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
         /// <summary>
         ///     Finds the place of a variable, which an <see cref="Address"/> names by that place, or by the
-        ///     field when the state machine holds it.
+        ///     field when the state machine stores it.
         /// </summary>
         public bool TryPlace(object name, out int place)
         {
@@ -817,7 +817,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         }
 
         /// <summary>
-        ///     Whether <paramref name="memory"/> holds all that this path has written.
+        ///     Whether <paramref name="memory"/> contains all that this path has written.
         ///     <paramref name="orMade"/> allows for what is in the objects that the code made.
         /// </summary>
         private bool IsKnownTo(ImmutableDictionary<(object Holder, object Name), object?> memory, bool orMade)
@@ -880,8 +880,8 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         private Open open;
 
         /// <summary>
-        ///     The different paths that have reached each choice, each with its <see cref="Path.Outline"/>, so
-        ///     the search follows equal ones once.
+        ///     The different paths that have reached each choice, each with its
+        ///     <see cref="Path.Outline"/>. This lets the search follow equal ones once.
         /// </summary>
         private Dictionary<int, List<(int Outline, Path Path)>>? seen;
 
@@ -1208,8 +1208,8 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         }
 
         /// <summary>
-        ///     Reads an item of a live array. It is apart from <see cref="Follow(Path)"/>, where what the
-        ///     lambda holds would be made anew for every instruction.
+        ///     Reads an item of a live array. It is apart from <see cref="Follow(Path)"/>, where
+        ///     the lambda's captures would be made anew for every instruction.
         /// </summary>
         private static object? ItemAt(Path path, Array items, int place)
         {
@@ -1638,7 +1638,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             if (!path.Memory.TryGetValue((cursor, nameof(Cursor)), out object? position))
                 position = -1;
 
-            // Two ways through a call can leave a loop at different places.
+            // Ways through a call can leave a loop at different places.
             if (position is not int at)
                 return false;
 
@@ -1993,7 +1993,8 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     }
 
     /// <summary>
-    ///     The paths that a search has still to follow, the latest first. Most code has one at a time.
+    ///     The paths that a search has still to follow, the newest first. Most code has one at a
+    ///     time.
     /// </summary>
     private struct Open
     {

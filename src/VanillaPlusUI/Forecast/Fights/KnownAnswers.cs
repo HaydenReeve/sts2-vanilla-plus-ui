@@ -18,9 +18,10 @@ namespace VanillaPlusUI.Forecast.Fights;
 ///     still the same.
 /// </summary>
 /// <remarks>
-///     A frame never waits for an answer. A background thread finds it while the game goes on, so the
-///     fight can change under it. That does no harm, because the main thread reads everything the
-///     answer rests on again before it uses it. Call everything here on the main thread.
+///     A frame never waits for an answer. The answer is found on a background thread while the game
+///     goes on, so the fight can change under it. That does no harm, because the main thread reads
+///     everything the answer rests on again before it uses it. Call everything here on the main
+///     thread.
 /// </remarks>
 internal static class KnownAnswers
 {
@@ -108,7 +109,7 @@ internal static class KnownAnswers
     /// <summary>
     ///     Returns what <paramref name="ask"/> has the game say about <paramref name="question"/>. Inside
     ///     <see cref="TryWith"/> that is kept until the fight next changes, because every start of a
-    ///     forecast asks the same. Nothing is kept that rests on an answer still to come.
+    ///     forecast asks the same. It isn't kept if it rests on an answer still to come.
     /// </summary>
     public static T Keep<T>(ICombatState combat, object question, Func<T> ask)
     {
@@ -195,7 +196,7 @@ internal static class KnownAnswers
 
     /// <summary>
     ///     Runs <paramref name="forecast"/> and returns whether it knew every answer it asked for. When it
-    ///     didn't, what it worked out is worth nothing, and the background thread starts on the answers.
+    ///     didn't, what it worked out is useless, and the background thread starts on the answers.
     /// </summary>
     public static bool TryWith(Action forecast)
     {

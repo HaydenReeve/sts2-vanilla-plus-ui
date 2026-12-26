@@ -43,7 +43,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
         if (method.Name == "get_Players" && arguments is [ICombatState combat])
             return new Call(PlayersOf(combat, at));
 
-        // While a card is played, all of these are as they are now.
+        // While a card is played, these are all as they are now.
         if (card is null && ReadTurn(method, arguments, at) is
                 { } turn)
             return turn;
@@ -78,7 +78,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
         return OtherMods.NotesOf(method);
     }
 
-    // Apart from Read, where what the lambda holds would be made for every call.
+    // Apart from Read, where the lambda's captures would be made for every call.
     private static object?[] PlayersOf(ICombatState combat, ITracePoint at)
     {
         return at.LookAll(() => combat.Players);

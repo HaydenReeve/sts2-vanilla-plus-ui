@@ -18,9 +18,9 @@ using VanillaPlusUI.Display;
 namespace VanillaPlusUI.Forecast;
 
 /// <summary>
-///     Keeps the last forecast on show from the end of the players' turn until they can act again, and
-///     takes each part of it away as the game does what it says. It starts no forecast of its own, and
-///     does nothing in a frame where nothing in the fight changes.
+///     Keeps the last forecast on show from the end of the players' turn until they can act again.
+///     It takes each part of it away as the game does what it says. It doesn't start a forecast of
+///     its own, and does nothing in a frame where nothing in the fight changes.
 /// </summary>
 [HarmonyPatch]
 internal static class RoundFollower

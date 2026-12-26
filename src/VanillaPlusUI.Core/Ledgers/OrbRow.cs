@@ -38,7 +38,7 @@ public enum OrbKind
 
 /// <summary>One orb a player holds.</summary>
 /// <remarks>
-///     Two orbs are equal when the round can only go on the same way from both, so
+///     Orbs are equal when the round can only go on the same way from both, so
 ///     <paramref name="Model"/> doesn't count.
 /// </remarks>
 /// <param name="Source">
@@ -49,7 +49,7 @@ public enum OrbKind
 ///     The passive's amount before anything such as Focus.
 /// </param>
 /// <param name="Evoke">
-///     The evoke's amount, for a kind that doesn't take it from the passive.
+///     The evoke's amount. It is for a kind that doesn't take it from the passive.
 /// </param>
 /// <param name="Model">
 ///     The orb in the adapter's terms. No two orbs in a row share one.

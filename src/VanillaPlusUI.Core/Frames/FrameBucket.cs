@@ -5,7 +5,7 @@ using System.Globalization;
 namespace VanillaPlusUI.Core.Frames;
 
 /// <summary>
-///     The frames of one kind: with the mod on or off, in a fight or out of one.
+///     The frames of one kind: with the mod on or off, and in a fight or out of one.
 /// </summary>
 /// <param name="isOn">Whether the mod was on.</param>
 /// <param name="inFight">Whether a fight was in progress.</param>
@@ -37,7 +37,7 @@ public sealed class FrameBucket(bool isOn, bool inFight)
     /// <summary>
     ///     Adds a frame of <paramref name="length"/> ticks, in which the mod did <paramref name="work"/>
     ///     and the runtime made <paramref name="newCollections"/> garbage collections, of which
-    ///     <paramref name="newFullCollections"/> were full. They held every thread up for
+    ///     <paramref name="newFullCollections"/> were full. They stopped every thread for
     ///     <paramref name="newPause"/>.
     /// </summary>
     public void Add(long length, ModWork work, int newCollections, int newFullCollections, TimeSpan newPause)

@@ -51,7 +51,7 @@ public class FeedTests
     }
 
     /// <summary>
-    ///     The room can already be on screen, so no frame takes all of it.
+    ///     The room can already be on screen, so no one frame takes it all.
     /// </summary>
     [GameFact]
     public void ARehearsalTakesManyFramesAndShowsNothingAfterwards()
@@ -85,7 +85,7 @@ public class FeedTests
     }
 
     /// <summary>
-    ///     A mod's rule of the run can go through all of the mod's code in every hook.
+    ///     A mod's rule of the run can go through all the mod's code in every hook.
     /// </summary>
     [GameFact]
     public void AFrameNeverFollowsARuleItself()
@@ -114,7 +114,7 @@ public class FeedTests
     }
 
     /// <summary>
-    ///     Not everything that a card's reading rests on is noted, so any change ends it.
+    ///     Not everything that a card's reading rests on is noted. Any change therefore ends it.
     /// </summary>
     [GameFact]
     public void ACardIsReadInTheBackgroundAndAgainAfterAChange()
@@ -231,7 +231,7 @@ public class FeedTests
 
 #if DEBUG
     /// <summary>
-    ///     The two lines tell a card that the forecast refused from one that it never looked at.
+    ///     These lines tell a card that the forecast refused from one that it never looked at.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(TwinStrike), 3, "CARD.TWIN_STRIKE, ? asked for: the code for playing of CARD.TWIN_STRIKE")]

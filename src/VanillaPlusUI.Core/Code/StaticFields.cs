@@ -10,7 +10,7 @@ namespace VanillaPlusUI.Core.Code;
 
 /// <summary>
 ///     Reads static fields without setting up a class on a background thread. .NET runs the static
-///     constructor of a class on the first thread that reads a field of it, and one from the game or a
+///     constructor of a class on the first thread that reads a field of it. One from the game or a
 ///     mod can count on the main thread.
 /// </summary>
 public static class StaticFields

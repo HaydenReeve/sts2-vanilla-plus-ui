@@ -217,7 +217,7 @@ internal sealed class TipLines(float room, Func<string, float> widthOf, Func<str
 
     /// <summary>
     ///     Puts a word on the line. It is one text with the word before it when both come from the same
-    ///     one, so a line takes few labels.
+    ///     one. That way, a line takes few labels.
     /// </summary>
     private void Place(Word word, bool startsLine)
     {

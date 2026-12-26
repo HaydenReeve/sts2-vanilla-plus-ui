@@ -391,8 +391,8 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     }
 
     /// <summary>
-    ///     Reads what stays the same throughout a round. Nothing in one gives a player a relic or takes
-    ///     one away, changes the rules of the run, or leaves the room.
+    ///     Reads what stays the same throughout a round. A round doesn't give a player a relic or
+    ///     take one away, change the rules of the run, or leave the room.
     /// </summary>
     private static Call? LookUp(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {

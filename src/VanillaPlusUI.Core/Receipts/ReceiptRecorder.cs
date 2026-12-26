@@ -150,7 +150,7 @@ public sealed class ReceiptRecorder : IDamageStages
             : trails;
     }
 
-    // Apart from above, where what the lambda holds would be made for every creature.
+    // Apart from above, where the lambda's captures would be made for every creature.
     private Trails RecordHit(
         CreatureId creature,
         Trails trails,
