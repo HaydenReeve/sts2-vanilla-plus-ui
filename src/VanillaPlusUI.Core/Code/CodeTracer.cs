@@ -1089,7 +1089,8 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                 case "add" or "sub" or "mul" or "div" or "rem" or "and" or "or" or "xor":
                     if (stack[^2] is not int left || stack[^1] is not int right)
-                        open.Push(path.Swap(2, Unknown));
+                        // Adding nothing leaves a number that nobody knows as it was.
+                        open.Push(path.Swap(2, name[0] == "add" && stack[^1] is 0 ? stack[^2] : Unknown));
                     else if (right != 0 || name[0] is not ("div" or "rem"))
                         open.Push(path.Swap(2, Compute(name[0], left, right)));
 

@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Orbs;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
@@ -63,6 +64,7 @@ public sealed class PatchTests : IDisposable
     [InlineData(typeof(StrikeIronclad))]
     [InlineData(typeof(DefendIronclad))]
     [InlineData(typeof(IronWave))]
+    [InlineData(typeof(ShrugItOff))]
     [InlineData(typeof(Thunderclap))]
     public void AHarmlessPatchLeavesThePreview(Type type)
     {
@@ -80,6 +82,8 @@ public sealed class PatchTests : IDisposable
 
     [GameTheory]
     [InlineData(typeof(DefendIronclad), "block")]
+    [InlineData(typeof(DefendIronclad), "again")]
+    [InlineData(typeof(ShrugItOff), "hand")]
     [InlineData(typeof(StrikeIronclad), "weak")]
     [InlineData(typeof(StrikeIronclad), "attack")]
     [InlineData(typeof(StrikeIronclad), "damage")]
@@ -459,7 +463,7 @@ internal static class OtherMod
                      typeof(Repeats), typeof(Listeners), typeof(Lists), typeof(Blocks), typeof(Reduces),
                      typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters), typeof(Upgrades),
                      typeof(Confirms), typeof(Quiets), typeof(Marks), typeof(Echoes),
-                     typeof(Scales), typeof(Hushes), typeof(Remembers),
+                     typeof(Scales), typeof(Hushes), typeof(Remembers), typeof(Again), typeof(Hold),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -529,6 +533,46 @@ internal static class OtherMod
                     yield return new CodeInstruction(OpCodes.Callvirt, instruction.operand);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    ///     Adds to the most cards that a hand can hold, which it only does while it says so.
+    /// </summary>
+    [HarmonyPatch(typeof(CardPileCmd), "DrawInternal", MethodType.Async)]
+    private static class Hold
+    {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code, MethodBase __originalMethod)
+        {
+            FieldInfo player = __originalMethod.DeclaringType!.GetField("player")!;
+
+            foreach (CodeInstruction instruction in code)
+            {
+                yield return instruction;
+
+                if (instruction.operand is not MethodInfo { Name: "get_MaxCardsInHand" })
+                    continue;
+
+                yield return new CodeInstruction(OpCodes.Ldarg_0);
+                yield return new CodeInstruction(OpCodes.Ldfld, player);
+                yield return new CodeInstruction(OpCodes.Callvirt, AccessTools.PropertyGetter(typeof(Player), nameof(Player.Creature)));
+                yield return new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(Hold), nameof(Most)));
+            }
+        }
+
+        private static int Most(int usual, Creature creature)
+        {
+            return usual + (Changes == "hand" && creature.IsPlayer ? 2 : 0);
+        }
+    }
+
+    [HarmonyPatch(typeof(CardModel), "GeneratePlayCount")]
+    private static class Again
+    {
+        private static async Task<int> Postfix(Task<int> __result)
+        {
+            int count = await __result;
+            return Changes == "again" ? count + 1 : count;
         }
     }
 
