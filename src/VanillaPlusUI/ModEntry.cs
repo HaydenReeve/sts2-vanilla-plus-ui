@@ -57,8 +57,10 @@ public static class ModEntry
             // The key can bring the mod back later in the run, so this happens even while it is off.
             RunManager.Instance.RunStarted += _ => Failsafe.Attempt(HoveredCard.Follow);
             ModelReader.CompileAhead();
+            Window window = ((SceneTree)Engine.GetMainLoop()).Root;
+            window.SizeChanged += OnResized;
             // Last, so the key can't bring back a mod that never finished loading.
-            ((SceneTree)Engine.GetMainLoop()).Root.WindowInput += OnInput;
+            window.WindowInput += OnInput;
             Log.Info("[VanillaPlusUI] Initialized.");
         }
         catch (Exception ex)
@@ -87,6 +89,15 @@ public static class ModEntry
                 Pressed: true, Echo: false, Keycode: SWITCH,
             })
             Switch();
+    }
+
+    /// <summary>
+    ///     Draws every bar's marks again after the game has moved the fight to fit the window. While it
+    ///     moves the fight, the game also changes its own scale, which raises the same event again.
+    /// </summary>
+    private static void OnResized()
+    {
+        Callable.From(() => Failsafe.Run(ForecastDisplay.RefreshAll)).CallDeferred();
     }
 
     private static void PutOn()
