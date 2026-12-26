@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -86,6 +87,13 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     ///     can keep a write to the field aside.
     /// </summary>
     private readonly Dictionary<object, (object, object)> keepers = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    ///     The field that each other live collection was read from once the code had taken a step.
+    /// </summary>
+    private readonly Dictionary<object, (object Holder, FieldInfo Field)> sources = new(
+        ReferenceEqualityComparer.Instance
+    );
 
     private readonly Reads? noted = reads;
 
@@ -1491,7 +1499,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private Call? ReadSystemCall(Path path, MethodBase method, object?[] values, out bool? reads)
         {
-            bool acted = path.Steps.Count > 0;
+            bool acted = MayBeStale(path, values);
 
             // What the lambda below holds is only made where a call is given one, because few are.
             if (Array.Exists(values, static v => v is Lambda))
@@ -1979,10 +1987,40 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 && kept.GetGenericTypeDefinition() == typeof(AsyncLocal<>))
                 return new Stub(kept);
 
-            if (value is not null && SystemCalls.Holds(value.GetType()) && tracer.calls.CanWrite(field))
-                tracer.keepers[value] = (holder, name);
+            if (value is not null && SystemCalls.Holds(value.GetType()))
+            {
+                if (tracer.calls.CanWrite(field))
+                    tracer.keepers[value] = (holder, name);
+                else if (path.Steps.Count > 0)
+                    tracer.sources[value] = (holder, field);
+            }
 
             return value;
+        }
+
+        /// <summary>
+        ///     Whether what a live collection in <paramref name="values"/> holds may have changed since the
+        ///     code took its first step.
+        /// </summary>
+        private bool MayBeStale(Path path, object?[] values)
+        {
+            if (path.Steps.Count == 0)
+                return false;
+
+            bool isKnown = false;
+
+            foreach (object? value in values)
+            {
+                if (value is not IEnumerable or string or object?[])
+                    continue;
+
+                isKnown = tracer.sources.TryGetValue(value, out (object Holder, FieldInfo Field) source)
+                    && tracer.calls.IsCurrent(source.Field, source.Field.IsStatic ? null : source.Holder, path);
+                if (!isKnown)
+                    return true;
+            }
+
+            return !isKnown;
         }
 
         /// <summary>
