@@ -59,7 +59,7 @@ internal readonly record struct Term(string? Source, int Amount)
 ///     What the worst way the round can go costs a creature, as the sum on the line beside its bar.
 ///     The terms add up to the loss, together with <see cref="Block"/> when that is used up. Block
 ///     that stops every hit in full isn't part of the sum, because nothing that costs HP met it. When
-///     nothing costs HP, the terms and the block can add up to <see cref="Left"/>.
+///     nothing costs HP, the terms, and the block can add up to <see cref="Left"/>.
 /// </summary>
 /// <param name="Block">
 ///     The block the shield shows: what the creature has now, and what the hovered card gives.
@@ -103,7 +103,8 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
     public int Balance => Loss > 0 ? -Loss : Left ?? Block;
 
     /// <summary>
-    ///     What the attacks do in all, with everything that changes them, whether block stops them or not.
+    ///     What the attacks do in all, with everything that changes them, and whether block stops
+    ///     them or not.
     /// </summary>
     public int Attacks => Whole.Where(t => t.IsAttack).Sum(t => t.Amount);
 

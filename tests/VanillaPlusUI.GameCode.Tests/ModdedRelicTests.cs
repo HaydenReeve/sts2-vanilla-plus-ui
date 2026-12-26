@@ -120,7 +120,7 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Bloodletting costs you HP, which the relic holds against you. A Strike doesn't.
+    ///     Bloodletting costs you HP, which the relic counts against you. A Strike doesn't.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(StrikeIronclad), false)]
@@ -154,7 +154,8 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Your next hand comes after the forecast's end. Centennial Puzzle draws as soon as you are hurt.
+    ///     Your next hand comes after the forecast's end. Centennial Puzzle draws the moment you
+    ///     are hurt.
     /// </summary>
     [GameTheory]
     [InlineData(false)]
@@ -173,7 +174,7 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Summoning gives Osty HP, and changes no enemy.
+    ///     Summoning gives Osty HP, and doesn't change an enemy.
     /// </summary>
     [GameFact]
     public void ARelicThatSummonsLeavesAMarkOnOsty()

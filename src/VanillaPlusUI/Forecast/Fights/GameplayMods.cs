@@ -36,7 +36,8 @@ internal static class GameplayMods
     private static Task<bool> search = Task.FromResult(false);
 
     /// <summary>
-    ///     Whether anything here may change gameplay. When nothing does, no patch needs a look.
+    ///     Whether anything here may change gameplay. When nothing does, the patches don't need a
+    ///     look.
     /// </summary>
     public static bool Any { get; private set; }
 

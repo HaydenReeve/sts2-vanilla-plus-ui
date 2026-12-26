@@ -58,8 +58,8 @@ public sealed class Ledger : IEquatable<Ledger>
     }
 
     /// <summary>
-    ///     Whether any creature on <paramref name="side"/> lives. Every step asks this, so it allocates
-    ///     nothing.
+    ///     Whether any creature on <paramref name="side"/> lives. Every step asks this, so it
+    ///     doesn't allocate.
     /// </summary>
     public bool HasAlive(Side side)
     {

@@ -55,7 +55,7 @@ internal sealed class AnswerNotes
     }
 
     /// <summary>
-    ///     Whether the background thread is still to find some of the notes, so that these can't be used.
+    ///     Whether the background thread is still to find some notes, so that these can't be used.
     /// </summary>
     public bool AreComing { get; }
 

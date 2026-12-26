@@ -41,8 +41,9 @@ public class ShieldBlockTests
     }
 
     /// <summary>
-    ///     The shield keeps its colours for the block that the hits leave, out of what it says. All of it
-    ///     is dark only when nothing is left, and more block than it says keeps it whole.
+    ///     The shield keeps its colours for the block that the hits leave, out of what it says. The
+    ///     whole shield is dark only when nothing is left, and more block than it says keeps it
+    ///     whole.
     /// </summary>
     [Theory]
     [InlineData(8, null, 1f)]

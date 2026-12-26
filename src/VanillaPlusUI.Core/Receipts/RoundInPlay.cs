@@ -17,8 +17,9 @@ public sealed class RoundInPlay
     private readonly Dictionary<CreatureId, Followed> creatures;
 
     /// <summary>
-    ///     The forecast of what is still to come. A creature isn't in it any more once nothing left costs
-    ///     it HP or meets its block, or once the game has done what no way of its round foretold.
+    ///     The forecast of what is still to come. A creature leaves it once nothing left costs it
+    ///     HP or meets its block. It also leaves once the game has done what no way of its round
+    ///     foretold.
     /// </summary>
     public ForecastResult Left { get; private set; }
 
@@ -52,7 +53,7 @@ public sealed class RoundInPlay
     }
 
     /// <summary>
-    ///     Leaves behind the move of <paramref name="enemy"/>, which it has just made, and returns whether
+    ///     Leaves behind the move that <paramref name="enemy"/> has now made, and returns whether
     ///     that changed <see cref="Left"/>. A way with an attack that it didn't land is wrong.
     /// </summary>
     public bool FinishMove(CreatureId enemy)
@@ -163,7 +164,7 @@ public sealed class RoundInPlay
 
         /// <summary>
         ///     Keeps the ways that go to <paramref name="nextHp"/> and <paramref name="nextBlock"/> now, and
-        ///     returns whether the creature was elsewhere. Nothing reads the block of the dead.
+        ///     returns whether the creature was elsewhere. The block of the dead is never read.
         /// </summary>
         public bool Move(int nextHp, int nextBlock)
         {

@@ -47,7 +47,7 @@ public static class ModEntry
         try
         {
 #if DEBUG || UAT
-            // First, so its frames start before the mod's work in them.
+            // It goes first, because its frames start before the mod's work in them.
             FrameLog.Attach();
 #endif
             harmony.PatchAll(typeof(ModEntry).Assembly);

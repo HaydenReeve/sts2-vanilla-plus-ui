@@ -7,7 +7,7 @@ namespace VanillaPlusUI.Core.Turns;
 
 /// <summary>
 ///     What orbs ask of the game, which the adapter supplies from the game's own hooks. Each answer reads
-///     the state from the ledger it is given and changes nothing.
+///     the state from the ledger it is given and doesn't change anything.
 /// </summary>
 public interface IOrbStages
 {

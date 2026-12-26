@@ -171,7 +171,7 @@ public class TipTests
     }
 
     /// <summary>
-    ///     Everything but an attack is named, with how many there are and all that they do.
+    ///     Everything but an attack is named, with how many there are, and all that they do.
     /// </summary>
     [Fact]
     public void AnEffectIsNamedCountedAndAddedUp()
@@ -190,7 +190,7 @@ public class TipTests
         (part.Cause!.Value.Source, part.Count, part.Figure, part.Color).ShouldBe(
             (BECKON, 2, "\u221212", TipColor.Loss)
         );
-        // A sword needs no name, and it keeps the size of each hit.
+        // A sword doesn't need a name, and it keeps the size of each hit.
         TipText attack = TipText.Of(forecast, new Receipt(43, 0, [Attack(6, 2) with { HpAfter = 31 }]), 43, null)!;
         TipPart sword = attack.Moments[0].Effects[0][0];
         (sword.Count, sword.Figure).ShouldBe((0, "6x2"));
@@ -286,7 +286,7 @@ public class TipTests
     /// </summary>
     [Theory]
     [InlineData(100f, 180f, true)]
-    // The name would leave no room for the figures.
+    // The name wouldn't leave room for the figures.
     [InlineData(150f, 240f, false)]
     // Without it the figures have a row of their own already, but the names must still fit in one.
     [InlineData(260f, 295f, true)]

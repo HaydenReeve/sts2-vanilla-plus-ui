@@ -98,8 +98,9 @@ public sealed record Kill(CreatureId Target, string? Source = null, bool Forced 
     : ForecastEffect;
 
 /// <summary>
-///     An effect that kills, such as Doom, comes due and leaves the target alive. It would have killed
-///     it on <paramref name="Amount"/> HP or less. Nothing changes, and the receipt has it.
+///     An effect that kills, such as Doom, comes due, and leaves the target alive. It would have
+///     killed it on <paramref name="Amount"/> HP or less. The target doesn't change, and the
+///     receipt has it.
 /// </summary>
 public sealed record Spare(CreatureId Target, string Source, int Amount) : ForecastEffect;
 

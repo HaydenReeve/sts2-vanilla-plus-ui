@@ -78,7 +78,7 @@ public static class TurnPoints
     {
         return point switch
         {
-            // Four hooks come in between, and only other mods act in them.
+            // Only other mods act in the four hooks that come between.
             TurnPoint.EnergyReset => -5,
             TurnPoint.AfterEndLate when side == Side.Enemy => 1,
             _ => 0,

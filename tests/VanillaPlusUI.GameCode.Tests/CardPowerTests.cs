@@ -39,7 +39,7 @@ public class CardPowerTests
     ];
 
     /// <summary>
-    ///     Death gives one enemy Doom. Shroud blocks some of the attacks, and Sleight of Flesh hits that
+    ///     Death gives one enemy Doom. Shroud blocks some attacks, and Sleight of Flesh hits that
     ///     enemy.
     /// </summary>
     [GameTheory]
@@ -83,7 +83,7 @@ public class CardPowerTests
     }
 
     /// <summary>
-    ///     Artifact stops the Doom of the first enemy, and the Weak finds it without.
+    ///     <c>Artifact</c> stops the Doom of the first enemy, and the Weak finds it without.
     /// </summary>
     [GameFact]
     public void ADebuffThatArtifactStopsSetsOffNothing()
@@ -180,7 +180,7 @@ public class CardPowerTests
     }
 
     /// <summary>
-    ///     Piercing Wail takes Strength before the power that gives it back takes hold. Sleight of Flesh
+    ///     Piercing Wail takes Strength before the power that gives it back lands. Sleight of Flesh
     ///     stuns the beast for the Strength, which rids it of the loss, so it ends with more.
     /// </summary>
     [GameFact]

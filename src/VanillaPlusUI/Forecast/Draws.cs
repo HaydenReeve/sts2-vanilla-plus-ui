@@ -73,8 +73,8 @@ internal static class Draws
     }
 
     /// <summary>
-    ///     Whether a draw can run out the draw pile of <paramref name="player"/>. No hand is large
-    ///     enough for a pile of ten cards.
+    ///     Whether a draw can run out the draw pile of <paramref name="player"/>. A hand is never
+    ///     large enough for a pile of ten cards.
     /// </summary>
     public static bool MayShuffle(Player player)
     {
