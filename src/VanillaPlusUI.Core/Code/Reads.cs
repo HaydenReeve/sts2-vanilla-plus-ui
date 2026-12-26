@@ -72,7 +72,7 @@ public sealed class Reads
     /// </summary>
     public object?[] NoteAll(Func<IEnumerable<object?>> read)
     {
-        return ((Snapshot)Note(() => new Snapshot(read().ToArray()))!).Items;
+        return ((Snapshot)Note(() => new Snapshot(read))!).Items;
     }
 
     /// <summary>
@@ -81,7 +81,7 @@ public sealed class Reads
     /// </summary>
     public object?[] NoteAll(object collection, Func<IEnumerable<object?>> read)
     {
-        return ((Snapshot)Note(collection, nameof(Snapshot), () => new Snapshot(read().ToArray()))!).Items;
+        return ((Snapshot)Note(collection, nameof(Snapshot), () => new Snapshot(read))!).Items;
     }
 
     /// <summary>
@@ -103,7 +103,6 @@ public sealed class Reads
             {
                 null => false,
                 string or Stub or Pointer => one.Equals(other),
-                Snapshot items => other is Snapshot others && AreAllSame(items.Items, others.Items),
                 ValueType => one.GetType() == other?.GetType()
                     && (one is IConvertible or nint or nuint ? one.Equals(other) : HaveSameFields(one, other)),
                 _ => false,
@@ -113,12 +112,12 @@ public sealed class Reads
     /// <summary>
     ///     Whether two rows hold the same values in the same order. See <see cref="AreSame"/>.
     /// </summary>
-    public static bool AreAllSame(object?[] ones, object?[] others)
+    public static bool AreAllSame(IReadOnlyList<object?> ones, IReadOnlyList<object?> others)
     {
-        if (ones.Length != others.Length)
+        if (ones.Count != others.Count)
             return false;
 
-        for (int i = 0; i < ones.Length; i++)
+        for (int i = 0; i < ones.Count; i++)
         {
             if (!AreSame(ones[i], others[i]))
                 return false;
@@ -156,7 +155,9 @@ public sealed class Reads
 
         public bool IsSame()
         {
-            return Try(Read) is var now && (AreSame(now, Found) || (now is Failure && Found is Failure));
+            return Found is Snapshot items
+                ? items.IsSame()
+                : Try(Read) is var now && (AreSame(now, Found) || (now is Failure && Found is Failure));
         }
 
         private static object? Try(Func<object?> read)
@@ -177,9 +178,26 @@ public sealed class Reads
     /// </summary>
     private sealed record Failure(ExceptionDispatchInfo Error);
 
-    private sealed class Snapshot(object?[] items)
+    private sealed class Snapshot(Func<IEnumerable<object?>> read)
     {
-        public object?[] Items { get; } = items;
+        public object?[] Items { get; } = read().ToArray();
+
+        /// <summary>
+        ///     Whether the items are the same now. A list that is there already isn't copied, because each
+        ///     kept answer asks this at every use.
+        /// </summary>
+        public bool IsSame()
+        {
+            try
+            {
+                IEnumerable<object?> now = read();
+                return AreAllSame(Items, now as IReadOnlyList<object?> ?? now.ToList());
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
     }
 }
 

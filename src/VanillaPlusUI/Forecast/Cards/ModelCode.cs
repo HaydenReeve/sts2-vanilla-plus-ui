@@ -171,24 +171,46 @@ internal static class ModelCode
     /// <summary>
     ///     Whether a hook of <paramref name="listener"/> may do something before the round is over, apart
     ///     from the stages the forecast asks, when it runs in the fight as it is now, or once
-    ///     <paramref name="played"/> has written down what it may.
+    ///     <paramref name="played"/> has written down what it may. <paramref name="again"/> says that a
+    ///     player may take another turn straight away.
     /// </summary>
-    public static bool Acts(AbstractModel listener, ICombatState combat, PlayedCard? played = null)
+    public static bool Acts(AbstractModel listener, ICombatState combat, bool again, PlayedCard? played = null)
     {
         Trace before = played?.InDoubt ?? Trace.Empty;
         return KnownAnswers.Get(
             combat,
-            (nameof(Acts), listener, KnownAnswers.Values.Of(before)),
+            (nameof(Acts), listener, again, KnownAnswers.Values.Of(before)),
             false,
-            reads => Acts(listener, combat, before, reads)
+            reads =>
+            {
+                Shortcuts shortcuts = new();
+                bool acts;
+                do acts = Acts(listener, combat, again, before, reads, shortcuts);
+                while (acts && shortcuts.CanLookCloser());
+
+                return acts;
+            }
         );
     }
 
-    private static bool Acts(AbstractModel listener, ICombatState combat, Trace before, Reads reads)
+    private static bool Acts(
+        AbstractModel listener,
+        ICombatState combat,
+        bool again,
+        Trace before,
+        Reads reads,
+        Shortcuts shortcuts
+    )
     {
-        CodeTracer tracer = new(new AnyMoment(FirstPlayer(combat, reads), null, false), reads);
+        Creature about = FightCode.HolderOf(listener) ?? FirstPlayer(combat, reads);
+        Dictionary<(CombatSide, bool), CodeTracer> tracers = new();
+        CodeTracer anyTime = new(new AnyMoment(about, null, false), reads) { Shortcuts = shortcuts };
         List<MethodInfo> round = Hooks(listener.GetType())
-            .Where(h => !stages.Contains(h.Name) && !idle.Contains(h.Name) && !IsElsewhere(h))
+            .Where(h => !stages.Contains(h.Name)
+                && (h.Name == nameof(AbstractModel.AfterShuffle)
+                    ? MayShuffle(listener, combat, reads)
+                    : !idle.Contains(h.Name) && !IsElsewhere(h))
+            )
             .ToList();
         Trace noted = before;
         int known;
@@ -201,9 +223,7 @@ internal static class ModelCode
             foreach (MethodInfo hook in round)
             {
                 // Most hooks don't say whose turn it is.
-                CombatSide[] sides = Array.Exists(hook.GetParameters(), p => p.ParameterType == typeof(CombatSide))
-                    ? [CombatSide.Player, CombatSide.Enemy]
-                    : [CombatSide.Player];
+                CombatSide[] sides = SaysSide(hook) ? [CombatSide.Player, CombatSide.Enemy] : [CombatSide.Player];
 
                 foreach (CombatSide side in sides)
                 {
@@ -221,13 +241,64 @@ internal static class ModelCode
         Trace? Pass(MethodInfo hook, CombatSide side)
         {
             object?[] values = ArgumentsOf(hook, listener, combat, side, reads);
+            CodeTracer tracer = TracerFor(TurnOf(hook, side));
+            bool isTask = hook.ReturnType == typeof(Task);
+            // The shortcuts go by the last trace, so that has to be the one that may stop.
+            object? usual = isTask ? null : Follow(tracer, hook.GetBaseDefinition(), values)?.Result;
             Trace? trace = Follow(tracer, hook, values, noted);
-            return trace?.Steps.Count == 0
-                && (hook.ReturnType == typeof(Task)
-                    || Equals(trace.Result, Follow(tracer, hook.GetBaseDefinition(), values)?.Result))
+            return trace?.Steps.Count == 0 && (isTask || Equals(trace.Result, usual))
                     ? trace
                     : null;
         }
+
+        // The number of the round doesn't change for a turn that a player takes again.
+        CodeTracer TracerFor((CombatSide Side, bool IsNext)? turn)
+        {
+            if (turn is not
+                    { } known
+                || (again && known.IsNext))
+                return anyTime;
+
+            if (!tracers.TryGetValue(known, out CodeTracer? tracer))
+            {
+                tracers[known] = tracer = new CodeTracer(new AnyMoment(about, null, false) { Turn = known }, reads)
+                {
+                    Shortcuts = shortcuts,
+                };
+            }
+
+            return tracer;
+        }
+    }
+
+    private static bool SaysSide(MethodInfo hook)
+    {
+        return Array.Exists(hook.GetParameters(), p => p.ParameterType == typeof(CombatSide));
+    }
+
+    /// <summary>
+    ///     Returns whose turn the game runs a <paramref name="hook"/> in, given that the hook says
+    ///     <paramref name="side"/> if it says any, and whether the round has moved on by then, or
+    ///     <see langword="null"/> when it can be any turn.
+    /// </summary>
+    private static (CombatSide Side, bool IsNext)? TurnOf(MethodInfo hook, CombatSide side)
+    {
+        return NextTurn.Contains(hook.Name) ? (CombatSide.Player, true) :
+            !SaysSide(hook) ? null :
+            (side, side == CombatSide.Player && !hook.Name.Contains("TurnEnd", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Whether the next hand can run out the draw pile of the player who has
+    ///     <paramref name="listener"/>, or of any when nobody does.
+    /// </summary>
+    private static bool MayShuffle(AbstractModel listener, ICombatState combat, Reads reads)
+    {
+        Creature? holder = FightCode.HolderOf(listener);
+        return reads.Note(() => combat.Players.Any(p => (holder is null || p.Creature == holder)
+                    && Draws.MayShuffle(p)
+                )
+            ) is true;
     }
 
     private static Creature FirstPlayer(ICombatState combat, Reads reads)

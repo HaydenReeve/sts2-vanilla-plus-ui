@@ -145,9 +145,23 @@ public sealed class ReceiptRecorder : IDamageStages
     {
         CreatureState was = before[creature];
         CreatureState now = after[creature];
-        if (!(was.IsAlive && HasChanged(was, now)) && (request.Target != creature || request.Amount <= 0m))
-            return trails;
+        return (was.IsAlive && HasChanged(was, now)) || (request.Target == creature && request.Amount > 0m)
+            ? RecordHit(creature, trails, request, step, before, after)
+            : trails;
+    }
 
+    // Apart from above, where the lambda's captures would be made for every creature.
+    private Trails RecordHit(
+        CreatureId creature,
+        Trails trails,
+        DamageRequest request,
+        RoundStep step,
+        Ledger before,
+        Ledger after
+    )
+    {
+        CreatureState was = before[creature];
+        CreatureState now = after[creature];
         ReceiptLine line = Line(ReceiptEvent.Hit, request.Source, request.Amount, step, was, now);
         return trails.With(
             line with

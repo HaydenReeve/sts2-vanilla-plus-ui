@@ -22,6 +22,7 @@ using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Turns;
 using VanillaPlusUI.Forecast.Cards;
+using VanillaPlusUI.Forecast.Fights;
 
 namespace VanillaPlusUI.Forecast.Readers;
 
@@ -473,8 +474,15 @@ internal sealed class TurnReaders
 
     private bool IsEthereal(CardModel card)
     {
-        return card.Keywords.Contains(CardKeyword.Ethereal)
-            && combat.IterateHookListeners().Where(LedgerListeners.IsFromGame).All(l => l.ShouldEtherealTrigger(card));
+        return KnownAnswers.Keep(
+            combat,
+            (nameof(IsEthereal), card),
+            () => card.Keywords.Contains(CardKeyword.Ethereal)
+                && combat
+                    .IterateHookListeners()
+                    .Where(LedgerListeners.IsFromGame)
+                    .All(l => l.ShouldEtherealTrigger(card))
+        );
     }
 
     /// <summary>

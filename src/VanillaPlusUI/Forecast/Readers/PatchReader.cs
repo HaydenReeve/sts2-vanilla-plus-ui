@@ -140,9 +140,12 @@ internal sealed class PatchReader : IReactiveReader
     /// </summary>
     public static bool ChangesMove(Creature monster, Lambda move)
     {
-        if (!GameplayMods.Any)
-            return false;
+        return GameplayMods.Any
+            && Keep(monster, (nameof(ChangesMove), monster, move), () => IsMoveChanged(monster, move));
+    }
 
+    private static bool IsMoveChanged(Creature monster, Lambda move)
+    {
         object?[] targets = [CodeTracer.Unknown];
         return Changes(AccessTools.Method(typeof(Creature), nameof(Creature.TakeTurn)), monster, [monster])
             || Changes(
@@ -163,9 +166,11 @@ internal sealed class PatchReader : IReactiveReader
     /// </summary>
     public static bool ChangesAttack(Creature monster)
     {
-        if (!GameplayMods.Any)
-            return false;
+        return GameplayMods.Any && Keep(monster, (nameof(ChangesAttack), monster), () => IsAttackChanged(monster));
+    }
 
+    private static bool IsAttackChanged(Creature monster)
+    {
         Stub attack = new(typeof(AttackCommand));
         return Changes(
             AccessTools.Method(typeof(AttackCommand), nameof(AttackCommand.Execute)),
@@ -175,6 +180,17 @@ internal sealed class PatchReader : IReactiveReader
                 .Empty.With(attack, "<Attacker>k__BackingField", monster)
                 .With(attack, "<ModelSource>k__BackingField", null)
         );
+    }
+
+    /// <summary>
+    ///     Asks about <paramref name="monster"/> once until the fight changes, while it is in one.
+    /// </summary>
+    private static bool Keep(Creature monster, object question, Func<bool> ask)
+    {
+        return monster.CombatState is
+            { } combat
+            ? KnownAnswers.Keep(combat, question, ask)
+            : ask();
     }
 
     /// <summary>

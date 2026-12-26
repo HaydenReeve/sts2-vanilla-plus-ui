@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Models;
 
 using VanillaPlusUI.Core.Code;
 
@@ -25,7 +26,27 @@ namespace VanillaPlusUI.Forecast.Fights;
 internal static class KnownAnswers
 {
     private static readonly ConditionalWeakTable<ICombatState, Dictionary<object, Known>> fights = new();
+
+    /// <summary>
+    ///     What the game has said since the fight last changed. See <see cref="Keep"/>.
+    /// </summary>
+    private static readonly Dictionary<(ICombatState, object), object?> kept = [];
+
     private static readonly List<Question> missing = [];
+
+    /// <summary>
+    ///     Everything that the game told of what happens in <see cref="told"/> when the first thing was
+    ///     <see cref="kept"/>.
+    /// </summary>
+    private static readonly List<AbstractModel> listeners = [];
+
+    private static ICombatState? told;
+
+    /// <summary>
+    ///     Whether <see cref="TryWith"/> has looked at who listens since it began.
+    /// </summary>
+    private static bool isSure;
+
     private static bool collects;
 
     /// <summary>How often the fight has changed.</summary>
@@ -66,6 +87,46 @@ internal static class KnownAnswers
             : Ask(combat, question, (version, subject), meanwhile, find);
     }
 
+    /// <summary>
+    ///     Returns what <paramref name="ask"/> has the game say about <paramref name="question"/>. Inside
+    ///     <see cref="TryWith"/> that is kept until the fight next changes, because every start of a
+    ///     forecast asks the same. It isn't kept if it rests on an answer still to come.
+    /// </summary>
+    public static T Keep<T>(ICombatState combat, object question, Func<T> ask)
+    {
+        if (!collects)
+            return ask();
+
+        if (kept.TryGetValue((combat, question), out object? said))
+            return (T)said!;
+
+        int unknown = missing.Count;
+        T now = ask();
+        if (missing.Count == unknown)
+            kept[(combat, question)] = now;
+
+        return now;
+    }
+
+    /// <summary>
+    ///     Ends the moment when something has joined or left the fight. The game doesn't tell of every such
+    ///     change, as when a player throws a potion away, so each start of a forecast asks this first.
+    /// </summary>
+    public static void MakeSure(ICombatState combat)
+    {
+        if (!collects || isSure)
+            return;
+
+        isSure = true;
+        if (combat == told
+            && combat.IterateHookListeners().SequenceEqual(listeners, ReferenceEqualityComparer.Instance))
+            return;
+
+        EndMoment();
+        told = combat;
+        listeners.AddRange(combat.IterateHookListeners());
+    }
+
     private static bool TryGet<T>(ICombatState combat, object question, object? moment, out T? answer)
     {
         if ((collects || moment is null)
@@ -102,6 +163,9 @@ internal static class KnownAnswers
     public static void EndMoment()
     {
         version++;
+        kept.Clear();
+        listeners.Clear();
+        told = null;
     }
 
     /// <summary>
@@ -112,6 +176,7 @@ internal static class KnownAnswers
     {
         missing.Clear();
         collects = true;
+        isSure = false;
 
         try
         {
@@ -158,6 +223,7 @@ internal static class KnownAnswers
     public static void Forget()
     {
         fights.Clear();
+        kept.Clear();
         work = null;
     }
 

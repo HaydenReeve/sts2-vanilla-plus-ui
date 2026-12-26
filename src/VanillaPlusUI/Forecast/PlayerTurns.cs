@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Models.Relics;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Turns;
+using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
 
 namespace VanillaPlusUI.Forecast;
@@ -41,17 +42,27 @@ internal sealed class PlayerTurns
     public PlayerTurns(ICombatState combat, CardModel? played)
     {
         IReadOnlyList<Player> now = CombatManager.Instance.PlayersTakingExtraTurn;
-        List<AbstractModel> listeners = combat.IterateHookListeners().Where(LedgerListeners.IsFromGame).ToList();
+        // Pael's Eye is apart from these, because playing a card stops it.
+        IReadOnlyList<Player> again = KnownAnswers.Keep(combat, nameof(PlayerTurns), TakeAnother);
         List<Creature> next = combat
-            .Players.Where(p => TurnReaders.LosesHand(p, played)
-                || listeners.Any(l => l is not PaelsEye && (l.ShouldTakeExtraTurnEarly(p) || l.ShouldTakeExtraTurn(p)))
-            )
+            .Players.Where(p => TurnReaders.LosesHand(p, played) || again.Contains(p))
             .Select(p => p.Creature)
             .ToList();
         Again = next.Count > 0;
         enemies = combat.GetCreaturesOnSide(CombatSide.Enemy);
         ending = (now.Count > 0 ? now : combat.Players).Select(p => p.Creature).ToList();
         starting = Again ? next : combat.GetCreaturesOnSide(CombatSide.Player);
+
+        IReadOnlyList<Player> TakeAnother()
+        {
+            List<AbstractModel> listeners = combat
+                .IterateHookListeners()
+                .Where(l => LedgerListeners.IsFromGame(l) && l is not PaelsEye)
+                .ToList();
+            return combat
+                .Players.Where(p => listeners.Any(l => l.ShouldTakeExtraTurnEarly(p) || l.ShouldTakeExtraTurn(p)))
+                .ToList();
+        }
     }
 
     /// <summary>

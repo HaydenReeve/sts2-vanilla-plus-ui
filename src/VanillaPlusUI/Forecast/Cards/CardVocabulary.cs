@@ -79,8 +79,17 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     // before the trace begins, so that it can run on any thread.
     private readonly object?[] enemiesAlive = card?.CombatState?.Enemies.Where(e => e.IsAlive).ToArray<object?>() ?? [];
 
-    private readonly object?[] enemiesHittable = card?.CombatState?.HittableEnemies.ToArray<object?>() ?? [];
-    private readonly int energyToSpend = card?.EnergyCost.GetAmountToSpend() ?? 0;
+    private readonly object?[] enemiesHittable
+        = card?.CombatState is
+            { } fight
+            ? KnownAnswers.Keep(
+                fight,
+                nameof(fight.HittableEnemies),
+                () => fight.HittableEnemies.ToArray<object?>()
+            )
+            : [];
+
+    private readonly int energyToSpend = card is null ? 0 : EnergyFor(card);
     private readonly bool hasOsty = card?.Owner.IsOstyAlive == true;
 
     /// <summary>
@@ -104,7 +113,14 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     ///     Every model that the game tells of what happens in the fight, in order.
     /// </summary>
     public object?[] Listeners { get; }
-        = card?.Owner.RunState.IterateHookListeners(card.CombatState).ToArray<object?>() ?? [];
+        = card?.CombatState is
+            { } combat
+            ? KnownAnswers.Keep(
+                combat,
+                nameof(Listeners),
+                () => card.Owner.RunState.IterateHookListeners(combat).ToArray<object?>()
+            )
+            : [];
 
     /// <summary>
     ///     What the code did to cards, and every hook it raises that its steps don't show.
@@ -734,12 +750,23 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     }
 
     /// <summary>
+    ///     Returns the energy that <paramref name="card"/> takes, in which every listener has a say.
+    /// </summary>
+    private static int EnergyFor(CardModel card)
+    {
+        return card.CombatState is
+            { } combat
+            ? KnownAnswers.Keep(combat, (nameof(EnergyFor), card), () => card.EnergyCost.GetAmountToSpend())
+            : card.EnergyCost.GetAmountToSpend();
+    }
+
+    /// <summary>
     ///     Returns what the game takes for <paramref name="card"/>, or <see langword="null"/> when its owner
     ///     is short of energy.
     /// </summary>
     private static ResourceInfo? PriceOf(CardModel card)
     {
-        int energy = card.EnergyCost.GetAmountToSpend();
+        int energy = EnergyFor(card);
         int stars = Math.Max(0, card.GetStarCostWithModifiers());
         return energy > card.Owner.PlayerCombatState!.Energy
             ? null

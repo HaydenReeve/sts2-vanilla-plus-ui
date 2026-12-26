@@ -38,8 +38,8 @@ public sealed class TurnReader : IEffectReader
 {
     private readonly Func<CreatureState, IEnumerable<OwnedEffect>>? gained;
     private readonly IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> held;
-    private readonly IReadOnlyList<OwnedEffect> owned;
-    private readonly IGrouping<TurnPoint, PowerEffect>[] powers;
+    private readonly OwnedEffect[] owned;
+    private readonly (TurnPoint Point, PowerEffect[] Effects)[] powers;
 
     /// <summary>
     ///     Creates a reader for <paramref name="powers"/> and <paramref name="owned"/>.
@@ -56,8 +56,8 @@ public sealed class TurnReader : IEffectReader
     {
         this.gained = gained;
         this.held = held;
-        this.powers = powers.GroupBy(p => p.Point).ToArray();
-        this.owned = owned.ToList();
+        this.powers = powers.GroupBy(p => p.Point).Select(p => (p.Key, p.ToArray())).ToArray();
+        this.owned = owned.ToArray();
     }
 
     /// <inheritdoc/>
@@ -69,15 +69,15 @@ public sealed class TurnReader : IEffectReader
 
         List<(int Place, IReadOnlyList<ForecastEffect> Effects)>? acting = null;
 
-        foreach (IGrouping<TurnPoint, PowerEffect> point in powers)
+        foreach ((TurnPoint point, PowerEffect[] effects) in powers)
         {
-            if (point.Key.StepFor(owner.Side) != step)
+            if (point.StepFor(owner.Side) != step)
                 continue;
 
-            foreach (PowerEffect power in point)
+            foreach (PowerEffect power in effects)
             {
                 if (owner.PowerAmount(power.Power) is var amount and > 0)
-                    Add(power.Power, point.Key == TurnPoint.EnergyReset, power.Effects(owner, amount));
+                    Add(power.Power, point == TurnPoint.EnergyReset, power.Effects(owner, amount));
             }
         }
 

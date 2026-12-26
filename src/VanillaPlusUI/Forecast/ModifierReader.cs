@@ -16,16 +16,11 @@ namespace VanillaPlusUI.Forecast;
 /// <summary>
 ///     Reads what each modifier does from the game's own dispatchers, which it runs over ever shorter
 ///     lists of hook listeners. A power, a relic, and any listener from another mod all come out the
-///     same way. Many branches ask the same thing, so it keeps each answer for the forecast.
+///     same way. Many branches ask the same thing, so <see cref="LedgerListeners"/> keeps each answer.
 /// </summary>
 internal sealed class ModifierReader : IModifierReader
 {
     private readonly GameDamageStages damage;
-
-    /// <summary>
-    ///     Each answer, by the listeners it is from and what was asked of them.
-    /// </summary>
-    private readonly Dictionary<(HookStates, object), IReadOnlyList<Modifier>> known = new();
 
     private readonly LedgerListeners listeners;
     private readonly ModifierTrace<AbstractModel> trace = new();
@@ -48,7 +43,7 @@ internal sealed class ModifierReader : IModifierReader
     public IReadOnlyList<Modifier> OfDamage(DamageRequest request, Ledger ledger)
     {
         return Read(
-            request,
+            (request, damage.Card(request)),
             request.Amount,
             listeners.ForDamage(ledger),
             states => (damage.ModifyDamage(request, states, out IEnumerable<AbstractModel> changed), changed.Count())
@@ -65,7 +60,7 @@ internal sealed class ModifierReader : IModifierReader
     )
     {
         return Read(
-            (request, receiver, amount, phase),
+            (request, damage.Card(request), receiver, amount, phase),
             amount,
             listeners.For(ledger),
             states => (
@@ -93,10 +88,11 @@ internal sealed class ModifierReader : IModifierReader
         Func<HookStates, (decimal Result, int Count)> calculate
     )
     {
-        if (!known.TryGetValue((states, asked), out IReadOnlyList<Modifier>? found))
+        if (!listeners.Modifiers.TryGetValue((states, asked), out IReadOnlyList<Modifier>? found))
         {
             HookStates walked = CutOf(states);
-            known[(states, asked)] = found = trace.Read(amount, () => calculate(walked), l => l.Id.ToString());
+            listeners.Modifiers[(states, asked)] = found
+                = trace.Read(amount, () => calculate(walked), l => l.Id.ToString());
         }
 
         return found;

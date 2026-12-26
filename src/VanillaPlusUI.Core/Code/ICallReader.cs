@@ -94,6 +94,11 @@ public sealed record Call(object? Result, IReadOnlyList<object>? Steps = null, b
     public bool KeepsMethods { get; init; }
 
     /// <summary>
+    ///     What the call writes to each variable it is given by reference.
+    /// </summary>
+    public object? Out { get; init; } = CodeTracer.Unknown;
+
+    /// <summary>
     ///     A call that does something nobody can read for certain.
     /// </summary>
     public static Call Unreadable { get; } = new((object?)null);
