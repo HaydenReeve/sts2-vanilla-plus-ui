@@ -1351,6 +1351,9 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                             Arguments(new Lambda(live.Target, live.Method), values[1..]),
                             method
                         );
+
+                    case var other when CodeSearch.RunsDelegate(method) && !DoesNothing(path, other as Delegate):
+                        return false;
                 }
 
                 if (kind == "callvirt"
@@ -1578,6 +1581,32 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 && !(type.IsInterface
                     && (type.Name.StartsWith("IReadOnly", StringComparison.Ordinal)
                         || type.Name.StartsWith("IEnumerable", StringComparison.Ordinal)));
+        }
+
+        /// <summary>
+        ///     Whether every method that a <paramref name="known"/> delegate runs leaves the game alone. One
+        ///     that nobody knows may do anything.
+        /// </summary>
+        private bool DoesNothing(Path path, Delegate? known)
+        {
+            return known is not null && Array.TrueForAll(known.GetInvocationList(), IsNothing);
+
+            bool IsNothing(Delegate one)
+            {
+                IEnumerable<object?> given = one.Method.GetParameters().Select(_ => Unknown);
+                Call? call = tracer.calls.Read(
+                    one.Method,
+                    one.Method.IsStatic ? [.. given] : [one.Target, .. given],
+                    path
+                );
+                return call is null
+                    ? tracer.IsHarmless(new Lambda(one.Target, one.Method), depth + 1)
+                    : call is
+                      {
+                          Steps: null, Changes: false,
+                      }
+                      && !ReferenceEquals(call, Call.Unreadable);
+            }
         }
 
         private bool AreHarmless(object?[] values)

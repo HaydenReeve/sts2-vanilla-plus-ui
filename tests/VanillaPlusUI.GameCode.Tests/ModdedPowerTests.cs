@@ -46,7 +46,7 @@ public class ModdedPowerTests
 
     /// <summary>
     ///     One orb only stores up its evoke as the turn ends, so nobody is in doubt. The other hits the
-    ///     enemies then, which leaves them and its owner in doubt, and not the other player.
+    ///     enemies then, and one that dies attacks nobody, so everyone is.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(EmberOrb), false)]
@@ -55,7 +55,7 @@ public class ModdedPowerTests
     {
         using Fight fight = new(2, playerCount: 2);
         fight.AddOrb(orb, 3);
-        Creature[] reached = isInDoubt ? [fight.You, .. fight.Enemies] : [];
+        IEnumerable<Creature> reached = isInDoubt ? fight.You.CombatState!.Creatures : [];
 
         fight
             .Forecast()!
@@ -66,29 +66,25 @@ public class ModdedPowerTests
     }
 
     /// <summary>
-    ///     The card plays itself when it is drawn, and hits an enemy at random through reflection. Its owner
-    ///     and the enemies are in doubt once Centennial Puzzle may draw it, as they are hurt, and the other
-    ///     player isn't. The next hand comes after the forecast's end.
+    ///     The card plays itself when it is drawn, and hits an enemy at random through reflection. Everyone
+    ///     is in doubt once Centennial Puzzle may draw it, because an enemy that it kills never hits the
+    ///     other player. The next hand comes after the forecast's end.
     /// </summary>
     [GameTheory]
-    [InlineData(PileType.Draw, false, false)]
-    [InlineData(PileType.Draw, true, true)]
-    [InlineData(PileType.Discard, true, true)]
-    [InlineData(PileType.Exhaust, true, false)]
-    public void ACardThatPlaysItselfWhenDrawnMarksWhomItCanHit(PileType pile, bool draws, bool isInDoubt)
+    [InlineData((int)PileType.Draw, false, false)]
+    [InlineData((int)PileType.Draw, true, true)]
+    [InlineData((int)PileType.Discard, true, true)]
+    [InlineData((int)PileType.Exhaust, true, false)]
+    public void ACardThatPlaysItselfWhenDrawnMarksEveryone(int pile, bool draws, bool isInDoubt)
     {
         using Fight fight = new(2, playerCount: 2);
-        fight.Add(pile, typeof(Flicker));
+        fight.Add((PileType)pile, typeof(Flicker));
         if (draws)
             fight.GiveRelic(typeof(CentennialPuzzle));
 
         ForecastResult forecast = fight.Forecast()!;
 
-        IEnumerable<Creature> reached = isInDoubt ? [fight.You, .. fight.Enemies] : [];
-        forecast
-            .Creatures.Where(c => c.Value.NotPreviewed.Count > 0)
-            .Select(c => c.Key)
-            .ShouldBe(reached.Select(CreatureMap.IdOf), true);
+        forecast.Creatures.Values.ShouldAllBe(c => c.NotPreviewed.Count > 0 == isInDoubt);
     }
 
     /// <summary>

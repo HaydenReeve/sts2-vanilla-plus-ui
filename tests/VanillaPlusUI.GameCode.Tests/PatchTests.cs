@@ -250,6 +250,24 @@ public sealed class PatchTests : IDisposable
         fight.AssertRight(40);
     }
 
+    /// <summary>
+    ///     The patch on Regen gives block, which only helps the holder's own side.
+    /// </summary>
+    [GameTheory]
+    [InlineData("regen", true)]
+    [InlineData("", false)]
+    public void APatchThatOnlyHelpsLeavesTheOtherSideFree(string changes, bool isInDoubt)
+    {
+        using Fight fight = new(2, playerCount: 2);
+        fight.Give<RegenPower>(fight.You, 3);
+        OtherMod.Changes = changes;
+
+        ForecastResult result = fight.Forecast()!;
+
+        result.For(CreatureMap.IdOf(fight.You)).NotPreviewed.ShouldBe(isInDoubt ? ["POWER.REGEN_POWER"] : []);
+        fight.Enemies.ShouldAllBe(e => result.For(CreatureMap.IdOf(e)).NotPreviewed.Count == 0);
+    }
+
     [GameFact]
     public void OnlyTheCreatureThatAPatchPicksIsInDoubt()
     {
@@ -464,6 +482,7 @@ internal static class OtherMod
                      typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters), typeof(Upgrades),
                      typeof(Confirms), typeof(Quiets), typeof(Marks), typeof(Echoes),
                      typeof(Scales), typeof(Hushes), typeof(Remembers), typeof(Again), typeof(Hold),
+                     typeof(Heals), typeof(Grows),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -797,6 +816,19 @@ internal static class OtherMod
         }
 
         private readonly record struct Healing(Creature Creature, int Before, bool IsFollowed);
+    }
+
+    /// <summary>
+    ///     Gives the holder block for each Regen, which never reaches the other side.
+    /// </summary>
+    [HarmonyPatch(typeof(RegenPower), nameof(RegenPower.BeforeSideTurnEndEarly))]
+    private static class Grows
+    {
+        private static void Postfix(RegenPower __instance, ref Task __result)
+        {
+            if (Changes == "regen")
+                __result = CreatureCmd.GainBlock(__instance.Owner, __instance.Amount, ValueProp.Unpowered, null);
+        }
     }
 
     /// <summary>

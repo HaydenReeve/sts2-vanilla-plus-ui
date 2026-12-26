@@ -816,19 +816,21 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Whether <paramref name="listener"/> can change <paramref name="creature"/> in
-    ///     <paramref name="hook"/>. What only acts through orbs, and what a mod's relic does at a turn
-    ///     boundary, can leave the holder's friends or foes alone.
+    ///     Whether <paramref name="listener"/> can change <paramref name="creature"/> in a hook at
+    ///     <paramref name="step"/>, or later by what it writes down there.
     /// </summary>
-    private static bool Reaches(AbstractModel listener, string hook, Creature creature)
+    private static bool Reaches(AbstractModel listener, RoundStep step, Creature creature)
     {
-        return !(FollowsOrbs(listener.GetType())
-                || (UnreadEffects.MayFollow(listener.GetType()) && UnreadEffects.Acting.Contains(hook)))
-            || FightCode.HolderOf(listener) is not
+        if (FightCode.HolderOf(listener) is not
                 { } holder
-            || holder == creature
-            || (EffectReach.Of(listener.GetType(), UnreadEffects.Acting) is var reach
-                && (holder.Side == creature.Side ? reach.Friends : reach.Foes));
+            || holder == creature)
+            return true;
+
+        Reach reach = EffectReach.Of(listener.GetType(), UnreadEffects.Answering, true);
+        if (step <= RoundStep.EnemyActions)
+            reach = UnreadEffects.WithMoves(reach, holder);
+
+        return holder.Side == creature.Side ? reach.Friends : reach.Foes;
     }
 
     private IReadOnlyList<ForecastEffect> Unknown(AbstractModel listener, string hook, RoundStep step, Ledger ledger)
@@ -836,7 +838,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         if (step != RoundStep.CardPlay)
         {
             return ledger
-                .Creatures.Where(c => Reaches(listener, hook, map[c.Id]))
+                .Creatures.Where(c => Reaches(listener, step, map[c.Id]))
                 .Select(c => new LeaveOut(c.Id, listener.Id.ToString()))
                 .ToList();
         }
