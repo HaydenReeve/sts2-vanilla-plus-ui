@@ -30,7 +30,7 @@ internal readonly record struct Reach(bool Holder, bool Foes, bool Friends);
 /// <param name="owner">Stands for the creature that has the model.</param>
 internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
 {
-    private static readonly ConcurrentDictionary<Type, Reach> known = new();
+    private static readonly ConcurrentDictionary<(Type, IReadOnlyCollection<string>), Reach> known = new();
 
     /// <summary>
     ///     The commands that only ever help whom they name.
@@ -47,11 +47,11 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
 
     /// <summary>
     ///     Returns whom a model of <paramref name="type"/> can change in any of its
-    ///     <paramref name="hooks"/>.
+    ///     <paramref name="hooks"/>. It keeps the answer for as long as that list is the same object.
     /// </summary>
     public static Reach Of(Type type, IReadOnlyCollection<string> hooks)
     {
-        return known.GetOrAdd(type, static (t, asked) => Read(t, asked), hooks);
+        return known.GetOrAdd((type, hooks), static k => Read(k.Item1, k.Item2));
     }
 
     /// <summary>
@@ -112,7 +112,10 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
             method.GetParameters(),
             p => p.Name is "target" or "targets" or "creature" or "creatures"
         );
-        if (target is null || !Equals(arguments[target.Position], owner))
+        // A power that counts itself down only changes its holder.
+        if (target is null
+                ? method.Name != nameof(PowerCmd.ModifyAmount) || !arguments.Contains(model)
+                : !Equals(arguments[target.Position], owner))
             Note(method);
 
         return new Call(CodeTracer.Unknown);

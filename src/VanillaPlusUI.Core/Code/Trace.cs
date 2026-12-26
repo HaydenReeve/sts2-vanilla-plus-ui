@@ -128,6 +128,24 @@ internal sealed record Blank(Type Type) : Stub(Type)
 }
 
 /// <summary>
+///     One of several objects, where the trace doesn't know which. They are all of the same type when it
+///     has one.
+/// </summary>
+public abstract record AnyOf(Type? Type) : Stub(Type)
+{
+    /// <summary>
+    ///     Whether this may be <paramref name="other"/>.
+    /// </summary>
+    public abstract bool MayBe(object other);
+}
+
+/// <summary>
+///     A collection that holds only such things as <paramref name="Each"/>, where the trace doesn't know
+///     how many. <paramref name="Type"/> is an interface, which says nothing of how it is made.
+/// </summary>
+public sealed record Crowd(AnyOf Each, Type Type) : Stub(Type);
+
+/// <summary>
 ///     A collection that the code has taken everything out of.
 /// </summary>
 internal sealed record Emptied(Type Type) : Stub(Type);

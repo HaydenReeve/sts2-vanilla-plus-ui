@@ -218,16 +218,16 @@ internal static class UnreadEffects
     {
         List<Creature> living = combat.Creatures.Where(c => c.IsAlive).ToList();
         Dictionary<Creature, List<string>> found = living.ToDictionary(c => c, _ => new List<string>());
-        // What belongs to no creature, such as a rule of the run, can reach them all.
-        List<string> rules = combat
+        // What belongs to no creature, such as a rule of the run, can reach them all, unless its code shows
+        // that it leaves the players alone.
+        ILookup<bool, string> rules = combat
             .IterateHookListeners()
             .Where(l => l is not BadgeModel
                 && FightCode.HolderOf(l) is null
                 && !TurnReaders.Reads(l)
                 && ModelCode.Acts(l, combat, again, played)
             )
-            .Select(l => l.Id.ToString())
-            .ToList();
+            .ToLookup(l => ModelCode.ReachesPlayers(l, combat, again, played), l => l.Id.ToString());
 
         foreach (Creature creature in living)
         {
@@ -277,7 +277,12 @@ internal static class UnreadEffects
         }
 
         return found
-            .Select(f => (Id: CreatureMap.IdOf(f.Key), Sources: f.Value.Concat(rules).Distinct().ToList()))
+            .Select(f => (Id: CreatureMap.IdOf(f.Key), Sources: f
+                .Value.Concat(rules[true])
+                .Concat(f.Key.IsEnemy ? rules[false] : [])
+                .Distinct()
+                .ToList())
+            )
             .Where(f => f.Sources.Count > 0)
             .ToDictionary(f => f.Id, f => (IReadOnlyList<string>)f.Sources);
     }

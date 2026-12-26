@@ -501,6 +501,50 @@ public class ForecastRunnerTests
         };
     }
 
+    /// <summary>
+    ///     What is left out about the enemy may keep it alive, whether the round hears of that before the
+    ///     enemy dies or after.
+    /// </summary>
+    [Theory]
+    [InlineData(20, true)]
+    [InlineData(20, false)]
+    [InlineData(5, true)]
+    [InlineData(5, false)]
+    public void AnEnemyThatMayLiveOnLeavesEveryoneInDoubt(int damage, bool isFirst)
+    {
+        Ledger start = new([Player(), new CreatureState(enemyA, Side.Enemy, 20, 30)]);
+        Hit hit = new(new DamageRequest(enemyA, damage));
+        LeaveOut missed = new(enemyA, "A");
+        StepReader poison = new(RoundStep.EnemyTurnStart, enemyA, _ => isFirst ? [missed, hit] : [hit, missed]);
+
+        Run(start, [poison]).For(you).NotPreviewed.ShouldBe(damage == 20 ? ["A"] : []);
+    }
+
+    [Theory]
+    [InlineData(70, "A")]
+    [InlineData(69, null)]
+    public void APlayerWhoMayLiveOnLeavesTheirPetInDoubt(int damage, string? source)
+    {
+        CreatureId pet = new(2);
+        CreatureId friend = new(3);
+        Ledger start = new(
+            [
+                Player(), new CreatureState(pet, Side.Player, 7, 7, OwnerId: you),
+                new CreatureState(friend, Side.Player, 70, 70), new CreatureState(enemyA, Side.Enemy, 20, 30),
+            ]
+        );
+        StepReader attack = new(
+            RoundStep.EnemyActions,
+            enemyA,
+            _ => [new Hit(new DamageRequest(you, damage)), new LeaveOut(you, "A")]
+        );
+
+        ForecastResult result = Run(start, [attack]);
+
+        result.For(pet).NotPreviewed.ShouldBe(source is null ? [] : [source]);
+        result.For(friend).NotPreviewed.ShouldBeEmpty();
+    }
+
     [Fact]
     public void ANewEnemyLeavesARandomHitInDoubt()
     {

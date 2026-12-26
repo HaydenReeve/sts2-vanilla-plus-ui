@@ -210,7 +210,8 @@ public class ModdedPowerTests
         }
     }
 
-    private sealed class Flicker() : CardModel(1, CardType.Attack, CardRarity.Common, TargetType.RandomEnemy)
+    /// <summary>Plays itself as soon as it is drawn.</summary>
+    internal sealed class Flicker() : CardModel(1, CardType.Attack, CardRarity.Common, TargetType.RandomEnemy)
     {
         private static readonly MethodInfo[] damage = typeof(CreatureCmd)
             .GetMethods()

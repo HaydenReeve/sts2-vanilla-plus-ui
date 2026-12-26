@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
 
@@ -28,7 +29,7 @@ public class ModdedCardTests
     /// </summary>
     public static IReadOnlyList<Type> Added { get; } =
     [
-        typeof(Scrap), typeof(ScrapMaker), typeof(Blank), typeof(BlankMaker),
+        typeof(Scrap), typeof(ScrapMaker), typeof(Blank), typeof(BlankMaker), typeof(Shelter), typeof(Combo),
     ];
 
     [GameTheory]
@@ -53,6 +54,40 @@ public class ModdedCardTests
         fight.Add(PileType.Hand, type);
 
         fight.Play().Unread.Count.ShouldBe(marks);
+    }
+
+    /// <summary>
+    ///     The mod writes something down before the card is played, and only one of the two goes by it.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(Combo), true)]
+    [InlineData(typeof(Shelter), false)]
+    public void ACardThatGoesByWhatItsPlayWritesDownHasNoPreview(Type type, bool isRefused)
+    {
+        using Fight fight = new();
+
+        Comparison comparison = fight.Play(fight.Add(PileType.Hand, type));
+
+        (comparison.Refused is not null).ShouldBe(isRefused);
+        comparison.Differences.ShouldBeEmpty();
+    }
+
+    private class Shelter() : CardModel(1, CardType.Skill, CardRarity.Common, TargetType.Self)
+    {
+        protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+        {
+            await CreatureCmd.GainBlock(Owner.Creature, 4m, ValueProp.Move, cardPlay);
+        }
+    }
+
+    private sealed class Combo : Shelter
+    {
+        protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+        {
+            int times = OtherMod.HasBegun(cardPlay) ? 2 : 1;
+            for (int i = 0; i < times; i++)
+                await base.OnPlay(choiceContext, cardPlay);
+        }
     }
 
     private class Blank() : CardModel(0, CardType.Status, CardRarity.Status, TargetType.None);

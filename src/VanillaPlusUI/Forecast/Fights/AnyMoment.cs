@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
 using MegaCrit.Sts2.Core.Combat;
@@ -24,6 +25,36 @@ namespace VanillaPlusUI.Forecast.Fights;
 internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : ICallReader
 {
     /// <summary>
+    ///     The commands that can't kill the creature they name, and the game's own code behind them. Most
+    ///     keep it alive for longer.
+    /// </summary>
+    private static readonly HashSet<string> helping =
+    [
+        nameof(CreatureCmd.GainBlock), nameof(CreatureCmd.Heal), nameof(CreatureCmd.GainMaxHp),
+        nameof(CreatureCmd.SetMaxHp), nameof(Creature.SetMaxHpInternal),
+    ];
+
+    /// <summary>
+    ///     The commands that give a creature other HP without a hit or a kill, which no longer matters to
+    ///     anyone else once the enemies have acted.
+    /// </summary>
+    private static readonly HashSet<string> setting =
+    [
+        nameof(CreatureCmd.SetCurrentHp), nameof(CreatureCmd.SetMaxAndCurrentHp), nameof(CreatureCmd.LoseMaxHp),
+        nameof(Creature.SetCurrentHpInternal),
+    ];
+
+    /// <summary>
+    ///     What the game tells everyone when a creature gains HP, block, or a power.
+    /// </summary>
+    private static readonly string[] gains =
+    [
+        nameof(AbstractModel.AfterCurrentHpChanged), nameof(AbstractModel.BeforeBlockGained),
+        nameof(AbstractModel.AfterModifyingBlockAmount), nameof(AbstractModel.AfterBlockGained),
+        nameof(AbstractModel.BeforePowerAmountChanged), nameof(AbstractModel.AfterPowerAmountChanged),
+    ];
+
+    /// <summary>
     ///     The names of what the code has asked creatures for.
     /// </summary>
     public HashSet<object> Asked { get; } = [];
@@ -34,10 +65,20 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     /// </summary>
     public (CombatSide Side, bool IsNext)? Turn { get; init; }
 
+    /// <summary>
+    ///     Whether to pass by what the code does to an enemy, as long as it leaves the players' side as it
+    ///     would have been.
+    /// </summary>
+    public bool PassesEnemies { get; init; }
+
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         if (method.DeclaringType == typeof(Creature))
             Asked.Add(method.Name);
+
+        if (PassesEnemies && ReadSide(method, arguments, at) is
+                { } side)
+            return side;
 
         // The dead leave the combat, but a player who dies stays.
         if (method.Name == "get_Players" && arguments is [ICombatState combat])
@@ -60,7 +101,9 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
 
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
-        return CardVocabulary.IsChanged(method, arguments, card, at, about);
+        return PassesEnemies && Spares(method, arguments, at)
+            ? OtherMods.Act(method, arguments, at)
+            : CardVocabulary.IsChanged(method, arguments, card, at, about);
     }
 
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
@@ -76,6 +119,103 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
     {
         return OtherMods.NotesOf(method);
+    }
+
+    /// <summary>
+    ///     Reads a call that goes by the side a creature is on, or that does something to an enemy.
+    /// </summary>
+    private Call? ReadSide(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        return (method.Name, arguments) switch
+        {
+            ("get_Enemies" or "get_HittableEnemies", [ICombatState]) => Every(CombatSide.Enemy),
+            ("get_Allies" or "get_PlayerCreatures", [ICombatState]) => Every(CombatSide.Player),
+            ("GetTeammatesOf", [ICombatState, AnyCreature creature]) => Every(creature.Side),
+            ("GetOpponentsOf", [ICombatState, AnyCreature creature]) => Every(
+                creature.Side == CombatSide.Enemy ? CombatSide.Player : CombatSide.Enemy
+            ),
+            ("get_Side", [AnyCreature creature]) => new Call((int)creature.Side),
+            ("get_CombatState", [AnyCreature]) => new Call(about.CombatState),
+            ("get_CombatState", [AnyModel]) => new Call(about.CombatState),
+            ("get_RunState", [AnyPlayer]) => new Call(about.CombatState!.RunState),
+            ("get_Player", [AnyCreature
+            {
+                Side: CombatSide.Enemy,
+            }]) => new Call(null),
+            ("get_Creature", [AnyPlayer]) => new Call(new AnyCreature(CombatSide.Player)),
+            ("get_Owner", [AnyModel owned]) => new Call(
+                owned.Kind == typeof(CardModel) ? new AnyPlayer() : new AnyCreature(owned.Side)
+            ),
+            _ => Spares(method, arguments, at) ? new Call(CodeTracer.Unknown) : null,
+        };
+
+        static Call Every(CombatSide side)
+        {
+            return new Call(new Crowd(new AnyCreature(side), typeof(IReadOnlyList<Creature>)));
+        }
+    }
+
+    /// <summary>
+    ///     Whether a call is a command that only changes enemies, in a way that makes no difference to
+    ///     anyone else while they all live. <see cref="ReactionReader"/> looks out for the deaths. What
+    ///     comes after the enemies' turn can also weaken them, or strengthen their next attack.
+    /// </summary>
+    private bool Spares(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        Type type = method.DeclaringType!;
+        if (type != typeof(CreatureCmd) && type != typeof(PowerCmd) && type != typeof(Creature))
+            return false;
+
+        ParameterInfo? target = Array.Find(
+            method.GetParameters(),
+            p => p.Name is "target" or "targets" or "creature" or "creatures"
+        );
+        object? changed = !method.IsStatic ? arguments[0] : target is null ? null : arguments[target.Position];
+        if (AnyCreature.SideOf(changed) != CombatSide.Enemy)
+            return false;
+
+        bool isAfter = Turn is (CombatSide.Player, true);
+        if (type != typeof(PowerCmd))
+            return (helping.Contains(method.Name) || (isAfter && setting.Contains(method.Name))) && !IsAnswered(at);
+
+        // Some powers of the players answer one that they give.
+        ParameterInfo? applier = Array.Find(method.GetParameters(), p => p.Name == "applier");
+        return method.Name == nameof(PowerCmd.Apply)
+            && applier is not null
+            && (arguments[applier.Position] is null
+                || AnyCreature.SideOf(arguments[applier.Position]) == CombatSide.Enemy)
+            && KindOf(method, arguments) is
+                { } kind
+            && EnemyPowers.KeepToTheirOwner(kind, isAfter)
+            && !IsAnswered(at);
+    }
+
+    /// <summary>
+    ///     Whether another mod has a relic or a power in the fight that hears of what a creature gains. None
+    ///     of the game's own does anything for an enemy that helps itself.
+    /// </summary>
+    private bool IsAnswered(ITracePoint at)
+    {
+        return at.Look(
+            about.CombatState!,
+            nameof(IsAnswered),
+            () => about
+                .CombatState!.IterateHookListeners()
+                .Any(l => !LedgerListeners.IsFromGame(l)
+                    && FightCode.HolderOf(l) is not null
+                    && gains.Any(h => ModelCode.Answers(l.GetType(), h))
+                )
+        ) is not false;
+    }
+
+    /// <summary>
+    ///     Returns the type of the power that a call to <see cref="PowerCmd"/> gives, if it is sure.
+    /// </summary>
+    private static Type? KindOf(MethodBase method, IReadOnlyList<object?> arguments)
+    {
+        return method.IsGenericMethod
+            ? method.GetGenericArguments()[0]
+            : arguments.OfType<Stub>().Select(s => s.Type).FirstOrDefault(t => t?.IsAssignableTo(typeof(PowerModel)) == true);
     }
 
     // Apart from Read, where what the lambda holds would be made for every call.

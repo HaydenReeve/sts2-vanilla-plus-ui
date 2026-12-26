@@ -22,6 +22,7 @@ using MegaCrit.Sts2.Core.ValueProps;
 using Shouldly;
 
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Forecast;
 
 using Xunit;
@@ -95,18 +96,73 @@ public sealed class RuleTests : IDisposable
         comparison.Differences.ShouldBeEmpty();
     }
 
+    /// <summary>
+    ///     The card would move itself once it is drawn, and nothing draws before the forecast ends.
+    /// </summary>
+    [GameFact]
+    public void ACardThatWaitsToBeDrawnTakesNothingFromAModsPile()
+    {
+        using Fight fight = new(2, rule: typeof(SlotRule));
+        fight.Add(PileType.Draw, typeof(ModdedPowerTests.Flicker));
+
+        Comparison comparison = fight.Play();
+
+        comparison.Unread.ShouldBeEmpty();
+        comparison.Differences.ShouldBeEmpty();
+    }
+
     [GameFact]
     public void ARuleThatStartsToActIsSeenAtOnce()
     {
         using Fight fight = new(2, rule: typeof(CharmRule));
-        CreatureId you = CreatureMap.IdOf(fight.You);
-        fight.Forecast()!.For(you).NotPreviewed.ShouldBeEmpty();
+        CreatureId enemy = CreatureMap.IdOf(fight.Enemies[0]);
+        fight.Forecast()!.For(enemy).NotPreviewed.ShouldBeEmpty();
 
         CharmRule.Charms = [new Mending()];
-        fight.Forecast()!.For(you).NotPreviewed.ShouldBe(["MODIFIER.CHARM_RULE"]);
+        fight.Forecast()!.For(enemy).NotPreviewed.ShouldBe(["MODIFIER.CHARM_RULE"]);
 
         CharmRule.Charms = [];
-        fight.Forecast()!.For(you).NotPreviewed.ShouldBeEmpty();
+        fight.Forecast()!.For(enemy).NotPreviewed.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     Slippery only makes the enemy itself lose less HP. Strength makes it hit you harder, and Suck gives
+    ///     it Strength. Bristle answers your hit, and Leer looks for an enemy before it does anything to you.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(Mending), false)]
+    [InlineData(typeof(Varnish), false)]
+    [InlineData(typeof(Rage), true)]
+    [InlineData(typeof(Hunger), true)]
+    [InlineData(typeof(Bristle), true)]
+    [InlineData(typeof(Leer), true)]
+    public void ARuleOnlyMarksWhomItCanChange(Type charm, bool reachesYou)
+    {
+        CharmRule.Charms = [(Charm)Activator.CreateInstance(charm)!];
+        using Fight fight = new(2, rule: typeof(CharmRule));
+        ForecastResult forecast = fight.Forecast()!;
+
+        forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.ShouldBe(["MODIFIER.CHARM_RULE"]);
+        forecast.For(CreatureMap.IdOf(fight.You)).NotPreviewed.Any().ShouldBe(reachesYou);
+        fight.Play().Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     The poison would kill the first enemy before it hits you, and the rule heals it first.
+    /// </summary>
+    [GameTheory]
+    [InlineData(3, true)]
+    [InlineData(1, false)]
+    public void ARuleThatKeepsAnEnemyAliveMarksWhoItHits(int poison, bool isInDoubt)
+    {
+        CharmRule.Charms = [new Mending()];
+        using Fight fight = new(2, rule: typeof(CharmRule));
+        Fight.SetHp(fight.Enemies[0], 3, 40);
+        fight.Give<PoisonPower>(fight.Enemies[0], poison);
+
+        fight.Forecast()!.For(CreatureMap.IdOf(fight.You)).NotPreviewed.Any().ShouldBe(isInDoubt);
+        fight.EndTurn();
+        fight.You.CurrentHp.ShouldBe(60);
     }
 
     /// <summary>
@@ -362,6 +418,11 @@ public sealed class RuleTests : IDisposable
 
         public virtual void OnLoss(Creature creature) { }
 
+        public virtual Task OnBlow(Creature target, Creature? dealer)
+        {
+            return Task.CompletedTask;
+        }
+
         public virtual Task OnDeath(Creature dying)
         {
             return Task.CompletedTask;
@@ -400,6 +461,51 @@ public sealed class RuleTests : IDisposable
 
             foreach (Creature enemy in combat.Enemies.ToList())
                 await CreatureCmd.Heal(enemy, 2m);
+        }
+    }
+
+    private sealed class Varnish : Charm
+    {
+        public override async Task OnTurnStart(CharmRule rule, ICombatState combat, CombatSide side)
+        {
+            foreach (Creature enemy in combat.GetOpponentsOf(combat.Allies[0]).Where(e => e.IsAlive))
+                await PowerCmd.Apply<SlipperyPower>(new BlockingPlayerChoiceContext(), enemy, 1m, null, null);
+        }
+    }
+
+    private sealed class Hunger : Charm
+    {
+        public override async Task OnTurnStart(CharmRule rule, ICombatState combat, CombatSide side)
+        {
+            foreach (Creature enemy in combat.Enemies.ToList())
+                await PowerCmd.Apply<SuckPower>(new BlockingPlayerChoiceContext(), enemy, 1m, null, null);
+        }
+    }
+
+    private sealed class Rage : Charm
+    {
+        public override async Task OnTurnStart(CharmRule rule, ICombatState combat, CombatSide side)
+        {
+            foreach (Creature enemy in combat.Enemies.ToList())
+                await PowerCmd.Apply<StrengthPower>(new BlockingPlayerChoiceContext(), enemy, 1m, null, null);
+        }
+    }
+
+    private sealed class Bristle : Charm
+    {
+        public override async Task OnBlow(Creature target, Creature? dealer)
+        {
+            if (target.IsEnemy && dealer is { IsPlayer: true })
+                await CreatureCmd.Damage(new BlockingPlayerChoiceContext(), dealer, 1m, ValueProp.Unblockable, null, null, null);
+        }
+    }
+
+    private sealed class Leer : Charm
+    {
+        public override async Task OnTurnStart(CharmRule rule, ICombatState combat, CombatSide side)
+        {
+            if (side == CombatSide.Enemy && combat.Enemies.Any(e => e.IsAlive))
+                await PowerCmd.Apply<FrailPower>(new BlockingPlayerChoiceContext(), combat.Allies, 1m, null, null);
         }
     }
 
@@ -513,6 +619,20 @@ public sealed class RuleTests : IDisposable
                 charm!.OnHit(this, dealer);
 
             return Task.CompletedTask;
+        }
+
+        public override async Task AfterDamageReceived(
+            PlayerChoiceContext choiceContext,
+            Creature target,
+            DamageResult result,
+            ValueProp props,
+            Creature? dealer,
+            CardModel? cardSource
+        )
+        {
+            Walk walk = new(Charms);
+            while (walk.Next(out Charm? charm))
+                await charm!.OnBlow(target, dealer);
         }
 
         public override Task AfterCurrentHpChanged(Creature creature, decimal delta)

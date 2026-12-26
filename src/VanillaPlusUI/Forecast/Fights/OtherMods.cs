@@ -42,6 +42,11 @@ internal static class OtherMods
     /// </summary>
     private const int MAX_METHODS = 2_000;
 
+    /// <summary>
+    ///     How many different states a mod's patches may hand on before nobody follows them any further.
+    /// </summary>
+    private const int MAX_WAYS = 16;
+
     private static readonly Assembly game = typeof(AbstractModel).Assembly;
 
     /// <summary>
@@ -59,22 +64,22 @@ internal static class OtherMods
         nameof(CreatureCmd.Heal), nameof(CreatureCmd.Kill), nameof(Hook.ModifyDamage), nameof(Hook.ModifyHpLost),
         nameof(Hook.ModifyBlock), nameof(Hook.ModifyPreBlockDamageTarget), nameof(Hook.ModifyUnblockedDamageTarget),
         nameof(Hook.ModifyPowerAmountGiven), nameof(Hook.ModifyPowerAmountReceived), nameof(Hook.ModifyOrbValue),
-        nameof(Hook.ShouldAllowHitting), nameof(Hook.AfterCardPlayed), "GetResultLocationForCardPlay",
+        nameof(Hook.ShouldAllowHitting), nameof(Hook.BeforeCardPlayed), nameof(Hook.AfterCardPlayed),
+        "GetResultLocationForCardPlay",
         nameof(CardModel.GetKeywordsWithSources),
         // The players' next turn comes after the forecast's end.
         "SetupPlayerTurn", "RunAutoPrePlayPhase", nameof(OrbQueue.AfterTurnStart),
     ];
 
-    private static readonly MethodInfo afterPlay = AccessTools.Method(typeof(Hook), nameof(Hook.AfterCardPlayed));
-
     /// <summary>
-    ///     What the game runs for a card that a player plays from their hand, before
-    ///     <see cref="afterPlay"/>.
+    ///     What the game runs for a card that a player plays from their hand, before the card does
+    ///     anything.
     /// </summary>
     private static readonly IReadOnlyList<MethodInfo> playStarts =
     [
-        AccessTools.Method(typeof(CardPileCmd), nameof(CardPileCmd.AddDuringManualCardPlay)),
         AccessTools.Method(typeof(CardModel), nameof(CardModel.OnPlayWrapper)),
+        AccessTools.Method(typeof(CardPileCmd), nameof(CardPileCmd.AddDuringManualCardPlay)),
+        AccessTools.Method(typeof(Hook), nameof(Hook.BeforeCardPlayed)),
     ];
 
     private static readonly ConcurrentDictionary<MethodBase, IReadOnlyList<MethodBase>> behind = new();
@@ -177,6 +182,55 @@ internal static class OtherMods
     }
 
     /// <summary>
+    ///     Returns what other mods have written down by the time <paramref name="card"/> does anything, once
+    ///     a player plays it from their hand. Nobody follows what it is, so it can hold anything.
+    /// </summary>
+    /// <param name="card">The card being played.</param>
+    /// <param name="argumentsFor">
+    ///     Returns what a method is called with, as <see cref="Change"/> takes it.
+    /// </param>
+    /// <param name="at">Where the play begins.</param>
+    public static Trace NotesOnPlay(
+        CardModel card,
+        Func<MethodInfo, IReadOnlyList<object?>> argumentsFor,
+        ITracePoint at
+    )
+    {
+        Trace notes = new(at.Steps, null, at.Memory);
+
+        foreach (MethodInfo start in GameplayMods.Any ? playStarts : [])
+        {
+            Situation now = new(start, argumentsFor(start), card.Owner.Creature, card, at, CodeTracer.Unknown);
+            Dictionary<Type, object?> states = new();
+
+            foreach (Patch patch in PatchesBehind(start)
+                         .Where(p => p.Method is not null && CodeOf(p.Method).Notes.Count > 0))
+            {
+                notes = PassBy(patch.Method!, patch.On, now, states, notes)
+                    ?? notes.Forget(CodeOf(patch.Method!).Notes);
+            }
+
+            Forgets(ref notes, null, now);
+        }
+
+        return notes;
+    }
+
+    /// <summary>
+    ///     Whether another mod's patches do more, when <paramref name="method"/> is called with
+    ///     <paramref name="arguments"/>, than change what the call itself does, or how much of it.
+    /// </summary>
+    public static bool Act(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        return GameplayMods.Any
+            && doubts.GetOrAdd(method, Doubts) is
+            {
+                Count: > 0,
+            } found
+            && AnyActs(found, method, arguments, null, at, null, true);
+    }
+
+    /// <summary>
     ///     Whether any of the mods' <paramref name="patches"/> does something in a call. See
     ///     <see cref="Change"/>.
     /// </summary>
@@ -186,14 +240,16 @@ internal static class OtherMods
         IReadOnlyList<object?> arguments,
         CardModel? card,
         ITracePoint at,
-        Creature? about
+        Creature? about,
+        bool canChangeCall = false
     )
     {
         return at
             .LookAll(() => CreaturesOf(method, arguments, card, about))
             .Any(c => patches.Any(mod => at
                     .LookAll(() => OrbsAround(c, mod))
-                    .Any(orbs => !PassBy(mod, new Situation(method, arguments, c, card, at, orbs)))
+                    .Select(orbs => new Situation(method, arguments, c, card, at, orbs))
+                    .Any(now => !(canChangeCall ? OnlyChangeCall(mod, now) : PassBy(mod, now)))
                 )
             );
     }
@@ -245,11 +301,9 @@ internal static class OtherMods
 
         try
         {
-            // What a mod writes down as a card's play begins can decide what it does as the play ends.
-            List<Patch> earlier = method == afterPlay ? playStarts.SelectMany(PatchesBehind).ToList() : [];
             return PatchesBehind(method)
                 .GroupBy(p => p.Mod)
-                .Select(mod => Deciding(mod.ToList(), earlier.Where(p => p.Mod == mod.Key).ToList()))
+                .Select(mod => Deciding(mod.ToList()))
                 .Where(mod => mod.Count > 0)
                 .ToList();
         }
@@ -284,9 +338,9 @@ internal static class OtherMods
 
     /// <summary>
     ///     Returns those of a mod's <paramref name="patches"/> that may do something, and those that write
-    ///     what these read. The <paramref name="earlier"/> ones count only for what they write.
+    ///     what these read.
     /// </summary>
-    private static IReadOnlyList<Patch> Deciding(IReadOnlyList<Patch> patches, IReadOnlyList<Patch> earlier)
+    private static IReadOnlyList<Patch> Deciding(IReadOnlyList<Patch> patches)
     {
         // Nothing reads around a change to the code itself, so such a mod needs no more to be in doubt.
         if (patches.Any(p => p.Method is null))
@@ -310,11 +364,7 @@ internal static class OtherMods
             );
         } while (deciding.Count > count);
 
-        HashSet<FieldInfo> asked = [.. deciding.SelectMany(p => CodeOf(p.Method!).Fields)];
-        return earlier
-            .Where(p => p.Method is not null && CodeOf(p.Method).Notes.Overlaps(asked))
-            .Concat(patches.Where(deciding.Contains))
-            .ToList();
+        return patches.Where(deciding.Contains).ToList();
     }
 
     /// <summary>
@@ -765,7 +815,8 @@ internal static class OtherMods
             : arguments[(named.Position + arguments.Count) - method.GetParameters().Length];
         return value switch
         {
-            Creature => [value],
+            Creature or AnyCreature => [value],
+            Crowd crowd => [crowd.Each],
             CardTarget group when group == CardTarget.EveryEnemy && card is not null => card.CombatState!.Enemies,
             object?[] targets => targets,
             IEnumerable<Creature> targets => targets,
@@ -812,26 +863,36 @@ internal static class OtherMods
                 on = patch.On;
                 Trace? next = patch.Method is null ? null : PassBy(patch.Method, on, now, states, last);
                 if (next is null)
+                {
+                    ForecastLog.Meets(patch.Method, on);
                     return false;
+                }
 
                 last = next;
             }
 
-            if (last is null)
+            if (last is null || !Forgets(ref last, from, now))
                 return true;
 
-            Dictionary<(object Holder, object Name), object?> notes = last
-                .Memory.Where(m => m.Key.Name is FieldInfo field
-                    && Before(m.Key.Holder, field) is var before
-                    && before != CodeTracer.Unknown
-                    && !Equals(before, m.Value)
-                )
-                .ToDictionary(m => m.Key, m => m.Value is Stub ? m.Value : (object?)CodeTracer.Unknown);
-            if (notes.Count == 0)
-                return true;
-
-            from = last with { Memory = last.Memory.SetItems(notes) };
+            from = last;
         }
+    }
+
+    /// <summary>
+    ///     Makes unknown in <paramref name="last"/> what a mod's patches have noted since
+    ///     <paramref name="from"/>, and returns whether that is anything new.
+    /// </summary>
+    private static bool Forgets(ref Trace last, Trace? from, Situation now)
+    {
+        Dictionary<(object Holder, object Name), object?> notes = last
+            .Memory.Where(m => m.Key.Name is FieldInfo field
+                && Before(m.Key.Holder, field) is var before
+                && before != CodeTracer.Unknown
+                && !Equals(before, m.Value)
+            )
+            .ToDictionary(m => m.Key, m => m.Value is Stub ? m.Value : (object?)CodeTracer.Unknown);
+        last = last with { Memory = last.Memory.SetItems(notes) };
+        return notes.Count > 0;
 
         object? Before(object holder, FieldInfo field)
         {
@@ -844,6 +905,93 @@ internal static class OtherMods
                     () => Reads.Find(holder, field)
                 );
         }
+    }
+
+    /// <summary>
+    ///     Whether a mod's <paramref name="patches"/> do nothing to the fight in <paramref name="now"/> but
+    ///     change the call itself. A patch can hand the next one different notes for each way through it, and
+    ///     they only make sense together, so this follows every way apart.
+    /// </summary>
+    private static bool OnlyChangeCall(IReadOnlyList<Patch> patches, Situation now)
+    {
+        Trace? from = null;
+
+        while (true)
+        {
+            List<(Trace? After, object? State)> ways = [(from, null)];
+
+            for (int i = 0; i < patches.Count; i++)
+            {
+                Patch patch = patches[i];
+                bool isSame = i > 0
+                    && patches[i - 1].On == patch.On
+                    && patches[i - 1].Method?.DeclaringType == patch.Method?.DeclaringType;
+                List<(Trace? After, object? State)> next = [];
+
+                foreach ((Trace? after, object? state) in ways)
+                {
+                    if (patch.Method is null || Ways(patch.Method, patch.On, now, isSame ? state : null, after) is not
+                        { } ends)
+                    {
+                        ForecastLog.Meets(patch.Method, patch.On);
+                        return false;
+                    }
+
+                    next.AddRange(ends);
+                }
+
+                ways = next
+                    .GroupBy(w => w.State)
+                    .Select(g => (g.Select(w => w.After).Aggregate((one, other) => one!.Or(other!)), g.Key))
+                    .ToList();
+                if (ways.Count > MAX_WAYS)
+                    return false;
+            }
+
+            if (ways.Select(w => w.After).Aggregate((one, other) => one!.Or(other!)) is not
+                    { } last
+                || !Forgets(ref last, from, now))
+                return true;
+
+            from = last;
+        }
+    }
+
+    /// <summary>
+    ///     Returns what each way through <paramref name="patch"/> on <paramref name="method"/> leaves, with
+    ///     what it hands on in its state, or <see langword="null"/> when it may do something to the fight.
+    /// </summary>
+    private static IEnumerable<(Trace? After, object? State)>? Ways(
+        MethodInfo patch,
+        MethodBase method,
+        Situation now,
+        object? state,
+        Trace? last
+    )
+    {
+        ParameterInfo[] parameters = patch.GetParameters();
+        object?[] values = parameters
+            .Select(p => p.Name == "__state" ? state : now.ValueOf(p, method))
+            .Select((v, i) => parameters[i].ParameterType.IsByRef ? new Variable(v) : v)
+            .ToArray();
+        int handsOn = Array.FindIndex(parameters, p => p.Name == "__state" && p.ParameterType.IsByRef);
+        IReadOnlyList<Trace>? ways = now.At.FollowEach(patch, values, last);
+
+        if (ways is null)
+        {
+            return IsHarmless(patch)
+                ? [((last ?? new Trace(now.At.Steps, null, now.At.Memory)).Forget(NotesOf(patch)!), CodeTracer.Unknown)]
+                : null;
+        }
+
+        return ways.All(w => w.Steps.Count == now.At.Steps.Count
+            && !w.Memory.Any(m => m.Key.Name is FieldInfo field
+                && BelongsToFight(field)
+                && !(now.At.Memory.TryGetValue(m.Key, out object? kept) && Equals(kept, m.Value))
+            )
+        )
+            ? ways.Select(w => ((Trace?)w, handsOn < 0 ? state : ((Variable)values[handsOn]!).After(w)))
+            : null;
     }
 
     /// <summary>
