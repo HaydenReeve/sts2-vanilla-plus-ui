@@ -27,6 +27,7 @@ using MegaCrit.Sts2.Core.ValueProps;
 using Shouldly;
 
 using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Forecast;
 using VanillaPlusUI.Forecast.Fights;
@@ -176,6 +177,23 @@ public sealed class PatchTests : IDisposable
         Assert.Equal(isMarked, result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.Count > 0);
     }
 
+    /// <summary>
+    ///     The other mod decides during the fight, and writes that down in a field of its own.
+    /// </summary>
+    [GameFact]
+    public void AModThatStartsToChangeTheFightIsSeenAtOnce()
+    {
+        using Fight fight = new();
+        CreatureId you = CreatureMap.IdOf(fight.You);
+        fight.Forecast()!.For(you).NotPreviewed.ShouldBeEmpty();
+
+        OtherMod.Changes = "attack";
+        fight.Forecast()!.For(you).NotPreviewed.ShouldNotBeEmpty();
+
+        OtherMod.Changes = "";
+        fight.Forecast()!.For(you).NotPreviewed.ShouldBeEmpty();
+    }
+
     [GameFact]
     public void APatchMadeAfterAFightIsSeenInTheNext()
     {
@@ -218,6 +236,15 @@ public sealed class PatchTests : IDisposable
 
         Assert.Equal(["RELIC.FAKE_ORICHALCUM"], fight.Play().Unread);
     }
+
+    [GameFact]
+    public void ARelicThatDoesNothingInARoundIsNotMarked()
+    {
+        using Fight fight = new();
+        fight.GiveRelic(typeof(TouchOfOrobas));
+
+        Assert.Empty(fight.Play().Unread);
+    }
 }
 
 // Harmony finds these by their names.
@@ -245,7 +272,7 @@ internal static class OtherMod
                      typeof(Defend), typeof(Strike), typeof(MoreHits), typeof(Wave), typeof(CountHits),
                      typeof(Attacks), typeof(Losses), typeof(Turns), typeof(Amounts), typeof(FreeBlock),
                      typeof(Repeats), typeof(Listeners), typeof(Lists), typeof(Blocks), typeof(Reduces),
-                     typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters),
+                     typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters), typeof(Upgrades),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -281,6 +308,19 @@ internal static class OtherMod
         {
             await before;
             await PowerCmd.Apply<WeakPower>(context, target, 1, null, null);
+        }
+    }
+
+    /// <summary>
+    ///     Changes what a relic does only as a player gets it.
+    /// </summary>
+    [HarmonyPatch(typeof(TouchOfOrobas), nameof(TouchOfOrobas.GetUpgradedStarterRelic))]
+    private static class Upgrades
+    {
+        private static bool Prefix(RelicModel starterRelic, out RelicModel __result)
+        {
+            __result = starterRelic;
+            return false;
         }
     }
 

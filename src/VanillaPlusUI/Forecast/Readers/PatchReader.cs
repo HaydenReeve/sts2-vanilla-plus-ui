@@ -20,9 +20,9 @@ using VanillaPlusUI.Forecast.Fights;
 namespace VanillaPlusUI.Forecast.Readers;
 
 /// <summary>
-///     Marks each number that another mod's patch may change, where the forecast plays the game's code
-///     out itself: a turn, a move, a hit, a gain of block, a heal, a death, or a change to a power. A
-///     patch that finds nothing to do in this fight leaves no mark.
+///     Marks each number that a gameplay mod's patch may change, where the forecast plays the game's
+///     code out itself: a turn, a move, a hit, a gain of block, a heal, a death, or a change to a
+///     power. A patch that finds nothing to do in this fight leaves no mark.
 /// </summary>
 internal sealed class PatchReader : IReactiveReader
 {
@@ -66,6 +66,9 @@ internal sealed class PatchReader : IReactiveReader
 
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
+        if (!GameplayMods.Any)
+            return [];
+
         Question? asked = change switch
         {
             HitLanded hit => new Question(damage, change.Creature) { Dealer = hit.Dealer },
@@ -88,6 +91,12 @@ internal sealed class PatchReader : IReactiveReader
         asked = asked with { Plays = plays };
         if (!known.TryGetValue(asked, out bool changes))
             known[asked] = changes = Changes(asked);
+
+        if (changes && plays)
+        {
+            ForecastLog.FindsChange(asked.Command);
+            ForecastLog.Stops("what the card does");
+        }
 
         return !changes ? [] :
             plays ? [new NotPreviewed(card!.Id.ToString())] : [new LeaveOut(change.Creature, asked.Command.Name)];
@@ -121,6 +130,9 @@ internal sealed class PatchReader : IReactiveReader
     /// </summary>
     public static bool ChangesMove(Creature monster, Lambda move)
     {
+        if (!GameplayMods.Any)
+            return false;
+
         object?[] targets = [CodeTracer.Unknown];
         return Changes(AccessTools.Method(typeof(Creature), nameof(Creature.TakeTurn)), monster, [monster])
             || Changes(
@@ -141,6 +153,9 @@ internal sealed class PatchReader : IReactiveReader
     /// </summary>
     public static bool ChangesAttack(Creature monster)
     {
+        if (!GameplayMods.Any)
+            return false;
+
         Stub attack = new(typeof(AttackCommand));
         return Changes(
             AccessTools.Method(typeof(AttackCommand), nameof(AttackCommand.Execute)),
@@ -160,6 +175,9 @@ internal sealed class PatchReader : IReactiveReader
         IEnumerable<(AbstractModel Model, Creature Holder)> held
     )
     {
+        if (!GameplayMods.Any)
+            return new Dictionary<CreatureId, IReadOnlyList<string>>();
+
         List<string> models = held
             .Where(l => ModelCode
                 .ActingMethods(l.Model.GetType())
@@ -190,11 +208,19 @@ internal sealed class PatchReader : IReactiveReader
         Trace? before = null
     )
     {
-        return new CodeTracer(new AnyMoment(about, card, lives)).IsChanged(
-            method,
-            arguments.ToList(),
-            before ?? Trace.Empty
-        );
+        List<object?> values = arguments.ToList();
+        before ??= Trace.Empty;
+        KnownAnswers.Values given = new([.. values, .. before.Memory.SelectMany(m => new[] { m.Key.Name, m.Value })]);
+        // One that has left the combat is asked about for the last time.
+        return about.CombatState is
+            { } combat
+            ? KnownAnswers.Get(combat, (method, about, card, lives, given), false, Find)
+            : Find(null);
+
+        bool Find(Reads? reads)
+        {
+            return new CodeTracer(new AnyMoment(about, card, lives), reads).IsChanged(method, values, before);
+        }
     }
 
     private static MethodInfo OnOne(string command)

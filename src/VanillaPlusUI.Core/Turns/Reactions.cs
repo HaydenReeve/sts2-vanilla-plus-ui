@@ -194,7 +194,7 @@ public sealed class GambitReader : IReactiveReader
                 IsPoweredAttack: true, HpLost: > 0,
             } hit
             && ledger[hit.Creature].PowerAmount(gambit) is var amount and > 0
-                ? [new ChangePower(hit.Creature, gambit, -amount), new Kill(hit.Creature, gambit)]
+                ? [new ChangePower(hit.Creature, gambit, -amount) { Removes = true }, new Kill(hit.Creature, gambit)]
                 : [];
     }
 }
@@ -222,7 +222,7 @@ public sealed class ClayReader : IReactiveReader
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
         return change is HpLost && ledger[change.Creature].IsAlive && block(change.Creature) is var amount and > 0
-            ? [new ChangePower(change.Creature, clay, amount)]
+            ? [new ChangePower(change.Creature, clay, amount) { Applier = change.Creature }]
             : [];
     }
 }
@@ -264,10 +264,10 @@ public sealed class SleepReader : IReactiveReader
     private IEnumerable<ForecastEffect> Wake(CreatureState owner, int amount)
     {
         int lost = wakesAtOnce ? amount : 1;
-        yield return new ChangePower(owner.Id, sleep, -lost);
+        yield return new ChangePower(owner.Id, sleep, -lost) { Removes = wakesAtOnce };
 
         if (lost == amount)
-            yield return new ChangePower(owner.Id, plating, -owner.PowerAmount(plating));
+            yield return new ChangePower(owner.Id, plating, -owner.PowerAmount(plating)) { Removes = true };
     }
 }
 

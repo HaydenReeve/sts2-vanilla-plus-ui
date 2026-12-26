@@ -317,6 +317,40 @@ public class ReceiptTests
         Assert.Equal((12, 12), (yours.Amount, pets.Amount));
     }
 
+    [Fact]
+    public void AHitASummonTakesSaysWhatItsOwnersBlockStopped()
+    {
+        // 7 and 2 from Strength is 9, and 7 block leaves 2 for the summon.
+        Ledger start = new(
+            [
+                Player(39, 7),
+                new CreatureState(pet, Side.Player, 7, 15, OwnerId: you).WithPowerDelta(FakeStages.GUARD, 1),
+                Enemy(enemyA, 40, (FakeGame.STRENGTH, 2)),
+            ]
+        );
+
+        ReceiptLine pets = game.Receipt(pet, start, [Attack(enemyA, 7)]).Lines.ShouldHaveSingleItem();
+
+        (pets.Amount + pets.Modifiers.Sum(m => m.Share) - pets.OthersBlock).ShouldBe(-pets.HpChange);
+        (pets.OthersBlock, pets.HpAfter).ShouldBe((7, 5));
+        game.Receipt(you, start, [Attack(enemyA, 7)]).Lines.ShouldHaveSingleItem().OthersBlock.ShouldBe(0);
+    }
+
+    [Fact]
+    public void ASummonInFrontOfTheBlockOwesItNothing()
+    {
+        // The summon takes 5 of the 12 before your block takes the other 7.
+        Ledger start = new(
+            [
+                Player(39, 7),
+                new CreatureState(pet, Side.Player, 5, 5, OwnerId: you).WithPowerDelta(FakeStages.WALL, 1),
+                Enemy(enemyA, 40),
+            ]
+        );
+
+        game.Receipt(pet, start, [Attack(enemyA, 12)]).Lines.ShouldHaveSingleItem().OthersBlock.ShouldBe(0);
+    }
+
     [Theory]
     // 7 of the 12 damage gets past your block. With 4 HP the summon leaves you 3, and with Buffer it cancels all 7.
     [InlineData(4, 0, 3, 0)]
@@ -852,24 +886,6 @@ public class ReceiptTests
 
             Chance = Script[hit] < candidates.Count ? Chance / candidates.Count : 0d;
             return [candidates[Math.Min(Script[hit], candidates.Count - 1)]];
-        }
-    }
-
-    private sealed class PlainStages : ITurnStages
-    {
-        public decimal ModifyBlock(CreatureId target, decimal amount, Ledger ledger)
-        {
-            return amount;
-        }
-
-        public bool CanBeHit(CreatureId target, Ledger ledger)
-        {
-            return true;
-        }
-
-        public bool FightContinues(Ledger ledger)
-        {
-            return ledger.Alive(Side.Enemy).Any();
         }
     }
 }

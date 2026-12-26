@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.ValueProps;
 
+using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 
@@ -151,6 +152,31 @@ internal sealed class GameDamageStages : IDamageStages
             ModifyDamageHookType.All,
             CardPreviewMode.None,
             out modifiers
+        );
+    }
+
+    /// <summary>
+    ///     Returns the damage of one hit of <paramref name="step"/> before it has a target, as the game
+    ///     writes it on the card. <paramref name="owner"/> plays the card.
+    /// </summary>
+    public int DamageWithoutTarget(CardDamage step, Creature owner, Ledger ledger)
+    {
+        HookStates states = ledgerListeners.For(ledger);
+        return (int)Hook.ModifyDamage(
+            states.Run,
+            states.Combat,
+            null,
+            step.Dealer is
+                { } dealer
+                ? map[dealer]
+                : owner,
+            step.Amount,
+            Props(step.Flags),
+            card,
+            null,
+            ModifyDamageHookType.All,
+            CardPreviewMode.Normal,
+            out _
         );
     }
 

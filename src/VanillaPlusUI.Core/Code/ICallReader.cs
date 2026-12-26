@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Reflection;
@@ -52,6 +53,18 @@ public interface ITracePoint
 
     /// <summary>The steps taken so far, in order.</summary>
     ImmutableList<object> Steps { get; }
+
+    /// <summary>
+    ///     Returns what <paramref name="read"/> finds in the place <paramref name="name"/> of the live
+    ///     <paramref name="holder"/>. Every answer that depends on the live fight goes through here or
+    ///     <see cref="LookAll"/>, so that the trace knows what it rests on.
+    /// </summary>
+    object? Look(object holder, object name, Func<object?> read);
+
+    /// <summary>
+    ///     Returns a copy of the live objects that <paramref name="read"/> lists.
+    /// </summary>
+    object?[] LookAll(Func<IEnumerable<object?>> read);
 
     /// <summary>
     ///     Traces another method from here, or from what <paramref name="after"/> left, as if the code had

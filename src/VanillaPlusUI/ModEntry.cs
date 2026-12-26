@@ -6,10 +6,12 @@ using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
+using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast;
+using VanillaPlusUI.Forecast.Fights;
 
 namespace VanillaPlusUI;
 
@@ -44,9 +46,16 @@ public static class ModEntry
 
         try
         {
+#if DEBUG || UAT
+            // First, so its frames start before the mod's work in them.
+            FrameLog.Attach();
+#endif
             harmony.PatchAll(typeof(ModEntry).Assembly);
             ForecastFeed.Attach();
             ForecastLog.Attach();
+            RunManager.Instance.RunStarted += _ => Failsafe.Run(OtherMods.StartRun);
+            // The key can bring the mod back later in the run, so this happens even while it is off.
+            RunManager.Instance.RunStarted += _ => Failsafe.Attempt(HoveredCard.Follow);
             ModelReader.CompileAhead();
             // Last, so the key can't bring back a mod that never finished loading.
             ((SceneTree)Engine.GetMainLoop()).Root.WindowInput += OnInput;

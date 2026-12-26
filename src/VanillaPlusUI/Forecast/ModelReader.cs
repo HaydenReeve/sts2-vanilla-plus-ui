@@ -32,7 +32,7 @@ internal static class ModelReader
         | BindingFlags.NonPublic
         | BindingFlags.DeclaredOnly;
 
-    private static readonly ReadAhead<Type> types = new(t => Read(t, []));
+    private static readonly ReadAhead<Type> types = new(t => StaticFields.InBackground(() => Read(t, [])));
 
     /// <summary>
     ///     Whether the code of everything in the fight has been read. What hasn't is read in the
@@ -40,6 +40,7 @@ internal static class ModelReader
     /// </summary>
     public static bool KnowsFight()
     {
+        StaticFields.SetUp();
         RunState? run = RunManager.Instance.DebugOnlyGetState();
         return run?.Players.Select(p => p.Creature.CombatState).FirstOrDefault(c => c is not null) is not
                 { } combat

@@ -2,9 +2,12 @@ using System.Collections.Generic;
 using System.Linq;
 
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Lethal;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Display;
+
+using Shouldly;
 
 using Xunit;
 
@@ -15,9 +18,11 @@ namespace VanillaPlusUI.GameCode.Tests;
 /// </summary>
 public class TipTests
 {
+    private const string BECKON = "CARD.BECKON";
     private const string BUFFER = "POWER.BUFFER_POWER";
     private const string DEFEND = "CARD.DEFEND_IRONCLAD";
     private const string DOOM = "POWER.DOOM_POWER";
+    private const string PHYLACTERY = "RELIC.BOUND_PHYLACTERY";
     private const string PLATING = "POWER.PLATING_POWER";
     private const string POISON = "POWER.POISON_POWER";
     private const string STRENGTH = "POWER.STRENGTH_POWER";
@@ -63,7 +68,7 @@ public class TipTests
         };
         string[] told = Told(80, cleared, Poison(3) with { HpAfter = 77 });
 
-        Assert.Equal(["80 > 77", "Your turn starts: (cleared) \u22126 | 80 HP", ": Poison \u22123 | 77 HP"], told);
+        Assert.Equal(["80 > 77", "Your turn starts: (block) \u22126 | 80 HP", ": Poison \u22123 | 77 HP"], told);
     }
 
     /// <summary>
@@ -152,6 +157,48 @@ public class TipTests
     }
 
     /// <summary>
+    ///     A summon loses 2 of the 9 from an attack, because its owner's block stops the other 7.
+    /// </summary>
+    [Fact]
+    public void AHitSaysWhatAnotherCreaturesBlockStopped()
+    {
+        string[] told = Told(
+            7,
+            Attack(7, 1, new Modifier(STRENGTH, 2)) with { OthersBlock = 7, HpChange = -2, HpAfter = 5 }
+        );
+
+        told.ShouldBe(["7 > 5", "Enemies act: ATTACK 7 Strength +2 (block) \u22127 | 5 HP"]);
+    }
+
+    /// <summary>
+    ///     Everything but an attack is named, with how many there are and all that they do.
+    /// </summary>
+    [Fact]
+    public void AnEffectIsNamedCountedAndAddedUp()
+    {
+        ReceiptLine beckons = new(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.Hit, BECKON, 6)
+        {
+            Times = 2, HpChange = -12, HpAfter = 31,
+        };
+        CreatureForecast forecast = new([new HpOutcome(31, 1d, [])]);
+        TipPart part = TipText
+            .Of(forecast, new Receipt(43, 0, [beckons]), 43, null)!.Moments
+            .ShouldHaveSingleItem()
+            .Effects.ShouldHaveSingleItem()
+            .ShouldHaveSingleItem();
+
+        (part.Cause!.Value.Source, part.Count, part.Figure, part.Color).ShouldBe(
+            (BECKON, 2, "\u221212", TipColor.Loss)
+        );
+        // A sword needs no name, and it keeps the size of each hit.
+        TipText attack = TipText.Of(forecast, new Receipt(43, 0, [Attack(6, 2) with { HpAfter = 31 }]), 43, null)!;
+        TipPart sword = attack.Moments[0].Effects[0][0];
+        (sword.Count, sword.Figure).ShouldBe((0, "6x2"));
+        // Under its own name, a hovered card has no need of a second one.
+        Told(43, [beckons], (BECKON, "Beckon")).ShouldBe(["43 > 31", "Beckon: Beckon \u22126x2 | 31 HP"]);
+    }
+
+    /// <summary>
     ///     An effect that kills takes all the HP there is.
     /// </summary>
     [Fact]
@@ -160,6 +207,49 @@ public class TipTests
         ReceiptLine kill = new(ReceiptMoment.EnemyTurnEnd, ReceiptEvent.Killed, DOOM, 0) { HpChange = -17 };
 
         Assert.Equal(["17 > 0", "Enemies\u2019 turn ends: Doom \u221217 | dead"], Told(17, kill));
+    }
+
+    /// <summary>
+    ///     Doom that spares the creature says how much damage it is from it, and whether that is all. A
+    ///     death that is due comes last.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "in 15 damage", "due next round")]
+    [InlineData(true, "in 15? damage", "due next round?")]
+    public void DoomSaysHowFarItIs(bool inDoubt, string damage, string next)
+    {
+        ReceiptLine spared = new(ReceiptMoment.EnemyTurnEnd, ReceiptEvent.Spared, DOOM, 234) { HpAfter = 249 };
+        CreatureForecast forecast = new([new HpOutcome(249, 1d, [])]);
+        DoomAhead ahead = new(15, inDoubt, true, inDoubt);
+
+        TipText tip = TipText.Of(forecast, new Receipt(249, 0, [spared]), 249, null, (DOOM, ahead))!;
+
+        tip.Moments.ShouldHaveSingleItem().Name.ShouldBe("Enemies\u2019 turn ends");
+        tip.Moments[0].Effects.ShouldHaveSingleItem().ShouldHaveSingleItem().Figure.ShouldBe(damage);
+        tip.Next!.Figure.ShouldBe(next);
+        TipText.Of(forecast, null, 249, null, (DOOM, ahead with { IsDueNext = false })).ShouldBeNull();
+    }
+
+    /// <summary>
+    ///     A creature that only regains HP has a row for whatever gives it. Block that clears is worth a
+    ///     row beside that, and not on its own.
+    /// </summary>
+    [Fact]
+    public void AGainOfHpHasItsReason()
+    {
+        ReceiptLine cleared = new(ReceiptMoment.PlayerTurnStart, ReceiptEvent.BlockCleared, null, 0)
+        {
+            BlockChange = -6, HpAfter = 1,
+        };
+        ReceiptLine healed = new(ReceiptMoment.PlayerTurnStart, ReceiptEvent.Healed, PHYLACTERY, 1)
+        {
+            HpChange = 1, HpAfter = 2,
+        };
+
+        Told(1, [.. TipText.WithoutLoss(new Receipt(1, 6, [cleared, healed]))!.Lines])
+            .ShouldBe(["1 > 2", "Your turn starts: (block) \u22126 | 1 HP", ": Bound +1 | 2 HP"]);
+        TipText.WithoutLoss(new Receipt(1, 6, [cleared]))!.Lines.ShouldBeEmpty();
+        TipText.WithoutLoss(null).ShouldBeNull();
     }
 
     /// <summary>
@@ -189,6 +279,21 @@ public class TipTests
     public void EffectsFillRowsAndLeaveRoomForTheFigures(float[] widths, float right, int[] rows)
     {
         Assert.Equal(rows, ForecastTip.RowsOf(widths, right));
+    }
+
+    /// <summary>
+    ///     What changes an effect has its name only where that takes no row more.
+    /// </summary>
+    [Theory]
+    [InlineData(100f, 180f, true)]
+    // The name would leave no room for the figures.
+    [InlineData(150f, 240f, false)]
+    // Without it the figures have a row of their own already, but the names must still fit in one.
+    [InlineData(260f, 295f, true)]
+    [InlineData(260f, 340f, false)]
+    public void ModifiersAreNamedWhereTheNamesFit(float plain, float named, bool namesAll)
+    {
+        ForecastTip.RowsOf([plain], [named], 60f).NamesAll.ShouldBe(namesAll);
     }
 
     private static ReceiptLine Attack(int amount, int times, params Modifier[] modifiers)
@@ -227,7 +332,7 @@ public class TipTests
 
     private static string Name(Term? cause)
     {
-        string name = cause?.Source!.Split('.')[^1].Split('_')[0] ?? "(cleared)";
-        return name is HpLoss.ATTACK or "(cleared)" ? name : $"{name[0]}{name[1..].ToLowerInvariant()}";
+        string name = cause?.Source!.Split('.')[^1].Split('_')[0] ?? "(block)";
+        return name is HpLoss.ATTACK or "(block)" ? name : $"{name[0]}{name[1..].ToLowerInvariant()}";
     }
 }

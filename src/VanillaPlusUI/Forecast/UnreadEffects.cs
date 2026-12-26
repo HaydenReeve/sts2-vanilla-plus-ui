@@ -49,6 +49,16 @@ internal static class UnreadEffects
         "AfterShuffle", "AfterDiedToDoom", "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
     ];
 
+    /// <summary>
+    ///     The hooks above, and those that answer what one of them starts.
+    /// </summary>
+    public static IReadOnlyCollection<string> Acting { get; } =
+    [
+        .. hooks, nameof(AbstractModel.AfterCardExhausted), nameof(AbstractModel.AfterCardDiscarded),
+        nameof(AbstractModel.AfterCardGeneratedForCombat), nameof(AbstractModel.AfterPowerAmountChanged),
+        nameof(AbstractModel.AfterStarsGained), nameof(AbstractModel.AfterOrbChanneled),
+    ];
+
     private static readonly HashSet<string> creatureChanges =
     [
         nameof(CreatureCmd.Damage), nameof(CreatureCmd.GainBlock), nameof(CreatureCmd.LoseBlock),
@@ -114,7 +124,14 @@ internal static class UnreadEffects
         Chain(typeof(Shiv), nameof(Shiv.CreateInHand), nameof(AbstractModel.AfterCardGeneratedForCombat)),
         // One card plays itself from the exhaust pile right after what a turn's start exhausts.
         Chain(typeof(CardCmd), nameof(CardCmd.Exhaust), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredEarly)),
-        forges, draws, Chain(typeof(PowerCmd), nameof(PowerCmd.Apply), nameof(AbstractModel.AfterPowerAmountChanged)),
+        forges, draws,
+        // ReactionReader follows the powers that the other hooks give.
+        Chain(
+            typeof(PowerCmd),
+            nameof(PowerCmd.Apply),
+            nameof(AbstractModel.AfterPowerAmountChanged),
+            hooks.Except(ReactionReader.TurnHooks)
+        ),
         Chain(typeof(PlayerCmd), nameof(PlayerCmd.GainStars), nameof(AbstractModel.AfterStarsGained)),
         Chain(typeof(OrbCmd), nameof(OrbCmd.Channel), nameof(AbstractModel.AfterOrbChanneled)),
     ];
@@ -125,6 +142,8 @@ internal static class UnreadEffects
     public static void ReadAhead(Type type)
     {
         Acts(type);
+        EffectReach.Of(type, Acting);
+        Draws.ReadAhead(type);
 
         foreach ((OverrideFinder starts, OverrideFinder answers) in chains)
         {
@@ -134,15 +153,16 @@ internal static class UnreadEffects
     }
 
     /// <summary>
-    ///     Returns the model identifiers of what each creature holds that the forecast can't work out,
-    ///     once <paramref name="played"/> has been.
+    ///     Returns the model identifiers of what may change each creature that the forecast can't work out,
+    ///     once <paramref name="played"/> has been. What a creature holds itself always counts.
     /// </summary>
     public static IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Find(
         ICombatState combat,
         PlayedCard? played = null
     )
     {
-        Dictionary<CreatureId, IReadOnlyList<string>> found = new();
+        List<Creature> living = combat.Creatures.Where(c => c.IsAlive).ToList();
+        Dictionary<Creature, List<string>> found = living.ToDictionary(c => c, _ => new List<string>());
         // What belongs to no creature, such as a rule of the run, can reach them all.
         List<string> rules = combat
             .IterateHookListeners()
@@ -154,14 +174,16 @@ internal static class UnreadEffects
             .Select(l => l.Id.ToString())
             .ToList();
 
-        foreach (Creature creature in combat.Creatures.Where(c => c.IsAlive))
+        foreach (Creature creature in living)
         {
             IEnumerable<AbstractModel> held = creature.Powers.Where(p => MayAct(p, played));
             if (creature.Player is
                 { } player)
                 held = held.Concat(HeldBy(player));
 
-            held = held.ToList();
+            held = held
+                .Where(m => !Draws.WaitsForDraws(m.GetType()) || Draws.MaySetOff(m, creature, combat, played))
+                .ToList();
             List<CardModel> cards = creature.Player?.PlayerCombatState?.AllCards.ToList() ?? [];
             IReadOnlySet<Type> answers = Chained(
                 held.Select(m => m.GetType()),
@@ -169,21 +191,26 @@ internal static class UnreadEffects
                 cards.Select(c => c.GetType()),
                 ForgesWithAnother(creature)
             );
-            List<string> unread = held
+            IEnumerable<AbstractModel> unread = held
                 .Concat(cards.Where(c => answers.Contains(c.GetType())))
                 .Where(m => answers.Contains(m.GetType())
                     || (!TurnReaders.Reads(m) && m is not SpeedsterPower && Acts(m.GetType()))
-                )
-                .Select(m => m.Id.ToString())
-                .Concat(rules)
-                .Distinct()
-                .ToList();
+                );
 
-            if (unread.Count > 0)
-                found[CreatureMap.IdOf(creature)] = unread;
+            foreach (AbstractModel model in unread)
+            {
+                (bool foes, bool friends) = EffectReach.Of(model.GetType(), Acting);
+                foreach (Creature reached in living.Where(c =>
+                             c == creature || (c.Side == creature.Side ? friends : foes)
+                         ))
+                    found[reached].Add(model.Id.ToString());
+            }
         }
 
-        return found;
+        return found
+            .Select(f => (Id: CreatureMap.IdOf(f.Key), Sources: f.Value.Concat(rules).Distinct().ToList()))
+            .Where(f => f.Sources.Count > 0)
+            .ToDictionary(f => f.Id, f => (IReadOnlyList<string>)f.Sources);
     }
 
     /// <summary>
@@ -195,8 +222,6 @@ internal static class UnreadEffects
         return power switch
         {
             SpinnerPower => SpinsForHp(power, played),
-            // It hits once this many more cards are drawn, and no hand holds more than the most.
-            CacophonyPower => power.DynamicVars.Cards.IntValue <= CardPile.MaxCardsInHand,
             _ => true,
         };
     }
@@ -234,7 +259,8 @@ internal static class UnreadEffects
 
     private static bool Acts(Type type)
     {
-        return finder.Matches(type) || (type.Assembly != typeof(AbstractModel).Assembly && givers.Matches(type));
+        return !GameplayMods.IsCosmetic(type)
+            && (finder.Matches(type) || (type.Assembly != typeof(AbstractModel).Assembly && givers.Matches(type)));
     }
 
     /// <summary>
@@ -290,18 +316,27 @@ internal static class UnreadEffects
         return player?.PlayerCombatState?.AllCards.Any(c => c.IsSlyThisTurn) == true;
     }
 
-    private static (OverrideFinder Starts, OverrideFinder Answers) Chain(Type commands, string start, string answer)
+    private static (OverrideFinder Starts, OverrideFinder Answers) Chain(
+        Type commands,
+        string start,
+        string answer,
+        IEnumerable<string>? at = null
+    )
     {
         Assembly game = typeof(AbstractModel).Assembly;
         return (
             new OverrideFinder(
                 game,
-                hooks,
+                at ?? hooks,
                 m => m.DeclaringType == commands && m.Name.StartsWith(start, StringComparison.Ordinal)
             ), new OverrideFinder(game, [answer], ChangesHpOrBlock));
     }
 
-    private static IEnumerable<AbstractModel> HeldBy(Player player)
+    /// <summary>
+    ///     Returns what <paramref name="player"/> has, apart from powers, that may act on its own between
+    ///     two turns.
+    /// </summary>
+    public static IEnumerable<AbstractModel> HeldBy(Player player)
     {
         // The hand reader knows every card of the game's own.
         IEnumerable<CardModel> cards = PileType.Hand.GetPile(player).Cards.Where(c => !LedgerListeners.IsFromGame(c));

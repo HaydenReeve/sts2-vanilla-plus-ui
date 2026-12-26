@@ -3,6 +3,8 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 
+using VanillaPlusUI.Core.Frames;
+
 namespace VanillaPlusUI.Display;
 
 /// <summary>
@@ -53,7 +55,10 @@ internal static class HealthBarPatches
     [HarmonyPatch(nameof(NHealthBar.FadeOutHpLabel))]
     private static void BeforeFadeOutHpLabel(NHealthBar __instance, ref float finalAlpha)
     {
+        ModTime.Enter(nameof(BeforeFadeOutHpLabel));
         if (ForecastDisplay.IsOn && BarMarks.Fit(__instance))
             finalAlpha = 1f;
+
+        ModTime.Exit();
     }
 }

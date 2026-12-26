@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading.Tasks;
 
 using Godot;
+
+using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Actions;
@@ -27,18 +30,25 @@ namespace VanillaPlusUI.Forecast;
 ///     changes, which starts a new forecast and drops the one in progress. A hovered card starts one
 ///     more, of the round after that card. The forecast then takes a slice of each frame until it is
 ///     done, and the display keeps the last finished one until then. It waits while the game runs
-///     cards and other effects, and forecasts what they left behind. It also waits while the code of
-///     something new in the fight is read in the background, and never holds a frame for it. Between
-///     forecasts this listens to nothing that runs every frame.
+///     cards and other effects, and forecasts what they left behind. Once the players' turn has ended,
+///     <see cref="RoundFollower"/> takes over until they can act again. It also waits while the code
+///     of something new in the fight, or of a rule of the run, is read in the background, and never
+///     holds a frame for it. Between forecasts this listens to nothing that runs every frame.
 /// </summary>
 internal static class ForecastFeed
 {
-    private static readonly TimeSpan slice = TimeSpan.FromMilliseconds(0.25);
+    /// <summary>
+    ///     How often a forecast may wait for answers before it finds the rest itself.
+    /// </summary>
+    private const int MOST_WAITS = 8;
 
     /// <summary>
-    ///     The longest that a rehearsal may hold up the fade into a room.
+    ///     How long the last forecast of a turn may take as the turn ends, because no frame comes after
+    ///     it.
     /// </summary>
-    private static readonly TimeSpan longestRehearsal = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan lastSlice = TimeSpan.FromMilliseconds(0.5);
+
+    private static readonly TimeSpan slice = TimeSpan.FromMilliseconds(0.25);
 
     /// <summary>
     ///     The forecast in progress of the round after the hovered card.
@@ -47,7 +57,21 @@ internal static class ForecastFeed
 
     private static bool listening;
     private static (CardModel Card, Creature? Target)? preview;
-    private static bool rehearsal;
+
+    /// <summary>
+    ///     The rehearsal in progress before a fight's first turn.
+    /// </summary>
+    private static Rehearsal? rehearsal;
+
+    /// <summary>
+    ///     The finished forecasts of the cards hovered since the combat last changed.
+    /// </summary>
+    private static readonly Dictionary<(CardModel Card, Creature? Target), ForecastRun> previews = new();
+
+    /// <summary>
+    ///     How often the forecast in progress has had to wait for answers.
+    /// </summary>
+    private static int waits;
 
     /// <summary>
     ///     The forecast of the round as it stands, which no card has a part in. It stays here once it is
@@ -84,7 +108,9 @@ internal static class ForecastFeed
         CombatManager.Instance.StateTracker.CombatStateChanged -= OnStateChanged;
         CombatManager.Instance.CombatSetUp -= OnSetUp;
         CombatManager.Instance.CombatEnded -= OnEnded;
+        RoundFollower.Stop();
         round = null;
+        previews.Clear();
         StopWork();
     }
 
@@ -99,6 +125,7 @@ internal static class ForecastFeed
             return;
 
         preview = (card, target);
+        waits = 0;
         Work();
     }
 
@@ -118,7 +145,51 @@ internal static class ForecastFeed
     public static void Restart()
     {
         round = null;
+        previews.Clear();
+        waits = 0;
+        KnownAnswers.EndMoment();
+        rehearsal?.StartAgain();
         Work();
+    }
+
+    /// <summary>
+    ///     Hands over the forecast of the round as the players' turn ends, before anything of its end has
+    ///     run. Returns <see langword="null"/> when what the players did last isn't in one, and the little
+    ///     time there is isn't enough for another.
+    /// </summary>
+    public static ForecastResult? EndTurn()
+    {
+        long began = Stopwatch.GetTimestamp();
+        StopWork();
+        previews.Clear();
+
+        // The game tells of a change a frame late.
+        if (Traverse
+                .Create(CombatManager.Instance.StateTracker)
+                .Field<Task?>("_combatStateChangedDeferredTask")
+                .Value is
+            {
+                IsCompleted: false,
+            })
+            round = null;
+
+        if (round?.IsDone != true
+            && ForecastDisplay.IsOn
+            && ModelReader.KnowsFight()
+            && !KnownAnswers.AreComing()
+            && !KnownAnswers.TryWith(FinishRound))
+            round = null;
+
+        ForecastResult? last = Last;
+        round = null;
+        return last;
+
+        void FinishRound()
+        {
+            round ??= ForecastService.Start();
+            if (round is not null)
+                ForecastService.Advance(round, lastSlice - Stopwatch.GetElapsedTime(began));
+        }
     }
 
     private static void Work()
@@ -134,15 +205,18 @@ internal static class ForecastFeed
     // The game raises these inside its own set-up and turn loop, so nothing may escape them.
     private static void OnStateChanged(CombatState combat)
     {
-        ModEntry.Failsafe.Run(Restart);
+        KnownAnswers.EndMoment();
+        ModEntry.Failsafe.Run(RoundFollower.IsFollowing ? RoundFollower.ShowChange : Restart);
     }
 
     private static void OnSetUp(CombatState combat)
     {
         ModEntry.Failsafe.Run(() =>
             {
-                OtherMods.Refresh(combat);
-                rehearsal = true;
+                // The game can leave a fight during the enemies' turn.
+                RoundFollower.Stop();
+                OtherMods.LookAgain(combat);
+                rehearsal = new Rehearsal();
                 Restart();
             }
         );
@@ -151,7 +225,13 @@ internal static class ForecastFeed
     private static void OnEnded(CombatRoom room)
     {
         preview = null;
-        ModEntry.Failsafe.Run(Restart);
+        ModEntry.Failsafe.Run(() =>
+            {
+                // A lost fight ends during the enemies' turn.
+                RoundFollower.Stop();
+                Restart();
+            }
+        );
     }
 
     private static void Tick()
@@ -159,34 +239,26 @@ internal static class ForecastFeed
         ModEntry.Failsafe.Run(OnFrame);
     }
 
-    /// <summary>
-    ///     Forecasts and draws once before each fight's first turn, behind the fade into its room. The
-    ///     first of each in a session waits for its code to compile, which would show as a hitch during a
-    ///     turn.
-    /// </summary>
-    private static void Rehearse()
-    {
-        rehearsal = false;
-        if (ForecastService.Rehearse(longestRehearsal) is not
-            { } forecast)
-            return;
-
-        ForecastDisplay.Show(forecast);
-        ForecastDisplay.Show(null);
-    }
-
     private static void OnFrame()
     {
         long began = Stopwatch.GetTimestamp();
 
         // Once a player can act, a rehearsal would be the hitch it is there to prevent.
-        rehearsal &= ForecastDisplay.IsOn && !PlayersCanAct();
+        if (!ForecastDisplay.IsOn || PlayersCanAct())
+            rehearsal = null;
 
-        if (rehearsal)
+        if (rehearsal is not null)
         {
-            if (ModelReader.KnowsFight())
-                Rehearse();
+            if (!KnownAnswers.AreComing() && ModelReader.KnowsFight() && !rehearsal.GoOn())
+                rehearsal = null;
 
+            return;
+        }
+
+        if (RoundFollower.IsFollowing)
+        {
+            StopWork();
+            RoundFollower.Show();
             return;
         }
 
@@ -198,13 +270,12 @@ internal static class ForecastFeed
         }
 
         ForecastRun? run = round?.IsDone == true ? afterCard : round;
-        if (EffectsAreRunning() || (run is null && !ModelReader.KnowsFight()))
+        if (EffectsAreRunning() || KnownAnswers.AreComing() || (run is null && !ModelReader.KnowsFight()))
             return;
 
         if (round?.IsDone != true)
         {
-            round ??= ForecastService.Start();
-            if (round is not null && !ForecastService.Advance(round, Left()))
+            if (!TryFinish(ref round, () => ForecastService.Start()))
                 return;
 
             // A preview takes its first slice on the next frame, and the display waits for it.
@@ -218,21 +289,53 @@ internal static class ForecastFeed
                 Card.Pile.Type: PileType.Hand,
             } hovered)
         {
-            afterCard ??= ForecastService.StartPreview(hovered.Card, hovered.Target);
-            if (afterCard is not null && !ForecastService.Advance(afterCard, Left()))
+            if (!TryFinish(
+                    ref afterCard,
+                    () => previews.GetValueOrDefault(hovered)
+                        ?? ForecastService.StartPreview(hovered.Card, hovered.Target)
+                ))
                 return;
+
+            // A preview that was here already has had its line in the log.
+            if (afterCard is null || previews.TryAdd(hovered, afterCard))
+                ForecastLog.Explain(hovered.Card, afterCard);
 
             Finish(hovered.Card.Id.ToString());
             return;
         }
 
+        if (preview is
+            { } gone)
+            ForecastLog.Explain(gone.Card, null);
+
         Finish(null);
         return;
 
-        // A start can use up the slice by itself, and the run then only takes its smallest step.
-        TimeSpan Left()
+        // Works on a run for what is left of the slice, and says whether there is nothing left to do. A
+        // start can use up the slice by itself, and the run then only takes its smallest step.
+        bool TryFinish(ref ForecastRun? forecast, Func<ForecastRun?> start)
         {
-            return slice - Stopwatch.GetElapsedTime(began);
+            ForecastRun? worked = forecast;
+            bool isDone = false;
+
+            // Something that never stays the same would keep the forecast waiting for good.
+            if (waits >= MOST_WAITS)
+                Step();
+            else if (!KnownAnswers.TryWith(Step))
+            {
+                waits++;
+                forecast = null;
+                return false;
+            }
+
+            forecast = worked;
+            return isDone;
+
+            void Step()
+            {
+                worked ??= start();
+                isDone = worked is null || ForecastService.Advance(worked, slice - Stopwatch.GetElapsedTime(began));
+            }
         }
     }
 
@@ -244,7 +347,7 @@ internal static class ForecastFeed
     {
         if (afterCard?.Result is
             { } result)
-            ForecastDisplay.Show(result, Last, cardId);
+            ForecastDisplay.Show(result, Last, cardId, randomHits: afterCard.RandomHits);
         else
             ForecastDisplay.Show(Last, refused: afterCard?.Refused);
 

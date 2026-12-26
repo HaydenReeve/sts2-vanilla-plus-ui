@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Shouldly;
+
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
@@ -203,6 +205,21 @@ public class ForecastRunTests
         Assert.Null(run.Result);
         Assert.Equal(Refusal.TooMuchWork, run.Refused);
         Assert.True(run.Advance(TimeSpan.MaxValue));
+    }
+
+    [Fact]
+    public void AReaderThatAnswersItselfForEverEndsTheRunWithNoResult()
+    {
+        StepReader first = new(RoundStep.PlayerTurnStart, you, _ => [new ChangePower(enemyA, FakeStages.WEAK, 1)]);
+        LambdaReactor again = new((change, _) =>
+            change is PowerChanged ? [new ChangePower(enemyA, FakeStages.WEAK, 1)] : []
+        );
+
+        ForecastRun run = Runner([first], [again]).Start(start, Steps);
+
+        run.Advance(TimeSpan.MaxValue).ShouldBeTrue();
+        run.Result.ShouldBeNull();
+        run.Refused.ShouldBe(Refusal.TooMuchWork);
     }
 
     [Fact]

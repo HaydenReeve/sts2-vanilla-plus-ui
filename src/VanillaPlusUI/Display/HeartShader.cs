@@ -121,6 +121,13 @@ internal static class HeartShader
                    return side * sqrt(d);
                }
 
+               // A slow wave of 2 pixels of the bar, where x goes from -1 to 1. Its two halves mirror each other, so as
+               // much rises on one side as sinks on the other, and the amount shown stays the same.
+               float wave(float x) {
+                   float t = TIME * TAU / 4.0;
+                   return 1.968 * (sin(0.5 * PI * x) * sin(t) + 0.6 * sin(PI * x) * cos(t));
+               }
+
                // How far inside the heart a point of its picture is, in pixels of the bar.
                float inside(vec2 a, float q) {
                    return (texture(field, (a + 8.0) / vec2(108.0, 93.0)).r - 0.5) * 32.0 * q;
@@ -177,6 +184,9 @@ internal static class HeartShader
 
                    // Every surface sags in the middle, as paint in a round thing does.
                    float level = u.y - 0.045 * (1.0 - 4.0 * (u.x - 0.61) * (u.x - 0.61));
+                   // The heart narrows towards its tip, and the wave gets lower with it.
+                   float side = clamp(1.37 - 1.38 * y, 0.05, 0.6);
+                   level += wave(clamp((u.x - 0.61) / side, -1.0, 1.0)) * min(1.0, side / 0.35) * k / h;
                    float lip = 1.25 * k;
                    vec3 strokes = texture(art, (clamp(a, vec2(0.0), vec2(92.0, 77.0)) + vec2(8.0, 3.0)) / vec2(100.0, 80.0)).rgb;
                    float brush = mix(1.0, clamp(dot(strokes, vec3(0.4, 0.4, 0.2)) / 0.53, 0.75, 1.2), 0.8);

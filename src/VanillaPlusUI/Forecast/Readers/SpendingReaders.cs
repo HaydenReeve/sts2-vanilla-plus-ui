@@ -98,6 +98,9 @@ internal sealed class DurationReader : IEffectReader
             && (creature.GetPower<NemesisPower>() is not
                     { } power
                 || !gaveLastRound(power));
-        yield return new ChangePower(actor, intangible, (gives ? 1 : 0) - (held > 0 ? 1 : 0));
+        yield return new ChangePower(actor, intangible, (gives ? 1 : 0) - (held > 0 ? 1 : 0))
+        {
+            Applier = gives ? actor : null,
+        };
     }
 }

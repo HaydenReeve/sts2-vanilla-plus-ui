@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace VanillaPlusUI.Core.Code;
@@ -20,7 +21,11 @@ namespace VanillaPlusUI.Core.Code;
 ///     it, or <see cref="Unknown"/>. An <c>await</c> carries straight on, as it does when the task has
 ///     finished. A path that throws doesn't count.
 /// </remarks>
-public sealed class CodeTracer(ICallReader reader)
+/// <param name="reader">Knows the game.</param>
+/// <param name="reads">
+///     Notes everything the traces read of the live objects, if anyone wants to know.
+/// </param>
+public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 {
     /// <summary>
     ///     How many instructions one trace may follow, and how deep its calls may go. The longest card in
@@ -38,6 +43,7 @@ public sealed class CodeTracer(ICallReader reader)
     private const int MAX_WAYS = 16;
 
     private static readonly ConcurrentDictionary<MethodBase, Body> bodies = new();
+    private static readonly ConcurrentDictionary<Type, IReadOnlyList<FieldInfo>> fieldsOf = new();
     private static readonly ConcurrentDictionary<(MethodBase, Type), MethodBase> overrides = new();
 
     private readonly ICallReader calls = reader;
@@ -48,6 +54,8 @@ public sealed class CodeTracer(ICallReader reader)
     ///     can keep a write to the field aside.
     /// </summary>
     private readonly Dictionary<object, (object, object)> keepers = new(ReferenceEqualityComparer.Instance);
+
+    private readonly Reads? noted = reads;
 
     private int spent;
 
@@ -90,6 +98,10 @@ public sealed class CodeTracer(ICallReader reader)
 
     private Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Path from, int depth)
     {
+        // A reader can follow more code to say whether a call is changed, and that code can make the same call.
+        if (depth >= MAX_DEPTH)
+            return null;
+
         foreach (Variable variable in values.OfType<Variable>())
             from = from.Store((variable, nameof(Variable)), variable.Initial);
 
@@ -222,6 +234,26 @@ public sealed class CodeTracer(ICallReader reader)
         IReadOnlyList<Finally> Finallies
     )
     {
+        /// <summary>
+        ///     The names of the arguments and local variables that a call can have in memory.
+        /// </summary>
+        public IReadOnlyList<object> Variables { get; } = VariablesOf(Method, Code, Names);
+
+        private static IReadOnlyList<object> VariablesOf(
+            MethodBase method,
+            IReadOnlyList<Instruction> code,
+            IReadOnlyList<string[]> names
+        )
+        {
+            IEnumerable<int> arguments = Enumerable.Range(0, method.GetParameters().Length + 1);
+            // Locals sit below zero, where no argument does.
+            IEnumerable<int> locals = code
+                .Zip(names)
+                .Where(i => i.Second[0] is "stloc" or "ldloca")
+                .Select(i => ~Search.Index(i.Second, i.First.Operand));
+            return arguments.Concat(locals).Distinct().Cast<object>().ToList();
+        }
+
         public static Body Read(MethodBase method)
         {
             MethodBase moved = Instruction.BodyOf(method);
@@ -246,21 +278,6 @@ public sealed class CodeTracer(ICallReader reader)
             );
         }
     }
-
-    /// <summary>
-    ///     The variables of one call, which the ones inside it can't reach but by reference.
-    /// </summary>
-    private sealed record Frame(int Depth) : Stub((Type?)null);
-
-    /// <summary>
-    ///     An object the code creates. One place in the code stands for one object, unless an earlier one
-    ///     from there is still in use.
-    /// </summary>
-    // The position and the copy only tell two objects apart.
-    // ReSharper disable NotAccessedPositionalProperty.Local
-    private sealed record Allocation(Type? Type, MethodBase Method, int Position, int Copy) : Stub(Type);
-
-    // ReSharper restore NotAccessedPositionalProperty.Local
 
     /// <summary>A reference to a variable or a field.</summary>
     private sealed record Address((object Holder, object Name) Place);
@@ -287,6 +304,19 @@ public sealed class CodeTracer(ICallReader reader)
 
         public ImmutableArray<object?> Stack { get; init; } = [];
         public ImmutableList<object> Steps { get; init; } = [];
+
+        /// <summary>
+        ///     Returns the path at the next instruction, with <paramref name="value"/> on the stack in place
+        ///     of its top <paramref name="count"/> values. It copies the path once, because a trace takes
+        ///     this step thousands of times.
+        /// </summary>
+        public Path Swap(int count, object? value)
+        {
+            object?[] stack = new object?[Stack.Length - count + 1];
+            Stack.CopyTo(0, stack, 0, Stack.Length - count);
+            stack[^1] = value;
+            return this with { At = At + 1, Stack = ImmutableCollectionsMarshal.AsImmutableArray(stack) };
+        }
 
         public Path Push(object? value)
         {
@@ -355,6 +385,16 @@ public sealed class CodeTracer(ICallReader reader)
         public ImmutableDictionary<(object Holder, object Name), object?> Memory => path.Memory;
         public ImmutableList<object> Steps => path.Steps;
 
+        public object? Look(object holder, object name, Func<object?> read)
+        {
+            return tracer.noted is null ? read() : tracer.noted.Note(holder, name, read);
+        }
+
+        public object?[] LookAll(Func<IEnumerable<object?>> read)
+        {
+            return tracer.noted is null ? read().ToArray() : tracer.noted.NoteAll(read);
+        }
+
         public Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Trace? after = null)
         {
             Path from = after is null ? path : new Path { Memory = after.Memory, Steps = after.Steps };
@@ -363,6 +403,19 @@ public sealed class CodeTracer(ICallReader reader)
             // A side question that goes nowhere mustn't use up what the trace has left.
             tracer.spent = spent;
             return trace;
+        }
+
+        /// <summary>
+        ///     Reads <paramref name="field"/> of <paramref name="holder"/>, which is its class for a static
+        ///     one.
+        /// </summary>
+        public object? Look(object holder, FieldInfo field)
+        {
+            return Look(
+                holder,
+                field,
+                () => SystemCalls.Plain(field.IsStatic ? StaticFields.Read(field) : field.GetValue(holder))
+            );
         }
     }
 
@@ -407,7 +460,9 @@ public sealed class CodeTracer(ICallReader reader)
                 Path end = new()
                 {
                     Memory = path.Memory.RemoveRange(
-                        path.Memory.Keys.Where(k => frame.Equals(k.Holder) || machine.Equals(k.Holder))
+                        body
+                            .Variables.Select(v => ((object)frame, v))
+                            .Concat(body.Machine is null ? [] : PlacesOf(path, machine))
                     ),
                     Stack = [result],
                     Steps = path.Steps,
@@ -433,7 +488,7 @@ public sealed class CodeTracer(ICallReader reader)
             if (!body.Method.IsStatic)
                 names = names.Prepend("<>4__this");
 
-            return start.Store((frame, 0), machine).Store((machine, Field("<>1__state")!), -1) with
+            return start with
             {
                 Memory = start
                     .Memory.SetItem((frame, 0), machine)
@@ -467,27 +522,165 @@ public sealed class CodeTracer(ICallReader reader)
         {
             (OpCode op, object? operand) = body.Code[path.At];
             string[] name = body.Names[path.At];
-            Path next = path with { At = path.At + 1 };
+            ImmutableArray<object?> stack = path.Stack;
 
             switch (name[0])
             {
                 case "ldarg":
-                    open.Push(next.Push(Load(path, frame, Index(name, operand))));
+                    open.Push(path.Swap(0, Load(path, frame, Index(name, operand))));
                     return true;
 
                 // Locals sit below zero, where no argument does.
                 case "ldloc":
-                    open.Push(next.Push(Load(path, frame, ~Index(name, operand))));
+                    open.Push(path.Swap(0, Load(path, frame, ~Index(name, operand))));
                     return true;
 
                 case "ldarga":
-                    open.Push(next.Push(new Address((frame, operand!))));
+                    open.Push(path.Swap(0, new Address((frame, operand!))));
                     return true;
 
                 case "ldloca":
-                    open.Push(next.Push(new Address((frame, ~(int)operand!))));
+                    open.Push(path.Swap(0, new Address((frame, ~(int)operand!))));
                     return true;
 
+                case "ldc" when operand is not null || name[1] == "i4":
+                    open.Push(path.Swap(0, operand ?? (name[2] == "m1" ? -1 : int.Parse(name[2]))));
+                    return true;
+
+                case "ldstr" or "ldftn":
+                    open.Push(path.Swap(0, operand));
+                    return true;
+
+                case "ldtoken":
+                    open.Push(path.Swap(0, operand as Type ?? Unknown));
+                    return true;
+
+                case "ldnull":
+                    open.Push(path.Swap(0, null));
+                    return true;
+
+                case "dup":
+                    open.Push(path.Swap(0, stack[^1]));
+                    return true;
+
+                case "ldfld" or "ldflda":
+                    object? holder = Value(path, stack[^1]);
+
+                    // Reading a field of nothing throws.
+                    if (holder is not null)
+                    {
+                        open.Push(
+                            path.Swap(
+                                1,
+                                name[0] == "ldfld" || holder == Unknown
+                                    ? Load(path, holder, operand!)
+                                    : new Address((holder, operand!))
+                            )
+                        );
+                    }
+
+                    return true;
+
+                case "ldsfld":
+                    FieldInfo field = (FieldInfo)operand!;
+                    // The compiler keeps each lambda it has made in a field, and makes it again when that is empty.
+                    open.Push(
+                        path.Swap(
+                            0,
+                            !IsGenerated(field.DeclaringType!) ? Load(path, field.DeclaringType!, field) :
+                            field.Name == "<>9" ? new Stub(field.DeclaringType) : null
+                        )
+                    );
+                    return true;
+
+                case "ldsflda":
+                    open.Push(path.Swap(0, new Address((((FieldInfo)operand!).DeclaringType!, operand))));
+                    return true;
+
+                case "ldobj" or "ldind":
+                    open.Push(path.Swap(1, Value(path, stack[^1])));
+                    return true;
+
+                case "ldlen":
+                    open.Push(path.Swap(1, stack[^1] is Array whole ? whole.Length : Unknown));
+                    return true;
+
+                case "ldelem":
+                    if (stack[^2] is not Array items || stack[^1] is not int place)
+                        open.Push(path.Swap(2, Unknown));
+                    // Reading past the end throws.
+                    else if (place >= 0 && place < items.Length)
+                        open.Push(path.Swap(2, ItemAt(path, items, place)));
+
+                    return true;
+
+                case "isinst":
+                    open.Push(path.Swap(1, Cast(stack[^1], (Type)operand!)));
+                    return true;
+
+                case "neg" or "not":
+                    open.Push(
+                        path.Swap(1, stack[^1] is not int number ? Unknown : name[0] == "neg" ? -number : ~number)
+                    );
+                    return true;
+
+                case "add" or "sub" or "mul" or "div" or "rem" or "and" or "or" or "xor":
+                    if (stack[^2] is not int left || stack[^1] is not int right)
+                        open.Push(path.Swap(2, Unknown));
+                    else if (right != 0 || name[0] is not ("div" or "rem"))
+                        open.Push(path.Swap(2, Compute(name[0], left, right)));
+
+                    return true;
+
+                case "ceq" or "cgt" or "clt":
+                    open.Push(
+                        path.Swap(
+                            2,
+                            Test(name[0], stack[^2..], op.Name!.Contains(".un")) switch
+                            {
+                                true => 1,
+                                false => 0,
+                                null => Unknown,
+                            }
+                        )
+                    );
+                    return true;
+
+                case "ldvirtftn":
+                    open.Push(
+                        path.Swap(
+                            1,
+                            TypeOf(stack[^1]) is
+                                { } known
+                                ? Resolve((MethodBase)operand!, known)
+                                : Unknown
+                        )
+                    );
+                    return true;
+
+                case "br":
+                    open.Push(path with { At = (int)operand! });
+                    return true;
+
+                case "leave":
+                    Leave(path, (int)operand!);
+                    return true;
+
+                case "endfinally":
+                    open.Push(path with { At = path.Leaving[0], Leaving = path.Leaving.RemoveAt(0) });
+                    return true;
+
+                case "throw" or "rethrow":
+                    return true;
+
+                case "cpobj" or "cpblk" or "initblk" or "calli" or "jmp":
+                    return false;
+            }
+
+            Path next = path with { At = path.At + 1 };
+
+            switch (name[0])
+            {
                 case "starg":
                     next = next.Pop(1, out ImmutableArray<object?> argument);
                     open.Push(next.Store((frame, operand!), argument[0]));
@@ -496,44 +689,6 @@ public sealed class CodeTracer(ICallReader reader)
                 case "stloc":
                     next = next.Pop(1, out ImmutableArray<object?> local);
                     open.Push(next.Store((frame, ~Index(name, operand)), local[0]));
-                    return true;
-
-                case "ldc" when operand is not null || name[1] == "i4":
-                    open.Push(next.Push(operand ?? (name[2] == "m1" ? -1 : int.Parse(name[2]))));
-                    return true;
-
-                case "ldstr":
-                    open.Push(next.Push(operand));
-                    return true;
-
-                case "ldtoken":
-                    open.Push(next.Push(operand as Type ?? Unknown));
-                    return true;
-
-                case "ldnull":
-                    open.Push(next.Push(null));
-                    return true;
-
-                case "dup":
-                    open.Push(next.Push(path.Stack[^1]));
-                    return true;
-
-                case "ldfld" or "ldflda":
-                    next = next.Pop(1, out ImmutableArray<object?> source);
-                    object? holder = Value(path, source[0]);
-
-                    // Reading a field of nothing throws.
-                    if (holder is not null)
-                    {
-                        open.Push(
-                            next.Push(
-                                name[0] == "ldfld" || holder == Unknown
-                                    ? Load(path, holder, operand!)
-                                    : new Address((holder, operand!))
-                            )
-                        );
-                    }
-
                     return true;
 
                 case "stfld":
@@ -549,27 +704,12 @@ public sealed class CodeTracer(ICallReader reader)
                     return stored[0] is Address or Stub
                         || (stored[0] != Unknown && tracer.calls.CanWrite((FieldInfo)operand!));
 
-                case "ldsfld":
-                    FieldInfo field = (FieldInfo)operand!;
-                    // The compiler keeps each lambda it has made in a field, and makes it again when that is empty.
-                    open.Push(
-                        next.Push(
-                            !IsGenerated(field.DeclaringType!) ? Load(path, field.DeclaringType!, field) :
-                            field.Name == "<>9" ? new Stub(field.DeclaringType) : null
-                        )
-                    );
-                    return true;
-
                 case "stsfld":
                     FieldInfo target = (FieldInfo)operand!;
                     next = next.Pop(1, out ImmutableArray<object?> kept);
                     bool generated = IsGenerated(target.DeclaringType!);
                     open.Push(generated ? next : next.Store((target.DeclaringType!, target), kept[0]));
                     return generated || tracer.calls.CanWrite(target);
-
-                case "ldsflda":
-                    open.Push(next.Push(new Address((((FieldInfo)operand!).DeclaringType!, operand))));
-                    return true;
 
                 case "initobj":
                     next = next.Pop(1, out ImmutableArray<object?> cleared);
@@ -584,11 +724,6 @@ public sealed class CodeTracer(ICallReader reader)
                     // A constructor clears the struct it is about to fill in.
                     return cleared[0] is Address or Allocation;
 
-                case "ldobj" or "ldind":
-                    next = next.Pop(1, out ImmutableArray<object?> pointer);
-                    open.Push(next.Push(Value(path, pointer[0])));
-                    return true;
-
                 case "stobj" or "stind":
                     next = next.Pop(2, out ImmutableArray<object?> written);
                     open.Push(written[0] is Address there ? next.Store(there.Place, written[1]) : next);
@@ -596,25 +731,6 @@ public sealed class CodeTracer(ICallReader reader)
                     {
                         Place.Holder: Stub or Variable,
                     };
-
-                case "cpobj" or "cpblk" or "initblk" or "calli" or "jmp":
-                    return false;
-
-                case "ldlen":
-                    next = next.Pop(1, out ImmutableArray<object?> measured);
-                    open.Push(next.Push(measured[0] is Array whole ? whole.Length : Unknown));
-                    return true;
-
-                case "ldelem":
-                    next = next.Pop(2, out ImmutableArray<object?> indexed);
-
-                    // Reading past the end throws.
-                    if (indexed is not [Array items, int place])
-                        open.Push(next.Push(Unknown));
-                    else if (place >= 0 && place < items.Length)
-                        open.Push(next.Push(SystemCalls.Plain(items.GetValue(place))));
-
-                    return true;
 
                 case "stelem":
                     open.Push(next.Pop(3, out ImmutableArray<object?> element));
@@ -624,49 +740,12 @@ public sealed class CodeTracer(ICallReader reader)
                     open.Push(next.Pop(1, out _).Push(new Allocation(null, body.Method, path.At, depth)));
                     return true;
 
-                case "isinst":
-                    next = next.Pop(1, out ImmutableArray<object?> tested);
-                    open.Push(next.Push(Cast(tested[0], (Type)operand!)));
-                    return true;
-
                 case "conv":
                     open.Push(path.Stack[^1] is int && name[1] != "i4" ? next.Pop(1, out _).Push(Unknown) : next);
                     return true;
 
                 case "castclass" or "box" or "unbox" or "constrained" or "volatile" or "readonly" or "tail" or "nop":
                     open.Push(next);
-                    return true;
-
-                case "neg" or "not":
-                    next = next.Pop(1, out ImmutableArray<object?> turned);
-                    open.Push(next.Push(turned[0] is not int number ? Unknown : name[0] == "neg" ? -number : ~number));
-                    return true;
-
-                case "add" or "sub" or "mul" or "div" or "rem" or "and" or "or" or "xor":
-                    next = next.Pop(2, out ImmutableArray<object?> terms);
-                    if (terms is not [int left, int right])
-                        open.Push(next.Push(Unknown));
-                    else if (right != 0 || name[0] is not ("div" or "rem"))
-                        open.Push(next.Push(Compute(name[0], left, right)));
-
-                    return true;
-
-                case "ceq" or "cgt" or "clt":
-                    next = next.Pop(2, out ImmutableArray<object?> compared);
-                    open.Push(
-                        next.Push(
-                            Test(name[0], compared, op.Name!.Contains(".un")) switch
-                            {
-                                true => 1,
-                                false => 0,
-                                null => Unknown,
-                            }
-                        )
-                    );
-                    return true;
-
-                case "br":
-                    open.Push(path with { At = (int)operand! });
                     return true;
 
                 case "brtrue" or "brfalse" or "beq" or "bne" or "bge" or "bgt" or "ble" or "blt":
@@ -692,33 +771,6 @@ public sealed class CodeTracer(ICallReader reader)
 
                     return true;
 
-                case "leave":
-                    Leave(path, (int)operand!);
-                    return true;
-
-                case "endfinally":
-                    open.Push(path with { At = path.Leaving[0], Leaving = path.Leaving.RemoveAt(0) });
-                    return true;
-
-                case "throw" or "rethrow":
-                    return true;
-
-                case "ldftn":
-                    open.Push(next.Push(operand));
-                    return true;
-
-                case "ldvirtftn":
-                    next = next.Pop(1, out ImmutableArray<object?> owner);
-                    open.Push(
-                        next.Push(
-                            TypeOf(owner[0]) is
-                                { } known
-                                ? Resolve((MethodBase)operand!, known)
-                                : Unknown
-                        )
-                    );
-                    return true;
-
                 case "call" or "callvirt" or "newobj":
                     return FollowCall(path, next, (MethodBase)operand!, name[0]);
 
@@ -727,6 +779,15 @@ public sealed class CodeTracer(ICallReader reader)
                     open.Push(op.StackBehaviourPush == StackBehaviour.Push0 ? next : next.Push(Unknown));
                     return true;
             }
+        }
+
+        /// <summary>
+        ///     Reads an item of a live array. It is apart from <see cref="Follow(Path)"/>, where what the
+        ///     lambda holds would be made anew for every instruction.
+        /// </summary>
+        private object? ItemAt(Path path, Array items, int place)
+        {
+            return new Point(tracer, path, depth).Look(items, place, () => SystemCalls.Plain(items.GetValue(place)));
         }
 
         private bool FollowCall(Path path, Path next, MethodBase method, string kind)
@@ -814,7 +875,8 @@ public sealed class CodeTracer(ICallReader reader)
                         object? result = Evaluate(path, lambda, given, out bool pure);
                         reads = pure && reads != false;
                         return result;
-                    }
+                    },
+                    tracer.noted
                 );
 
                 if (call is null && self == 1 && tracer.keepers.TryGetValue(values[0]!, out (object, object) keeper))
@@ -852,10 +914,7 @@ public sealed class CodeTracer(ICallReader reader)
                 else if (creates)
                 {
                     Allocation created = Allocate(next, method.DeclaringType!, path.At);
-                    next = next with
-                    {
-                        Memory = next.Memory.RemoveRange(next.Memory.Keys.Where(k => created.Equals(k.Holder))),
-                    };
+                    next = next with { Memory = next.Memory.RemoveRange(PlacesOf(next, created)) };
                     return Enter(next, method, [created, .. Passed(0)], method, created);
                 }
                 else if (Enter(next, method, Passed(self), method))
@@ -1036,18 +1095,51 @@ public sealed class CodeTracer(ICallReader reader)
 
             object? was = Load(path, address.Place.Holder, address.Place.Name);
             Allocation now = Allocate(path, field.DeclaringType, at);
-            List<KeyValuePair<(object, object), object?>> fields = path
-                .Memory.Where(m => m.Key.Holder.Equals(was))
-                .Select(m => KeyValuePair.Create((Holder: (object)now, m.Key.Name), m.Value))
+            List<KeyValuePair<(object, object), object?>> fields = PlacesOf(path, was)
+                .Select(p => KeyValuePair.Create(((object)now, p.Name), path.Memory[p]))
                 .ToList();
             return path with
             {
                 Memory = path
-                    .Memory.RemoveRange(path.Memory.Keys.Where(k => now.Equals(k.Holder)))
+                    .Memory.RemoveRange(PlacesOf(path, now))
                     .SetItems(fields)
                     .SetItem((now, field), value)
                     .SetItem(address.Place, now),
             };
+        }
+
+        /// <summary>
+        ///     Returns the fields of <paramref name="holder"/> that the memory holds. It looks up those an
+        ///     object of a known type can have, because the memory often holds hundreds of others.
+        /// </summary>
+        private static IEnumerable<(object Holder, object Name)> PlacesOf(Path path, object? holder)
+        {
+            return holder is Allocation
+            {
+                Type:
+                { } type,
+            }
+                ? fieldsOf
+                    .GetOrAdd(type, FieldsOf)
+                    .Select(f => (Holder: holder, Name: (object)f))
+                    .Where(path.Memory.ContainsKey)
+                : path.Memory.Keys.Where(k => k.Holder.Equals(holder));
+        }
+
+        private static IReadOnlyList<FieldInfo> FieldsOf(Type type)
+        {
+            List<FieldInfo> fields = [];
+
+            for (Type? at = type; at is not null; at = at.BaseType)
+            {
+                fields.AddRange(
+                    at.GetFields(
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly
+                    )
+                );
+            }
+
+            return fields;
         }
 
         private Allocation Allocate(Path path, Type? type, int at)
@@ -1138,10 +1230,11 @@ public sealed class CodeTracer(ICallReader reader)
                 return Unknown;
 
             object? live = field.IsStatic ? null : holder;
-            if (!tracer.calls.IsCurrent(field, live, new Point(tracer, path, depth)))
+            Point here = new(tracer, path, depth);
+            if (!tracer.calls.IsCurrent(field, live, here))
                 return Unknown;
 
-            value = SystemCalls.Plain(field.GetValue(live));
+            value = here.Look(holder, field);
             // What code keeps for the length of a call says nothing about the next one.
             if (value?.GetType() is
                 {
@@ -1245,7 +1338,7 @@ public sealed class CodeTracer(ICallReader reader)
             return type.Name.StartsWith('<');
         }
 
-        private static int Index(string[] name, object? operand)
+        public static int Index(string[] name, object? operand)
         {
             return operand as int? ?? int.Parse(name[1]);
         }
@@ -1263,4 +1356,19 @@ public sealed class CodeTracer(ICallReader reader)
             };
         }
     }
+
+    // These only tell two frames or two objects apart.
+    // ReSharper disable NotAccessedPositionalProperty.Local
+    /// <summary>
+    ///     The variables of one call, which the ones inside it can't reach but by reference.
+    /// </summary>
+    private sealed record Frame(int Depth) : Stub((Type?)null);
+
+    /// <summary>
+    ///     An object the code creates. One place in the code stands for one object, unless an earlier one
+    ///     from there is still in use.
+    /// </summary>
+    private sealed record Allocation(Type? Type, MethodBase Method, int Position, int Copy) : Stub(Type);
+
+    // ReSharper restore NotAccessedPositionalProperty.Local
 }

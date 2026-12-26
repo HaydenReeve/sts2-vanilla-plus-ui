@@ -14,6 +14,8 @@ using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast;
 
+using Shouldly;
+
 using Xunit;
 
 namespace VanillaPlusUI.GameCode.Tests;
@@ -161,6 +163,20 @@ public class LineTests
                 new HeartState(1f, 0.9f, 0.9f, 0.1f)
             );
         }
+    }
+
+    /// <summary>
+    ///     A heart with no sum before it starts close to the bar, and past the shield when there is one.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 13f)]
+    [InlineData(true, 44f)]
+    public void AHeartWithNoEqualsSignTakesItsPlace(bool hasShield, float slot)
+    {
+        LineLayout line = LineLayout.Of([], new ResultWidth(38f, 10f, false), hasShield, 1000f, LineSize.Beside);
+
+        line.Slot.ShouldBe(slot);
+        line.Number.ShouldBe(slot + ((line.SlotWidth - 38f) / 2f), 0.001f);
     }
 
     /// <summary>

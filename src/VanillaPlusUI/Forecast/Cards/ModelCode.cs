@@ -80,7 +80,7 @@ internal static class ModelCode
     [
         typeof(WeakPower), typeof(VulnerablePower), typeof(FrailPower), typeof(IntangiblePower),
         typeof(BufferPower), typeof(SlipperyPower), typeof(ArtifactPower), typeof(HardenedShellPower),
-        typeof(BeatingRemnant), typeof(AsleepPower), typeof(SlumberPower),
+        typeof(BeatingRemnant), typeof(AsleepPower), typeof(SlumberPower), typeof(NemesisPower),
     ];
 
     /// <summary>
@@ -107,6 +107,7 @@ internal static class ModelCode
         .ToList();
 
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> acting = new();
+    private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> answers = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> hooks = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<object>> lookups = new();
@@ -141,25 +142,29 @@ internal static class ModelCode
     /// <summary>
     ///     Returns the methods with which a model of <paramref name="type"/> may act before the round is
     ///     over, apart from those the forecast runs itself. Only what a power, a relic, or an orb has of
-    ///     its own can belong to nothing else, as a move or a card's own play does.
+    ///     its own can belong to nothing else, as a move or a card's own play does. Nobody gets a relic in
+    ///     a round, so one that the game tells of nothing there has done all it does.
     /// </summary>
     public static IReadOnlyList<MethodInfo> ActingMethods(Type type)
     {
         return acting.GetOrAdd(
             type,
-            static t => t
-                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .Where(m => m is
-                    {
-                        IsSpecialName: false, DeclaringType.IsAbstract: false,
-                    }
-                    && (t.IsAssignableTo(typeof(PowerModel))
-                        || t.IsAssignableTo(typeof(RelicModel))
-                        || t.IsAssignableTo(typeof(OrbModel)))
-                )
-                .Union(Hooks(t))
-                .Where(m => !IsStage(m) && !idle.Contains(m.Name) && m.DeclaringType != typeof(object))
-                .ToList()
+            static t => GameplayMods.IsCosmetic(t)
+                || (t.IsAssignableTo(typeof(RelicModel)) && Hooks(t).All(h => IsElsewhere(h) && !idle.Contains(h.Name)))
+                    ? []
+                    : t
+                        .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                        .Where(m => m is
+                            {
+                                IsSpecialName: false, DeclaringType.IsAbstract: false,
+                            }
+                            && (t.IsAssignableTo(typeof(PowerModel))
+                                || t.IsAssignableTo(typeof(RelicModel))
+                                || t.IsAssignableTo(typeof(OrbModel)))
+                        )
+                        .Union(Hooks(t))
+                        .Where(m => !IsStage(m) && !idle.Contains(m.Name) && m.DeclaringType != typeof(object))
+                        .ToList()
         );
     }
 
@@ -169,9 +174,14 @@ internal static class ModelCode
     /// </summary>
     public static bool Acts(AbstractModel listener, ICombatState combat)
     {
-        CodeTracer tracer = new(new AnyMoment(combat.PlayerCreatures[0], null, false));
+        return KnownAnswers.Get(combat, (nameof(Acts), listener), false, reads => Acts(listener, combat, reads));
+    }
+
+    private static bool Acts(AbstractModel listener, ICombatState combat, Reads reads)
+    {
+        CodeTracer tracer = new(new AnyMoment(FirstPlayer(combat, reads), null, false), reads);
         List<MethodInfo> round = Hooks(listener.GetType())
-            .Where(h => !stages.Contains(h.Name) && !idle.Contains(h.Name) && !elsewhere.IsMatch(h.Name))
+            .Where(h => !stages.Contains(h.Name) && !idle.Contains(h.Name) && !IsElsewhere(h))
             .ToList();
         Trace noted = Trace.Empty;
         int known;
@@ -203,7 +213,7 @@ internal static class ModelCode
 
         Trace? Pass(MethodInfo hook, CombatSide side)
         {
-            object?[] values = ArgumentsOf(hook, listener, combat, side);
+            object?[] values = ArgumentsOf(hook, listener, combat, side, reads);
             Trace? trace = Follow(tracer, hook, values, noted);
             return trace?.Steps.Count == 0
                 && (hook.ReturnType == typeof(Task)
@@ -213,11 +223,22 @@ internal static class ModelCode
         }
     }
 
+    private static Creature FirstPlayer(ICombatState combat, Reads reads)
+    {
+        return (Creature)reads.Note(() => combat.PlayerCreatures[0])!;
+    }
+
     /// <summary>
     ///     Returns what the game gives a <paramref name="hook"/> of <paramref name="listener"/> in the
     ///     turn of <paramref name="side"/>, as far as that is sure.
     /// </summary>
-    private static object?[] ArgumentsOf(MethodInfo hook, AbstractModel listener, ICombatState combat, CombatSide side)
+    private static object?[] ArgumentsOf(
+        MethodInfo hook,
+        AbstractModel listener,
+        ICombatState combat,
+        CombatSide side,
+        Reads reads
+    )
     {
         return hook
             .GetParameters()
@@ -225,7 +246,7 @@ internal static class ModelCode
                 p.ParameterType == hook.ReturnType ? Given :
                 p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
                 p.ParameterType == typeof(ICombatState) ? combat :
-                p.Name == "participants" ? combat.Creatures.Where(c => c.Side == side).ToArray<object?>() :
+                p.Name == "participants" ? reads.NoteAll(() => combat.Creatures.Where(c => c.Side == side)) :
                 CodeTracer.Unknown
             )
             .Prepend(listener)
@@ -237,7 +258,7 @@ internal static class ModelCode
     /// </summary>
     public static void ReadAhead(Type type)
     {
-        ReactionsOf(type);
+        AnswersOf(type);
         LookupsOf(type);
         ActingMethods(type);
     }
@@ -259,11 +280,17 @@ internal static class ModelCode
     }
 
     /// <summary>
-    ///     Forgets what was read together with other mods' patches.
+    ///     Forgets what rests on which mods are there and on their patches.
     /// </summary>
     public static void Forget()
     {
+        acting.Clear();
+        answers.Clear();
+        hooks.Clear();
         reactions.Clear();
+        lookups.Clear();
+        written.Clear();
+        EffectReach.Forget();
         ModelReader.Forget();
     }
 
@@ -283,7 +310,7 @@ internal static class ModelCode
 
                 List<(MethodInfo Hook, Trace? Trace)> read = Hooks(t)
                     .Where(h => !IsStage(h) && !GivesAndTakesBack(h))
-                    .Select(h => (h, Follow(h, t)))
+                    .Select(h => (h, Follow(new CodeTracer(new CardVocabulary(null)), h, t)))
                     .ToList();
                 bool remembers = HasStages(t) || read.Any(r => r.Trace is null);
                 return read
@@ -291,6 +318,33 @@ internal static class ModelCode
                     .ToDictionary(r => r.Hook.Name, r => r.Hook);
             }
         );
+    }
+
+    /// <summary>
+    ///     Returns the hooks in <see cref="ReactionsOf"/> and those in which a model of
+    ///     <paramref name="type"/> may raise another hook, as one that makes a card does.
+    /// </summary>
+    public static IReadOnlyDictionary<string, MethodInfo> AnswersOf(Type type)
+    {
+        return answers.GetOrAdd(
+            type,
+            static t =>
+            {
+                Dictionary<string, MethodInfo> found = new(ReactionsOf(t));
+                foreach (MethodInfo hook in Hooks(t).Where(h => !found.ContainsKey(h.Name) && Raises(h, t)))
+                    found[hook.Name] = hook;
+
+                return found;
+            }
+        );
+
+        static bool Raises(MethodInfo hook, Type type)
+        {
+            CardVocabulary vocabulary = new(null);
+            return !IsStage(hook)
+                && Follow(new CodeTracer(vocabulary), hook, type) is not null
+                && vocabulary.Moves.Raised.Count > 0;
+        }
     }
 
     /// <summary>
@@ -302,12 +356,19 @@ internal static class ModelCode
         if (listener is PowerModel || LedgerListeners.IsFromGame(listener) || FightCode.HolderOf(listener) is not null)
             return LookupsOf(listener.GetType());
 
-        AnyMoment moment = new(combat.PlayerCreatures[0], null, false);
-        CodeTracer tracer = new(moment);
-        IEnumerable<MethodInfo> asked = Hooks(listener.GetType()).Where(h => stages.Contains(h.Name));
-        return asked.All(h => Follow(tracer, h, ArgumentsOf(h, listener, combat, CombatSide.Enemy)) is not null)
-            ? moment.Asked
-            : new HashSet<object> { "get_CurrentHp", "get_Block", "get_Powers" };
+        return KnownAnswers.Get(combat, (nameof(LookupsOf), listener), new HashSet<object>(), Find);
+
+        IReadOnlySet<object> Find(Reads reads)
+        {
+            AnyMoment moment = new(FirstPlayer(combat, reads), null, false);
+            CodeTracer tracer = new(moment, reads);
+            IEnumerable<MethodInfo> asked = Hooks(listener.GetType()).Where(h => stages.Contains(h.Name));
+            return asked.All(h =>
+                Follow(tracer, h, ArgumentsOf(h, listener, combat, CombatSide.Enemy, reads)) is not null
+            )
+                ? moment.Asked
+                : new HashSet<object> { "get_CurrentHp", "get_Block", "get_Powers" };
+        }
     }
 
     /// <summary>
@@ -467,7 +528,7 @@ internal static class ModelCode
     /// </summary>
     public static bool IsPatched()
     {
-        return shared.Any(h => Harmony.GetPatchInfo(h) is not null);
+        return shared.Any(OtherMods.IsPatched);
     }
 
     /// <summary>
@@ -496,14 +557,14 @@ internal static class ModelCode
         return hook.ReturnType == typeof(Task) || result == Given;
     }
 
-    private static Trace? Follow(MethodInfo hook, Type type)
+    private static Trace? Follow(CodeTracer tracer, MethodInfo hook, Type type)
     {
         IEnumerable<object?> values = hook
             .GetParameters()
             .Select(p => p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
                 p.ParameterType == hook.ReturnType ? Given : CodeTracer.Unknown
             );
-        Trace? trace = Follow(new CodeTracer(new CardVocabulary(null)), hook, [new Stub(type), .. values]);
+        Trace? trace = Follow(tracer, hook, [new Stub(type), .. values]);
         return trace?.Steps.Count == 0 && PassesOn(hook, trace.Result) ? trace : null;
     }
 
@@ -558,17 +619,27 @@ internal static class ModelCode
     {
         return hooks.GetOrAdd(
             type,
-            static t => t
-                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .Where(m => m is
-                    {
-                        IsVirtual: true, IsSpecialName: false,
-                    }
-                    && IsHook(m.GetBaseDefinition())
-                    && m.DeclaringType != m.GetBaseDefinition().DeclaringType
-                )
-                .ToList()
+            static t => GameplayMods.IsCosmetic(t)
+                ? []
+                : t
+                    .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                    .Where(m => m is
+                        {
+                            IsVirtual: true, IsSpecialName: false,
+                        }
+                        && IsHook(m.GetBaseDefinition())
+                        && m.DeclaringType != m.GetBaseDefinition().DeclaringType
+                    )
+                    .ToList()
         );
+    }
+
+    /// <summary>
+    ///     Whether the game runs <paramref name="hook"/> outside a round.
+    /// </summary>
+    private static bool IsElsewhere(MethodInfo hook)
+    {
+        return elsewhere.IsMatch(hook.Name);
     }
 
     private static bool IsHook(MethodInfo method)

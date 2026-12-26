@@ -1,8 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 
-using VanillaPlusUI.Core.Ledgers;
-
 namespace VanillaPlusUI.Core.Receipts;
 
 /// <summary>
@@ -11,7 +9,14 @@ namespace VanillaPlusUI.Core.Receipts;
 /// </summary>
 internal sealed class ReceiptWriter
 {
+    /// <summary>
+    ///     How many ways a receipt keeps, which bounds the work of <see cref="RoundInPlay"/>.
+    /// </summary>
+    private const int MOST_WAYS = 64;
+
+    private readonly int block;
     private readonly double[] chances;
+    private readonly int hp;
     private readonly List<ReceiptLine> lines;
 
     /// <summary>
@@ -19,15 +24,20 @@ internal sealed class ReceiptWriter
     /// </summary>
     private readonly int[] needed;
 
-    private readonly CreatureState start;
+    private readonly IReadOnlyDictionary<Trail, double> ways;
+    private readonly Trail worst;
 
     /// <summary>
     ///     Creates a writer for the worst of <paramref name="ways"/>, which come with the weight of each.
+    ///     The creature has <paramref name="hp"/> and <paramref name="block"/> before them.
     /// </summary>
-    public ReceiptWriter(CreatureState start, IReadOnlyDictionary<Trail, double> ways)
+    public ReceiptWriter(int hp, int block, IReadOnlyDictionary<Trail, double> ways)
     {
-        this.start = start;
-        lines = Joined(Worst(start, ways).Lines);
+        this.hp = hp;
+        this.block = block;
+        this.ways = ways;
+        worst = Worst(hp, ways);
+        lines = Joined(worst.Lines);
         needed = lines
             .Select((line, i) => lines.Take(i + 1).Where(l => SameThing.Rule.Equals(l, line)).Sum(l => l.Times))
             .ToArray();
@@ -54,26 +64,31 @@ internal sealed class ReceiptWriter
     /// </summary>
     public Receipt Finish()
     {
-        return new Receipt(start.Hp, start.Block, lines.Select((l, i) => l with { Chance = chances[i] }).ToList());
+        return new Receipt(hp, block, lines.Select((l, i) => l with { Chance = chances[i] }).ToList())
+        {
+            Ways = ways.Count <= MOST_WAYS
+                ? ways
+                : ways
+                    .OrderByDescending(w => w.Value)
+                    .Take(MOST_WAYS)
+                    .Append(KeyValuePair.Create(worst, ways[worst]))
+                    .DistinctBy(w => w.Key)
+                    .ToDictionary(),
+        };
     }
 
     /// <summary>
     ///     Returns the way that leaves the least HP. Among those that kill, it is the one that would take
     ///     the most HP or block to live through, and among those that are as bad, the likeliest.
     /// </summary>
-    private static Trail Worst(CreatureState start, IReadOnlyDictionary<Trail, double> ways)
+    private static Trail Worst(int hp, IReadOnlyDictionary<Trail, double> ways)
     {
         return ways
-            .OrderBy(w => EndOf(start, w.Key))
+            .OrderBy(w => w.Key.EndFrom(hp))
             .ThenByDescending(w => w.Key.Aftermath.Overkill)
             .ThenByDescending(w => w.Value)
             .First()
             .Key;
-    }
-
-    private static int EndOf(CreatureState start, Trail way)
-    {
-        return way.Lines.LastOrDefault()?.HpAfter ?? start.Hp;
     }
 
     /// <summary>
@@ -102,6 +117,7 @@ internal sealed class ReceiptWriter
             HpChange = first.HpChange + next.HpChange,
             BlockChange = first.BlockChange + next.BlockChange,
             Overkill = first.Overkill + next.Overkill,
+            OthersBlock = first.OthersBlock + next.OthersBlock,
             HpAfter = next.HpAfter,
             BlockAfter = next.BlockAfter,
             HpModifiers = Modifier.Totals(first.HpModifiers.Concat(next.HpModifiers)),

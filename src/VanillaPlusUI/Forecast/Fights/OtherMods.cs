@@ -30,9 +30,10 @@ using CardPlay = MegaCrit.Sts2.Core.Entities.Cards.CardPlay;
 namespace VanillaPlusUI.Forecast.Fights;
 
 /// <summary>
-///     Knows which of the game's methods another mod has changed with Harmony, so the forecast doesn't
-///     take the game's own code for all that runs. A patch that only shows something, or keeps notes
-///     for its own mod, changes nothing.
+///     Knows which of the game's methods a gameplay mod has changed with Harmony, so the forecast
+///     doesn't take the game's own code for all that runs. A patch that only shows something, or keeps
+///     notes for its own mod, changes nothing, and nor does any patch of a mod that
+///     <see cref="GameplayMods"/> leaves out.
 /// </summary>
 internal static class OtherMods
 {
@@ -70,20 +71,50 @@ internal static class OtherMods
     private static readonly WeakReference<ICombatState?> fight = new(null);
 
     /// <summary>
-    ///     Looks for patches that mods have made since the last fight.
+    ///     Whether any patch has been read since the mods last changed.
+    /// </summary>
+    internal static bool HasRead => !patches.IsEmpty || !doubts.IsEmpty;
+
+    /// <summary>
+    ///     Looks for patches that mods have made since the last fight, and is sure about which mods count.
     /// </summary>
     public static void Refresh(ICombatState combat)
+    {
+        LookAgain(combat);
+        if (GameplayMods.Settle())
+            Forget();
+    }
+
+    /// <summary>
+    ///     Looks for patches that mods have made since the last fight, as another is set up.
+    /// </summary>
+    public static void LookAgain(ICombatState combat)
     {
         if (fight.TryGetTarget(out ICombatState? last) && last == combat)
             return;
 
         fight.SetTarget(combat);
-        if (patches.All(p => PatchesOn(p.Key).SequenceEqual(p.Value)))
-            return;
+        if (GameplayMods.Refresh() || !patches.All(p => PatchesOn(p.Key).SequenceEqual(p.Value)))
+            Forget();
+    }
 
+    /// <summary>
+    ///     Looks at which mods are there, and logs those that change gameplay.
+    /// </summary>
+    public static void StartRun()
+    {
+        if (GameplayMods.Refresh())
+            Forget();
+
+        Task.Run(GameplayMods.Announce);
+    }
+
+    private static void Forget()
+    {
         patches.Clear();
         doubts.Clear();
         ModelCode.Forget();
+        KnownAnswers.Forget();
     }
 
     /// <summary>
@@ -109,13 +140,38 @@ internal static class OtherMods
         Creature? about = null
     )
     {
+        if (!GameplayMods.Any)
+            return false;
+
         IReadOnlyList<IReadOnlyList<Patch>> found = doubts.GetOrAdd(method, Doubts);
-        return found.Count > 0
-            && CreaturesOf(method, arguments, card, about)
-                .Any(c => found.Any(mod => OrbsAround(c, mod)
+        bool changes = found.Count > 0
+            && at
+                .LookAll(() => CreaturesOf(method, arguments, card, about))
+                .Any(c => found.Any(mod => at
+                        .LookAll(() => OrbsAround(c, mod))
                         .Any(orbs => !PassBy(mod, new Situation(method, arguments, c, card, at, orbs)))
                     )
                 );
+        if (changes)
+            ForecastLog.FindsChange(method);
+
+        return changes;
+    }
+
+    /// <summary>
+    ///     Returns the names of the mods whose patches may change what <paramref name="method"/> does.
+    /// </summary>
+    public static IEnumerable<string> NamesOn(MethodBase method)
+    {
+        return doubts.GetOrAdd(method, Doubts).Select(mod => GameplayMods.NameOf(mod[0].Mod.Assembly)).Distinct();
+    }
+
+    /// <summary>
+    ///     Whether a gameplay mod has any patch on <paramref name="method"/>.
+    /// </summary>
+    public static bool IsPatched(MethodBase method)
+    {
+        return GameplayMods.Any && PatchesOn(method).Count > 0;
     }
 
     /// <summary>
@@ -156,7 +212,7 @@ internal static class OtherMods
                     .SelectMany(p =>
                         p.ReturnType != typeof(IEnumerable<CodeInstruction>)
                             ? [new Patch(m, p, p.Module)]
-                            : CallsAdded(m)?.Select(c => new Patch(m, c, c.Module)) ?? [new Patch(m, null, p.Module)]
+                            : CallsAdded(m, p)?.Select(c => new Patch(m, c, p.Module)) ?? [new Patch(m, null, p.Module)]
                     )
                 )
                 .Distinct()
@@ -207,7 +263,7 @@ internal static class OtherMods
     }
 
     /// <summary>
-    ///     Returns the patches of other mods on <paramref name="method"/>, in the order they run.
+    ///     Returns the patches of gameplay mods on <paramref name="method"/>, in the order they run.
     /// </summary>
     private static IReadOnlyList<MethodInfo> PatchesOn(MethodBase method)
     {
@@ -215,7 +271,7 @@ internal static class OtherMods
             { } info
             ? new[] { info.Transpilers, info.Prefixes, info.Postfixes, info.Finalizers }
                 .SelectMany(kind => PatchProcessor.GetSortedPatchMethods(method, kind.ToArray()))
-                .Where(p => p.Module.Assembly != typeof(OtherMods).Assembly)
+                .Where(GameplayMods.Counts)
                 .ToList()
             : [];
     }
@@ -374,7 +430,11 @@ internal static class OtherMods
         }
     }
 
-    private static bool ActsOnGame(MethodBase method, IReadOnlyList<Instruction> code)
+    /// <summary>
+    ///     Whether the <paramref name="code"/> of <paramref name="method"/> does something to the game that
+    ///     isn't just for show. A method it calls for an answer counts as only giving one.
+    /// </summary>
+    public static bool ActsOnGame(MethodBase method, IReadOnlyList<Instruction> code)
     {
         // A field the code asks Harmony for a reference to can be written without its name showing up.
         bool refers = code.Any(i => i.Operand is MethodBase
@@ -433,7 +493,7 @@ internal static class OtherMods
     {
         List<object?> members = code
             .Where(i => i.Op == OpCodes.Ldsfld && ((FieldInfo)i.Operand!).FieldType.IsAssignableTo(typeof(MemberInfo)))
-            .Select(i => ((FieldInfo)i.Operand!).GetValue(null))
+            .Select(i => StaticFields.Read((FieldInfo)i.Operand!))
             .ToList();
         return members.Count > 0 && members.All(m => m is MemberInfo member && !BelongsToFight(member));
     }
@@ -510,16 +570,20 @@ internal static class OtherMods
     }
 
     /// <summary>
-    ///     Returns the methods that the patches which rewrite the code of <paramref name="method"/> make
-    ///     it call and that may do something, or <see langword="null"/> when they change more. Taking out
-    ///     calls that only show something changes nothing. What the game tells its listeners through may
-    ///     ask a mod which of them to tell.
+    ///     Returns the methods that <paramref name="patch"/>, which rewrites the code of
+    ///     <paramref name="method"/>, makes it call and that may do something, or <see langword="null"/>
+    ///     when it changes more. Taking out calls that only show something changes nothing. What the game
+    ///     tells its listeners through may ask a mod which of them to tell.
     /// </summary>
-    private static IReadOnlyList<MethodInfo>? CallsAdded(MethodBase method)
+    private static IReadOnlyList<MethodInfo>? CallsAdded(MethodBase method, MethodInfo patch)
     {
+        // Each patch rewrites what those before it left, which can be the work of other mods.
+        int earlier = PatchProcessor
+            .GetSortedPatchMethods(method, Harmony.GetPatchInfo(method)!.Transpilers.ToArray())
+            .IndexOf(patch);
         bool tells = method.DeclaringType == typeof(Hook) || method.DeclaringType!.DeclaringType == typeof(Hook);
-        List<object> before = PatchProcessor.GetOriginalInstructions(method).Select(Essence).OfType<object>().ToList();
-        List<object> after = PatchProcessor.GetCurrentInstructions(method).Select(Essence).OfType<object>().ToList();
+        List<object> before = CodeAfter(earlier);
+        List<object> after = CodeAfter(earlier + 1);
         List<object> added = Without(after, before)
             .Where(o => o is MethodInfo call
                 ? !CardVocabulary.OnlyShows(call)
@@ -540,6 +604,11 @@ internal static class OtherMods
             )
                 ? added.Cast<MethodInfo>().Where(c => NotesOf(c) is null).ToList()
                 : null;
+
+        List<object> CodeAfter(int rewrites)
+        {
+            return PatchProcessor.GetCurrentInstructions(method, rewrites).Select(Essence).OfType<object>().ToList();
+        }
 
         static bool Commands(MethodBase call)
         {
@@ -688,7 +757,11 @@ internal static class OtherMods
             return from?.Memory.TryGetValue((holder, field), out object? noted) == true
                 || now.At.Memory.TryGetValue((holder, field), out noted) ? noted :
                 ReferenceEquals(holder, CodeTracer.Anything) ? null :
-                holder is Stub ? CodeTracer.Unknown : SystemCalls.Plain(field.GetValue(field.IsStatic ? null : holder));
+                holder is Stub ? CodeTracer.Unknown : now.At.Look(
+                    holder,
+                    field,
+                    () => SystemCalls.Plain(field.IsStatic ? StaticFields.Read(field) : field.GetValue(holder))
+                );
         }
     }
 
@@ -832,6 +905,11 @@ internal static class OtherMods
         ///     Returns the only thing of <paramref name="type"/> that the call can be about.
         /// </summary>
         private object? OfType(Type type, string name)
+        {
+            return At.Look(Creature ?? CodeTracer.Unknown, (type, name, Card, Orbs), () => Only(type, name));
+        }
+
+        private object? Only(Type type, string name)
         {
             Creature? creature = Creature as Creature;
             return type == typeof(Creature)

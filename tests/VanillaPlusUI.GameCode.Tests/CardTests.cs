@@ -12,6 +12,10 @@ using MegaCrit.Sts2.Core.Models.Powers;
 
 using Shouldly;
 
+using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Forecast;
+
 using Xunit;
 using Xunit.Abstractions;
 
@@ -39,6 +43,7 @@ public class CardTests
     [InlineData("Osty", 1)]
     [InlineData("cards played this turn", 1)]
     [InlineData("upgraded cards", 1)]
+    [InlineData("powers that answer another", 1)]
     public void EveryPreviewIsRight(string scene, int players)
     {
         Sweep.Check(
@@ -96,6 +101,57 @@ public class CardTests
                 return fight.TryPlay(fight.Add(PileType.Hand, type));
             }
         );
+    }
+
+    /// <summary>
+    ///     With one enemy left, a card that picks an enemy at random can only pick that one. Osty, a
+    ///     status card, and stars give each card something to hit with.
+    /// </summary>
+    [GameFact]
+    public void ARandomTargetIsCertainWithOneEnemy()
+    {
+        Headless.Start();
+        Sweep.Check(
+            output,
+            8,
+            Models
+                .All<CardModel>()
+                .Where(t => ModelDb.GetById<CardModel>(ModelDb.GetId(t)).TargetType == TargetType.RandomEnemy),
+            type =>
+            {
+                using Fight fight = new();
+                fight.SummonOsty(6);
+                fight.Me.PlayerCombatState!.GainStars(3);
+                fight.Add(PileType.Draw, typeof(Slimed));
+                fight.Add(PileType.Discard, typeof(StrikeIronclad));
+                return fight.TryPlay(fight.Add(PileType.Hand, type));
+            }
+        );
+    }
+
+    /// <summary>
+    ///     Among three enemies, each hit of Stardust picks its own. The forecast has the odds for each,
+    ///     and the total has your Strength in it.
+    /// </summary>
+    [GameFact]
+    public void RandomHitsAmongSeveralEnemiesHaveOddsAndATotal()
+    {
+        using Fight fight = new(3);
+        fight.Me.PlayerCombatState!.GainStars(5);
+        fight.Give<StrengthPower>(fight.You, 1);
+        foreach (Creature enemy in fight.Enemies)
+            Fight.SetHp(enemy, 100, 100);
+
+        ForecastRun run = fight.Preview(fight.Add(PileType.Hand, typeof(Stardust)));
+
+        run.RandomHits!.Text.ShouldBe("6x5 (30)");
+
+        foreach (Creature enemy in fight.Enemies)
+        {
+            CreatureForecast forecast = run.Result!.For(CreatureMap.IdOf(enemy));
+            forecast.Likely.Select(o => o.Loss).Order().ShouldBe([6, 12]);
+            forecast.Outcomes.Single(o => o.Loss == 0).Chance.ShouldBe(Math.Pow(2d / 3d, 5), 1e-6);
+        }
     }
 
     /// <summary>
@@ -192,6 +248,10 @@ public class CardTests
                 fight.Give<IntangiblePower>(first, 1).Give<BufferPower>(last, 1).Give<MinionPower>(last, 1);
                 fight.Give<IntangiblePower>(you, 1).Give<StrengthPower>(you, -3).Give<DexterityPower>(you, -2);
                 Fight.SetHp(first, 3, 40);
+                break;
+
+            case "powers that answer another":
+                fight.Give<ShroudPower>(you, 4).Give<SleightOfFleshPower>(you, 13);
                 break;
 
             case "orbs":

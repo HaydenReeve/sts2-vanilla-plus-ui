@@ -1,6 +1,7 @@
 using Godot;
 
 using MegaCrit.Sts2.addons.mega_text;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace VanillaPlusUI.Display;
 
@@ -18,6 +19,13 @@ internal sealed class HpNumber
     ///     How far above the top of the bar the middle of the digits is.
     /// </summary>
     private const float UP = 11f;
+
+    /// <summary>
+    ///     How many layers above the creature the number is. A picture that another mod lays on a creature
+    ///     is one above it. The game draws a whole fight ten layers under its cards, its menus, and its
+    ///     tooltips, so they still cover the number.
+    /// </summary>
+    private const int LAYERS = 2;
 
     /// <summary>
     ///     How far the point of the bar's fill reaches for each pixel of its height, so that the outline
@@ -82,6 +90,8 @@ internal sealed class HpNumber
         if (!listed)
         {
             number.HorizontalAlignment = HorizontalAlignment.Left;
+            // Out of a fight, as in the bestiary, there is no room under the tooltips.
+            number.ZIndex = NCombatRoom.Instance?.SceneContainer.IsAncestorOf(number) == true ? LAYERS : 0;
             // The label centres its line of text, and the middle of the digits is a little off the middle of that.
             float line = number.GetThemeFont(ThemeConstants.Label.Font).GetHeight(FONT);
             float height = (number.OffsetBottom - number.OffsetTop) + ((Control)number.GetParent()).Size.Y;
@@ -109,6 +119,7 @@ internal sealed class HpNumber
     public void PutBack()
     {
         number.Material = null;
+        number.ZIndex = 0;
         number.HorizontalAlignment = HorizontalAlignment.Center;
         SetOffsets(gameOffsets);
     }

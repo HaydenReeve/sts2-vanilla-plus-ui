@@ -13,6 +13,11 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.ValueProps;
 
+using Shouldly;
+
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Forecast;
+
 using Xunit;
 
 namespace VanillaPlusUI.GameCode.Tests;
@@ -57,6 +62,20 @@ public sealed class RuleTests : IDisposable
         CharmRule.Charms = [new Mending()];
 
         Assert.Equal(["MODIFIER.CHARM_RULE"], Play(null).Unread);
+    }
+
+    [GameFact]
+    public void ARuleThatStartsToActIsSeenAtOnce()
+    {
+        using Fight fight = new(2, rule: typeof(CharmRule));
+        CreatureId you = CreatureMap.IdOf(fight.You);
+        fight.Forecast()!.For(you).NotPreviewed.ShouldBeEmpty();
+
+        CharmRule.Charms = [new Mending()];
+        fight.Forecast()!.For(you).NotPreviewed.ShouldBe(["MODIFIER.CHARM_RULE"]);
+
+        CharmRule.Charms = [];
+        fight.Forecast()!.For(you).NotPreviewed.ShouldBeEmpty();
     }
 
     /// <summary>

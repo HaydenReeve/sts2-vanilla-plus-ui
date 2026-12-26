@@ -31,6 +31,12 @@ public enum ReceiptEvent
     ///     An effect such as Doom took all the HP the creature had left.
     /// </summary>
     Killed,
+
+    /// <summary>
+    ///     An effect such as Doom came due and left the creature alive. The line's amount is the HP that
+    ///     it kills at.
+    /// </summary>
+    Spared,
 }
 
 /// <summary>
@@ -148,6 +154,12 @@ public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, strin
     ///     <see cref="HpOutcome.Overkill"/>, so it is below zero on a line that brings the creature back.
     /// </summary>
     public int Overkill { get; init; }
+
+    /// <summary>
+    ///     How much of the hit another creature's block stopped before the rest came to this one, as when a
+    ///     summon takes what gets past its owner's block.
+    /// </summary>
+    public int OthersBlock { get; init; }
 
     /// <summary>
     ///     What changed the HP lost to the hits once block had taken its part, such as Buffer, with one

@@ -29,32 +29,46 @@ internal static class Digits
         label.HorizontalAlignment = HorizontalAlignment.Left;
         label.VerticalAlignment = VerticalAlignment.Top;
         label.Modulate = Colors.White;
+        label.ZIndex = 0;
+        label.Material = null;
         label.Visible = true;
         label.MouseFilter = Control.MouseFilterEnum.Ignore;
         label.Text = "";
-        label.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, size);
+        SetSize(label, size, outline);
         label.AddThemeConstantOverride("shadow_offset_x", size / 6);
         label.AddThemeConstantOverride("shadow_offset_y", size / 6);
         label.AddThemeConstantOverride("shadow_outline_size", 1);
         label.AddThemeColorOverride(ThemeConstants.Label.FontShadowColor, new Color(0f, 0f, 0f, 0.188f));
-        label.AddThemeConstantOverride(ThemeConstants.Label.OutlineSize, Mathf.RoundToInt(size * outline));
         SetColor(label, StsColors.cream);
         parent.AddChild(label);
         return label;
     }
 
     /// <summary>
-    ///     Adds a question mark for something that may not happen, turned a little to the left or, when
-    ///     <paramref name="right"/> is set, to the right.
+    ///     Adds a question mark for something that may not happen, which bobs. It is turned a little to
+    ///     the left or, when <paramref name="right"/> is set, to the right.
     /// </summary>
     public static MegaLabel AddMark(Node parent, MegaLabel like, int size, bool right = false)
     {
         MegaLabel mark = Add(parent, like, size);
         mark.Text = "?";
-        mark.PivotOffset = new Vector2(WidthOf(mark, "?", size) / 2f, MiddleOf(mark, size));
-        mark.RotationDegrees = right ? 9f : -9f;
+        mark.Material = Bob.NewMaterial(
+            new Vector2(WidthOf(mark, "?", size) / 2f, MiddleOf(mark, size)),
+            size,
+            right
+        );
         SetColor(mark, StsColors.gold);
         return mark;
+    }
+
+    /// <summary>
+    ///     Gives a number its font size, and an outline that is <paramref name="outline"/> wide for each
+    ///     pixel of it.
+    /// </summary>
+    public static void SetSize(Label label, int size, float outline)
+    {
+        label.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, size);
+        label.AddThemeConstantOverride(ThemeConstants.Label.OutlineSize, Mathf.RoundToInt(size * outline));
     }
 
     /// <summary>

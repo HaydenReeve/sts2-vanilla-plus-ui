@@ -80,6 +80,7 @@ internal sealed class Trail : IEquatable<Trail>
                 .All(pair => pair.First.HpChange == pair.Second.HpChange
                     && pair.First.BlockChange == pair.Second.BlockChange
                     && pair.First.Overkill == pair.Second.Overkill
+                    && pair.First.OthersBlock == pair.Second.OthersBlock
                     && SameThing.Rule.Equals(pair.First, pair.Second)
                     && pair.First.HpModifiers.SequenceEqual(pair.Second.HpModifiers)
                 );
@@ -101,6 +102,65 @@ internal sealed class Trail : IEquatable<Trail>
                 aftermath,
                 HashCode.Combine(hash, SameThing.Rule.GetHashCode(line), line.HpChange, line.BlockChange, aftermath)
             );
+    }
+
+    /// <summary>
+    ///     Returns the HP that the creature ends on when it has <paramref name="hp"/> before this trail.
+    /// </summary>
+    public int EndFrom(int hp)
+    {
+        return Lines.LastOrDefault()?.HpAfter ?? hp;
+    }
+
+    /// <summary>
+    ///     Returns what is left of this trail once the creature has gone to <paramref name="hp"/> and
+    ///     <paramref name="block"/>, or <see langword="null"/> when that isn't what comes next in it. The
+    ///     game takes the block of a hit before its HP, and the hit is still to come between the two.
+    /// </summary>
+    public Trail? After(int hp, int block)
+    {
+        int next = 0;
+        while (next < Lines.Length && !Changes(Lines[next]))
+            next++;
+
+        if (next == Lines.Length)
+            return null;
+
+        ReceiptLine line = Lines[next];
+        if (line.HpAfter == hp && (line.BlockAfter == block || hp == 0))
+            return From(Lines.RemoveRange(0, next + 1));
+
+        return line.HpAfter - line.HpChange == hp && line.BlockAfter == block ? this : null;
+    }
+
+    /// <summary>
+    ///     Returns this trail without the lines that <paramref name="isOver"/> names, or
+    ///     <see langword="null"/> when one of them would have changed the creature.
+    /// </summary>
+    public Trail? Without(Func<ReceiptLine, bool> isOver)
+    {
+        return Lines.Any(l => isOver(l) && Changes(l)) ? null : From(Lines.RemoveAll(l => isOver(l)));
+    }
+
+    /// <summary>
+    ///     Whether the game shows <paramref name="line"/> on the creature. It shows nothing of what the
+    ///     creature would still have been through after its death.
+    /// </summary>
+    private static bool Changes(ReceiptLine line)
+    {
+        return line.HpChange != 0 || (line.BlockChange != 0 && line.HpAfter > 0);
+    }
+
+    private Trail From(ImmutableArray<ReceiptLine> lines)
+    {
+        return new Trail(
+            lines,
+            Aftermath,
+            lines.Aggregate(
+                Aftermath.GetHashCode(),
+                (sum, line) => HashCode.Combine(sum, SameThing.Rule.GetHashCode(line), line.HpChange, line.BlockChange)
+            )
+        );
     }
 
     /// <inheritdoc/>

@@ -1,0 +1,205 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+
+using MegaCrit.Sts2.Core.Combat;
+
+using VanillaPlusUI.Core.Code;
+
+namespace VanillaPlusUI.Forecast.Fights;
+
+/// <summary>
+///     Keeps what a mod's rule of the run and its patches were found to do in a fight, from one
+///     forecast to the next. Following that code takes far longer than the rest of a forecast, and few
+///     cards change anything it looks at. An answer is used only while everything it was read from is
+///     still the same.
+/// </summary>
+/// <remarks>
+///     A frame never waits for an answer. A background thread finds it while the game goes on, so the
+///     fight can change under it. That does no harm, because the main thread reads everything the
+///     answer rests on again before it uses it. Call everything here on the main thread.
+/// </remarks>
+internal static class KnownAnswers
+{
+    private static readonly ConditionalWeakTable<ICombatState, Dictionary<object, Known>> fights = new();
+    private static readonly List<Question> missing = [];
+    private static bool collects;
+
+    /// <summary>How often the fight has changed.</summary>
+    private static int version;
+
+    private static Task<List<(Question, Known)>>? work;
+
+    /// <summary>
+    ///     Returns what <paramref name="find"/> answers to <paramref name="question"/> in the fight as it
+    ///     is now, or <paramref name="meanwhile"/> inside <see cref="TryWith"/> when nobody knows yet. The
+    ///     question has to hold everything the answer depends on, apart from what is noted in the
+    ///     <see cref="Reads"/>.
+    /// </summary>
+    public static T Get<T>(ICombatState combat, object question, T meanwhile, Func<Reads, T> find)
+    {
+        return Get(new Question(combat, question, r => find(r)), meanwhile);
+    }
+
+    /// <summary>
+    ///     Returns what <paramref name="find"/> answers about <paramref name="subject"/>, on the same
+    ///     terms as <see cref="Get{T}(ICombatState, object, T, Func{Reads, T})"/>. The answer is only good
+    ///     until the fight next changes, because not all that it rests on is noted. Only the last answer
+    ///     to <paramref name="question"/> is kept, and none outside <see cref="TryWith"/>.
+    /// </summary>
+    public static T GetForNow<T>(ICombatState combat, object question, object subject, T meanwhile, Func<Reads, T> find)
+    {
+        return Get(new Question(combat, question, r => find(r)) { Moment = (version, subject) }, meanwhile);
+    }
+
+    private static T Get<T>(Question asked, T meanwhile)
+    {
+        Dictionary<object, Known> known = fights.GetOrCreateValue(asked.Combat);
+        if ((collects || asked.Moment is null)
+            && known.TryGetValue(asked.Asked, out Known last)
+            && Equals(last.Moment, asked.Moment)
+            && last.Reads.Hold())
+            return (T)last.Answer!;
+
+        if (collects)
+        {
+            missing.Add(asked);
+            return meanwhile;
+        }
+
+        Known found = asked.Find();
+        known[asked.Asked] = found;
+        return (T)found.Answer!;
+    }
+
+    /// <summary>
+    ///     Notes that the fight has changed, which ends every answer that is only good for now.
+    /// </summary>
+    public static void EndMoment()
+    {
+        version++;
+    }
+
+    /// <summary>
+    ///     Runs <paramref name="forecast"/> and returns whether it knew every answer it asked for. When it
+    ///     didn't, what it worked out is worth nothing, and the background thread starts on the answers.
+    /// </summary>
+    public static bool TryWith(Action forecast)
+    {
+        missing.Clear();
+        collects = true;
+
+        try
+        {
+            forecast();
+        }
+        finally
+        {
+            collects = false;
+        }
+
+        if (missing.Count == 0)
+            return true;
+
+        List<Question> questions = missing.DistinctBy(q => q.Asked).ToList();
+        work = Task.Run(() =>
+            {
+                List<(Question, Known)> found = [];
+                StaticFields.InBackground(() => found = FindAll(questions));
+                return found;
+            }
+        );
+        return false;
+    }
+
+    /// <summary>
+    ///     Whether the background thread is still looking for answers. Once it isn't, they are known.
+    /// </summary>
+    public static bool AreComing()
+    {
+        StaticFields.SetUp();
+        if (work?.IsCompleted == false)
+            return true;
+
+        foreach ((Question question, Known found) in work?.Result ?? [])
+            fights.GetOrCreateValue(question.Combat)[question.Asked] = found;
+
+        work = null;
+        return false;
+    }
+
+    /// <summary>
+    ///     Forgets every answer, for when mods have changed the game's code.
+    /// </summary>
+    public static void Forget()
+    {
+        fights.Clear();
+        work = null;
+    }
+
+    private static List<(Question, Known)> FindAll(List<Question> questions)
+    {
+        List<(Question, Known)> found = [];
+
+        foreach (Question question in questions)
+        {
+            try
+            {
+                found.Add((question, question.Find()));
+            }
+            catch (Exception)
+            {
+                // The fight changed at the wrong moment, or whoever asks again meets the same error.
+            }
+        }
+
+        return found;
+    }
+
+    private sealed record Question(ICombatState Combat, object Asked, Func<Reads, object?> Answer)
+    {
+        /// <summary>
+        ///     What the answer is only good for, or <see langword="null"/> when it lasts for as long as its
+        ///     <see cref="Reads"/> hold.
+        /// </summary>
+        public object? Moment { get; init; }
+
+        public Known Find()
+        {
+            Reads reads = new();
+            return new Known(reads, Answer(reads), Moment);
+        }
+    }
+
+    private readonly record struct Known(Reads Reads, object? Answer, object? Moment);
+
+    /// <summary>
+    ///     A list of values that is part of a question.
+    /// </summary>
+    public sealed class Values(IEnumerable<object?> items) : IEquatable<Values>
+    {
+        private readonly object?[] items = items.ToArray();
+
+        /// <inheritdoc/>
+        public bool Equals(Values? other)
+        {
+            return other is not null
+                && items.Length == other.items.Length
+                && items.Zip(other.items).All(p => Reads.AreSame(p.First, p.Second));
+        }
+
+        /// <inheritdoc/>
+        public override bool Equals(object? obj)
+        {
+            return Equals(obj as Values);
+        }
+
+        /// <inheritdoc/>
+        public override int GetHashCode()
+        {
+            return items.Length;
+        }
+    }
+}

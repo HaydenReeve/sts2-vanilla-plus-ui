@@ -4,7 +4,7 @@ namespace VanillaPlusUI.Display;
 
 /// <summary>
 ///     Runs the <c>since</c> of a shader, the seconds since the last change, until everything that
-///     changed is still. After that it costs nothing.
+///     changed has settled. After that it costs nothing.
 /// </summary>
 internal sealed class Clock(CanvasItem node, ShaderMaterial material, float settled)
 {

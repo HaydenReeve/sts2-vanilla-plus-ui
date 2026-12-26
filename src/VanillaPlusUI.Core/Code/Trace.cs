@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 
 namespace VanillaPlusUI.Core.Code;
 
@@ -104,27 +103,6 @@ public sealed record Trace
             && SystemCalls.Holds(field.FieldType)
                 ? new Stub(field.FieldType)
                 : CodeTracer.Unknown;
-    }
-
-    /// <summary>
-    ///     Tells live objects apart by identity, because the game counts some that only look alike as
-    ///     equal.
-    /// </summary>
-    private sealed class Places : IEqualityComparer<(object Holder, object Name)>
-    {
-        /// <inheritdoc/>
-        public bool Equals((object Holder, object Name) x, (object Holder, object Name) y)
-        {
-            return (x.Holder is Stub ? x.Holder.Equals(y.Holder) : ReferenceEquals(x.Holder, y.Holder))
-                && x.Name.Equals(y.Name);
-        }
-
-        /// <inheritdoc/>
-        public int GetHashCode((object Holder, object Name) place)
-        {
-            int holder = place.Holder is Stub ? place.Holder.GetHashCode() : RuntimeHelpers.GetHashCode(place.Holder);
-            return HashCode.Combine(holder, place.Name);
-        }
     }
 }
 

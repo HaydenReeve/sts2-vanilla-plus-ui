@@ -19,4 +19,11 @@ namespace VanillaPlusUI.Core.Receipts;
 ///     What happens to it. After its death, only what it would still have had to survive is here, so
 ///     the HP lost and the <see cref="ReceiptLine.Overkill"/> add up to its whole loss.
 /// </param>
-public sealed record Receipt(int Hp, int Block, IReadOnlyList<ReceiptLine> Lines);
+public sealed record Receipt(int Hp, int Block, IReadOnlyList<ReceiptLine> Lines)
+{
+    /// <summary>
+    ///     The ways the round can go for the creature, with the chance of each. When there are many, these
+    ///     are the likeliest and the worst.
+    /// </summary>
+    internal IReadOnlyDictionary<Trail, double> Ways { get; init; } = new Dictionary<Trail, double>();
+}

@@ -72,6 +72,7 @@ internal sealed class TurnReaders
 
     private readonly ICombatState combat;
     private readonly TurnEffects effects;
+    private readonly Func<AbstractModel, IEnumerable<OwnedEffect>> gifts;
     private readonly CreatureMap map;
     private readonly OwnedRules owned;
     private readonly PlayedCard? played;
@@ -90,7 +91,8 @@ internal sealed class TurnReaders
     public IReadOnlyList<IReactiveReader> Reactions { get; }
 
     /// <summary>
-    ///     Creates the readers. <paramref name="played"/> is the card being previewed, which has left the
+    ///     Creates the readers. <paramref name="gifts"/> returns the powers that a power or a relic gives
+    ///     at a turn boundary. <paramref name="played"/> is the card being previewed, which has left the
     ///     hand by the end of the turn.
     /// </summary>
     public TurnReaders(
@@ -98,9 +100,11 @@ internal sealed class TurnReaders
         CreatureMap map,
         ITurnStages stages,
         PlayerTurns turns,
+        Func<AbstractModel, IEnumerable<OwnedEffect>> gifts,
         PlayedCard? played = null
     )
     {
+        this.gifts = gifts;
         this.turns = turns;
         this.played = played;
         this.combat = combat;
@@ -276,8 +280,10 @@ internal sealed class TurnReaders
     {
         IEnumerable<OwnedEffect> fromPowers = combat
             .Creatures.SelectMany(c => c.Powers)
-            .SelectMany(p => OfPower(p).Select(e => e with { Power = PowerKeys.Of(p) }));
-        IEnumerable<OwnedEffect> fromRelics = combat.Players.SelectMany(LedgerListeners.RelicsOf).SelectMany(OfRelic);
+            .SelectMany(p => OfPower(p).Concat(gifts(p)).Select(e => e with { Power = PowerKeys.Of(p) }));
+        IEnumerable<OwnedEffect> fromRelics = combat
+            .Players.SelectMany(LedgerListeners.RelicsOf)
+            .SelectMany(r => OfRelic(r).Concat(gifts(r)));
         return fromPowers.Concat(fromRelics);
     }
 

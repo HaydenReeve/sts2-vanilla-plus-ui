@@ -1,10 +1,16 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using System.Threading;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Orbs;
@@ -14,6 +20,7 @@ using Shouldly;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast;
+using VanillaPlusUI.Forecast.Fights;
 
 using Xunit;
 
@@ -37,11 +44,29 @@ public class FeedTests
         SpinWait.SpinUntil(ModelReader.KnowsFight, longEnough).ShouldBeTrue();
 
         // The first frame ends with the round as it stands, and the card's own forecast follows.
-        for (int frame = 0; frame < 1_000; frame++)
-            OnFrame();
+        Finish();
 
         Assert.NotNull(ForecastFeed.Last);
         Assert.Equal(reason, ForecastDisplay.Refused);
+    }
+
+    /// <summary>
+    ///     The room can already be on screen, so no frame takes all of it.
+    /// </summary>
+    [GameFact]
+    public void ARehearsalTakesManyFramesAndShowsNothingAfterwards()
+    {
+        using Fight fight = new();
+        fight.Add(PileType.Draw, typeof(StrikeIronclad));
+        Rehearsal rehearsal = new();
+        SpinWait.SpinUntil(ModelReader.KnowsFight, longEnough).ShouldBeTrue();
+        int frames = 1;
+
+        for (; frames < 10_000 && rehearsal.GoOn(); frames++)
+            SpinWait.SpinUntil(() => !KnownAnswers.AreComing(), longEnough).ShouldBeTrue();
+
+        frames.ShouldBeInRange(4, 9_999);
+        AccessTools.Field(typeof(ForecastDisplay), "shown").GetValue(null).ShouldBeNull();
     }
 
     [GameFact]
@@ -54,11 +79,90 @@ public class FeedTests
         OnFrame();
 
         ForecastFeed.Last.ShouldBeNull();
-        SpinWait.SpinUntil(ModelReader.KnowsFight, longEnough).ShouldBeTrue();
-        for (int frame = 0; frame < 1_000; frame++)
-            OnFrame();
+        Finish();
 
         ForecastFeed.Last.ShouldNotBeNull();
+    }
+
+    /// <summary>
+    ///     A mod's rule of the run can go through all of the mod's code in every hook.
+    /// </summary>
+    [GameFact]
+    public void AFrameNeverFollowsARuleItself()
+    {
+        using Fight fight = new(rule: RuleTests.Added[0]);
+        Hover(null, null);
+        SpinWait.SpinUntil(ModelReader.KnowsFight, longEnough).ShouldBeTrue();
+        KnownAnswers.Forget();
+
+        OnFrame();
+
+        ForecastFeed.Last.ShouldBeNull();
+        KnownAnswers.AreComing().ShouldBeTrue();
+        Finish();
+        ForecastFeed.Last.ShouldNotBeNull();
+    }
+
+    [GameFact]
+    public void AChangeThatNoRuleLooksAtAsksNothingAgain()
+    {
+        using Fight fight = new(2, rule: RuleTests.Added[0]);
+        fight.Forecast();
+        Fight.SetHp(fight.You, 50, 80);
+
+        KnownAnswers.TryWith(() => ForecastService.TryForecast(longEnough)).ShouldBeTrue();
+    }
+
+    /// <summary>
+    ///     Not everything that a card's reading rests on is noted, so any change ends it.
+    /// </summary>
+    [GameFact]
+    public void ACardIsReadInTheBackgroundAndAgainAfterAChange()
+    {
+        using Fight fight = new();
+        CardModel card = fight.Add(PileType.Hand, typeof(StrikeIronclad));
+        // The game makes a card's numbers the first time it draws the card.
+        card.UpdateDynamicVarPreview(CardPreviewMode.Normal, fight.Enemies[0], card.DynamicVars);
+        KnownAnswers.EndMoment();
+
+        TryPreview().ShouldBeNull();
+        SpinWait.SpinUntil(() => !KnownAnswers.AreComing(), longEnough).ShouldBeTrue();
+        TryPreview().ShouldNotBeNull();
+
+        KnownAnswers.EndMoment();
+
+        TryPreview().ShouldBeNull();
+        SpinWait.SpinUntil(() => !KnownAnswers.AreComing(), longEnough).ShouldBeTrue();
+
+        ForecastRun? TryPreview()
+        {
+            ForecastRun? run = null;
+            KnownAnswers.TryWith(() => run = ForecastService.StartPreview(card, fight.Enemies[0]));
+            return run;
+        }
+    }
+
+    /// <summary>
+    ///     The mouse can come back to a card before anything has changed.
+    /// </summary>
+    [GameFact]
+    public void ACardHoveredAgainIsNotForecastAgain()
+    {
+        using Fight fight = new(3);
+        // The forecast takes many frames.
+        for (int i = 0; i < 3; i++)
+            fight.AddOrb(typeof(LightningOrb), 3);
+
+        CardModel card = fight.Add(PileType.Hand, typeof(StrikeIronclad));
+        Hover(card, fight.Enemies[0]);
+        Finish();
+        ForecastFeed.EndPreview();
+        Finish();
+
+        ForecastFeed.Preview(card, fight.Enemies[0]);
+        OnFrame();
+
+        IsListening().ShouldBeFalse();
     }
 
     /// <summary>
@@ -99,6 +203,7 @@ public class FeedTests
 
         for (int frame = 0; frame < 1_000 && ForecastFeed.Last is null; frame++)
         {
+            SpinWait.SpinUntil(() => !KnownAnswers.AreComing(), longEnough).ShouldBeTrue();
             ForecastFeed.Preview(cards[frame % 2], null);
             OnFrame();
         }
@@ -124,6 +229,79 @@ public class FeedTests
         ForecastFeed.Last.ShouldBeNull();
     }
 
+#if DEBUG
+    /// <summary>
+    ///     The two lines tell a card that the forecast refused from one that it never looked at.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(TwinStrike), 3, "CARD.TWIN_STRIKE, ? asked for: the code for playing of CARD.TWIN_STRIKE")]
+    [InlineData(typeof(DefendIronclad), 0, "CARD.DEFEND_IRONCLAD, no ? asked for: the game doesn't let you play it")]
+    public void TheLogSaysOnceWhyACardHasNoPreview(Type type, int energy, string reason)
+    {
+        using Fight fight = new();
+        ((HashSet<string>)AccessTools.Field(typeof(ForecastLog), "told").GetValue(null)!).Clear();
+        fight.Me.PlayerCombatState!.Energy = energy;
+        CardModel card = fight.Add(PileType.Hand, type);
+        List<string> lines = [];
+        Log.LogCallback += Listen;
+
+        try
+        {
+            for (int hover = 0; hover < 2; hover++)
+            {
+                Hover(card, fight.TargetFor(card));
+                Finish();
+            }
+        }
+        finally
+        {
+            Log.LogCallback -= Listen;
+        }
+
+        lines.ShouldHaveSingleItem().ShouldContain(reason);
+
+        void Listen(LogLevel level, string line, int skipFrames)
+        {
+            // There is no hand here to draw the mark on, which has a line of its own.
+            if (line.Contains("asked for", StringComparison.Ordinal))
+                lines.Add(line);
+        }
+    }
+
+    /// <summary>
+    ///     The others can still win the fight with cards that the forecast knew nothing of.
+    /// </summary>
+    [GameFact]
+    public void ARoundIsComparedOnlyOnceEveryPlayerHasEndedTheirTurn()
+    {
+        using Fight fight = new(playerCount: 2);
+        Hover(null, null);
+        Finish();
+        FieldInfo pending = AccessTools.Field(typeof(ForecastLog), "pending");
+        pending.SetValue(null, null);
+        CombatManager.Instance.PlayerEndedTurn += Note;
+
+        try
+        {
+            CombatManager.Instance.SetReadyToEndTurn(fight.Me, true);
+            pending.GetValue(null).ShouldBeNull();
+
+            CombatManager.Instance.SetReadyToEndTurn(fight.Others.First().Player!, true);
+            pending.GetValue(null).ShouldNotBeNull();
+        }
+        finally
+        {
+            CombatManager.Instance.PlayerEndedTurn -= Note;
+            pending.SetValue(null, null);
+        }
+
+        static void Note(Player player, bool canBackOut)
+        {
+            AccessTools.Method(typeof(ForecastLog), "OnPlayerEndedTurn").Invoke(null, [player]);
+        }
+    }
+#endif
+
     /// <summary>
     ///     Starts the feed again, as the game does once it has changed the fight, with
     ///     <paramref name="card"/> under the mouse.
@@ -141,11 +319,15 @@ public class FeedTests
     /// <summary>
     ///     Runs frames until the feed has nothing left to do.
     /// </summary>
-    private static void Finish()
+    internal static void Finish()
     {
         SpinWait.SpinUntil(ModelReader.KnowsFight, longEnough).ShouldBeTrue();
+
         for (int frame = 0; frame < 10_000 && IsListening(); frame++)
+        {
+            SpinWait.SpinUntil(() => !KnownAnswers.AreComing(), longEnough).ShouldBeTrue();
             OnFrame();
+        }
 
         IsListening().ShouldBeFalse();
     }

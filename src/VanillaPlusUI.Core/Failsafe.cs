@@ -1,4 +1,7 @@
 using System;
+using System.Runtime.CompilerServices;
+
+using VanillaPlusUI.Core.Frames;
 
 namespace VanillaPlusUI.Core;
 
@@ -32,12 +35,14 @@ public sealed class Failsafe
 
     /// <summary>
     ///     Runs <paramref name="work"/> unless the failsafe has tripped, and trips it when the work
-    ///     throws.
+    ///     throws. <paramref name="entry"/> names it for <see cref="ModTime"/>.
     /// </summary>
-    public void Run(Action work)
+    public void Run(Action work, [CallerMemberName] string? entry = null)
     {
         if (Tripped)
             return;
+
+        ModTime.Enter(entry);
 
         try
         {
@@ -47,25 +52,30 @@ public sealed class Failsafe
         {
             Trip(ex);
         }
+
+        ModTime.Exit();
     }
 
     /// <summary>
     ///     Returns the answer to <paramref name="question"/>, or <see langword="false"/> when the failsafe
-    ///     has tripped or trips on it.
+    ///     has tripped or trips on it. <paramref name="entry"/> names it for <see cref="ModTime"/>.
     /// </summary>
-    public bool Ask(Func<bool> question)
+    public bool Ask(Func<bool> question, [CallerMemberName] string? entry = null)
     {
         bool answer = false;
-        Run(() => answer = question());
+        Run(() => answer = question(), entry);
         return answer;
     }
 
     /// <summary>
     ///     Runs <paramref name="work"/> whether or not the failsafe has tripped, and only logs when it
-    ///     throws. For work that must not stop the steps after it.
+    ///     throws. For work that must not stop the steps after it. <paramref name="entry"/> names it for
+    ///     <see cref="ModTime"/>.
     /// </summary>
-    public void Attempt(Action work)
+    public void Attempt(Action work, [CallerMemberName] string? entry = null)
     {
+        ModTime.Enter(entry);
+
         try
         {
             work();
@@ -74,6 +84,8 @@ public sealed class Failsafe
         {
             Warn($"A step failed and was skipped: {ex}");
         }
+
+        ModTime.Exit();
     }
 
     /// <summary>

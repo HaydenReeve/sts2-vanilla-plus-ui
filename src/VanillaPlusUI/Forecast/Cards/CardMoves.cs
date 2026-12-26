@@ -57,9 +57,25 @@ internal sealed class CardMoves(CardModel? card)
     };
 
     /// <summary>
+    ///     What makes the card unreadable after all when it holds. The game asks every listener for a
+    ///     card's keywords, which only the main thread may do.
+    /// </summary>
+    private readonly List<Func<bool>> doubts = [];
+
+    /// <summary>
+    ///     Whether something that a move rests on turns out against it. Ask on the main thread.
+    /// </summary>
+    public bool AreInDoubt => doubts.Any(d => d());
+
+    /// <summary>
     ///     The hooks raised so far, on any path through the code.
     /// </summary>
     public HashSet<string> Raised { get; } = [];
+
+    /// <summary>
+    ///     Whether any card but the one being played may change piles.
+    /// </summary>
+    public bool MovesCards => Raised.Contains(nameof(AbstractModel.AfterCardChangedPiles));
 
     /// <summary>
     ///     Reads <paramref name="command"/>, and returns whether nothing but its hooks can matter to the
@@ -144,11 +160,16 @@ internal sealed class CardMoves(CardModel? card)
     }
 
     /// <summary>
-    ///     Whether any card the player has in this fight passes <paramref name="test"/>. Without a fight
-    ///     to look at, one might.
+    ///     Whether any card the player has may pass <paramref name="test"/>, when there is no fight to
+    ///     look at. In one, <see cref="AreInDoubt"/> says so later.
     /// </summary>
     private bool AnyCard(Func<CardModel, bool> test)
     {
-        return card?.Owner.PlayerCombatState?.AllCards.Any(test) != false;
+        if (card?.Owner.PlayerCombatState is not
+            { } state)
+            return true;
+
+        doubts.Add(() => state.AllCards.Any(test));
+        return false;
     }
 }

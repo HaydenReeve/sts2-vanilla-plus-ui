@@ -23,7 +23,7 @@ internal readonly record struct HeartState(float Had, float Worst, float Best, f
 internal sealed class Heart
 {
     /// <summary>
-    ///     How long the longest change takes, after which nothing in the picture moves.
+    ///     How long the longest change takes, after which only the slow wave moves.
     /// </summary>
     private const float SETTLED = 1.05f;
 

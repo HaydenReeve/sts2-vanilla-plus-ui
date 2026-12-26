@@ -39,6 +39,27 @@ public sealed record CreatureForecast(IReadOnlyList<HpOutcome> Outcomes, double 
     public int WorstHp => Outcomes.Min(o => o.Hp);
 
     /// <summary>
+    ///     The outcomes that the round comes to at least half of the time, likeliest first. There are at
+    ///     least two when it can end in more than one way.
+    /// </summary>
+    public IReadOnlyList<HpOutcome> Likely
+    {
+        get
+        {
+            double chance = 0d;
+            return Outcomes
+                .TakeWhile((o, i) =>
+                    {
+                        bool isShort = i < 2 || chance < 0.5d - HpOutcome.ROUNDING;
+                        chance += o.Chance;
+                        return isShort;
+                    }
+                )
+                .ToList();
+        }
+    }
+
+    /// <summary>
     ///     The outcome where the creature dies, or <see langword="null"/> when it always survives.
     /// </summary>
     public HpOutcome? Death => Outcomes.FirstOrDefault(o => o.Dies);

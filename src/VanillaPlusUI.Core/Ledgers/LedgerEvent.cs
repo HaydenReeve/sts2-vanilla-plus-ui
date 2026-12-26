@@ -19,7 +19,13 @@ public sealed record Died(CreatureId Creature, bool Forced = false) : LedgerEven
 /// <summary>
 ///     The creature gained block. <paramref name="Shared"/> marks block that Beacon of Hope passed on.
 /// </summary>
-public sealed record BlockGained(CreatureId Creature, int Amount, bool Shared = false) : LedgerEvent(Creature);
+public sealed record BlockGained(CreatureId Creature, int Amount, bool Shared = false) : LedgerEvent(Creature)
+{
+    /// <summary>
+    ///     What gave the block, named as in <see cref="HpLoss.Source"/>.
+    /// </summary>
+    public string? Source { get; init; }
+}
 
 /// <summary>
 ///     The creature was healed for <paramref name="Amount"/>, whether or not it had room for that
@@ -35,6 +41,11 @@ public sealed record HitLanded(CreatureId Creature, CreatureId? Dealer, DamageFl
     : LedgerEvent(Creature)
 {
     /// <summary>
+    ///     What dealt the hit, named as in <see cref="HpLoss.Source"/>.
+    /// </summary>
+    public string? Source { get; init; }
+
+    /// <summary>
     ///     Whether the game counts the hit as an attack, which Strength raises and Thorns answers.
     /// </summary>
     public bool IsPoweredAttack => Flags.HasFlag(DamageFlags.Move) && !Flags.HasFlag(DamageFlags.Unpowered);
@@ -46,5 +57,11 @@ public sealed record HitLanded(CreatureId Creature, CreatureId? Dealer, DamageFl
 /// </summary>
 public sealed record HpLossModified(CreatureId Creature, string PowerId) : LedgerEvent(Creature);
 
-/// <summary>A power's amount changed.</summary>
-public sealed record PowerChanged(CreatureId Creature, string PowerId) : LedgerEvent(Creature);
+/// <summary>
+///     A power's amount changed by <paramref name="Delta"/>. <paramref name="Applier"/> is who changed
+///     it, if the game names anyone, and <paramref name="Removed"/> says that the game took the whole
+///     power away, which nothing answers.
+/// </summary>
+public sealed record PowerChanged
+    (CreatureId Creature, string PowerId, int Delta, CreatureId? Applier = null, bool Removed = false)
+    : LedgerEvent(Creature);

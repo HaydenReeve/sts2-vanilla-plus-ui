@@ -9,6 +9,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -436,6 +437,25 @@ internal sealed class LedgerListeners
         }
 
         return clone ?? listener;
+    }
+
+    /// <summary>
+    ///     Returns the power with <paramref name="key"/> that <paramref name="owner"/> has, or a detached
+    ///     one from <paramref name="applier"/> when only the round has given it.
+    /// </summary>
+    public static PowerModel PowerOf(Creature owner, string key, Creature? applier)
+    {
+        PowerModel model = PowerKeys.ModelOf(key);
+        // Each time a creature gains one of these, that is a new power.
+        if (model.InstanceType == PowerInstanceType.None
+            && owner.GetPower(model.Id) is
+                { } live)
+            return live;
+
+        PowerModel power = model.ToMutable();
+        ownerRef(power) = owner;
+        power.Applier = applier;
+        return power;
     }
 
     /// <summary>

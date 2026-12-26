@@ -41,12 +41,26 @@ internal sealed class FightCode
     private readonly Dictionary<Lambda, List<(FightVocabulary Asked, Trace? Trace)>> moves = new();
 
     private readonly ITurnStages stages;
+    private readonly PlayerTurns turns;
+
+    /// <summary>
+    ///     What the card being previewed may have written down by the time something answers it. See
+    ///     <see cref="PlayedCard.InDoubt"/>.
+    /// </summary>
+    public ImmutableDictionary<(object Holder, object Name), object?> InDoubt { get; init; } = Trace.Empty.Memory;
 
     /// <summary>
     ///     Creates a reader of the code in one fight.
     /// </summary>
-    public FightCode(ICombatState combat, CreatureMap map, LedgerListeners listeners, ITurnStages stages)
+    public FightCode(
+        ICombatState combat,
+        CreatureMap map,
+        LedgerListeners listeners,
+        ITurnStages stages,
+        PlayerTurns turns
+    )
     {
+        this.turns = turns;
         this.combat = combat;
         this.map = map;
         this.listeners = listeners;
@@ -87,50 +101,107 @@ internal sealed class FightCode
         {
             object?[] targets = combat.PlayerCreatures.ToArray<object?>();
             object?[] values = move.Method.IsStatic ? [targets] : [move.Target, targets];
-            FightVocabulary asked = new(combat, ledger, listeners, CombatSide.Enemy, monster.Monster!);
+            FightVocabulary asked = new(combat, ledger, listeners, turns, RoundStep.EnemyActions, monster.Monster!);
             trace = Follow(asked, move.Method, values, notes);
             if (notes.Count == 0)
                 known.Add((asked, trace));
         }
 
-        return trace is null ? null : Effects(trace, monster.Monster!, monster, attack, ledger);
+        return trace is null ? null : Effects(trace, monster.Monster!, attack, ledger);
     }
 
     /// <summary>
     ///     Returns what <paramref name="listener"/> does when the game calls its <paramref name="hook"/>
-    ///     in the turn of <paramref name="side"/>, or <see langword="null"/> when that can't be read.
+    ///     at <paramref name="step"/>, or what <paramref name="unread"/> does when that can't be read.
     ///     <paramref name="arguments"/> gives the values of the hook's parameters by name, and the rest
-    ///     are unknown.
+    ///     are unknown. Once chance has decided on a creature, that is <paramref name="picked"/>.
     /// </summary>
-    public IReadOnlyList<ForecastEffect>? React(
+    public IReadOnlyList<ForecastEffect> React(
         AbstractModel listener,
         string hook,
-        Creature holder,
-        CombatSide side,
+        RoundStep step,
         IReadOnlyDictionary<string, object?> arguments,
-        Ledger ledger
+        Ledger ledger,
+        Func<Ledger, IReadOnlyList<ForecastEffect>> unread,
+        Creature? picked = null
     )
     {
         MethodInfo method = ModelCode.HookOf(listener.GetType(), hook);
         IEnumerable<object?> values = method
             .GetParameters()
             .Select(p => arguments.GetValueOrDefault(p.Name!, CodeTracer.Unknown));
-        FightVocabulary vocabulary = new(combat, ledger, listeners, side, listener);
-        return Follow(vocabulary, method, [listener, .. values], Notes(ledger)) is
-            { } trace
-            ? Effects(trace, listener, holder, _ => [], ledger)
-            : null;
+        FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, listener) { Picked = picked };
+        ImmutableDictionary<(object, object), object?> notes = Notes(ledger);
+        bool plays = step == RoundStep.CardPlay;
+        if (plays)
+            notes = notes.SetItems(InDoubt);
+
+        Trace? trace = Follow(vocabulary, method, [listener, .. values], notes);
+
+        // The code is read again for each creature, a step at a time.
+        if (picked is null && vocabulary.Choices.Count > 0)
+        {
+            return
+            [
+                new RandomChoice(
+                    _ => vocabulary.Choices,
+                    c => [new Deferred(l => React(listener, hook, step, arguments, l, unread, map[c]))]
+                ),
+            ];
+        }
+
+        if (trace is null || (plays && (Forgets(trace, notes) || GivesUnread(trace))))
+            return unread(ledger);
+
+        IReadOnlyList<ForecastEffect> effects = Effects(trace, listener, _ => [], ledger);
+        // The round marks who such a change reaches, and a card has a preview only without one.
+        return plays
+            && effects.Any(e => e is LeaveOut or ChangePower
+                {
+                    PowerId: FightVocabulary.UNKNOWN_BLOCK,
+                }
+            )
+                ? unread(ledger)
+                : effects;
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="trace"/> writes down something, on top of <paramref name="notes"/>,
+    ///     that the ledger has no place for.
+    /// </summary>
+    private static bool Forgets(Trace trace, ImmutableDictionary<(object, object), object?> notes)
+    {
+        return trace.Memory.Any(m => !(notes.TryGetValue(m.Key, out object? was) && Equals(was, m.Value))
+            && !(m is
+                {
+                    Key.Holder: AbstractModel model, Value: int,
+                }
+                && HolderOf(model) is not null)
+        );
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="trace"/> gives a power that the forecast can't follow to the end of the
+    ///     round.
+    /// </summary>
+    private bool GivesUnread(Trace trace)
+    {
+        return trace
+            .Steps.OfType<CardPower>()
+            .Any(p => p.Target is not CardTarget.One one
+                || !ModelCode.CanForecast(PowerKeys.ModelOf(p.PowerId), map[one.Id])
+            );
     }
 
     /// <summary>
     ///     Returns what <paramref name="listener"/> answers when the game asks its <paramref name="hook"/>
-    ///     about <paramref name="creature"/> in the turn of <paramref name="side"/>, or
-    ///     <see langword="null"/> when that can't be read.
+    ///     about <paramref name="creature"/> at <paramref name="step"/>, or <see langword="null"/> when
+    ///     that can't be read.
     /// </summary>
-    public bool? Ask(AbstractModel listener, string hook, Creature creature, CombatSide side, Ledger ledger)
+    public bool? Ask(AbstractModel listener, string hook, Creature creature, RoundStep step, Ledger ledger)
     {
         MethodInfo method = ModelCode.HookOf(listener.GetType(), hook);
-        FightVocabulary vocabulary = new(combat, ledger, listeners, side, listener);
+        FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, listener);
         return Follow(vocabulary, method, [listener, creature], Notes(ledger))?.Result switch
         {
             0 => false,
@@ -152,12 +223,11 @@ internal sealed class FightCode
     private IReadOnlyList<ForecastEffect> Effects(
         Trace trace,
         AbstractModel model,
-        Creature actor,
         Func<MoveAttack, IEnumerable<ForecastEffect>> attack,
         Ledger ledger
     )
     {
-        GameCardStages modifiers = new(actor, null, combat, map, listeners);
+        GameCardStages modifiers = new(null, combat, map, listeners);
         return [.. trace.Steps.SelectMany(ToEffects), .. NewNotes(trace, ledger)];
 
         IEnumerable<ForecastEffect> ToEffects(object step)

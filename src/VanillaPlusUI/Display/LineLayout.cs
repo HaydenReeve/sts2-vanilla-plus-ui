@@ -83,7 +83,10 @@ internal readonly record struct TermPlace(float Icon, float Number, float Mark);
 /// <param name="Mark">
 ///     The width of its question mark, or 0 when it has none.
 /// </param>
-internal readonly record struct ResultWidth(float Number, float Mark);
+/// <param name="HasEquals">
+///     Whether an equals sign stands before it.
+/// </param>
+internal readonly record struct ResultWidth(float Number, float Mark, bool HasEquals = true);
 
 /// <summary>
 ///     Where everything on a line is, from the bar's right end and its middle line.
@@ -139,6 +142,11 @@ internal sealed record LineLayout
     ///     How wide the heart is for each pixel of its height.
     /// </summary>
     private const float HEART_SHAPE = 85f / 69f;
+
+    /// <summary>
+    ///     How far past the bar's end, or the shield, a heart is that no equals sign stands before.
+    /// </summary>
+    private const float ALONE = 6f;
 
     private const float GAP = 8f;
     private const float MARK_GAP = 1f;
@@ -217,7 +225,7 @@ internal sealed record LineLayout
 
         LineLayout End(float from, float rise, float resultRise)
         {
-            float slot = from + size.PastEquals;
+            float slot = from + (result.HasEquals ? size.PastEquals : ALONE * size.Scale);
             return new LineLayout(
                 places,
                 rise * size.Scale,
