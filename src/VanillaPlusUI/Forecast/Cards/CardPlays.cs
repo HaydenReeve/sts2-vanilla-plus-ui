@@ -269,6 +269,7 @@ internal sealed class CardPlays
             return null;
         }
 
+        ForecastLog.ReadsCard();
         vocabulary.Started = true;
         redirecting.AddRange(listeners.Where(Redirects));
         Trace? trace = OtherMods.NotesOnPlay(card, ArgumentsFor, tracer.GoOn(Trace.Empty));
