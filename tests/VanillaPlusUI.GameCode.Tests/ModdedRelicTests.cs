@@ -108,7 +108,7 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Noxious Fumes gives 2 Poison just before the relic counts it.
+    ///     Noxious Fumes gives 2 Poison right before the relic counts it.
     /// </summary>
     [GameFact]
     public void ARelicThatCountsAPowerSeesWhatIsGivenJustBefore()
@@ -122,7 +122,7 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Bloodletting costs you HP, which the relic holds against you. A Strike doesn't.
+    ///     Bloodletting costs you HP, which the relic counts against you. A Strike doesn't.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(StrikeIronclad), false)]
@@ -175,7 +175,7 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Summoning gives Osty HP, and changes no enemy.
+    ///     Summoning gives Osty HP, and doesn't change an enemy.
     /// </summary>
     [GameFact]
     public void ARelicThatSummonsLeavesAMarkOnOsty()

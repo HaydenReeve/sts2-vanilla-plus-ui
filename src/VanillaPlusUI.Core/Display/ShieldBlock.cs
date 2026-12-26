@@ -14,8 +14,8 @@ namespace VanillaPlusUI.Core.Display;
 public readonly record struct ShieldBlock(int Shown, int Had)
 {
     /// <summary>
-    ///     The least of the shield that keeps its colours while any block is left, so that all of it is
-    ///     dark only when none is.
+    ///     The least of the shield that keeps its colours while any block is left, so that the
+    ///     whole shield is dark only when none is.
     /// </summary>
     private const float LEAST = 0.12f;
 

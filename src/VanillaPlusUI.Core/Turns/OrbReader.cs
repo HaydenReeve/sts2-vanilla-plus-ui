@@ -44,7 +44,7 @@ public sealed class OrbReader : IEffectReader
                 : [];
     }
 
-    // Apart from Read, where what the lambdas hold would be made at every step.
+    // Apart from Read, where the lambdas' captures would be made at every step.
     private IEnumerable<ForecastEffect> Triggers(
         RoundStep step,
         CreatureId actor,

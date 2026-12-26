@@ -150,8 +150,8 @@ public class LineTests
     }
 
     /// <summary>
-    ///     A hit that a summon or Buffer takes the rest of got past the block, so the line has no block
-    ///     left to end in, and neither has one that no hit meets.
+    ///     A hit that a summon or Buffer takes the rest of got past the block. The line has no
+    ///     block left to end in, and neither has one that no hit meets.
     /// </summary>
     [Fact]
     public void ARoundWithNoBlockedHitOrOneThatGetsPastHasNoBlockLeft()
@@ -170,8 +170,8 @@ public class LineTests
 
     /// <summary>
     ///     Defend gives 5 block, and the attack for 8 is the same with and without it. Before it, 5 block
-    ///     stop a part of the attack and a summon takes the rest, or 8 block stop all of it and Beckon
-    ///     costs HP. No cause changes in either, and what you are left with gets better.
+    ///     stop a part of the attack and a summon takes the rest, or 8 block stop it all and Beckon
+    ///     costs HP. The causes don't change in either, and what you are left with gets better.
     /// </summary>
     [Fact]
     public void ACardThatOnlyHelpsChangesNoCause()
@@ -337,7 +337,7 @@ public class LineTests
     }
 
     /// <summary>
-    ///     The shield is as tall as the heart and narrower, so the line ends sooner.
+    ///     The shield is as tall as the heart and narrower. This makes the line end sooner.
     /// </summary>
     [Fact]
     public void AShieldTakesItsOwnWidth()

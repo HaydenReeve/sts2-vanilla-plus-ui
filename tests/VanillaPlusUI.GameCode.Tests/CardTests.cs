@@ -74,8 +74,8 @@ public class CardTests
     }
 
     /// <summary>
-    ///     Pen Nib counts your attacks, and doubles only the tenth. The two around that change what it
-    ///     says of a later hit.
+    ///     Pen Nib counts your attacks, and doubles only the tenth. The attacks on either side of
+    ///     it change what it says of a later hit.
     /// </summary>
     [GameTheory]
     [InlineData(0, 34, false)]

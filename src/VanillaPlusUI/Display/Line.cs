@@ -33,7 +33,7 @@ internal enum Change
 ///     The HP lost, or 0 when the line ends in <see cref="BlockLeft"/> or has only its terms.
 /// </param>
 /// <param name="ResultChange">
-///     What the hovered card does to the number that the line ends in.
+///     What the hovered card does. This applies to the number that the line ends in.
 /// </param>
 /// <param name="InDoubt">Whether that number may be another.</param>
 /// <param name="Heart">What the heart shows.</param>
@@ -76,9 +76,9 @@ internal sealed record LineText
 }
 
 /// <summary>
-///     The line beside a health bar: each term as the game draws a power, an equals sign, and the
-///     heart with the loss in it, the skull, or a shield with the block left. It keeps its nodes, and
-///     touches them only when what they show changes.
+///     The line beside a health bar. It shows each term as the game draws a power, then an equals
+///     sign. After that comes the heart with the loss in it, the skull, or a shield with the block
+///     left. The line keeps its nodes, and touches them only when what they show changes.
 /// </summary>
 internal sealed class Line
 {

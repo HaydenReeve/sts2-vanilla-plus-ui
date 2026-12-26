@@ -23,8 +23,8 @@ namespace VanillaPlusUI.Forecast;
 
 /// <summary>
 ///     Counts the cards that the players may draw before the forecast ends, for an effect that waits for
-///     a number of them. It counts too many rather than too few: what lowers a draw doesn't count, and a
-///     player with a draw that can't be read counts as filling a hand.
+///     a number of them. It counts too many rather than too few. What lowers a draw doesn't count,
+///     and a player with a draw that can't be read counts as filling a hand.
 /// </summary>
 internal static class Draws
 {
@@ -107,8 +107,8 @@ internal static class Draws
     }
 
     /// <summary>
-    ///     Whether the next hand can run out the draw pile of <paramref name="player"/>. No hand is large
-    ///     enough for a pile of ten cards.
+    ///     Whether the next hand can run out the draw pile of <paramref name="player"/>. A hand is
+    ///     never large enough for a pile of ten cards.
     /// </summary>
     public static bool MayShuffle(Player player)
     {

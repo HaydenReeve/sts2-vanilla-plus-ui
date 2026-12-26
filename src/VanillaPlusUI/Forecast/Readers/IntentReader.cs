@@ -84,7 +84,7 @@ internal sealed class IntentReader : IEffectReader
     {
         IEnumerable<ForecastEffect> planned = InPlan(monster, actor, ledger);
         // Another mod's patch on the move can do anything, and no intent says so. The move itself is still
-        // the best guess.
+        // the likeliest guess.
         return monster.Monster?.NextMove is
                 { } next
             && PatchReader.ChangesMove(monster, FightCode.Of(next))

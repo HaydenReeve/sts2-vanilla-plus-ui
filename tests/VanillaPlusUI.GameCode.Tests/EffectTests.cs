@@ -144,8 +144,9 @@ public class EffectTests
     }
 
     /// <summary>
-    ///     Spinner channels Glass as your next turn starts, and the forecast works out what that does when
-    ///     a full queue evokes an orb to make room, or when Loop finds nothing else to trigger.
+    ///     Spinner channels Glass as your next turn starts. The forecast works out what that does
+    ///     when a full queue evokes an orb to make room, or when Loop finds nothing else to
+    ///     trigger.
     /// </summary>
     [GameTheory]
     [InlineData(3, 1, 1, 0)]

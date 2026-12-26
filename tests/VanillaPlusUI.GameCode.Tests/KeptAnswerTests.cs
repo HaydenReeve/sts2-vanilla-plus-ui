@@ -22,7 +22,7 @@ using Xunit;
 namespace VanillaPlusUI.GameCode.Tests;
 
 /// <summary>
-///     Asks the game through <see cref="KnownAnswers.Keep"/>, and changes the fight in between.
+///     Asks the game through <see cref="KnownAnswers.Keep"/>, and changes the fight between asks.
 /// </summary>
 public class KeptAnswerTests
 {

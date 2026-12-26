@@ -485,7 +485,7 @@ internal static class OtherMods
 
     /// <summary>
     ///     Whether the <paramref name="code"/> of <paramref name="method"/> does something to the game that
-    ///     isn't just for show. A method it calls for an answer counts as only giving one.
+    ///     isn't only for show. A method it calls for an answer counts as only giving one.
     /// </summary>
     public static bool ActsOnGame(MethodBase method, IReadOnlyList<Instruction> code)
     {
