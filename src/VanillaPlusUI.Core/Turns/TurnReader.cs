@@ -23,16 +23,14 @@ public sealed record OwnedEffect
     (RoundStep Step, CreatureId Owner, Func<Ledger, IReadOnlyList<ForecastEffect>> Effects, string? Power = null)
 {
     /// <summary>
-    ///     Whether it comes before whatever else acts at the step, as with
-    ///     <see cref="TurnPoint.EnergyReset"/>.
+    ///     Which pass of the step it comes in. See <see cref="TurnPoints.Pass"/>.
     /// </summary>
-    public bool IsEarly { get; init; }
+    public int Pass { get; init; }
 }
 
 /// <summary>
-///     Forecasts effects that act at a set point of the round. Within a step, a creature's powers act
-///     in the order it gained them, then its relics act in theirs. What comes with a player's energy is
-///     done before the rest.
+///     Forecasts effects that act at a set point of the round. Within one pass of a step, a creature's
+///     powers act in the order it gained them, then its relics act in theirs.
 /// </summary>
 public sealed class TurnReader : IEffectReader
 {
@@ -67,7 +65,7 @@ public sealed class TurnReader : IEffectReader
         if (!owner.IsAlive)
             return [];
 
-        List<(int Place, IReadOnlyList<ForecastEffect> Effects)>? acting = null;
+        List<(int Pass, int Place, IReadOnlyList<ForecastEffect> Effects)>? acting = null;
 
         foreach ((TurnPoint point, PowerEffect[] effects) in powers)
         {
@@ -77,7 +75,7 @@ public sealed class TurnReader : IEffectReader
             foreach (PowerEffect power in effects)
             {
                 if (owner.PowerAmount(power.Power) is var amount and > 0)
-                    Add(power.Power, point == TurnPoint.EnergyReset, power.Effects(owner, amount));
+                    Add(power.Power, point.Pass(owner.Side), power.Effects(owner, amount));
             }
         }
 
@@ -90,22 +88,22 @@ public sealed class TurnReader : IEffectReader
         foreach (OwnedEffect effect in gained?.Invoke(owner) ?? [])
             AddOwned(effect);
 
-        return acting?.OrderBy(a => a.Place).SelectMany(a => a.Effects) ?? [];
+        return acting?.OrderBy(a => a.Pass).ThenBy(a => a.Place).SelectMany(a => a.Effects) ?? [];
 
         void AddOwned(OwnedEffect effect)
         {
             if (effect.Step == step)
-                Add(effect.Power, effect.IsEarly, effect.Effects(ledger));
+                Add(effect.Power, effect.Pass, effect.Effects(ledger));
         }
 
-        void Add(string? power, bool isEarly, IReadOnlyList<ForecastEffect> effects)
+        void Add(string? power, int pass, IReadOnlyList<ForecastEffect> effects)
         {
-            int place = PlaceOf(actor, power);
-            (acting ??= []).Add((isEarly ? place - int.MaxValue : place, effects));
+            // A power that the round has given comes after those before it, and still ahead of any relic.
+            (acting ??= []).Add((pass, power is null ? int.MaxValue : PlaceOf(actor, power), effects));
         }
     }
 
-    private int PlaceOf(CreatureId owner, string? power)
+    private int PlaceOf(CreatureId owner, string power)
     {
         IReadOnlyList<string> order = held.GetValueOrDefault(owner) ?? [];
 

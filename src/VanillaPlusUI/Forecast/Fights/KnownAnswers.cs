@@ -66,6 +66,25 @@ internal static class KnownAnswers
     }
 
     /// <summary>
+    ///     Returns what <paramref name="find"/> answers on the same terms as
+    ///     <see cref="Get{T}(ICombatState, object, T, Func{Reads, T})"/>, once <paramref name="before"/> has
+    ///     written down what it may. The answer for when nothing has does as well, unless it was read from
+    ///     a place that <paramref name="before"/> writes to.
+    /// </summary>
+    public static T GetAfter<T>(
+        ICombatState combat,
+        Trace before,
+        object question,
+        T meanwhile,
+        Func<Reads, T> find
+    )
+    {
+        return TryGet(combat, (question, Values.Of(Trace.Empty)), null, out T? known, before)
+            ? known!
+            : Get(combat, (question, Values.Of(before)), meanwhile, find);
+    }
+
+    /// <summary>
     ///     Whether <see cref="GetForNow"/> has an answer to <paramref name="question"/> about
     ///     <paramref name="subject"/> already, for one that takes some work to ask for.
     /// </summary>
@@ -127,11 +146,18 @@ internal static class KnownAnswers
         listeners.AddRange(combat.IterateHookListeners());
     }
 
-    private static bool TryGet<T>(ICombatState combat, object question, object? moment, out T? answer)
+    private static bool TryGet<T>(
+        ICombatState combat,
+        object question,
+        object? moment,
+        out T? answer,
+        Trace? before = null
+    )
     {
         if ((collects || moment is null)
             && fights.GetOrCreateValue(combat).TryGetValue(question, out Known last)
             && Equals(last.Moment, moment)
+            && (before is null || !last.Reads.MeetAny(before))
             && last.Reads.Hold())
         {
             answer = (T?)last.Answer;

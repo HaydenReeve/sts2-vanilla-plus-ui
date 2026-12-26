@@ -52,36 +52,57 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     );
 
     /// <summary>
-    ///     What the game runs at each step for everything in the fight.
+    ///     What the game runs at each step for everything in the fight, and in which
+    ///     <see cref="TurnPoints.Pass"/> of the step.
     /// </summary>
-    private static readonly IReadOnlyList<(RoundStep Step, string Hook)> turnHooks =
+    private static readonly IReadOnlyList<(RoundStep Step, int Pass, string Hook)> turnHooks =
     [
-        (RoundStep.PlayerTurnEndVeryEarly, nameof(AbstractModel.BeforeSideTurnEndVeryEarly)),
-        (RoundStep.PlayerTurnEndEarly, nameof(AbstractModel.BeforeSideTurnEndEarly)),
-        (RoundStep.PlayerTurnEnd, nameof(AbstractModel.BeforeSideTurnEnd)),
-        (RoundStep.PlayerAfterTurnEnd, nameof(AbstractModel.AfterSideTurnEnd)),
-        (RoundStep.PlayerAfterTurnEndLate, nameof(AbstractModel.AfterSideTurnEndLate)),
-        (RoundStep.EnemyTurnStartBefore, nameof(AbstractModel.BeforeSideTurnStart)),
-        (RoundStep.EnemyBlockClear, nameof(AbstractModel.AfterBlockCleared)),
-        (RoundStep.EnemyTurnStart, nameof(AbstractModel.AfterSideTurnStart)),
-        (RoundStep.EnemyTurnStart, nameof(AbstractModel.AfterSideTurnStartLate)),
-        (RoundStep.EnemyTurnEndVeryEarly, nameof(AbstractModel.BeforeSideTurnEndVeryEarly)),
-        (RoundStep.EnemyTurnEndEarly, nameof(AbstractModel.BeforeSideTurnEndEarly)),
-        (RoundStep.EnemyTurnEnd, nameof(AbstractModel.BeforeSideTurnEnd)),
-        (RoundStep.EnemyAfterTurnEnd, nameof(AbstractModel.AfterSideTurnEnd)),
-        (RoundStep.EnemyAfterTurnEnd, nameof(AbstractModel.AfterSideTurnEndLate)),
-        (RoundStep.PlayerTurnStartBefore, nameof(AbstractModel.BeforeSideTurnStart)),
-        (RoundStep.PlayerBlockCleared, nameof(AbstractModel.AfterBlockCleared)),
-        (RoundStep.PlayerSetUp, nameof(AbstractModel.AfterEnergyReset)),
-        (RoundStep.PlayerSetUp, nameof(AbstractModel.AfterEnergyResetLate)),
-        (RoundStep.PlayerSetUp, nameof(AbstractModel.BeforeHandDraw)),
-        (RoundStep.PlayerSetUp, nameof(AbstractModel.BeforeHandDrawLate)),
-        (RoundStep.PlayerSetUp, nameof(AbstractModel.AfterPlayerTurnStartEarly)),
-        (RoundStep.PlayerSetUp, nameof(AbstractModel.AfterPlayerTurnStart)),
-        (RoundStep.PlayerSetUp, nameof(AbstractModel.AfterPlayerTurnStartLate)),
-        (RoundStep.PlayerTurnStart, nameof(AbstractModel.AfterSideTurnStart)),
-        (RoundStep.PlayerTurnStart, nameof(AbstractModel.AfterSideTurnStartLate)),
+        (RoundStep.PlayerTurnEndVeryEarly, 0, nameof(AbstractModel.BeforeSideTurnEndVeryEarly)),
+        (RoundStep.PlayerTurnEndEarly, 0, nameof(AbstractModel.BeforeSideTurnEndEarly)),
+        (RoundStep.PlayerTurnEnd, 0, nameof(AbstractModel.BeforeSideTurnEnd)),
+        (RoundStep.PlayerAfterTurnEnd, 0, nameof(AbstractModel.AfterSideTurnEnd)),
+        (RoundStep.PlayerAfterTurnEndLate, 0, nameof(AbstractModel.AfterSideTurnEndLate)),
+        (RoundStep.EnemyTurnStartBefore, 0, nameof(AbstractModel.BeforeSideTurnStart)),
+        (RoundStep.EnemyBlockClear, 0, nameof(AbstractModel.AfterBlockCleared)),
+        (RoundStep.EnemyTurnStart, 0, nameof(AbstractModel.AfterSideTurnStart)),
+        (RoundStep.EnemyTurnStart, 1, nameof(AbstractModel.AfterSideTurnStartLate)),
+        (RoundStep.EnemyTurnEndVeryEarly, 0, nameof(AbstractModel.BeforeSideTurnEndVeryEarly)),
+        (RoundStep.EnemyTurnEndEarly, 0, nameof(AbstractModel.BeforeSideTurnEndEarly)),
+        (RoundStep.EnemyTurnEnd, 0, nameof(AbstractModel.BeforeSideTurnEnd)),
+        (RoundStep.EnemyAfterTurnEnd, 0, nameof(AbstractModel.AfterSideTurnEnd)),
+        (RoundStep.EnemyAfterTurnEnd, 1, nameof(AbstractModel.AfterSideTurnEndLate)),
+        (RoundStep.PlayerTurnStartBefore, 0, nameof(AbstractModel.BeforeSideTurnStart)),
+        (RoundStep.PlayerBlockCleared, 0, nameof(AbstractModel.AfterBlockCleared)),
+        (RoundStep.PlayerSetUp, -5, nameof(AbstractModel.AfterEnergyReset)),
+        (RoundStep.PlayerSetUp, -4, nameof(AbstractModel.AfterEnergyResetLate)),
+        (RoundStep.PlayerSetUp, -3, nameof(AbstractModel.BeforeHandDraw)),
+        (RoundStep.PlayerSetUp, -2, nameof(AbstractModel.BeforeHandDrawLate)),
+        (RoundStep.PlayerSetUp, -1, nameof(AbstractModel.AfterPlayerTurnStartEarly)),
+        (RoundStep.PlayerSetUp, 0, nameof(AbstractModel.AfterPlayerTurnStart)),
+        (RoundStep.PlayerSetUp, 1, nameof(AbstractModel.AfterPlayerTurnStartLate)),
+        (RoundStep.PlayerTurnStart, 0, nameof(AbstractModel.AfterSideTurnStart)),
+        (RoundStep.PlayerTurnStart, 1, nameof(AbstractModel.AfterSideTurnStartLate)),
     ];
+
+    /// <summary>
+    ///     The hooks in which this follows what a mod's relic does to HP and block, and what it writes down
+    ///     for later.
+    /// </summary>
+    private static readonly HashSet<string> followed =
+    [
+        .. TurnHooks, nameof(AbstractModel.AfterBlockBroken), nameof(AbstractModel.AfterDamageGiven),
+        nameof(AbstractModel.AfterDamageReceived),
+    ];
+
+    /// <summary>
+    ///     What looks at the powers of a creature in one of the <see cref="followed"/> hooks.
+    /// </summary>
+    private static readonly OverrideFinder powerCounts = new(
+        typeof(AbstractModel).Assembly,
+        followed,
+        m => m.DeclaringType == typeof(Creature)
+            && (m.Name.StartsWith("GetPower", StringComparison.Ordinal) || m.Name is "HasPower" or "get_Powers")
+    );
 
     private static readonly OverrideFinder turnGifts = new(typeof(AbstractModel).Assembly, TurnHooks, GivesPower);
 
@@ -146,19 +167,15 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         nameof(AbstractModel.BeforeBlockGained), nameof(AbstractModel.AfterModifyingBlockAmount),
     ];
 
-    /// <summary>
-    ///     Everything that the game may run while an answer to the card's powers changes the fight.
-    /// </summary>
-    private static readonly string[] answerHooks =
-    [
-        .. beforeHit, .. afterHit, .. beforeBlock, nameof(AbstractModel.AfterBlockGained),
-        nameof(AbstractModel.AfterPowerAmountChanged),
-    ];
-
     private readonly string? card;
     private readonly FightCode code;
     private readonly ICombatState combat;
     private readonly LedgerListeners listeners;
+
+    /// <summary>
+    ///     Whether a mod's relic that this follows goes by the powers that creatures have.
+    /// </summary>
+    private readonly bool countsPowers;
 
     /// <summary>
     ///     Whether anything in the fight looks back at the damage that creatures have taken.
@@ -196,6 +213,16 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     public static IEnumerable<string> TurnHooks => turnHooks.Select(h => h.Hook).Distinct();
 
     /// <summary>
+    ///     Everything that the game may run while an orb that the card evokes, or an answer to its powers,
+    ///     changes the fight.
+    /// </summary>
+    public static IReadOnlyList<string> AnswerHooks { get; } =
+    [
+        .. beforeHit, .. afterHit, .. beforeBlock, nameof(AbstractModel.AfterBlockGained),
+        nameof(AbstractModel.AfterPowerAmountChanged),
+    ];
+
+    /// <summary>
     ///     Everything that acts for a creature as the round begins.
     /// </summary>
     public IReadOnlyList<(AbstractModel Model, Creature Holder)> Held { get; }
@@ -219,7 +246,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         this.turns = turns;
         this.map = map;
         this.code = code;
-        (Held, looksBack, onDeath, onHit, onHitWithGifts, onPower, onTurn, onOrb)
+        (Held, looksBack, countsPowers, onDeath, onHit, onHitWithGifts, onPower, onTurn, onOrb)
             = KnownAnswers.Keep(combat, nameof(ReactionReader), () => Sort(combat));
     }
 
@@ -229,6 +256,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     private static (
         IReadOnlyList<(AbstractModel Model, Creature Holder)> Held,
         bool LooksBack,
+        bool CountsPowers,
         IReadOnlyList<(AbstractModel Model, Creature Holder)> OnDeath,
         IReadOnlyList<(AbstractModel Model, Creature Holder)> OnHit,
         IReadOnlyList<(AbstractModel Model, Creature Holder)> OnHitWithGifts,
@@ -259,25 +287,22 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             .Where(l => l is not BadgeModel && AnswersOrbs(l.GetType()))
             .Select(l => (l, FightCode.HolderOf(l) ?? combat.PlayerCreatures[0]))
             .ToList();
-        return (held, held.Any(l => pastHits.Matches(l.Model.GetType())), deadly, hitting,
+        return (held, held.Any(l => pastHits.Matches(l.Model.GetType())),
+            held.Any(l => UnreadEffects.MayFollow(l.Model.GetType()) && powerCounts.Matches(l.Model.GetType())), deadly,
+            hitting,
             held.Where(l => AnswersHits(l.Model.GetType()) || GivesForHits(l.Model.GetType())).ToList(),
             held.Where(l => AnswersPowers(l.Model.GetType())).ToList(), ready, orbs);
     }
 
     /// <summary>
-    ///     Returns what the models here do as a side's turn starts, and what the powers gained in
-    ///     the round give at <paramref name="step"/>. The start of a turn is how a model that acts
-    ///     once a turn gets ready again.
+    ///     Returns what the models here do as a side's turn starts, which is how one that acts once a turn
+    ///     gets ready again.
     /// </summary>
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
-        IEnumerable<ForecastEffect> ready = step is RoundStep.EnemyTurnStartBefore or RoundStep.PlayerTurnStartBefore
+        return step is RoundStep.EnemyTurnStartBefore or RoundStep.PlayerTurnStartBefore
             ? GetReady(step, map[actor])
             : [];
-        // Few creatures gain a power in the round, and most steps have nothing for this to do.
-        return listeners.HasOtherPowers(ledger[actor]) && IsPowerAnswered(ledger)
-            ? ready.Concat(FromGained(step, actor, ledger))
-            : ready;
     }
 
     /// <inheritdoc/>
@@ -308,33 +333,15 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Returns what the powers that <paramref name="actor"/> has gained in the round give at
-    ///     <paramref name="step"/>.
-    /// </summary>
-    private IEnumerable<ForecastEffect> FromGained(RoundStep step, CreatureId actor, Ledger ledger)
-    {
-        IReadOnlyList<PowerModel> gained = listeners.Gained(
-            ledger[actor],
-            t => TakesPartInPowers(t) && !FollowsOrbs(t)
-        );
-        return gained.Count > 0 ? FromGained(step, gained.Select(p => ((AbstractModel)p, map[actor])).ToList()) : [];
-    }
-
-    // Apart from above, where the lambda's captures would be made for every creature at every step.
-    private IEnumerable<ForecastEffect> FromGained(RoundStep step, IReadOnlyList<(AbstractModel, Creature)> gained)
-    {
-        return turnHooks.Where(h => h.Step == step).SelectMany(h => AtTurn(gained, h.Hook, step));
-    }
-
-    /// <summary>
-    ///     Returns what <paramref name="model"/> does to orbs at a turn boundary, and the powers that it
-    ///     gives there, which matter while something in the fight answers them. One that gives a power for
-    ///     a hit, or answers one, may take itself away there.
+    ///     Returns what <paramref name="model"/> does to orbs at a turn boundary, and all that a
+    ///     mod's relic does there. It also returns the powers that a model gives there, which
+    ///     matter while something in the fight answers or counts them. One that gives a power for a
+    ///     hit, or answers one, may take itself away there.
     /// </summary>
     public IEnumerable<OwnedEffect> Gifts(AbstractModel model)
     {
-        bool isForOrbs = FollowsOrbs(model.GetType());
-        if (!(isForOrbs || TakesPartInPowers(model.GetType()))
+        bool actsAlone = FollowsOrbs(model.GetType()) || UnreadEffects.MayFollow(model.GetType());
+        if (!(actsAlone || TakesPartInPowers(model.GetType()))
             || FightCode.HolderOf(model) is not
                 { } holder)
             return [];
@@ -348,24 +355,25 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             .Select(h => new OwnedEffect(
                     h.Step,
                     CreatureMap.IdOf(holder),
-                    ledger => isForOrbs || IsPowerAnswered(ledger)
+                    ledger => actsAlone || IsPowerAnswered(ledger)
                         ? AtTurn([(model, holder)], h.Hook, h.Step).ToList()
                         : []
                 )
                 {
-                    IsEarly = h.Hook is nameof(AbstractModel.AfterEnergyReset)
-                        or nameof(AbstractModel.AfterEnergyResetLate),
+                    Pass = h.Pass,
+                    Power = model is PowerModel power ? PowerKeys.Of(power) : null,
                 }
             );
     }
 
     /// <summary>
-    ///     Returns what the powers that <paramref name="creature"/> has gained in the round do to orbs at
-    ///     a turn boundary.
+    ///     Returns what the powers that <paramref name="creature"/> has gained in the round do at a turn
+    ///     boundary, on the same terms as <see cref="Gifts"/>.
     /// </summary>
     public IEnumerable<OwnedEffect> GiftsOfGained(CreatureState creature)
     {
-        return listeners.HasOtherPowers(creature) ? listeners.Gained(creature, FollowsOrbs).SelectMany(Gifts) : [];
+        // Few creatures gain a power in the round.
+        return listeners.HasOtherPowers(creature) ? listeners.Gained(creature).SelectMany(Gifts) : [];
     }
 
     /// <summary>
@@ -450,6 +458,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         hitGifts.Matches(type);
         turnGifts.Matches(type);
         powers.Matches(type);
+        powerCounts.Matches(type);
         orbGifts.Matches(type);
         pastHits.Matches(type);
     }
@@ -457,8 +466,20 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     private static bool AnswersHits(Type type)
     {
         // A power that one of the game's own gives for a hit only matters where something answers it.
-        return (hits.Matches(type) || (type.Assembly != typeof(AbstractModel).Assembly && hitGifts.Matches(type)))
+        return (hits.Matches(type)
+                || (type.Assembly != typeof(AbstractModel).Assembly && hitGifts.Matches(type))
+                || (UnreadEffects.MayFollow(type)
+                    && followed.Except(TurnHooks).Any(h => ModelCode.Answers(type, h))))
             && !ModelCode.IsForecast(type);
+    }
+
+    /// <summary>
+    ///     Whether this follows all that a mod's relic does in <paramref name="hook"/>, wherever
+    ///     <see cref="UnreadEffects.MayFollow"/> it.
+    /// </summary>
+    public static bool Follows(string hook)
+    {
+        return followed.Contains(hook);
     }
 
     private static bool GivesForHits(Type type)
@@ -502,15 +523,12 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     /// </summary>
     public static bool MayNoteAnAnswer(FieldInfo field)
     {
-        Type? model = field.DeclaringType;
-        while (model?.IsAssignableTo(typeof(AbstractModel)) == false)
-            model = model.DeclaringType;
-
         // What every power or relic has stays as it is.
-        return model is not null
+        return ModelCode.ModelOf(field) is
+                { } model
             && model != typeof(AbstractModel)
             && model.BaseType != typeof(AbstractModel)
-            && answerHooks.Any(ModelCode.AnswersOf(model).ContainsKey);
+            && AnswerHooks.Any(ModelCode.AnswersOf(model).ContainsKey);
     }
 
     private static bool GivesPower(MethodBase method)
@@ -520,11 +538,12 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Whether anything in the fight answers a change to a power.
+    ///     Whether anything in the fight answers a change to a power, or goes by the powers that others
+    ///     have.
     /// </summary>
     private bool IsPowerAnswered(Ledger ledger)
     {
-        return onPower.Count > 0 || Gained(AnswersPowers, ledger).Count > 0;
+        return countsPowers || onPower.Count > 0 || Gained(AnswersPowers, ledger).Count > 0;
     }
 
     /// <summary>
@@ -672,7 +691,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         // What belongs to no creature acts for as long as the first player lives.
         duringCard ??= combat
             .RunState.IterateHookListeners(combat)
-            .Where(l => answerHooks
+            .Where(l => AnswerHooks
                 .Append(nameof(AbstractModel.BeforeDeath))
                 .Any(ModelCode.AnswersOf(l.GetType()).ContainsKey)
             )
@@ -797,12 +816,14 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Whether <paramref name="listener"/> can change <paramref name="creature"/>. What only acts
-    ///     through orbs leaves the holder's friends alone.
+    ///     Whether <paramref name="listener"/> can change <paramref name="creature"/> in
+    ///     <paramref name="hook"/>. What only acts through orbs, and what a mod's relic does at a turn
+    ///     boundary, can leave the holder's friends or foes alone.
     /// </summary>
-    private static bool Reaches(AbstractModel listener, Creature creature)
+    private static bool Reaches(AbstractModel listener, string hook, Creature creature)
     {
-        return !FollowsOrbs(listener.GetType())
+        return !(FollowsOrbs(listener.GetType())
+                || (UnreadEffects.MayFollow(listener.GetType()) && UnreadEffects.Acting.Contains(hook)))
             || FightCode.HolderOf(listener) is not
                 { } holder
             || holder == creature
@@ -815,7 +836,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         if (step != RoundStep.CardPlay)
         {
             return ledger
-                .Creatures.Where(c => Reaches(listener, map[c.Id]))
+                .Creatures.Where(c => Reaches(listener, hook, map[c.Id]))
                 .Select(c => new LeaveOut(c.Id, listener.Id.ToString()))
                 .ToList();
         }

@@ -246,7 +246,7 @@ internal sealed class PatchReader : IReactiveReader
         Creature about,
         IEnumerable<object?> arguments,
         CardModel? card = null,
-        bool lives = false,
+        bool? lives = null,
         Trace? before = null
     )
     {
@@ -283,7 +283,7 @@ internal sealed class PatchReader : IReactiveReader
     {
         public int? Amount { get; init; }
         public CreatureId? Dealer { get; init; }
-        public bool Lives { get; init; }
+        public bool? Lives { get; init; }
         public bool Plays { get; init; }
         public string? Power { get; init; }
     }

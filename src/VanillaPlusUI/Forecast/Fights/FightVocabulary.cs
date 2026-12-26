@@ -266,7 +266,10 @@ internal sealed class FightVocabulary
             } => field.Name is not ("<Dealer>k__BackingField" or "<CardSource>k__BackingField"
                 or "<CurrentSide>k__BackingField"),
             NotedHit => field.Name is "<Receiver>k__BackingField" or "<WasFullyBlocked>k__BackingField",
-            _ => AnyMoment.IsFixed(field, holder),
+            // The game's own models only look at these where they are still the same.
+            _ => UnreadEffects.MayFollow(model.GetType())
+                ? AnyMoment.IsLasting(field, holder)
+                : AnyMoment.IsFixed(field, holder),
         };
     }
 

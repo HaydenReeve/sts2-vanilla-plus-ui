@@ -108,14 +108,16 @@ public sealed class OwnedRules
     }
 
     /// <summary>
-    ///     The owner takes damage after their turn, unless <paramref name="applier"/> has died.
+    ///     The owner takes damage after their turn, unless <paramref name="applier"/> has died. Nobody
+    ///     deals it when <paramref name="isDealt"/> is <see langword="false"/>.
     /// </summary>
     public OwnedEffect HurtsAfterTurn(
         RoundStep step,
         CreatureId owner,
         CreatureId? applier,
         decimal damage,
-        string source
+        string source,
+        bool isDealt = true
     )
     {
         return new OwnedEffect(
@@ -126,7 +128,7 @@ public sealed class OwnedRules
                 && ledger.Contains(other)
                 && !ledger[other].IsAlive
                     ? []
-                    : [effects.HitSelf(owner, damage, source)]
+                    : [effects.HitSelf(owner, damage, source, isDealt: isDealt)]
         );
     }
 
@@ -142,7 +144,7 @@ public sealed class OwnedRules
             _ => turnsLeft > 1
                 ? []
                 : [effects.While(owner, _ => victims.Select(v => new Kill(v, source, true)).ToList())]
-        );
+        ) { Pass = 1 };
     }
 
     /// <summary>

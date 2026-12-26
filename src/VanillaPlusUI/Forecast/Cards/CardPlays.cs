@@ -108,6 +108,11 @@ internal sealed class CardPlays
     private Creature? dealer;
 
     /// <summary>
+    ///     What everything has written down by the time the card does anything, and once it has done all.
+    /// </summary>
+    private IReadOnlyList<Trace> during = [];
+
+    /// <summary>
     ///     What the card and everything that answers it do, or <see langword="null"/> when that can't be
     ///     read.
     /// </summary>
@@ -124,7 +129,7 @@ internal sealed class CardPlays
     /// <summary>
     ///     Asks the game for what runs its code or a mod's, which only the main thread may do.
     /// </summary>
-    private CardPlays(CardModel card, Creature? target, ICombatState combat)
+    private CardPlays(CardModel card, Creature? target, ICombatState combat, AnswerNotes notes)
     {
         this.card = card;
         this.combat = combat;
@@ -132,7 +137,7 @@ internal sealed class CardPlays
         usual = AccessTools.Method(card.GetType(), "GetResultLocationForCardPlay").DeclaringType == typeof(CardModel)
             ? new CardLocation(card.Owner, UsualPile(), CardPilePosition.Bottom)
             : null;
-        vocabulary = new CardVocabulary(card);
+        vocabulary = new CardVocabulary(card) { Notes = notes };
         listeners = vocabulary.Listeners.Cast<AbstractModel>().ToList();
         tracer = new CodeTracer(vocabulary);
         play = new GamePlay
@@ -161,7 +166,11 @@ internal sealed class CardPlays
             if (card.GetEnchantedReplayCount() == 0
                 && combat.Creatures.Where(c => c.IsAlive).All(c => CanBeHit(c, combat)))
             {
-                CardPlays asked = new(card, target, combat);
+                AnswerNotes notes = AnswerNotes.In(combat);
+                if (notes.AreComing)
+                    return null;
+
+                CardPlays asked = new(card, target, combat, notes);
                 read = KnownAnswers.GetForNow(combat, nameof(CardPlays), (card, target), null, asked.Follow);
                 if (read is null)
                     return null;
@@ -181,7 +190,21 @@ internal sealed class CardPlays
                 CreatureMap.IdOf(card.Owner.Creature),
                 trace?.Steps.Cast<CardStep>().ToList()
             )
-        ) { InDoubt = trace is null ? Trace.Empty : Trace.Empty.Or(trace) };
+        ) { InDoubt = trace is null ? Trace.Empty : read!.DoubtsOf(trace) };
+    }
+
+    /// <summary>
+    ///     Returns each field that <paramref name="played"/> has written to, or that a rule or a relic may
+    ///     write to while its orbs and the answers to its powers change the fight, as unknown.
+    /// </summary>
+    private Trace DoubtsOf(Trace played)
+    {
+        Trace doubts = Trace.Empty.Or(played);
+        return vocabulary.Notes is
+                { } notes
+            && played.Steps.Any(vocabulary.IsAnswered)
+                ? doubts.Or(notes.Written)
+                : doubts;
     }
 
     /// <summary>
@@ -221,7 +244,8 @@ internal sealed class CardPlays
         // The others can come to more doubts.
         string? open = MissesChanges(played) ? "a number that rests on what the card changes" :
             GivesAnAnswer(played) ? "a power from the card that may answer the card itself" :
-            HidesATurnEffect(played) ? "something at the end of the turn that rests on the card" :
+            HiddenTurnEffect(played) is
+                { } hidden ? $"the end of the turn, because of {hidden}" :
             vocabulary.Moves.AreInDoubt ? "a card it moves that may act by itself" : null;
         vocabulary.Moves.Raised.IntersectWith(raised);
         if (open is null)
@@ -251,6 +275,7 @@ internal sealed class CardPlays
         // The game tells only what changed where the card goes.
         trace = Answers([nameof(AbstractModel.AfterModifyingCardPlayResultLocation)], trace, redirecting);
         trace = Answers(before, trace, listeners);
+        Trace? started = trace;
         vocabulary.CostHolds = false;
         trace = OnPlay(card, trace);
         trace = OnPlay(card.Enchantment, trace);
@@ -259,6 +284,7 @@ internal sealed class CardPlays
 
         // What answers the parts of the card may or may not have happened by the time the card is done.
         trace = Notes(trace);
+        during = trace is null ? [] : [started!, trace];
         int own = trace?.Steps.Count ?? 0;
         int raised = vocabulary.Moves.Raised.Count;
         trace = Answers(after, trace, listeners);
@@ -335,11 +361,12 @@ internal sealed class CardPlays
     }
 
     /// <summary>
-    ///     Whether something at the end of the turn depends on cards in a way the card leaves
-    ///     open: what is left in the hand once it has moved other cards, a card that plays itself from
-    ///     another pile, or a power that joins with something else to answer what happens there.
+    ///     Returns what makes something at the end of the turn depend on cards in a way the card leaves
+    ///     open, if anything does. This can be what is left in the hand once it has moved other
+    ///     cards. It can also be a card that plays itself from another pile, or a power that joins
+    ///     with something else to answer what happens there.
     /// </summary>
-    private bool HidesATurnEffect(Trace trace)
+    private string? HiddenTurnEffect(Trace trace)
     {
         bool movesCards = vocabulary.Moves.MovesCards;
         IEnumerable<CardModel> exhausted = vocabulary.Moves.Raised.Contains(nameof(AbstractModel.AfterCardExhausted))
@@ -348,13 +375,23 @@ internal sealed class CardPlays
             : ExhaustsOnlyItself()
                 ? [card]
                 : [];
-        return combat.Creatures.Any(c => StartsAChain(c, trace))
-            || ((movesCards || MovesResult()) && TurnReaders.ReadsHand(card.Owner))
-            || exhausted.Any(c => !c.HasTurnEndInHandEffect && UnreadEffects.MayChangeHpOrBlock(c.GetType()))
-            || (movesCards && MayLeaveEtherealCards())
-            || (movesCards
-                && card.Owner.PlayerCombatState!.AllCards.Any(c => c is IAmInvincible && c.Pile?.Type != PileType.Draw))
-            || (MovesResult() && UnreadEffects.MayChangeHpOrBlock(card.GetType()));
+        return combat.Creatures.Any(c => StartsAChain(c, trace)) ? "what may answer a power or a card it gives" :
+            (movesCards || MovesResult()) && TurnReaders.ReadsHand(card.Owner, AnswersExhaust) ? "the hand it leaves" :
+            exhausted.Any(c => !c.HasTurnEndInHandEffect && UnreadEffects.MayChangeHpOrBlock(c.GetType()))
+                ? "a card it may exhaust" :
+            movesCards && MayLeaveEtherealCards() ? "an Ethereal card it may leave in the hand" :
+            movesCards
+            && card.Owner.PlayerCombatState!.AllCards.Any(c => c is IAmInvincible && c.Pile?.Type != PileType.Draw)
+                ? "a card that plays itself from the draw pile" :
+            MovesResult() && UnreadEffects.MayChangeHpOrBlock(card.GetType()) ? "where the card itself goes" : null;
+    }
+
+    /// <summary>
+    ///     Whether anything in the fight may act when a card exhausts.
+    /// </summary>
+    private bool AnswersExhaust()
+    {
+        return listeners.Any(l => ModelCode.MayAnswer(l, combat, nameof(AbstractModel.AfterCardExhausted)));
     }
 
     /// <summary>
@@ -389,9 +426,7 @@ internal sealed class CardPlays
     /// </summary>
     private bool MayLeaveEtherealCards()
     {
-        return listeners.Any(l =>
-                ModelCode.ReactionsOf(l.GetType()).ContainsKey(nameof(AbstractModel.AfterCardExhausted))
-            )
+        return AnswersExhaust()
             && (vocabulary.Moves.Raised.Contains(nameof(AbstractModel.AfterCardGeneratedForCombat))
                 || card.Owner.PlayerCombatState!.AllCards.Any(c => c.Keywords.Contains(CardKeyword.Ethereal)));
     }
@@ -432,7 +467,7 @@ internal sealed class CardPlays
             from
         );
         if (trace is null)
-            ForecastLog.Stops("the code for playing", model);
+            ForecastLog.Stops("the code for playing", model, tracer.Stopped);
 
         return trace;
     }
@@ -455,7 +490,7 @@ internal sealed class CardPlays
 
                 from = Answer(listener, method, from);
                 if (from is null)
-                    ForecastLog.Stops($"the {hook} hook", listener);
+                    ForecastLog.Stops($"the {hook} hook", listener, tracer.Stopped);
             }
         }
 
@@ -556,6 +591,7 @@ internal sealed class CardPlays
                 [CardTarget.One { Id: var id }]
             || listeners.Any(l =>
                 ModelCode.ReactionsOf(l.GetType()).ContainsKey(nameof(AbstractModel.AfterDeath))
+                && vocabulary.Notes?.IsIdleAtDeath(l) != true
             ))
             return null;
 
@@ -620,7 +656,7 @@ internal sealed class CardPlays
                     || noted.Steps.Count > from.Steps.Count
                     || (listener == card && noted.Memory.Count > from.Memory.Count))
                 {
-                    ForecastLog.Stops($"the {hook} hook", listener);
+                    ForecastLog.Stops($"the {hook} hook", listener, tracer.Stopped);
                     return null;
                 }
 
@@ -707,7 +743,7 @@ internal sealed class CardPlays
         {
             return lookup switch
             {
-                FieldInfo field => trace.Memory.ContainsKey((listener, field)),
+                FieldInfo field => trace.Memory.ContainsKey((listener, field)) && !AnswersTheSame(listener, trace),
                 Type power => given.Any(power.IsInstanceOfType),
                 "get_CurrentHp" or nameof(Creature.GetHpPercentRemaining) => damages,
                 "get_Block" => damages || blocks,
@@ -715,6 +751,39 @@ internal sealed class CardPlays
                     or nameof(Creature.GetPowerInstances) => given.Count > 0,
                 _ => false,
             };
+        }
+    }
+
+    /// <summary>
+    ///     Whether the stages of <paramref name="listener"/> answer the same as in the live fight
+    ///     with what the card has them write down. This covers the card's own damage and block, and
+    ///     all that comes once it has <paramref name="ended"/>. Pen Nib counts your attacks, and
+    ///     only the tenth is any different.
+    /// </summary>
+    private bool AnswersTheSame(AbstractModel listener, Trace ended)
+    {
+        return ModelCode
+            .StagesOf(listener.GetType())
+            .All(s => during.All(d => IsSame(s, card, d)) && IsSame(s, CodeTracer.Unknown, ended));
+
+        bool IsSame(MethodInfo stage, object source, Trace notes)
+        {
+            ParameterInfo[] parameters = stage.GetParameters();
+            // A stage that answers through a reference says more than its result.
+            if (parameters.Any(p => p.ParameterType.IsByRef))
+                return false;
+
+            object?[] values =
+            [
+                listener, .. parameters.Select(p => p.ParameterType == stage.ReturnType ? ModelCode.Given :
+                    p.Name == "cardSource" ? source : CodeTracer.Unknown
+                ),
+            ];
+            object? now = ModelCode.Follow(tracer, stage, values)?.Result;
+            object? then = ModelCode.Follow(tracer, stage, values, Trace.Empty with { Memory = notes.Memory })?.Result;
+            return now == ModelCode.Given
+                ? then == now
+                : now is not null and not Stub && now != CodeTracer.Unknown && now.Equals(then);
         }
     }
 }

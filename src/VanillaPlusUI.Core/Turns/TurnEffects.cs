@@ -42,15 +42,19 @@ public sealed class TurnEffects
         );
     }
 
-    /// <summary><paramref name="owner"/> hits itself.</summary>
+    /// <summary>
+    ///     <paramref name="owner"/> hits itself, or is hit by nobody when <paramref name="isDealt"/> is
+    ///     <see langword="false"/>. What raises the damage that a creature deals leaves such a hit alone.
+    /// </summary>
     public ForecastEffect HitSelf(
         CreatureId owner,
         decimal amount,
         string source,
-        DamageFlags flags = DamageFlags.Unpowered
+        DamageFlags flags = DamageFlags.Unpowered,
+        bool isDealt = true
     )
     {
-        return While(owner, _ => [new Hit(new DamageRequest(owner, amount, owner, flags, source))]);
+        return While(owner, _ => [new Hit(new DamageRequest(owner, amount, isDealt ? owner : null, flags, source))]);
     }
 
     /// <summary>

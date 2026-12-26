@@ -99,6 +99,17 @@ internal static class UnreadEffects
 
     private static readonly OverrideFinder triggers = new(typeof(AbstractModel).Assembly, hooks, TriggersOrb);
 
+    /// <summary>
+    ///     What plays a card or attacks by itself.
+    /// </summary>
+    private static readonly OverrideFinder players = new(
+        typeof(AbstractModel).Assembly,
+        [.. hooks, nameof(AbstractModel.AfterDamageGiven), nameof(AbstractModel.AfterDamageReceived)],
+        m => m.DeclaringType == typeof(DamageCmd)
+            || ((m.DeclaringType == typeof(CardCmd) || m.DeclaringType == typeof(CardPileCmd))
+                && m.Name.StartsWith("AutoPlay", StringComparison.Ordinal))
+    );
+
     private static readonly (OverrideFinder Starts, OverrideFinder Answers) discards = Chain(
         typeof(CardCmd),
         nameof(CardCmd.Discard),
@@ -221,7 +232,8 @@ internal static class UnreadEffects
                         // A mod's relic often waits for a turn, or for something it writes down itself.
                         && (m is not RelicModel
                             || LedgerListeners.IsFromGame(m)
-                            || ModelCode.Acts(m, combat, again, played)))
+                            || (ModelCode.Acts(m, combat, again, played)
+                                && !(MayFollow(m.GetType()) && ModelCode.IsFollowed(m, combat, again, played)))))
                 );
 
             foreach (AbstractModel model in unread)
@@ -250,6 +262,22 @@ internal static class UnreadEffects
         return !type.IsAssignableTo(typeof(CacophonyPower))
             && !type.IsAssignableTo(typeof(SpeedsterPower))
             && Acts(type);
+    }
+
+    /// <summary>
+    ///     Whether a relic of <paramref name="type"/>, which another mod adds, changes HP or block in a way
+    ///     that <see cref="ReactionReader"/> can follow. What gives a power before the enemies' turn,
+    ///     triggers an orb, or has a card or an attack played isn't one.
+    /// </summary>
+    public static bool MayFollow(Type type)
+    {
+        return type.IsAssignableTo(typeof(RelicModel))
+            && type.Assembly != typeof(AbstractModel).Assembly
+            && !GameplayMods.IsCosmetic(type)
+            && finder.Matches(type)
+            && !givers.Matches(type)
+            && !triggers.Matches(type)
+            && !players.Matches(type);
     }
 
     private static bool Acts(Type type)

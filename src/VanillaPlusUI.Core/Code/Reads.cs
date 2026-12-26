@@ -93,6 +93,25 @@ public sealed class Reads
     }
 
     /// <summary>
+    ///     Whether anything here was read from a place that <paramref name="written"/> has something else
+    ///     for. A trace that begins from there reads the same as long as nothing was.
+    /// </summary>
+    public bool MeetAny(Trace written)
+    {
+        HashSet<object> anywhere = [];
+
+        foreach ((object Holder, object Name) place in written.Memory.Keys)
+        {
+            if (ReferenceEquals(place.Holder, CodeTracer.Anything))
+                anywhere.Add(place.Name);
+            else if (places.ContainsKey(place))
+                return true;
+        }
+
+        return anywhere.Count > 0 && places.Keys.Any(p => anywhere.Contains(p.Name));
+    }
+
+    /// <summary>
     ///     Whether two values are the same to a trace. Objects that only look alike may not stay
     ///     so.
     /// </summary>
