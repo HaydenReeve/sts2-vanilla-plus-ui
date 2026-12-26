@@ -1,7 +1,7 @@
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
 
-namespace CombatForecast
+namespace VanillaPlusUI
 {
     /// <summary>
     /// Entry point the game calls when it loads the mod.
@@ -14,7 +14,7 @@ namespace CombatForecast
         /// </summary>
         public static void Initialize()
         {
-            Log.Info("[CombatForecast] Initialized.");
+            Log.Info("[VanillaPlusUI] Initialized.");
         }
     }
 }
