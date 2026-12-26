@@ -12,6 +12,7 @@ using MegaCrit.Sts2.Core.Models;
 
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Forecast.Cards;
+using VanillaPlusUI.Forecast.Fights;
 
 namespace VanillaPlusUI.Forecast;
 
@@ -19,7 +20,16 @@ namespace VanillaPlusUI.Forecast;
 ///     Whom the code of a model can change: the creature that holds it, that creature's foes, and the
 ///     others on its side.
 /// </summary>
-internal readonly record struct Reach(bool Holder, bool Foes, bool Friends);
+internal readonly record struct Reach(bool Holder, bool Foes, bool Friends)
+{
+    /// <summary>Everyone in the fight.</summary>
+    public static readonly Reach All = new(true, true, true);
+
+    public static Reach operator |(Reach one, Reach other)
+    {
+        return new Reach(one.Holder || other.Holder, one.Foes || other.Foes, one.Friends || other.Friends);
+    }
+}
 
 /// <summary>
 ///     Finds whom the code of a model can change, once per type. It never looks at
@@ -30,7 +40,8 @@ internal readonly record struct Reach(bool Holder, bool Foes, bool Friends);
 /// <param name="owner">Stands for the creature that has the model.</param>
 internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
 {
-    private static readonly ConcurrentDictionary<(Type, IReadOnlyCollection<string>), Reach> known = new();
+    private static readonly ConcurrentDictionary<(Type, IReadOnlyCollection<string>, bool), Reach> known = new();
+    private static readonly ConcurrentDictionary<MethodInfo, Reach> patches = new();
 
     /// <summary>
     ///     The commands that only ever help whom they name.
@@ -41,17 +52,31 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
         nameof(OstyCmd.Summon),
     ];
 
-    private bool holder;
-    private bool foes;
-    private bool friends;
+    private Reach found;
+
+    /// <summary>
+    ///     Whether what other mods add to the game's commands counts, apart from those that change a
+    ///     creature, which <see cref="Readers.PatchReader"/> asks about as they happen.
+    /// </summary>
+    private bool countsPatches;
 
     /// <summary>
     ///     Returns whom a model of <paramref name="type"/> can change in any of its
-    ///     <paramref name="hooks"/>. It keeps the answer for as long as that list is the same object.
+    ///     <paramref name="hooks"/>, which are always the same object. <paramref name="patched"/> says that
+    ///     what other mods add to the commands it uses counts too.
     /// </summary>
-    public static Reach Of(Type type, IReadOnlyCollection<string> hooks)
+    public static Reach Of(Type type, IReadOnlyCollection<string> hooks, bool patched = false)
     {
-        return known.GetOrAdd((type, hooks), static k => Read(k.Item1, k.Item2));
+        return known.GetOrAdd((type, hooks, patched), static k => Read(k.Item1, k.Item2, k.Item3));
+    }
+
+    /// <summary>
+    ///     Returns whom <paramref name="patch"/>, which another mod puts on what a creature has, can change
+    ///     from there. One that changes the code itself can reach anyone.
+    /// </summary>
+    public static Reach Of(MethodInfo? patch)
+    {
+        return patch is null ? Reach.All : patches.GetOrAdd(patch, Read);
     }
 
     /// <summary>
@@ -60,9 +85,26 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
     public static void Forget()
     {
         known.Clear();
+        patches.Clear();
     }
 
-    private static Reach Read(Type type, IReadOnlyCollection<string> hooks)
+    private static Reach Read(MethodInfo patch)
+    {
+        EffectReach reach = new(new Stub(patch.DeclaringType!), new Stub(typeof(Creature)));
+        return OtherMods.ActsBeyond(patch, IsNoted) ? Reach.All : reach.found;
+
+        bool IsNoted(MethodBase called)
+        {
+            bool changes = Changes(called)
+                || (called.DeclaringType == typeof(PowerModel) && called.Name == nameof(PowerModel.SetAmount));
+            if (changes)
+                reach.Note(called);
+
+            return changes;
+        }
+    }
+
+    private static Reach Read(Type type, IReadOnlyCollection<string> hooks, bool patched)
     {
         Stub creature = new(typeof(Creature));
         Stub player = new(typeof(Player));
@@ -71,18 +113,31 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
             .Empty.With(model, "_owner", type.IsAssignableTo(typeof(PowerModel)) ? creature : player)
             .With(creature, "<Player>k__BackingField", player)
             .With(player, "<Creature>k__BackingField", creature);
-        EffectReach reach = new(model, creature);
+        EffectReach reach = new(model, creature) { countsPatches = patched };
 
         // An orb and a card have hooks that no other model has.
         foreach (MethodInfo method in OverrideFinder.OverridesIn(type, hooks, typeof(AbstractModel).Assembly))
         {
-            IEnumerable<object?> given = method.GetParameters().Select(_ => CodeTracer.Unknown);
+            bool tells = method.GetParameters().Any(p => p.ParameterType == typeof(Player));
+            // A hook about one player is about the one who has the model, or about another.
+            IEnumerable<Stub?> players = tells ? [player, new Stub(typeof(Player))] : [null];
             // What the code does with a number of things that nobody knows can't be followed to its end.
-            if (ModelCode.Follow(new CodeTracer(reach), method, [model, .. given], held) is null)
+            if (players.Any(told => ModelCode.Follow(
+                        new CodeTracer(reach),
+                        method,
+                        [
+                            model,
+                            .. method
+                                .GetParameters()
+                                .Select(p => p.ParameterType == typeof(Player) ? told : CodeTracer.Unknown),
+                        ],
+                        held
+                    ) is null
+                ))
                 reach.Search(method, type);
         }
 
-        return new Reach(reach.holder, reach.foes, reach.friends);
+        return reach.found;
     }
 
     /// <inheritdoc/>
@@ -100,14 +155,16 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
             return null;
 
         if (!Changes(method))
+        {
+            NotePatches(method);
             return new Call(CodeTracer.Unknown);
+        }
 
         if (ItsOwn(method, arguments) is
                 { } own
             && at.Follow(own, [model, .. own.GetParameters().Select(_ => CodeTracer.Unknown)]) is not null)
             return new Call(CodeTracer.Unknown);
 
-        holder = true;
         ParameterInfo? target = Array.Find(
             method.GetParameters(),
             p => p.Name is "target" or "targets" or "creature" or "creatures"
@@ -117,6 +174,8 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
                 ? method.Name != nameof(PowerCmd.ModifyAmount) || !arguments.Contains(model)
                 : !Equals(arguments[target.Position], owner))
             Note(method);
+        else
+            found |= new Reach(true, false, false);
 
         return new Call(CodeTracer.Unknown);
     }
@@ -182,10 +241,18 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
 
     private void Note(MethodBase method)
     {
-        if (helping.Contains(method.Name))
-            friends = true;
-        else
-            foes = true;
+        bool helps = helping.Contains(method.Name);
+        // A power can be good or bad for whoever gets it.
+        found |= new Reach(true, !helps, helps || method.DeclaringType == typeof(PowerCmd));
+    }
+
+    private void NotePatches(MethodBase method)
+    {
+        if (!countsPatches)
+            return;
+
+        foreach (MethodInfo? patch in OtherMods.On(method))
+            found |= Of(patch);
     }
 
     /// <summary>
@@ -206,10 +273,13 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
                         return true;
 
                     if (!Changes(called))
-                        continue;
-
-                    holder = true;
-                    if (!helping.Contains(called.Name))
+                    {
+                        if (called.DeclaringType?.Namespace == typeof(CreatureCmd).Namespace)
+                            NotePatches(called);
+                    }
+                    else if (helping.Contains(called.Name))
+                        found |= new Reach(true, false, false);
+                    else
                         Note(called);
                 }
 
@@ -222,7 +292,7 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
                     : []
         );
         if (isLost)
-            holder = foes = friends = true;
+            found = Reach.All;
 
         bool IsOfMod(Type declarer)
         {

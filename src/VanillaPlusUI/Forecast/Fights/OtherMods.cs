@@ -263,6 +263,38 @@ internal static class OtherMods
     }
 
     /// <summary>
+    ///     Returns the patches that may change what <paramref name="method"/> does. A change to the code
+    ///     itself has no method of its own.
+    /// </summary>
+    public static IEnumerable<MethodInfo?> On(MethodBase method)
+    {
+        return GameplayMods.Any ? doubts.GetOrAdd(method, Doubts).SelectMany(mod => mod.Select(p => p.Method)) : [];
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="patch"/>, or anything it may lead to in the mods, does something to the
+    ///     game in any other way than a call that <paramref name="isKnown"/>, or changes an answer that the
+    ///     game goes by.
+    /// </summary>
+    public static bool ActsBeyond(MethodInfo patch, Func<MethodBase, bool> isKnown)
+    {
+        return patch.GetParameters().Any(IsAnswer)
+            || CodeSearch.Reaches(patch, MAX_METHODS, (method, code) => ActsOnGame(method, code, isKnown), Into);
+
+        // Another number or filter for what the game's own code does reaches nobody else.
+        static bool IsAnswer(ParameterInfo parameter)
+        {
+            Type type = parameter.ParameterType;
+            return parameter.Name == "__args"
+                || parameter.Name!.StartsWith("___", StringComparison.Ordinal)
+                || (type.IsByRef
+                    && !KeepsResult(parameter)
+                    && (parameter.Name == "__result" || SystemCalls.Holds(type.GetElementType()!)
+                        || BelongsToFight(type.GetElementType()!)));
+        }
+    }
+
+    /// <summary>
     ///     Whether a gameplay mod has any patch on <paramref name="method"/>.
     /// </summary>
     public static bool IsPatched(MethodBase method)
@@ -551,9 +583,14 @@ internal static class OtherMods
 
     /// <summary>
     ///     Whether the <paramref name="code"/> of <paramref name="method"/> does something to the game that
-    ///     isn't only for show. A method it calls for an answer counts as only giving one.
+    ///     isn't only for show. A method it calls for an answer counts as only giving one, and one that
+    ///     <paramref name="isKnown"/> doesn't count.
     /// </summary>
-    public static bool ActsOnGame(MethodBase method, IReadOnlyList<Instruction> code)
+    public static bool ActsOnGame(
+        MethodBase method,
+        IReadOnlyList<Instruction> code,
+        Func<MethodBase, bool>? isKnown = null
+    )
     {
         // A field the code asks Harmony for a reference to can be written without its name showing up.
         bool refers = code.Any(i => i.Operand is MethodBase
@@ -592,7 +629,8 @@ internal static class OtherMods
                         && !called.Name.StartsWith("add_", StringComparison.Ordinal)
                         && !called.Name.StartsWith("remove_", StringComparison.Ordinal)
                         // The game lets nothing that has an owner change it, so this is for something new.
-                        && called.Name != "set_Owner",
+                        && called.Name != "set_Owner"
+                        && isKnown?.Invoke(called) != true,
                     _ => refers && i.Op.Name!.StartsWith("st", StringComparison.Ordinal) && i.Op.Name.Contains("ind"),
                 }
             );

@@ -250,22 +250,26 @@ internal sealed class PatchReader : IReactiveReader
         bool areCommanded = all.Any(l => UnreadEffects.MayCommandOrbs(l.Model.GetType())
             && (LedgerListeners.IsFromGame(l.Model) || ModelCode.Acts(l.Model, combat, true, played))
         );
-        List<string> models = all
-            .Where(l => ModelCode
+        List<(string Source, Creature Holder, Reach Reach)> models = all
+            .Select(l => (l.Model, l.Holder, Methods: ModelCode
                 .ActingMethods(l.Model.GetType())
                 .Where(m => m.Name != SCALES
                     && !ModelCode.NextTurn.Contains(m.Name)
                     && (areCommanded || l.Model is not OrbModel || RunsByItself(m, l.Model))
+                    && Changes(m, l.Holder, m.GetParameters().Select(_ => CodeTracer.Unknown).Prepend(l.Model))
                 )
-                .Any(m => Changes(m, l.Holder, m.GetParameters().Select(_ => CodeTracer.Unknown).Prepend(l.Model)))
+                .ToList())
             )
-            .Select(l => Named(l.Model))
+            .Where(l => l.Methods.Count > 0)
+            .Select(l => (Named(l.Model), l.Holder, ReachOf(l.Model, l.Holder, l.Methods)))
             .ToList();
         return combat
             .Creatures.Select(c => (Id: CreatureMap.IdOf(c),
                 Changed: (IReadOnlyList<string>)
                 [
-                    .. models,
+                    .. models
+                        .Where(m => c == m.Holder || (c.Side == m.Holder.Side ? m.Reach.Friends : m.Reach.Foes))
+                        .Select(m => m.Source),
                     .. turns
                         .Where(t => Changes(t, c, Enumerable.Repeat(CodeTracer.Unknown, t.GetParameters().Length + 1)))
                         .Select(t => t.Name),
@@ -279,6 +283,18 @@ internal sealed class PatchReader : IReactiveReader
             ForecastLog.IsPatched(model);
             return model.Id.ToString();
         }
+    }
+
+    /// <summary>
+    ///     Returns whom <paramref name="model"/> can change with what it does itself, and with what other
+    ///     mods add to its <paramref name="methods"/>.
+    /// </summary>
+    private static Reach ReachOf(AbstractModel model, Creature holder, IEnumerable<MethodInfo> methods)
+    {
+        Type type = model.GetType();
+        Reach reach = EffectReach.Of(type, UnreadEffects.Acting, true);
+        reach = methods.SelectMany(OtherMods.On).Distinct().Aggregate(reach, (all, p) => all | EffectReach.Of(p));
+        return UnreadEffects.WithMoves(reach, holder);
     }
 
     /// <summary>

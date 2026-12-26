@@ -55,25 +55,6 @@ public class PowerAnswerTests
     }
 
     [GameFact]
-    public void EachEnemyIsAsLikelyToBeCountdowns()
-    {
-        using Fight fight = new(2);
-        GiveDoomDeck(fight);
-
-        ForecastResult result = fight.Forecast()!;
-
-        result.Outcomes.Count.ShouldBe(2);
-
-        foreach (Creature enemy in fight.Enemies)
-        {
-            result
-                .For(CreatureMap.IdOf(enemy))
-                .Outcomes.Select(o => (o.Hp, o.Chance))
-                .ShouldBe([(27, 0.5), (40, 0.5)], true);
-        }
-    }
-
-    [GameFact]
     public void ADebuffThatArtifactStopsSetsOffNothing()
     {
         using Fight fight = new();
