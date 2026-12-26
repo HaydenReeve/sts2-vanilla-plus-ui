@@ -11,8 +11,12 @@
     <PackageReference Include="lamali.StS2.RefLib" Version="[0.115.0]" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\VanillaPlusUI.Core\VanillaPlusUI.Core.csproj" />
+  </ItemGroup>
+
   <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(Sts2GameDir)' != '' And Exists('$(Sts2GameDir)')">
     <MakeDir Directories="$(Sts2ModDeployDir)" />
-    <Copy SourceFiles="$(TargetPath);$(MSBuildProjectDirectory)\VanillaPlusUI.json" DestinationFolder="$(Sts2ModDeployDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)VanillaPlusUI.Core.dll;$(MSBuildProjectDirectory)\VanillaPlusUI.json" DestinationFolder="$(Sts2ModDeployDir)" SkipUnchangedFiles="true" />
   </Target>
 </Project>

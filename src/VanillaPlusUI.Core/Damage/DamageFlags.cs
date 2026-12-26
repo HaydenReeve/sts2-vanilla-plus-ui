@@ -16,5 +16,8 @@ namespace VanillaPlusUI.Core.Damage
 
         /// <summary>Strength and similar damage modifiers do not apply, as with orb damage.</summary>
         Unpowered = 2,
+
+        /// <summary>The hit comes from an attack move, such as a monster's intent.</summary>
+        Move = 4,
     }
 }
