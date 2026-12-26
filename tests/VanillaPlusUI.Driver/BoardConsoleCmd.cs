@@ -367,7 +367,10 @@ internal sealed record BoardRound(int Hp, int MaxHp, int Block = 0)
             damage - blocked,
             -blocked
         );
-        return hit.WithLast(l => l with { Dealer = dealer, Times = times, Modifiers = modifiers });
+        // A lambda would keep the dealer in a field, and a field with a struct of the mod's stops the driver from
+        // loading in a copy of the game without the mod.
+        ReceiptLine line = hit.Lines[^1] with { Dealer = dealer, Times = times, Modifiers = modifiers };
+        return hit with { Lines = [.. hit.Lines.SkipLast(1), line] };
     }
 
     /// <summary>
