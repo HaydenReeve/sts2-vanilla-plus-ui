@@ -55,7 +55,7 @@ public sealed class OverrideFinder
             .Any(m => CodeSearch.Reaches(
                     m,
                     MAX_METHODS,
-                    (_, code) => code.Select(i => i.Operand).OfType<MethodBase>().Any(isOfInterest),
+                    (_, code) => CodeSearch.CallsIn(code).Any(isOfInterest),
                     called => IsOwnCode(called, type) ? [VersionIn(type, called)] : []
                 )
             );
@@ -76,7 +76,7 @@ public sealed class OverrideFinder
     ///     Returns the version of <paramref name="called"/> that runs on a <paramref name="type"/>, such
     ///     as its own override of a method its base class calls.
     /// </summary>
-    private static MethodBase VersionIn(Type type, MethodBase called)
+    public static MethodBase VersionIn(Type type, MethodBase called)
     {
         if (called is not MethodInfo
             {

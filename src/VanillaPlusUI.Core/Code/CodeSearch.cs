@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 
 namespace VanillaPlusUI.Core.Code;
 
@@ -43,9 +44,7 @@ public static class CodeSearch
             if (isMatch(method, code))
                 return true;
 
-            foreach (MethodBase next in code
-                         .Select(i => i.Operand)
-                         .OfType<MethodBase>()
+            foreach (MethodBase next in CallsIn(code)
                          .SelectMany(into)
                          .Where(found.Add))
                 unread.Enqueue(next);
@@ -55,5 +54,49 @@ public static class CodeSearch
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     Returns the methods that <paramref name="code"/> names. Instead of a call through reflection, it
+    ///     returns the methods in the static fields that the code reads, which are what it can run. That
+    ///     call stays when there are none.
+    /// </summary>
+    public static IEnumerable<MethodBase> CallsIn(IReadOnlyList<Instruction> code)
+    {
+        IReadOnlyList<MethodBase>? named = null;
+        return code
+            .Select(i => i.Operand)
+            .OfType<MethodBase>()
+            .SelectMany(m => IsReflection(m) && (named ??= NamedIn(code)).Count > 0 ? named : [m]);
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="method"/> runs another that only the live objects can name.
+    /// </summary>
+    public static bool IsReflection(MethodBase method)
+    {
+        return method.Name == nameof(MethodBase.Invoke) && method.DeclaringType?.IsAssignableTo(typeof(MethodBase)) == true;
+    }
+
+    private static List<MethodBase> NamedIn(IReadOnlyList<Instruction> code)
+    {
+        List<MethodBase> named = [];
+
+        foreach (FieldInfo field in code.Where(i => i.Op == OpCodes.Ldsfld).Select(i => (FieldInfo)i.Operand!))
+        {
+            bool isOne = field.FieldType.IsAssignableTo(typeof(MethodBase));
+            if (!isOne && !field.FieldType.IsAssignableTo(typeof(IEnumerable<MethodBase>)))
+                continue;
+
+            object? held = StaticFields.Read(field);
+            IEnumerable<MethodBase?> all = held as IEnumerable<MethodBase?> ?? [held as MethodBase];
+            // One that isn't there leaves the call without a name.
+            if (all.Any(m => m is null))
+                return [];
+
+            named.AddRange(all.OfType<MethodBase>());
+        }
+
+        return named;
     }
 }

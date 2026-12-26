@@ -18,7 +18,13 @@ public sealed class ReceiptRecorder : IDamageStages
 {
     private readonly IReadOnlyList<CreatureId> creatures;
     private readonly List<(CreatureId Receiver, decimal Amount, HpLossPhase Phase)> hpLosses = new();
+    /// <summary>
+    ///     The creatures that have no receipt, because something in theirs threw.
+    /// </summary>
+    private readonly HashSet<CreatureId> lost = [];
+
     private readonly IModifierReader modifiers;
+    private readonly Action<Exception>? onFault;
     private readonly Dictionary<CreatureId, Receipt> receipts = new();
     private readonly IDamageStages stages;
 
@@ -45,10 +51,17 @@ public sealed class ReceiptRecorder : IDamageStages
 
     /// <summary>
     ///     Creates a recorder for one forecast of <paramref name="creatures"/>, over the game's damage
-    ///     stages and what it tells about its modifiers.
+    ///     stages and what it tells about its modifiers. An exception costs only the receipt it is in, when
+    ///     <paramref name="onFault"/> is there to hear of it.
     /// </summary>
-    public ReceiptRecorder(IReadOnlyList<CreatureId> creatures, IDamageStages stages, IModifierReader modifiers)
+    public ReceiptRecorder(
+        IReadOnlyList<CreatureId> creatures,
+        IDamageStages stages,
+        IModifierReader modifiers,
+        Action<Exception>? onFault = null
+    )
     {
+        this.onFault = onFault;
         this.creatures = creatures;
         this.stages = stages;
         this.modifiers = modifiers;
@@ -125,7 +138,18 @@ public sealed class ReceiptRecorder : IDamageStages
 
         for (int i = 0; i < trails.Count; i++)
         {
-            Trails own = record(creatures[i], trails[i]);
+            Trails own = trails[i];
+
+            try
+            {
+                own = record(creatures[i], trails[i]);
+            }
+            catch (Exception ex) when (onFault is not null)
+            {
+                lost.Add(creatures[i]);
+                onFault(ex);
+            }
+
             // Most effects reach one creature.
             if (own != trails[i])
                 (changed ??= [.. trails])[i] = own;
@@ -241,6 +265,9 @@ public sealed class ReceiptRecorder : IDamageStages
         for (int own = 0; own < creatures.Count; own++)
         {
             CreatureId creature = creatures[own];
+            if (lost.Contains(creature))
+                continue;
+
             Dictionary<Trail, double> trails = new();
 
             for (int i = 0; i < outcomes.Count; i++)

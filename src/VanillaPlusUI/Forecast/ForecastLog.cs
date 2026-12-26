@@ -26,8 +26,9 @@ using VanillaPlusUI.Forecast.Fights;
 namespace VanillaPlusUI.Forecast;
 
 /// <summary>
-///     Debug and play-test builds only: logs the forecast as the players' turn ends, then whether the
-///     game did what it said. It also logs why a card has no preview, once for each reason in a fight.
+///     Logs what goes wrong inside a forecast. Debug and play-test builds also log the forecast as the
+///     players' turn ends, then whether the game did what it said, and why a card has no preview, once
+///     for each reason in a fight.
 /// </summary>
 internal static class ForecastLog
 {
@@ -37,7 +38,24 @@ internal static class ForecastLog
     [ThreadStatic]
     private static MethodBase? changed;
 
+    /// <summary>
+    ///     The faults that this fight has logged, each by its message and the places it came through last.
+    /// </summary>
+    private static readonly HashSet<string> faults = [];
+
+    private static readonly WeakReference<ICombatState?> faulty = new(null);
+
+    /// <summary>
+    ///     What has changed each creature since the forecast that is <see cref="pending"/>, in order.
+    /// </summary>
+    private static readonly List<(Creature Who, string What)> changes = [];
+
     private static PendingForecast? pending;
+
+    /// <summary>
+    ///     Stops following the creatures for <see cref="changes"/>.
+    /// </summary>
+    private static Action? unfollow;
 
     /// <summary>
     ///     Where the reading of the last card stopped, or <see langword="null"/> when it didn't.
@@ -61,6 +79,30 @@ internal static class ForecastLog
     ///     The cards whose question mark has had its place logged in this fight.
     /// </summary>
     private static readonly HashSet<ModelId> placed = [];
+
+    /// <summary>
+    ///     How many exceptions the forecasts have contained.
+    /// </summary>
+    public static int Faults { get; private set; }
+
+    /// <summary>
+    ///     Logs <paramref name="fault"/>, which a forecast of <paramref name="combat"/> goes on without,
+    ///     with its stack, once in a fight.
+    /// </summary>
+    public static void Contain(Exception fault, ICombatState combat)
+    {
+        Faults++;
+
+        if (!faulty.TryGetTarget(out ICombatState? last) || last != combat)
+        {
+            faults.Clear();
+            faulty.SetTarget(combat);
+        }
+
+        string text = fault.ToString();
+        if (faults.Add(string.Join('\n', text.Split('\n').Take(5))))
+            Log.Warn($"[VanillaPlusUI] A forecast goes on without a part that failed: {text}");
+    }
 
     /// <summary>Starts to listen for the turns to log.</summary>
     [Conditional("DEBUG")]
@@ -271,7 +313,10 @@ internal static class ForecastLog
         // others can still play cards, which can win the fight.
         List<Creature> creatures = combat.Creatures.ToList();
         if (CombatManager.Instance.AllPlayersReadyToEndTurn())
+        {
             pending = new PendingForecast(combat, combat.RoundNumber, forecast, creatures);
+            FollowChanges(creatures);
+        }
 
         Log.Info(
             $"[VanillaPlusUI] Forecast as round {combat.RoundNumber} ends (truncated {forecast.Truncated}):\n{Lines(creatures, c => $"{State(c)} -> {Describe(forecast, c)}")}"
@@ -338,6 +383,7 @@ internal static class ForecastLog
             return;
 
         pending = null;
+        unfollow?.Invoke();
 
         if (!ReferenceEquals(round.Combat, combat))
         {
@@ -349,14 +395,17 @@ internal static class ForecastLog
         List<Creature> skipped = round.Creatures.Except(creatures).ToList();
         List<Creature> joined = combat.Creatures.Except(round.Creatures).ToList();
         double chance = Chance(round.Forecast, creatures);
+        bool hasEnded = !CombatManager.Instance.IsInProgress;
         string verdict = (chance > 0d, joined.Count + skipped.Count > 0) switch
         {
+            (false, _) when hasEnded && Chance(round.Forecast, creatures, false) is > 0d and var hp =>
+                $"BLOCK MISMATCH, only the HP fits, at {hp:0.##%}",
             (false, _) => "MISMATCH, no forecast outcome fits every creature",
             (true, true) =>
                 $"PARTIAL, the compared creatures fit at {chance:0.##%} but others joined or weren't compared",
             (true, false) => $"MATCH at {chance:0.##%}",
         };
-        string scope = CombatManager.Instance.IsInProgress ? "" : " (HP only, because the fight ended)";
+        string scope = hasEnded ? " (the fight ended)" : "";
         IEnumerable<string> lines =
         [
             Lines(creatures, c => Compare(round.Forecast, c)),
@@ -366,6 +415,76 @@ internal static class ForecastLog
         Log.Info(
             $"[VanillaPlusUI] Result of round {round.Number}: {verdict}{scope}\n{string.Join("\n", lines.Where(l => l.Length > 0))}"
         );
+        if (chance > 0d)
+            return;
+
+        List<string> causes = changes
+            .Where(c => creatures.Contains(c.Who) && Chance(round.Forecast, [c.Who]) == 0d)
+            .Select(c => $"  #{c.Who.CombatId} {c.What}")
+            .ToList();
+        if (causes.Count > 0)
+            Log.Info($"[VanillaPlusUI] What changed the creatures that don't fit:\n{string.Join("\n", causes)}");
+    }
+
+    /// <summary>
+    ///     Notes each change to the HP and the block of <paramref name="creatures"/> until the round has its
+    ///     result, with the code behind it.
+    /// </summary>
+    private static void FollowChanges(IReadOnlyList<Creature> creatures)
+    {
+        unfollow?.Invoke();
+        changes.Clear();
+        Action? undo = null;
+
+        foreach (Creature creature in creatures)
+        {
+            Action<int, int> onHp = (from, to) => Note(creature, "HP", from, to);
+            Action<int, int> onBlock = (from, to) => Note(creature, "block", from, to);
+            creature.CurrentHpChanged += onHp;
+            creature.BlockChanged += onBlock;
+            undo += () =>
+            {
+                creature.CurrentHpChanged -= onHp;
+                creature.BlockChanged -= onBlock;
+            };
+        }
+
+        unfollow = undo;
+
+        static void Note(Creature creature, string what, int from, int to)
+        {
+            Guard(() => changes.Add((creature, $"{what} {from} -> {to} by {CauseNow()}")));
+        }
+    }
+
+    /// <summary>
+    ///     Returns the models and the mods whose code is running, the nearest first, or the game's own
+    ///     method when there are none.
+    /// </summary>
+    private static string CauseNow()
+    {
+        List<string> running = new StackTrace(false)
+            .GetFrames()
+            .Select(f => f.GetMethod()?.DeclaringType)
+            .OfType<Type>()
+            .Where(t => IsModel(t) || GameplayMods.ChangesGameplay(t))
+            // The code of an async method is in a class of its own, named after the method.
+            .Select(t => $"{t.DeclaringType?.Name}{(t.DeclaringType is null ? "" : ".")}{t.Name}")
+            .Distinct()
+            .Take(4)
+            .ToList();
+        return running.Count > 0 ? string.Join(" < ", running) : "the game";
+
+        static bool IsModel(Type type)
+        {
+            for (Type? outer = type; outer is not null; outer = outer.DeclaringType)
+            {
+                if (outer.IsAssignableTo(typeof(AbstractModel)))
+                    return true;
+            }
+
+            return false;
+        }
     }
 
     private static string Compare(ForecastResult forecast, Creature creature)
@@ -377,20 +496,19 @@ internal static class ForecastLog
     }
 
     /// <summary>
-    ///     Returns the chance the forecast gave all the creatures' present HP and block together, in one
-    ///     outcome. A dead creature's block doesn't count, nor does any block once the fight has ended,
-    ///     because the forecast runs on to the next turn, where block clears.
+    ///     Returns the chance the forecast gave all the creatures' present HP together in one outcome, and
+    ///     their block when <paramref name="withBlock"/> is set. A dead creature's block doesn't count.
     /// </summary>
-    private static double Chance(ForecastResult forecast, IReadOnlyList<Creature> creatures)
+    private static double Chance(ForecastResult forecast, IReadOnlyList<Creature> creatures, bool withBlock = true)
     {
         return forecast.Outcomes.Where(b => creatures.All(c => Fits(b.Ledger, c))).Sum(b => b.Probability);
-    }
 
-    private static bool Fits(Ledger ledger, Creature creature)
-    {
-        CreatureState state = ledger[CreatureMap.IdOf(creature)];
-        bool blockCounts = creature.IsAlive && CombatManager.Instance.IsInProgress;
-        return state.Hp == creature.CurrentHp && (!blockCounts || state.Block == creature.Block);
+        bool Fits(Ledger ledger, Creature creature)
+        {
+            CreatureState state = ledger[CreatureMap.IdOf(creature)];
+            return state.Hp == creature.CurrentHp
+                && (!withBlock || creature.IsDead || state.Block == creature.Block);
+        }
     }
 
     private static string Describe(ForecastResult forecast, Creature creature)

@@ -112,6 +112,27 @@ public class ReceiptTests
         Assert.All(receipt.Lines, l => Assert.True(l.Certain));
     }
 
+    /// <summary>
+    ///     Nobody can say what changed the hit on the player, so only their receipt is gone.
+    /// </summary>
+    [Fact]
+    public void AReceiptThatFailsCostsNoNumber()
+    {
+        Ledger start = new([Player(80), Enemy(enemyA, 40)]);
+        List<Exception> faults = [];
+        ReceiptRecorder recorder = new([you, enemyA], game, new BrokenModifiers(), faults.Add);
+        StepReader burn = new(RoundStep.PlayerTurnEnd, you, _ => [Strike(you, 3, BURN), new GainBlock(enemyA, 4)]);
+
+        ForecastRun run = new ForecastRunner(new DamageResolver(recorder), [burn], [])
+            .Start(start, Steps, recorder: recorder);
+        run.Advance(TimeSpan.MaxValue);
+
+        run.Result!.For(you).Likeliest.Hp.ShouldBe(77);
+        run.Result.For(you).NotPreviewed.ShouldBeEmpty();
+        run.Result.Receipts.Keys.ShouldBe([enemyA]);
+        faults.ShouldHaveSingleItem().Message.ShouldBe("broken");
+    }
+
     [Fact]
     public void EachStepBelongsToItsMoment()
     {
@@ -689,6 +710,30 @@ public class ReceiptTests
         static string Name(ReceiptLine line)
         {
             return $"{line.Moment} {Text(line with { Times = 1 }).Split(": ")[0]}";
+        }
+    }
+
+    private sealed class BrokenModifiers : IModifierReader
+    {
+        public IReadOnlyList<Modifier> OfDamage(DamageRequest request, Ledger ledger)
+        {
+            throw new InvalidOperationException("broken");
+        }
+
+        public IReadOnlyList<Modifier> OfHpLost(
+            DamageRequest request,
+            CreatureId receiver,
+            decimal amount,
+            HpLossPhase phase,
+            Ledger ledger
+        )
+        {
+            return [];
+        }
+
+        public IReadOnlyList<Modifier> OfBlock(CreatureId target, decimal amount, Ledger ledger)
+        {
+            return [];
         }
     }
 

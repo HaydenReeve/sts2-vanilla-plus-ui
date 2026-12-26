@@ -179,18 +179,37 @@ internal static class ForecastFeed
             && ForecastDisplay.IsOn
             && ModelReader.KnowsFight()
             && !KnownAnswers.AreComing()
-            && !KnownAnswers.TryWith(FinishRound))
+            && !KnownAnswers.TryWith(() => WorkOn(ref round, () => ForecastService.Start(), false, lastSlice, began)))
             round = null;
 
         ForecastResult? last = Last;
         round = null;
         return last;
+    }
 
-        void FinishRound()
+    /// <summary>
+    ///     Works on <paramref name="run"/>, which <paramref name="start"/> gives when there is none, for
+    ///     what is left of <paramref name="budget"/> since <paramref name="began"/>. Returns whether there
+    ///     is nothing left to do. A forecast that throws costs only itself, whether it is
+    ///     <paramref name="ofCard"/> or of the round.
+    /// </summary>
+    private static bool WorkOn(
+        ref ForecastRun? run,
+        Func<ForecastRun?> start,
+        bool ofCard,
+        TimeSpan budget,
+        long began
+    )
+    {
+        try
         {
-            round ??= ForecastService.Start();
-            if (round is not null)
-                ForecastService.Advance(round, lastSlice - Stopwatch.GetElapsedTime(began));
+            run ??= start();
+            return run is null || ForecastService.Advance(run, budget - Stopwatch.GetElapsedTime(began));
+        }
+        catch (Exception ex)
+        {
+            run = ForecastService.StandIn(ex, ofCard);
+            return true;
         }
     }
 
@@ -251,7 +270,7 @@ internal static class ForecastFeed
 
         if (rehearsal is not null)
         {
-            if (!KnownAnswers.AreComing() && ModelReader.KnowsFight() && !rehearsal.GoOn())
+            if (!KnownAnswers.AreComing() && ModelReader.KnowsFight() && !Rehearse(rehearsal))
                 rehearsal = null;
 
             return;
@@ -277,7 +296,7 @@ internal static class ForecastFeed
 
         if (round?.IsDone != true)
         {
-            if (!TryFinish(ref round, () => ForecastService.Start()))
+            if (!TryFinish(ref round, () => ForecastService.Start(), false))
                 return;
 
             // A preview takes its first slice on the next frame, and the display waits for it.
@@ -294,7 +313,8 @@ internal static class ForecastFeed
             if (!TryFinish(
                     ref afterCard,
                     () => previews.GetValueOrDefault(hovered)
-                        ?? ForecastService.StartPreview(hovered.Card, hovered.Target)
+                        ?? ForecastService.StartPreview(hovered.Card, hovered.Target),
+                    true
                 ))
                 return;
 
@@ -315,7 +335,7 @@ internal static class ForecastFeed
 
         // Works on a run for what is left of the slice, and says whether there is nothing left to do. A
         // start can use up the slice by itself, and the run then only takes its smallest step.
-        bool TryFinish(ref ForecastRun? forecast, Func<ForecastRun?> start)
+        bool TryFinish(ref ForecastRun? forecast, Func<ForecastRun?> start, bool ofCard)
         {
             ForecastRun? worked = forecast;
             bool isDone = false;
@@ -335,9 +355,25 @@ internal static class ForecastFeed
 
             void Step()
             {
-                worked ??= start();
-                isDone = worked is null || ForecastService.Advance(worked, slice - Stopwatch.GetElapsedTime(began));
+                isDone = WorkOn(ref worked, start, ofCard, slice, began);
             }
+        }
+    }
+
+    /// <summary>
+    ///     Does the next part of <paramref name="rehearsal"/>, and returns whether there is more to do. The
+    ///     fight can start without the rest when a part throws.
+    /// </summary>
+    private static bool Rehearse(Rehearsal rehearsal)
+    {
+        try
+        {
+            return rehearsal.GoOn();
+        }
+        catch (Exception ex)
+        {
+            ForecastService.StandIn(ex, true);
+            return false;
         }
     }
 

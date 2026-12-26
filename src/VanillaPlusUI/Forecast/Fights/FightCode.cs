@@ -169,19 +169,23 @@ internal sealed class FightCode
             ];
         }
 
-        if (trace is null || ((plays || isFollowed) && Forgets(trace, notes)) || (plays && GivesUnread(trace)))
+        bool forgets = (plays || isFollowed) && trace is not null && Forgets(trace, notes);
+        if (trace is null || (plays && (forgets || GivesUnread(trace))))
             return unread(ledger);
 
         IReadOnlyList<ForecastEffect> effects = Effects(trace, listener, _ => [], step, notes, ledger);
+        // What it does now is known, and what it goes by later isn't.
+        if (!plays)
+            return forgets ? [.. effects, .. unread(ledger)] : effects;
+
         // The round marks who such a change reaches, and a card has a preview only without one.
-        return plays
-            && effects.Any(e => e is LeaveOut or ChangePower
-                {
-                    PowerId: FightVocabulary.UNKNOWN_BLOCK,
-                }
-            )
-                ? unread(ledger)
-                : effects;
+        return effects.Any(e => e is LeaveOut or ChangePower
+            {
+                PowerId: FightVocabulary.UNKNOWN_BLOCK,
+            }
+        )
+            ? unread(ledger)
+            : effects;
     }
 
     /// <summary>

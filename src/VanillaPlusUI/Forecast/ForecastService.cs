@@ -110,6 +110,19 @@ internal static class ForecastService
     }
 
     /// <summary>
+    ///     Logs <paramref name="fault"/>, which ended a forecast, and returns what stands for it: a round
+    ///     that leaves everyone in doubt, or a refusal of the card when it was <paramref name="ofCard"/>.
+    /// </summary>
+    public static ForecastRun StandIn(Exception fault, bool ofCard)
+    {
+        ICombatState combat = LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState())!.Creature.CombatState!;
+        ForecastLog.Contain(fault, combat);
+        return ofCard
+            ? ForecastRun.Refuse(ForecastRun.FAULT)
+            : ForecastRun.Doubt(LedgerReader.Read(combat).Ledger, ForecastRun.FAULT);
+    }
+
+    /// <summary>
     ///     Works on <paramref name="run"/> within <paramref name="budget"/>, and returns whether it
     ///     finished. It throws when a reader fails.
     /// </summary>
@@ -186,11 +199,13 @@ internal static class ForecastService
             extra = [.. extra, new CardReader(played.Play, modifiers, stages.FightContinues, orbs)];
         }
 
+        Action<Exception> contain = ex => ForecastLog.Contain(ex, combat);
         GameDamageStages damage = new(map, listeners, card);
         ReceiptRecorder recorder = new(
             ledger.Creatures.Select(c => c.Id).ToList(),
             damage,
-            new ModifierReader(listeners, damage, stages)
+            new ModifierReader(listeners, damage, stages),
+            contain
         );
         ForecastRunner runner = new(
             new DamageResolver(recorder),
@@ -203,7 +218,10 @@ internal static class ForecastService
                 new SlipperyReader(), new BufferReader(), .. counters, .. turns.Reactions, reactions,
                 new DeathReader(played?.Play.CardId, run, combat, map, code, reactions), patches,
             ]
-        );
+        )
+        {
+            OnFault = contain,
+        };
         ForecastRun forecast = runner.Start(
             ledger,
             playerTurns.Steps,

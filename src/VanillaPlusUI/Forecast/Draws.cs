@@ -84,6 +84,11 @@ internal static class Draws
         m => m.DeclaringType == typeof(PowerCmd) && m.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount)
     );
 
+    /// <summary>
+    ///     Stands for a drawn card that isn't the one that waits for it.
+    /// </summary>
+    private static readonly Stub otherCard = new(typeof(CardModel));
+
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> sizers = new();
     private static readonly ConcurrentDictionary<Type, (IReadOnlySet<FieldInfo>? Fields, bool Vars)> written = new();
 
@@ -111,6 +116,19 @@ internal static class Draws
     }
 
     /// <summary>
+    ///     Whether the next hand can hold <paramref name="card"/>. What is in this one is discarded first.
+    /// </summary>
+    public static bool MayBeDrawn(CardModel card)
+    {
+        return card.Pile?.Type switch
+        {
+            PileType.Draw => true,
+            PileType.Discard or PileType.Hand => MayShuffle(card.Owner),
+            _ => false,
+        };
+    }
+
+    /// <summary>
     ///     Whether a drawn card is all that makes a model of <paramref name="type"/> change HP or block.
     /// </summary>
     public static bool WaitsForDraws(Type type)
@@ -125,19 +143,22 @@ internal static class Draws
     public static bool MaySetOff(AbstractModel effect, Creature holder, ICombatState combat, PlayedCard? played)
     {
         int draws = combat.Players.Where(p => p.Creature.IsAlive).Sum(p => Count(p, combat, played));
+        // Which card comes next is hidden, and so is who draws it first.
+        object? next = effect is CardModel card && !MayBeDrawn(card) ? otherCard : CodeTracer.Unknown;
         return KnownAnswers.Get(
             combat,
-            (nameof(MaySetOff), effect, draws),
+            (nameof(MaySetOff), effect, draws, next),
             true,
-            reads => ActsWithin(effect, holder, draws, reads)
+            reads => ActsWithin(effect, holder, next, draws, reads)
         );
     }
 
     /// <summary>
     ///     Follows what <paramref name="effect"/> does for one drawn card after another, each from what the
     ///     last one left, and returns whether it may do something within <paramref name="draws"/> of them.
+    ///     Each of them is <paramref name="card"/>.
     /// </summary>
-    private static bool ActsWithin(AbstractModel effect, Creature holder, int draws, Reads reads)
+    private static bool ActsWithin(AbstractModel effect, Creature holder, object? card, int draws, Reads reads)
     {
         CodeTracer tracer = new(new AnyMoment(holder, null, null), reads);
         List<MethodInfo> hooks = answering.Select(h => OwnHook(effect.GetType(), h)).OfType<MethodInfo>().ToList();
@@ -147,8 +168,10 @@ internal static class Draws
         {
             foreach (MethodInfo hook in hooks)
             {
-                // Which card comes next is hidden, and so is who draws it first.
-                object?[] values = [effect, .. hook.GetParameters().Select(_ => CodeTracer.Unknown)];
+                IEnumerable<object?> given = hook
+                    .GetParameters()
+                    .Select(p => p.ParameterType == typeof(CardModel) ? card : CodeTracer.Unknown);
+                object?[] values = [effect, .. given];
                 if (ModelCode.Follow(tracer, hook, values, left) is not
                         {
                             Steps.Count: 0,

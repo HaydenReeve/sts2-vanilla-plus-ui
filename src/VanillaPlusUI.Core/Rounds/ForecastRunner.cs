@@ -44,6 +44,12 @@ public sealed class ForecastRunner
     private readonly DamageResolver resolver;
 
     /// <summary>
+    ///     What hears of an exception in one effect of a round, which then only leaves that effect out: a
+    ///     card has no preview, and every creature is marked. Without it, the exception ends the run.
+    /// </summary>
+    public Action<Exception>? OnFault { get; init; }
+
+    /// <summary>
     ///     Creates a runner over the game's damage resolution and the registered readers.
     /// </summary>
     public ForecastRunner(
@@ -101,7 +107,8 @@ public sealed class ForecastRunner
             notPreviewed,
             canWin,
             takesPart,
-            recorder
+            recorder,
+            OnFault
         );
     }
 }

@@ -11,6 +11,7 @@ using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands.Builders;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Logging;
@@ -278,22 +279,90 @@ internal static class ModelCode
         bool besideFollowed
     )
     {
+        return Acts(
+            listener,
+            combat,
+            again,
+            played,
+            besideFollowed,
+            Hooks(listener.GetType()).Any(SaysPile) && !MayTakeFromOwnPile(combat, again, played)
+        );
+    }
+
+    private static bool Acts(
+        AbstractModel listener,
+        ICombatState combat,
+        bool again,
+        PlayedCard? played,
+        bool besideFollowed,
+        bool knowsPiles
+    )
+    {
         Trace before = played?.InDoubt ?? Trace.Empty;
         return KnownAnswers.GetAfter(
             combat,
             before,
-            (nameof(Acts), listener, again, besideFollowed),
+            (nameof(Acts), listener, again, besideFollowed, knowsPiles),
             besideFollowed,
             reads =>
             {
                 Shortcuts shortcuts = new();
                 bool acts;
-                do acts = Acts(listener, combat, again, before, reads, shortcuts, besideFollowed);
+                do acts = Acts(listener, combat, again, before, reads, shortcuts, besideFollowed, knowsPiles);
                 while (acts && shortcuts.CanLookCloser());
 
                 return acts;
             }
         );
+    }
+
+    /// <summary>
+    ///     Whether a mod's model may move a card before the round is over. Only a mod knows of a pile of its
+    ///     own, so without one, cards leave the game's piles alone.
+    /// </summary>
+    private static bool MayTakeFromOwnPile(ICombatState combat, bool again, PlayedCard? played)
+    {
+        return combat
+            .IterateHookListeners()
+            .Any(l => !LedgerListeners.IsFromGame(l)
+                && l is not BadgeModel
+                && UnreadEffects.MayMoveCards(l.GetType())
+                && Acts(l, combat, again, played, false, false)
+            );
+    }
+
+    /// <summary>
+    ///     Whether the game tells <paramref name="hook"/> which pile a card has left.
+    /// </summary>
+    public static bool SaysPile(MethodInfo hook)
+    {
+        return Array.Exists(hook.GetParameters(), IsPileLeft);
+    }
+
+    /// <inheritdoc cref="SaysPile"/>
+    public static bool IsPileLeft(ParameterInfo parameter)
+    {
+        return parameter.ParameterType == typeof(PileType) && parameter.Name == "oldPileType";
+    }
+
+    /// <summary>
+    ///     Returns what <paramref name="follow"/> finds for a card that leaves any of the game's own piles,
+    ///     or <see langword="null"/> when it finds nothing for one of them.
+    /// </summary>
+    public static Trace? InEachPile(Func<object?, Trace?> follow)
+    {
+        Trace? all = null;
+
+        foreach (PileType pile in Enum.GetValues<PileType>())
+        {
+            if (follow((int)pile) is not
+                { } trace)
+                return null;
+
+            all = all?.Or(trace) ?? trace;
+        }
+
+        return all;
     }
 
     private static bool Acts(
@@ -303,7 +372,8 @@ internal static class ModelCode
         Trace before,
         Reads reads,
         Shortcuts shortcuts,
-        bool besideFollowed
+        bool besideFollowed,
+        bool knowsPiles
     )
     {
         Creature about = FightCode.HolderOf(listener) ?? FirstPlayer(combat, reads);
@@ -312,6 +382,9 @@ internal static class ModelCode
         List<MethodInfo> round = Hooks(listener.GetType())
             .Where(h => !stages.Contains(h.Name)
                 && !(besideFollowed && ReactionReader.Follows(h.Name))
+                // The game runs these of a power only as it gives that to a creature.
+                && !(listener is PowerModel
+                    && h.Name is nameof(PowerModel.BeforeApplied) or nameof(PowerModel.AfterApplied))
                 && (h.Name == nameof(AbstractModel.AfterShuffle)
                     ? MayShuffle(listener, combat, reads)
                     : !idle.Contains(h.Name) && !IsElsewhere(h))
@@ -336,7 +409,9 @@ internal static class ModelCode
 
                 foreach ((CombatSide side, object? creature) in sides.SelectMany(s => creatures.Select(c => (s, c))))
                 {
-                    if (Pass(hook, side, creature) is not
+                    if ((knowsPiles && SaysPile(hook)
+                            ? InEachPile(p => Pass(hook, side, creature, p))
+                            : Pass(hook, side, creature, CodeTracer.Unknown)) is not
                         { } trace)
                         return true;
 
@@ -347,9 +422,9 @@ internal static class ModelCode
 
         return besideFollowed && noted.Memory.Count > before.Memory.Count;
 
-        Trace? Pass(MethodInfo hook, CombatSide side, object? creature)
+        Trace? Pass(MethodInfo hook, CombatSide side, object? creature, object? pile)
         {
-            object?[] values = ArgumentsOf(hook, listener, combat, side, reads, creature);
+            object?[] values = ArgumentsOf(hook, listener, combat, side, reads, creature, pile);
             CodeTracer tracer = TracerFor(TurnOf(hook, side));
             bool isTask = hook.ReturnType == typeof(Task);
             // The shortcuts go by the last trace, so that has to be the one that may stop.
@@ -420,7 +495,7 @@ internal static class ModelCode
     /// <summary>
     ///     Returns what the game gives a <paramref name="hook"/> of <paramref name="listener"/> in the
     ///     turn of <paramref name="side"/>, as far as that is sure. The hook is told of
-    ///     <paramref name="creature"/>.
+    ///     <paramref name="creature"/>, and of a card that has left <paramref name="pile"/>.
     /// </summary>
     private static object?[] ArgumentsOf(
         MethodInfo hook,
@@ -428,7 +503,8 @@ internal static class ModelCode
         ICombatState combat,
         CombatSide side,
         Reads reads,
-        object? creature
+        object? creature,
+        object? pile = null
     )
     {
         return hook
@@ -438,6 +514,7 @@ internal static class ModelCode
                 p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
                 p.ParameterType == typeof(ICombatState) ? combat :
                 p.ParameterType == typeof(Creature) ? creature :
+                IsPileLeft(p) ? pile ?? CodeTracer.Unknown :
                 p.Name == "participants" ? reads.NoteAll(() => combat.Creatures.Where(c => c.Side == side)) :
                 CodeTracer.Unknown
             )

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 using HarmonyLib;
@@ -31,6 +32,8 @@ using Shouldly;
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
+using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast;
 using VanillaPlusUI.Forecast.Fights;
 
@@ -91,6 +94,80 @@ public sealed class PatchTests : IDisposable
         Assert.NotNull(fight.Play(card, fight.TargetFor(card)).Refused);
     }
 
+    /// <summary>
+    ///     The other mod keeps the listeners from a card with its own keyword.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyACardWithTheModsKeywordHasNoPreview(bool isQuiet)
+    {
+        using Fight fight = new();
+        CardModel card = fight.Add(PileType.Hand, typeof(StrikeIronclad));
+        if (isQuiet)
+            card.AddKeyword(OtherMod.Quiet);
+
+        (fight.Play(card, fight.Enemies[0]).Refused is not null).ShouldBe(isQuiet);
+    }
+
+    /// <summary>
+    ///     The other mod marks this one card as its play begins, and only then does something at its end.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(Anger), true)]
+    [InlineData(typeof(StrikeIronclad), false)]
+    public void AMarkMadeAsThePlayBeginsCountsAtItsEnd(Type type, bool isMarked)
+    {
+        using Fight fight = new();
+        CardModel card = fight.Add(PileType.Hand, type);
+
+        (fight.Play(card, fight.Enemies[0]).Refused is not null).ShouldBe(isMarked);
+    }
+
+    /// <summary>
+    ///     The other mod may change how much Plating an enemy is given in a co-op fight, which the game
+    ///     never asks about Plating that the enemy has.
+    /// </summary>
+    [GameFact]
+    public void HeldPlatingIsFreeOfAPatchOnGivingIt()
+    {
+        using Fight fight = new(playerCount: 2);
+        fight.Give<PlatingPower>(fight.Enemies[0], 9).EndTurn();
+
+        Comparison comparison = fight.Play();
+
+        comparison.Unread.ShouldBeEmpty();
+        comparison.Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     An enemy that is given Plating in the round is in doubt, and nobody else.
+    /// </summary>
+    [GameFact]
+    public void PlatingThatAnEnemyIsGivenIsInDoubt()
+    {
+        using Fight fight = new(2, playerCount: 2);
+        StepReader gives = new(
+            RoundStep.EnemyTurnStart,
+            CreatureMap.IdOf(fight.Enemies[0]),
+            [new ChangePower(CreatureMap.IdOf(fight.Enemies[0]), PowerKeys.Of<PlatingPower>(), 5)]
+        );
+
+        ForecastResult forecast = fight.Forecast(gives)!;
+
+        forecast
+            .Creatures.SelectMany(c => c.Value.NotPreviewed.Select(source => (c.Key, source)))
+            .ShouldBe([(CreatureMap.IdOf(fight.Enemies[0]), nameof(PowerCmd.Apply))]);
+    }
+
+    private sealed class StepReader(RoundStep at, CreatureId who, IReadOnlyList<ForecastEffect> effects) : IEffectReader
+    {
+        public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
+        {
+            return step == at && actor == who ? effects : [];
+        }
+    }
+
     [GameTheory]
     [InlineData("attack", "MONSTER.MOCK_ATTACK_MONSTER")]
     [InlineData("damage", "Damage")]
@@ -105,6 +182,36 @@ public sealed class PatchTests : IDisposable
 
         Assert.Equal([source], fight.Play().Unread);
     }
+
+    /// <summary>
+    ///     The game's hook has no list of modifiers to give beside a patch that asks for every argument,
+    ///     which the game itself can't play on with. The receipt still says what Vulnerable adds.
+    /// </summary>
+    [GameFact]
+    public void APatchThatAsksForEveryArgumentLeavesTheReceipt()
+    {
+        using Fight fight = new();
+        fight.Give<VulnerablePower>(fight.You, 2);
+        Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Arguments");
+        harmony.Patch(
+            AccessTools.Method(typeof(Hook), nameof(Hook.ModifyDamage)),
+            postfix: new HarmonyMethod(typeof(PatchTests), nameof(AskForAll))
+        );
+
+        try
+        {
+            fight.Forecast()!
+                .Receipts[CreatureMap.IdOf(fight.You)]
+                .Lines.SelectMany(l => l.Modifiers)
+                .ShouldBe([new Modifier("POWER.VULNERABLE_POWER", 5)]);
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
+    private static void AskForAll(object[] __args) { }
 
     /// <summary>
     ///     The Nibbit slices in the second round, which also gives it block.
@@ -317,6 +424,9 @@ internal static class OtherMod
     /// <summary>What answers for <see cref="IsReady"/>.</summary>
     public static Func<bool>? Answer;
 
+    /// <summary>A keyword that the mod adds as it loads.</summary>
+    public static CardKeyword Quiet;
+
     public static string Changes { get; set; } = "";
     public static int Hits { get; private set; }
 
@@ -335,13 +445,16 @@ internal static class OtherMod
 
     public static void Load(Harmony harmony)
     {
+        Quiet = (CardKeyword)4_711;
+
         foreach (Type patch in new[]
                  {
                      typeof(Defend), typeof(Strike), typeof(MoreHits), typeof(Wave), typeof(CountHits),
                      typeof(Attacks), typeof(Losses), typeof(Turns), typeof(Amounts), typeof(FreeBlock),
                      typeof(Repeats), typeof(Listeners), typeof(Lists), typeof(Blocks), typeof(Reduces),
                      typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters), typeof(Upgrades),
-                     typeof(Confirms),
+                     typeof(Confirms), typeof(Quiets), typeof(Marks), typeof(Echoes),
+                     typeof(Scales),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -489,6 +602,67 @@ internal static class OtherMod
             kept.Remove(results.original);
             foreach (Action confirm in confirming)
                 confirm();
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardPlayed))]
+    private static class Quiets
+    {
+        private static bool Prefix(CardPlay cardPlay, ref Task __result)
+        {
+            if (!cardPlay.Card.Keywords.Contains(Quiet))
+                return true;
+
+            __result = Task.CompletedTask;
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(PlatingPower), nameof(PlatingPower.GetScaledAmountForMultiplayer), typeof(ICombatState), typeof(Creature), typeof(decimal), typeof(Creature), typeof(CardModel))]
+    private static class Scales
+    {
+        private static readonly AsyncLocal<bool> isExact = new();
+
+        private static bool Prefix(decimal amount, ref decimal __result)
+        {
+            if (!isExact.Value)
+                return true;
+
+            __result = amount;
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(CardPileCmd), nameof(CardPileCmd.AddDuringManualCardPlay))]
+    private static class Marks
+    {
+        public static readonly ConditionalWeakTable<CardModel, object> Marked = new();
+
+        private static void Prefix(CardModel card)
+        {
+            if (card is Anger)
+                Marked.GetValue(card, _ => new object());
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardPlayed))]
+    private static class Echoes
+    {
+        private static void Postfix(CardPlay cardPlay, ref Task __result)
+        {
+            __result = Finish(__result, cardPlay);
+        }
+
+        private static async Task Finish(Task original, CardPlay cardPlay)
+        {
+            await original;
+            CardModel card = cardPlay.Card;
+
+            if (Marks.Marked.TryGetValue(card, out object? _))
+            {
+                Marks.Marked.Remove(card);
+                await CreatureCmd.GainBlock(card.Owner.Creature, 3m, ValueProp.Unpowered, null);
+            }
         }
     }
 
