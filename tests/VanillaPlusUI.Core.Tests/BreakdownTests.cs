@@ -1,0 +1,460 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using VanillaPlusUI.Core.Damage;
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Rounds;
+
+using Xunit;
+
+using static VanillaPlusUI.Core.Tests.FakeRound;
+
+namespace VanillaPlusUI.Core.Tests;
+
+public class BreakdownTests
+{
+    private const string BURN = "Burn";
+    private const string DOOM = "Doom";
+
+    private static readonly CreatureId you = new(1);
+    private static readonly CreatureId pet = new(3);
+    private static readonly CreatureId enemyA = new(10);
+    private static readonly CreatureId enemyB = new(11);
+    private static readonly CreatureId enemyC = new(12);
+
+    [Fact]
+    public void EachSourceShowsTheHpItCostsAfterBlock()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(you, Side.Player, 40, 70, 5), new CreatureState(enemyA, Side.Enemy, 30, 30),
+                new CreatureState(enemyB, Side.Enemy, 30, 30),
+            ]
+        );
+        StepReader burn = new(RoundStep.PlayerTurnEndActions, you, _ => [Strike(you, 2, BURN)]);
+        StepReader poison = new(RoundStep.PlayerTurnStart, you, _ => [Strike(you, 4, POISON)]);
+
+        CreatureForecast yours = Run(start, [poison, Attack(enemyA, 9), burn, Attack(enemyB, 1)]).For(you);
+
+        // The Burn takes 2 of the 5 block, so 3 block meets the first attack.
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, 7), new HpLoss(POISON, 4)], yours.HpLosses);
+        Assert.Equal(40 - yours.LikeliestHp, yours.HpLosses.Sum(l => l.Amount));
+    }
+
+    [Fact]
+    public void SourcesKeepTheOrderTheyFirstHitIn()
+    {
+        Ledger start = new([new CreatureState(you, Side.Player, 40, 70)]);
+        StepReader effects = new(
+            RoundStep.PlayerTurnEnd,
+            you,
+            _ => [Strike(you, 1, BURN), Strike(you, 2, null), Strike(you, 3, "MYMOD.CURSE"), Strike(you, 4, BURN)]
+        );
+
+        Assert.Equal(
+            [new HpLoss(BURN, 5), new HpLoss(null, 2), new HpLoss("MYMOD.CURSE", 3)],
+            Run(start, [effects]).For(you).HpLosses
+        );
+    }
+
+    [Fact]
+    public void AKillCostsTheHpThatWasLeft()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 30)]);
+        StepReader doom = new(RoundStep.EnemyTurnEnd, enemyA, _ => [new Kill(enemyA, DOOM)]);
+
+        Assert.Equal(
+            [new HpLoss(POISON, 6), new HpLoss(DOOM, 14)],
+            Run(start, [Poison(enemyA, 6), doom]).For(enemyA).HpLosses
+        );
+        Assert.Equal(0, Run(start, [Poison(enemyA, 6), doom]).For(enemyA).Overkill);
+    }
+
+    [Theory]
+    [InlineData(18, 6)]
+    [InlineData(12, 0)]
+    [InlineData(5, 0)]
+    public void DamagePastZeroHpIsSeparateFromTheHpLost(int damage, int overkill)
+    {
+        Ledger start = new(
+            [new CreatureState(you, Side.Player, 9, 80, 3), new CreatureState(enemyA, Side.Enemy, 44, 44)]
+        );
+
+        CreatureForecast yours = Run(start, [Attack(enemyA, damage)]).For(you);
+
+        int lost = Math.Min(9, damage - 3);
+        Assert.Equal(9 - lost, yours.LikeliestHp);
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, lost)], yours.HpLosses);
+        Assert.Equal(overkill, yours.Overkill);
+    }
+
+    [Fact]
+    public void HitsAfterTheOneThatKillsAddToTheOverkillOnly()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(you, Side.Player, 9, 80, 3),
+                new CreatureState(pet, Side.Player, 7, 7, OwnerId: you).WithPowerDelta(FakeStages.GUARD, 1),
+                new CreatureState(enemyA, Side.Enemy, 44, 44), new CreatureState(enemyB, Side.Enemy, 44, 44),
+            ]
+        );
+        StepReader burn = new(RoundStep.PlayerTurnEnd, you, _ => [new Kill(pet), Strike(you, 5, BURN)]);
+
+        ForecastResult result = Run(start, [burn, Attack(enemyA, 6, 3), Attack(enemyB, 4)]);
+
+        // Burn leaves 7 HP, and 22 damage follows.
+        Assert.Equal(0, result.For(you).LikeliestHp);
+        Assert.Equal([new HpLoss(BURN, 2), new HpLoss(HpLoss.ATTACK, 7)], result.For(you).HpLosses);
+        Assert.Equal(15, result.For(you).Overkill);
+        Assert.Single(result.Outcomes);
+    }
+
+    [Fact]
+    public void AHitOnADeadOwnerLeavesItsSummonAlone()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(you, Side.Player, 9, 80, 4),
+                new CreatureState(pet, Side.Player, 7, 7, OwnerId: you).WithPowerDelta(FakeStages.GUARD, 1),
+                new CreatureState(enemyA, Side.Enemy, 44, 44),
+            ]
+        );
+        StepReader doom = new(RoundStep.PlayerAfterTurnEnd, you, _ => [new Kill(you, DOOM)]);
+
+        ForecastResult result = Run(start, [doom, Attack(enemyA, 10, 2)]);
+
+        // Block takes 4 of the 20. The summon takes 6 of the first hit and 7 of the second.
+        Assert.Equal(7, result.For(pet).LikeliestHp);
+        Assert.Equal([new HpLoss(DOOM, 9)], result.For(you).HpLosses);
+        Assert.Equal(3, result.For(you).Overkill);
+    }
+
+    [Fact]
+    public void DamageASummonPassesOnCountsAgainstItsOwnerOnly()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(you, Side.Player, 9, 70),
+                new CreatureState(pet, Side.Player, 7, 7, OwnerId: you).WithPowerDelta(FakeStages.GUARD, 1),
+                new CreatureState(enemyA, Side.Enemy, 30, 30),
+            ]
+        );
+
+        ForecastResult result = Run(start, [Attack(enemyA, 20)]);
+
+        Assert.Equal(0, result.For(pet).Overkill);
+        Assert.Equal(4, result.For(you).Overkill);
+    }
+
+    [Fact]
+    public void OverkillDoesNotSplitABreakdown()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 5, 20)]);
+
+        // Burn kills three times in five, and Poison twice, always with the same overkill.
+        RandomChoice choice = Chances(5, c => [c < 3 ? Strike(enemyA, 6 + c, BURN) : Strike(enemyA, 9, POISON)]);
+        StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [choice]);
+
+        Assert.Equal([new HpLoss(BURN, 5)], Run(start, [effect]).For(enemyA).HpLosses);
+    }
+
+    [Fact]
+    public void OverkillComesFromTheLikeliestOutcome()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 5, 20)]);
+        RandomChoice choice = Chances(3, c => [Strike(enemyA, c == 0 ? 6 : 8, BURN)]);
+        StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [choice]);
+
+        ForecastResult result = Run(start, [effect]);
+
+        Assert.Single(result.Outcomes);
+        Assert.Equal(3, result.For(enemyA).Overkill);
+    }
+
+    [Fact]
+    public void AnAttackASummonTakesCountsAgainstBoth()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(you, Side.Player, 40, 70, 4),
+                new CreatureState(pet, Side.Player, 7, 7, OwnerId: you).WithPowerDelta(FakeStages.GUARD, 1),
+                new CreatureState(enemyA, Side.Enemy, 30, 30),
+            ]
+        );
+
+        ForecastResult result = Run(start, [Attack(enemyA, 15)]);
+
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, 7)], result.For(pet).HpLosses);
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, 4)], result.For(you).HpLosses);
+    }
+
+    [Fact]
+    public void BlockThatArrivesBeforeTheEnemiesActIsSeparateFromBlockNow()
+    {
+        Ledger start = new(
+            [new CreatureState(you, Side.Player, 40, 70, 10), new CreatureState(enemyA, Side.Enemy, 30, 30)]
+        );
+        StepReader plating = new(RoundStep.PlayerTurnEndEarly, you, _ => [new GainBlock(you, 2)]);
+        StepReader frost = new(RoundStep.PlayerTurnEndActions, you, _ => [new GainBlock(you, 6)]);
+        StepReader late = new(RoundStep.EnemyActions, enemyA, _ => [new GainBlock(you, 100)]);
+
+        ForecastResult result = Run(start, [plating, frost, Attack(enemyA, 20), late]);
+
+        Assert.Equal(8, result.For(you).BlockArriving);
+        Assert.Equal(38, result.For(you).LikeliestHp);
+        Assert.Equal(0, result.For(enemyA).BlockArriving);
+    }
+
+    [Fact]
+    public void TheChanceOfDyingBeforeActingCountsOnlyEarlierDeaths()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(you, Side.Player, 70, 70), new CreatureState(enemyA, Side.Enemy, 3, 20),
+                new CreatureState(enemyB, Side.Enemy, 5, 20), new CreatureState(enemyC, Side.Enemy, 50, 50),
+            ]
+        );
+        StepReader orb = new(RoundStep.PlayerTurnEndActions, you, _ => [Lightning(3)]);
+        StepReader doom = new(RoundStep.EnemyTurnEnd, enemyC, _ => [new Kill(enemyC, DOOM)]);
+
+        ForecastResult result = Run(start, [orb, Poison(enemyB, 5), doom]);
+
+        Assert.Equal(1d / 3, result.For(enemyA).DeathBeforeActingChance, 9);
+        Assert.Equal(1d, result.For(enemyB).DeathBeforeActingChance, 9);
+        Assert.Equal(0d, result.For(enemyC).DeathBeforeActingChance);
+        Assert.True(result.For(enemyC).CertainDeath);
+    }
+
+    [Fact]
+    public void TheBreakdownComesFromTheLikeliestOutcome()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(you, Side.Player, 40, 70), new CreatureState(enemyA, Side.Enemy, 3, 20),
+                new CreatureState(enemyB, Side.Enemy, 50, 50), new CreatureState(enemyC, Side.Enemy, 50, 50),
+            ]
+        );
+        StepReader orb = new(RoundStep.PlayerTurnEndActions, you, _ => [Lightning(3)]);
+
+        CreatureForecast yours = Run(start, [orb, Attack(enemyA, 5), Attack(enemyB, 6)]).For(you);
+
+        // Two times in three the Lightning misses enemy A, and both attacks land.
+        Assert.Equal(29, yours.LikeliestHp);
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, 11)], yours.HpLosses);
+    }
+
+    [Fact]
+    public void AMergedOutcomeKeepsItsLikeliestBreakdown()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20)]);
+        CreatureId burn = new(100);
+        CreatureId orb = new(101);
+
+        // Both sources take 3 HP, so the outcomes merge. The orb comes up twice in three.
+        RandomChoice either = new(_ => [burn, orb, orb], c => [Strike(enemyA, 3, c == orb ? LIGHTNING : BURN)]);
+        StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [either]);
+
+        ForecastResult result = Run(start, [effect]);
+
+        Assert.Single(result.Outcomes);
+        Assert.Equal(1d, result.Outcomes[0].Probability, 9);
+        Assert.Equal([new HpLoss(LIGHTNING, 3)], result.For(enemyA).HpLosses);
+    }
+
+    [Fact]
+    public void ABreakdownThatLosesOneMergeCanStillWinOverall()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20)]);
+
+        // Burn takes the first merge, 4 chances to 3, and Lightning then takes the 3 chances left.
+        RandomChoice first = Chances(
+            10,
+            c => c < 4 ? [Strike(enemyA, 3, BURN)] : c < 7 ? [Strike(enemyA, 3, LIGHTNING)] : []
+        );
+        Deferred second = new(ledger => ledger[enemyA].Hp == 20 ? [Strike(enemyA, 3, LIGHTNING)] : []);
+        StepReader effects = new(RoundStep.PlayerTurnEnd, enemyA, _ => [first, second]);
+
+        Assert.Equal([new HpLoss(LIGHTNING, 3)], Run(start, [effects]).For(enemyA).HpLosses);
+    }
+
+    [Fact]
+    public void WhatHappensToOtherCreaturesDoesNotSplitABreakdown()
+    {
+        Ledger start = new(
+            [
+                new CreatureState(enemyA, Side.Enemy, 6, 20), new CreatureState(enemyB, Side.Enemy, 40, 40),
+                new CreatureState(enemyC, Side.Enemy, 40, 40),
+                new CreatureState(new CreatureId(13), Side.Enemy, 40, 40),
+                new CreatureState(new CreatureId(14), Side.Enemy, 40, 40),
+            ]
+        );
+        StepReader orb = new(RoundStep.PlayerTurnEndActions, enemyA, _ => [Lightning(3)]);
+
+        CreatureForecast forecast = Run(start, [orb, Poison(enemyA, 6)]).For(enemyA);
+
+        // Poison alone kills enemy A four times in five, once for each other enemy the Lightning hits.
+        Assert.Equal(0, forecast.LikeliestHp);
+        Assert.Equal([new HpLoss(POISON, 6)], forecast.HpLosses);
+    }
+
+    [Fact]
+    public void TheOrderSourcesHitInDoesNotSplitABreakdown()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20)]);
+        Hit burn = Strike(enemyA, 3, BURN);
+        Hit lightning = Strike(enemyA, 3, LIGHTNING);
+        RandomChoice choice = Chances(
+            10,
+            c => c < 4 ? [Strike(enemyA, 6, POISON)] : c < 7 ? [burn, lightning] : [lightning, burn]
+        );
+        StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [choice]);
+
+        Assert.Equal([new HpLoss(BURN, 3), new HpLoss(LIGHTNING, 3)], Run(start, [effect]).For(enemyA).HpLosses);
+    }
+
+    [Fact]
+    public void BlockThatClearsBeforeTheEnemiesActDoesNotArrive()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20, 3)]);
+        StepReader gain = new(RoundStep.PlayerTurnEnd, enemyA, _ => [new GainBlock(enemyA, 5)]);
+        StepReader clear = new(RoundStep.EnemyBlockClear, enemyA, _ => [new ClearBlock(enemyA)]);
+        StepReader regain = new(RoundStep.EnemyTurnStart, enemyA, _ => [new GainBlock(enemyA, 2)]);
+
+        Assert.Equal(0, Run(start, [gain, clear]).For(enemyA).BlockArriving);
+        Assert.Equal(2, Run(start, [gain, clear, regain]).For(enemyA).BlockArriving);
+    }
+
+    [Theory]
+    [InlineData(5, 0, 5)]
+    [InlineData(4, 0, 4)]
+    [InlineData(2, 0, 2)]
+    [InlineData(2, 3, 0)]
+    [InlineData(4, 3, 1)]
+    public void BlockUsedBeforeTheRestClearsStillArrived(int damage, int blockNow, int arriving)
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20, blockNow)]);
+        StepReader effects = new(
+            RoundStep.PlayerTurnEnd,
+            enemyA,
+            _ => [new GainBlock(enemyA, 5), Strike(enemyA, damage, BURN), new ClearBlock(enemyA)]
+        );
+
+        // Damage uses up the block the creature starts with first.
+        Assert.Equal(arriving, Run(start, [effects]).For(enemyA).BlockArriving);
+    }
+
+    [Fact]
+    public void ARunFromAnEarlierOutcomeForgetsHowItCameAbout()
+    {
+        Ledger start = new(
+            [new CreatureState(enemyA, Side.Enemy, 20, 20), new CreatureState(enemyB, Side.Enemy, 3, 20)]
+        );
+        StepReader block = new(RoundStep.EnemyTurnStart, enemyA, _ => [new GainBlock(enemyA, 4)]);
+        Ledger later = Run(start, [Poison(enemyA, 6), Poison(enemyB, 3), block]).Outcomes[0].Ledger;
+
+        ForecastResult result = Run(later, [Poison(enemyA, 5)]);
+
+        Assert.Equal([new HpLoss(POISON, 5)], result.For(enemyA).HpLosses);
+        Assert.Equal(0, result.For(enemyA).BlockArriving);
+        Assert.Empty(result.For(enemyB).HpLosses);
+    }
+
+    [Fact]
+    public void AnEvenChanceShowsTheLowerHpDespiteRounding()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20)]);
+
+        // Six chances of a twelfth sum to a little less than one chance of a half.
+        RandomChoice sixths = Chances(6, c => [Strike(enemyA, 2, BURN), new ChangePower(enemyA, "Path", c + 1)]);
+        RandomChoice either = Chances(2, c => c == 0 ? [sixths] : [Strike(enemyA, 1, BURN)]);
+        StepReader effects = new(RoundStep.PlayerTurnEnd, enemyA, _ => [either]);
+
+        CreatureForecast forecast = Run(start, [effects]).For(enemyA);
+
+        Assert.NotEqual(forecast.HpChances[18], forecast.HpChances[19]);
+        Assert.Equal(18, forecast.LikeliestHp);
+    }
+
+    [Fact]
+    public void ManySourcesKeepEveryChanceExactWithinTheHistoryLimit()
+    {
+        CreatureId[] enemies = [enemyA, enemyB, enemyC, new(13), new(14)];
+        Ledger start = new(enemies.Select(e => new CreatureState(e, Side.Enemy, 9, 20)));
+
+        ForecastResult WithSources(int sources)
+        {
+            StepReader orbs = new(
+                RoundStep.PlayerTurnEndActions,
+                enemyA,
+                _ => Enumerable.Range(0, 8).Select(hit => Lightning(3, $"SOURCE.{hit % sources}"))
+            );
+            return Run(start, [orbs]);
+        }
+
+        ForecastResult one = WithSources(1);
+        ForecastResult many = WithSources(8);
+
+        // The number of sources changes no chance, only how many breakdowns lead to it.
+        foreach (CreatureId enemy in enemies)
+        {
+            CreatureForecast expected = one.For(enemy);
+            CreatureForecast actual = many.For(enemy);
+            Assert.Equal(expected.HpChances, actual.HpChances);
+            Assert.True(actual.DeathBeforeActingChance > 0d);
+            Assert.Equal(expected.DeathBeforeActingChance, actual.DeathBeforeActingChance, 9);
+            Assert.Equal(9 - actual.LikeliestHp, actual.HpLosses.Sum(l => l.Amount));
+        }
+
+        // The fight reaches the limit and never passes it.
+        Assert.Equal(History.MOST, many.Outcomes.Max(o => o.Ledger.Creatures.Max(c => c.Histories.Length)));
+    }
+
+    [Fact]
+    public void ALikelyBreakdownInManyPiecesOutlastsTheHistoryLimit()
+    {
+        Ledger start = new([new CreatureState(enemyA, Side.Enemy, 20, 20)]);
+        RandomChoice choice = Chances(40, c => [Strike(enemyA, 3, c < 16 ? $"RARE.{c}" : "MAIN")]);
+        StepReader effect = new(RoundStep.PlayerTurnEnd, enemyA, _ => [choice]);
+
+        ForecastResult result = Run(start, [effect]);
+
+        Assert.Equal([new HpLoss("MAIN", 3)], result.For(enemyA).HpLosses);
+        Assert.Equal(History.MOST, result.Outcomes[0].Ledger[enemyA].Histories.Length);
+    }
+
+    [Fact]
+    public void DyingBeforeActingIsNeverLikelierThanDyingInATruncatedForecast()
+    {
+        CreatureId[] enemies = [enemyA, enemyB, enemyC];
+        Ledger start = new(enemies.Select(e => new CreatureState(e, Side.Enemy, 3, 20)));
+        StepReader orb = new(RoundStep.PlayerTurnEndActions, enemyA, _ => [Lightning(3)]);
+        StepReader late = new(RoundStep.PlayerTurnStart, enemyA, _ => [Lightning(1)]);
+
+        ForecastResult result = Run(start, [orb, late], maxBranches: 3);
+
+        Assert.True(result.Truncated);
+        Assert.All(
+            enemies.Select(result.For),
+            f => Assert.InRange(f.DeathBeforeActingChance, 0d, f.DeathChance + 1e-9)
+        );
+        Assert.Contains(enemies.Select(result.For), f => f.DeathBeforeActingChance > 0d);
+    }
+
+    /// <summary>
+    ///     A choice between <paramref name="count"/> equal chances, numbered from zero.
+    /// </summary>
+    private static RandomChoice Chances(int count, Func<int, IReadOnlyList<ForecastEffect>> then)
+    {
+        return new RandomChoice(
+            _ => Enumerable.Range(0, count).Select(c => new CreatureId(c)).ToList(),
+            c => then(c.Value)
+        );
+    }
+
+    private static Hit Strike(CreatureId target, int damage, string? source)
+    {
+        return new Hit(new DamageRequest(target, damage, Source: source));
+    }
+}

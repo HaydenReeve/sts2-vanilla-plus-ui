@@ -24,7 +24,7 @@ internal sealed class DoomReader : IEffectReader
         CreatureState owner = ledger[actor];
         RoundStep doomStep = owner.Side == Side.Enemy ? RoundStep.EnemyTurnEnd : RoundStep.PlayerAfterTurnEnd;
         bool triggers = owner.OwnerId is null || ledger.Alive(owner.Side).Any(c => c.OwnerId is null && Doomed(c));
-        return step == doomStep && owner.IsAlive && Doomed(owner) && triggers ? [new Kill(actor)] : [];
+        return step == doomStep && owner.IsAlive && Doomed(owner) && triggers ? [new Kill(actor, doom)] : [];
     }
 
     private static bool Doomed(CreatureState creature)

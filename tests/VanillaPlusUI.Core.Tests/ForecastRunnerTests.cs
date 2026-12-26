@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
@@ -8,6 +7,8 @@ using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 
 using Xunit;
+
+using static VanillaPlusUI.Core.Tests.FakeRound;
 
 namespace VanillaPlusUI.Core.Tests;
 
@@ -19,8 +20,6 @@ public class ForecastRunnerTests
     private static readonly CreatureId enemyA = new(10);
     private static readonly CreatureId enemyB = new(11);
     private static readonly CreatureId enemyC = new(12);
-
-    private static readonly RoundStep[] round = Enum.GetValues<RoundStep>();
 
     [Fact]
     public void EveryPlayerTakesTheAttackAfterTheirBlock()
@@ -155,13 +154,8 @@ public class ForecastRunnerTests
             you,
             _ => [new Hit(new DamageRequest(enemyA, 10, you)), new Hit(new DamageRequest(enemyA, 10, you))]
         );
-        LambdaReactor slippery = new((change, ledger) =>
-            change is HpLost lost && ledger[lost.Creature].PowerAmount(FakeStages.SLIPPERY) > 0
-                ? [new ChangePower(lost.Creature, FakeStages.SLIPPERY, -1)]
-                : []
-        );
 
-        Assert.Equal(9, Run(start, [strikes], [slippery]).For(enemyA).LikeliestHp);
+        Assert.Equal(9, Run(start, [strikes], [SlipperyWearsOff]).For(enemyA).LikeliestHp);
     }
 
     [Fact]
@@ -323,59 +317,8 @@ public class ForecastRunnerTests
         return new CreatureState(you, Side.Player, 70, 70);
     }
 
-    private static ForecastResult Run(
-        Ledger start,
-        IEnumerable<IEffectReader> readers,
-        IEnumerable<IReactiveReader>? reactors = null,
-        int maxBranches = 4096
-    )
-    {
-        ForecastRunner runner = new(
-            new DamageResolver(new FakeStages()),
-            readers.ToList(),
-            (reactors ?? []).ToList(),
-            maxBranches
-        );
-        return runner.Run(start, round);
-    }
-
-    /// <summary>
-    ///     An enemy attack that hits every living player, read from the enemy's state when it acts.
-    /// </summary>
-    private static StepReader Attack(CreatureId enemy, int damage)
-    {
-        return new StepReader(
-            RoundStep.EnemyActions,
-            enemy,
-            ledger => ledger[enemy].IsAlive
-                ? ledger
-                    .Alive(Side.Player)
-                    .Where(p => p.OwnerId is null)
-                    .Select(p => new Hit(new DamageRequest(p.Id, damage, enemy)))
-                    .ToList()
-                : []
-        );
-    }
-
-    private static StepReader Poison(CreatureId target, int amount)
-    {
-        return new StepReader(
-            RoundStep.EnemyTurnStart,
-            target,
-            _ => [new Hit(new DamageRequest(target, amount, Flags: DamageFlags.Unblockable | DamageFlags.Unpowered))]
-        );
-    }
-
     private static StepReader Orbs(params ForecastEffect[] effects)
     {
         return new StepReader(RoundStep.PlayerTurnEndActions, you, _ => effects);
-    }
-
-    private static RandomChoice Lightning(int damage)
-    {
-        return new RandomChoice(
-            ledger => ledger.Alive(Side.Enemy).Select(e => e.Id).ToList(),
-            target => [new Hit(new DamageRequest(target, damage, Flags: DamageFlags.Unpowered))]
-        );
     }
 }

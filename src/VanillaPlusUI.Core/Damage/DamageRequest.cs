@@ -11,5 +11,14 @@ namespace VanillaPlusUI.Core.Damage;
 ///     The creature dealing the hit, or <see langword="null"/> for a sourceless hit.
 /// </param>
 /// <param name="Flags">How block and modifiers treat the hit.</param>
+/// <param name="Source">
+///     What the display shows as the cause of the HP lost. See <see cref="HpLoss.Source"/>.
+/// </param>
 public sealed record DamageRequest
-    (CreatureId Target, decimal Amount, CreatureId? Dealer = null, DamageFlags Flags = DamageFlags.None);
+(
+    CreatureId Target,
+    decimal Amount,
+    CreatureId? Dealer = null,
+    DamageFlags Flags = DamageFlags.None,
+    string? Source = null
+);

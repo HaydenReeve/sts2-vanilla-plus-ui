@@ -4,6 +4,7 @@ using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Core.Tests;
@@ -101,5 +102,92 @@ internal sealed class LambdaReactor : IReactiveReader
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
         return react(change, ledger);
+    }
+}
+
+/// <summary>
+///     The round the tests and the benchmarks share: an enemy's attack, Poison, Lightning, and a run
+///     over the fakes.
+/// </summary>
+internal static class FakeRound
+{
+    public const string POISON = "Poison";
+    public const string LIGHTNING = "Lightning";
+
+    public static IReadOnlyList<RoundStep> Steps { get; } = Enum.GetValues<RoundStep>();
+
+    /// <summary>
+    ///     Takes one Slippery off a creature each time it loses HP.
+    /// </summary>
+    public static LambdaReactor SlipperyWearsOff { get; } = new((change, ledger) =>
+        change is HpLost lost && ledger[lost.Creature].PowerAmount(FakeStages.SLIPPERY) > 0
+            ? [new ChangePower(lost.Creature, FakeStages.SLIPPERY, -1)]
+            : []
+    );
+
+    /// <summary>
+    ///     An enemy attack that hits every player, dead or alive, read from the enemy's state at each hit.
+    /// </summary>
+    public static StepReader Attack(CreatureId enemy, int damage, int hits = 1)
+    {
+        Deferred hit = new(ledger => ledger[enemy].IsAlive
+            ? ledger
+                .Creatures.Where(p => p.Side == Side.Player && p.OwnerId is null)
+                .Select(p => new Hit(new DamageRequest(p.Id, damage, enemy, Source: HpLoss.ATTACK)))
+                .ToList()
+            : []
+        );
+        return new StepReader(RoundStep.EnemyActions, enemy, _ => Enumerable.Repeat(hit, hits));
+    }
+
+    public static StepReader Poison(CreatureId target, int amount)
+    {
+        return new StepReader(
+            RoundStep.EnemyTurnStart,
+            target,
+            _ =>
+            [
+                new Hit(
+                    new DamageRequest(
+                        target,
+                        amount,
+                        Flags: DamageFlags.Unblockable | DamageFlags.Unpowered,
+                        Source: POISON
+                    )
+                ),
+            ]
+        );
+    }
+
+    public static RandomChoice Lightning(int damage, string source = LIGHTNING)
+    {
+        return new RandomChoice(
+            ledger => ledger.Alive(Side.Enemy).Select(e => e.Id).ToList(),
+            target => [new Hit(new DamageRequest(target, damage, Flags: DamageFlags.Unpowered, Source: source))]
+        );
+    }
+
+    public static ForecastResult Run(
+        Ledger start,
+        IEnumerable<IEffectReader> readers,
+        IEnumerable<IReactiveReader>? reactors = null,
+        int maxBranches = ForecastRunner.MAX_BRANCHES
+    )
+    {
+        return Runner(readers, reactors, maxBranches).Run(start, Steps);
+    }
+
+    public static ForecastRunner Runner(
+        IEnumerable<IEffectReader> readers,
+        IEnumerable<IReactiveReader>? reactors = null,
+        int maxBranches = ForecastRunner.MAX_BRANCHES
+    )
+    {
+        return new ForecastRunner(
+            new DamageResolver(new FakeStages()),
+            readers.ToList(),
+            (reactors ?? []).ToList(),
+            maxBranches
+        );
     }
 }

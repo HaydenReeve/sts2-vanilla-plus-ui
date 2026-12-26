@@ -9,4 +9,14 @@ namespace VanillaPlusUI.Core.Rounds;
 /// <param name="Probability">
 ///     The chance of this branch, between 0 and 1.
 /// </param>
-public sealed record Branch(Ledger Ledger, double Probability);
+public sealed record Branch(Ledger Ledger, double Probability)
+{
+    /// <summary>
+    ///     Returns this branch merged with <paramref name="other"/>, whose ledger is equal.
+    /// </summary>
+    internal Branch MergedWith(Branch other)
+    {
+        double probability = Probability + other.Probability;
+        return new Branch(Ledger.MergedWith(other.Ledger, other.Probability / probability), probability);
+    }
+}

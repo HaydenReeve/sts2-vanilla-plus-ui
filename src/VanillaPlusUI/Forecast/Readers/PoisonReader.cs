@@ -26,13 +26,12 @@ internal sealed class PoisonReader : IEffectReader
             = step == (owner.Side == Side.Enemy ? RoundStep.EnemyTurnStart : RoundStep.PlayerTurnStart);
         int amount = owner.PowerAmount(poison);
         if (!ownersTurnStart || !owner.IsAlive || amount <= 0)
-            yield break;
+            return [];
 
         Side opponents = owner.Side == Side.Enemy ? Side.Player : Side.Enemy;
         int accelerantStacks = ledger.Alive(opponents).Sum(o => o.PowerAmount(accelerant));
         int ticks = Math.Min(amount, 1 + accelerantStacks);
-        for (int tick = 0; tick < ticks; tick++)
-            yield return new Deferred(state => Tick(state[actor]));
+        return Enumerable.Repeat(new Deferred(state => Tick(state[actor])), ticks);
     }
 
     private static IReadOnlyList<ForecastEffect> Tick(CreatureState owner)
@@ -41,7 +40,14 @@ internal sealed class PoisonReader : IEffectReader
         return owner.IsAlive && amount > 0
             ?
             [
-                new Hit(new DamageRequest(owner.Id, amount, Flags: DamageFlags.Unblockable | DamageFlags.Unpowered)),
+                new Hit(
+                    new DamageRequest(
+                        owner.Id,
+                        amount,
+                        Flags: DamageFlags.Unblockable | DamageFlags.Unpowered,
+                        Source: poison
+                    )
+                ),
                 new ChangePower(owner.Id, poison, -1),
             ]
             : [];

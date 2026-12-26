@@ -24,14 +24,21 @@ public sealed class DamageResolver
     }
 
     /// <summary>
-    ///     Applies the hit and returns the new ledger with the events it caused, in order.
+    ///     Applies the hit, adds the events it caused to <paramref name="events"/> in order, and returns
+    ///     the new ledger. A hit on a dead creature causes no events, and changes only its block and its
+    ///     overkill, so the forecast shows all the damage the creature had to survive.
     /// </summary>
-    public (Ledger Ledger, IReadOnlyList<LedgerEvent> Events) Resolve(Ledger ledger, DamageRequest request)
+    public Ledger Resolve(Ledger ledger, DamageRequest request, List<LedgerEvent> events)
     {
-        List<LedgerEvent> events = new();
         CreatureState target = ledger[request.Target];
+
         if (!target.IsAlive)
-            return (ledger, events);
+        {
+            // The hit lands as if the target still stood, and only its block and overkill come back.
+            CreatureState standing = target with { Hp = int.MaxValue };
+            CreatureState after = Resolve(ledger.With(standing), request, [])[target.Id];
+            return ledger.With((target with { Block = after.Block }).WithOverkill(standing.Hp - after.Hp));
+        }
 
         // The game reads every stage against the state before the hit, then applies the results.
         Ledger before = ledger;
@@ -48,7 +55,7 @@ public sealed class DamageResolver
                 before,
                 out _
             );
-            (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, events);
+            (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, request.Source, events);
         }
 
         CreatureId blockHolder = target.OwnerId ?? target.Id;
@@ -79,7 +86,7 @@ public sealed class DamageResolver
             before,
             out IReadOnlyList<PowerRef> modifiers
         );
-        (ledger, decimal overkill) = LoseHp(ledger, receiver, unblocked, request.Dealer, events);
+        (ledger, decimal overkill) = LoseHp(ledger, receiver, unblocked, request.Dealer, request.Source, events);
 
         if (receiver != request.Target)
         {
@@ -91,13 +98,16 @@ public sealed class DamageResolver
                 before,
                 out IReadOnlyList<PowerRef> spillModifiers
             );
-            (ledger, _) = LoseHp(ledger, request.Target, spill, request.Dealer, events);
+            (ledger, overkill) = LoseHp(ledger, request.Target, spill, request.Dealer, request.Source, events);
             modifiers = [.. modifiers, .. spillModifiers];
         }
 
+        if (overkill > 0m)
+            ledger = ledger.With(ledger[request.Target].WithOverkill((int)overkill));
+
         // The game tells these powers they changed the hit once its damage has applied.
         events.AddRange(modifiers.Select(m => new HpLossModified(m.Owner, m.PowerId)));
-        return (ledger, events);
+        return ledger;
     }
 
     /// <summary>
@@ -108,6 +118,7 @@ public sealed class DamageResolver
         CreatureId id,
         decimal amount,
         CreatureId? dealer,
+        string? source,
         List<LedgerEvent> events
     )
     {
@@ -116,7 +127,7 @@ public sealed class DamageResolver
 
         if (lost > 0)
         {
-            ledger = ledger.With(creature with { Hp = creature.Hp - lost });
+            ledger = ledger.With(creature.WithHpLost(lost, source));
             events.Add(new HpLost(id, lost, dealer));
         }
 
