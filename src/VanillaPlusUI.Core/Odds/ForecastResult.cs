@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Core.Odds;
@@ -20,6 +21,12 @@ namespace VanillaPlusUI.Core.Odds;
 public sealed record ForecastResult
     (IReadOnlyList<Branch> Outcomes, bool Truncated, IReadOnlyDictionary<CreatureId, CreatureForecast> Creatures)
 {
+    /// <summary>
+    ///     The receipt of the creature the forecast recorded, or <see langword="null"/> when it recorded
+    ///     none.
+    /// </summary>
+    public Receipt? Receipt { get; init; }
+
     /// <summary>
     ///     Returns the summary of the round for one creature.
     /// </summary>

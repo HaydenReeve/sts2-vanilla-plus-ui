@@ -25,8 +25,8 @@ public sealed class DamageResolver
 
     /// <summary>
     ///     Applies the hit, adds the events it caused to <paramref name="events"/> in order, and returns
-    ///     the new ledger. A hit on a dead creature causes no events, and changes only its block and its
-    ///     overkill, so the forecast shows all the damage the creature had to survive.
+    ///     the new ledger. A dead creature takes the hit as if it still stood, and the hit changes only
+    ///     its block and its aftermath.
     /// </summary>
     public Ledger Resolve(Ledger ledger, DamageRequest request, List<LedgerEvent> events)
     {
@@ -34,14 +34,27 @@ public sealed class DamageResolver
 
         if (!target.IsAlive)
         {
-            // The hit lands as if the target still stood, and only its block and overkill come back.
-            CreatureState standing = target with { Hp = int.MaxValue };
-            CreatureState after = Resolve(ledger.With(standing), request, [])[target.Id];
-            return ledger.With((target with { Block = after.Block }).WithOverkill(standing.Hp - after.Hp));
+            Ledger standing = ledger.WithStanding(target.Id, int.MaxValue);
+            Ledger after = Resolve(standing, request, events);
+
+            foreach (CreatureState fallen in ledger.Creatures.Where(c => !c.IsAlive))
+            {
+                CreatureState struck = after[fallen.Id];
+                ledger = ledger.With(
+                    (fallen with { Block = struck.Block }).WithAftermath(
+                        standing[fallen.Id].Hp - struck.Hp,
+                        request.Source
+                    )
+                );
+            }
+
+            return ledger;
         }
 
-        // The game reads every stage against the state before the hit, then applies the results.
+        // The game reads every stage against the state before the hit, then applies the results. It answers for
+        // the target first, then for whoever stood in for it.
         Ledger before = ledger;
+        List<LedgerEvent> redirected = [];
         decimal remaining = stages.ModifyDamage(request, before);
 
         if (stages.RedirectBeforeBlock(request, remaining, before) is
@@ -55,7 +68,7 @@ public sealed class DamageResolver
                 before,
                 out _
             );
-            (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, request.Source, events);
+            (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, request.Source, redirected);
         }
 
         CreatureId blockHolder = target.OwnerId ?? target.Id;
@@ -86,7 +99,14 @@ public sealed class DamageResolver
             before,
             out IReadOnlyList<PowerRef> modifiers
         );
-        (ledger, decimal overkill) = LoseHp(ledger, receiver, unblocked, request.Dealer, request.Source, events);
+        (ledger, decimal overkill) = LoseHp(
+            ledger,
+            receiver,
+            unblocked,
+            request.Dealer,
+            request.Source,
+            receiver == request.Target ? events : redirected
+        );
 
         if (receiver != request.Target)
         {
@@ -103,12 +123,13 @@ public sealed class DamageResolver
         }
 
         if (overkill > 0m)
-            ledger = ledger.With(ledger[request.Target].WithOverkill((int)overkill));
+            ledger = ledger.With(ledger[request.Target].WithAftermath((int)overkill, request.Source));
 
         // The game tells these powers they changed the hit once its damage has applied.
         events.AddRange(modifiers.Select(m => new HpLossModified(m.Owner, m.PowerId)));
         int lost = target.Hp - ledger[target.Id].Hp;
         events.Add(new HitLanded(target.Id, request.Dealer, request.Flags, (int)blocked, lost));
+        events.AddRange(redirected);
         return ledger;
     }
 

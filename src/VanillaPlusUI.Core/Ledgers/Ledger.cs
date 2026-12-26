@@ -66,6 +66,22 @@ public sealed class Ledger : IEquatable<Ledger>
     }
 
     /// <summary>
+    ///     Returns this ledger with a dead creature back on its feet at <paramref name="hp"/>, along with
+    ///     the summons that went with it.
+    /// </summary>
+    internal Ledger WithStanding(CreatureId id, int hp)
+    {
+        return new Ledger(
+            [
+                .. Creatures.Select(c => c.Id == id ? c with { Hp = hp } :
+                    c.OwnerId == id && !c.IsAlive && c.HpHadItStood > 0 ? c with { Hp = c.HpHadItStood } : c
+                ),
+            ],
+            JoinedBy
+        );
+    }
+
+    /// <summary>
     ///     Returns this ledger with <see cref="JoinedBy"/> set to <paramref name="source"/>.
     /// </summary>
     internal Ledger WithJoined(string source)

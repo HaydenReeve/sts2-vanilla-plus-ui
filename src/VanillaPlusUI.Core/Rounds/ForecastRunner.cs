@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 
 namespace VanillaPlusUI.Core.Rounds;
 
@@ -78,15 +79,29 @@ public sealed class ForecastRunner
     ///     <see cref="CreatureForecast.NotPreviewed"/>, with no entry for a creature that has none.
     ///     <paramref name="canWin"/> is whether the round ends once every enemy is dead.
     ///     <paramref name="takesPart"/> says which creatures act at a step, or every one does.
+    ///     <paramref name="recorder"/> writes a receipt as well, when this runner's
+    ///     <see cref="DamageResolver"/> reads the game through it.
     /// </summary>
     public ForecastRun Start(
         Ledger start,
         IEnumerable<RoundStep> steps,
         IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed = null,
         bool canWin = true,
-        Func<RoundStep, CreatureId, bool>? takesPart = null
+        Func<RoundStep, CreatureId, bool>? takesPart = null,
+        ReceiptRecorder? recorder = null
     )
     {
-        return new ForecastRun(resolver, readers, reactors, maxBranches, start, steps, notPreviewed, canWin, takesPart);
+        return new ForecastRun(
+            resolver,
+            readers,
+            reactors,
+            maxBranches,
+            start,
+            steps,
+            notPreviewed,
+            canWin,
+            takesPart,
+            recorder
+        );
     }
 }

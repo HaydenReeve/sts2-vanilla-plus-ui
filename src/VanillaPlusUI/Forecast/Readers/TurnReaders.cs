@@ -333,12 +333,12 @@ internal sealed class TurnReaders
             // The game gives an enemy this block as each turn of the players starts in the first round.
             PlatingPower plating when turns.Again && combat.RoundNumber == 1 && power.Owner.Side == CombatSide.Enemy =>
             [
-                owned.Block(RoundStep.PlayerTurnStartBefore, owner, plating.Amount),
+                owned.Block(RoundStep.PlayerTurnStartBefore, owner, plating.Amount, source),
             ],
             BattlewornDummyTimeLimitPower limit => [owned.TimeLimit(owner, limit.Amount)],
             ToricToughnessPower toric =>
             [
-                owned.Block(RoundStep.PlayerBlockCleared, owner, toric.DynamicVars.Block.BaseValue),
+                owned.Block(RoundStep.PlayerBlockCleared, owner, toric.DynamicVars.Block.BaseValue, source),
             ],
             SummonNextTurnPower next => Summons(RoundStep.PlayerSetUp, power.Owner.Player, next.Amount, source),
             RollingBoulderPower boulder => [owned.HitAll(RoundStep.PlayerSetUp, owner, boulder.Amount, source)],
@@ -347,7 +347,8 @@ internal sealed class TurnReaders
                 owned.Rampart(
                     owner,
                     rampart.Amount,
-                    combat.Enemies.Where(e => e.Monster is TurretOperator).Select(CreatureMap.IdOf).ToList()
+                    combat.Enemies.Where(e => e.Monster is TurretOperator).Select(CreatureMap.IdOf).ToList(),
+                    source
                 ),
             ],
             _ => [],
@@ -371,15 +372,16 @@ internal sealed class TurnReaders
             Orichalcum or FakeOrichalcum => owned.Orichalcum(
                 owner,
                 vars.Block.BaseValue,
+                source,
                 PowerKeys.Note(relic, "ready")
             ),
             CloakClasp when hand > 0 =>
             [
-                owned.Block(RoundStep.PlayerTurnEnd, owner, (int)(hand * vars.Block.BaseValue)),
+                owned.Block(RoundStep.PlayerTurnEnd, owner, (int)(hand * vars.Block.BaseValue), source),
             ],
             RippleBasin when !AttackedThisTurn(player) =>
             [
-                owned.Block(RoundStep.PlayerTurnEnd, owner, vars.Block.BaseValue),
+                owned.Block(RoundStep.PlayerTurnEnd, owner, vars.Block.BaseValue, source),
             ],
             ScreamingFlagon when hand == 0 =>
             [
@@ -396,11 +398,17 @@ internal sealed class TurnReaders
             LunarPastry => [owned.GivesStars(RoundStep.PlayerAfterTurnEnd, owner, PowerKeys.Of<BlackHolePower>())],
             ParryingShield => [owned.ParryingShield(owner, vars.Block.BaseValue, vars.Damage.BaseValue, source)],
             // These two give block as the second and the third turn start, and declare no number for the turn.
-            HornCleat when turn == 1 => [owned.Block(RoundStep.PlayerBlockCleared, owner, vars.Block.BaseValue)],
-            CaptainsWheel when turn == 2 => [owned.Block(RoundStep.PlayerBlockCleared, owner, vars.Block.BaseValue)],
+            HornCleat when turn == 1 =>
+            [
+                owned.Block(RoundStep.PlayerBlockCleared, owner, vars.Block.BaseValue, source),
+            ],
+            CaptainsWheel when turn == 2 =>
+            [
+                owned.Block(RoundStep.PlayerBlockCleared, owner, vars.Block.BaseValue, source),
+            ],
             MercuryHourglass => [owned.HitAll(RoundStep.PlayerSetUp, owner, vars.Damage.BaseValue, source)],
             MrStruggles => [owned.HitAll(RoundStep.PlayerSetUp, owner, turn + 1, source)],
-            Sai => [owned.Block(RoundStep.PlayerTurnStart, owner, vars.Block.BaseValue)],
+            Sai => [owned.Block(RoundStep.PlayerTurnStart, owner, vars.Block.BaseValue, source)],
             BoundPhylactery => Summons(RoundStep.PlayerBlockCleared, player, vars.Summon.IntValue, source),
             PhylacteryUnbound => Summons(RoundStep.PlayerTurnStart, player, vars["StartOfTurn"].IntValue, source),
             _ => [],
@@ -569,7 +577,7 @@ internal sealed class TurnReaders
     {
         List<ForecastEffect> answers = [];
         if (ledger[owner].PowerAmount(PowerKeys.Of<FeelNoPainPower>()) is var block and > 0)
-            answers.Add(effects.Block(owner, block));
+            answers.Add(effects.Block(owner, block, PowerKeys.Of<FeelNoPainPower>()));
 
         foreach (RelicModel relic in LedgerListeners.RelicsOf(map[owner].Player!))
         {

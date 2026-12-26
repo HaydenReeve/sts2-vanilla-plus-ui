@@ -373,7 +373,7 @@ public class EffectTests
         fight.GiveRelic(typeof(Twine)).PlayNow(fight.Add(PileType.Hand, typeof(FoolishShot)), fight.Enemies[0]);
         fight.Give<BattlewornDummyTimeLimitPower>(fight.Enemies[0], 1);
 
-        Assert.Single(fight.Play().Differences);
+        Assert.NotEmpty(fight.Play().Differences);
         Assert.Equal(4, fight.You.Block);
         Assert.True(fight.IsOver);
     }

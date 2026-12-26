@@ -52,9 +52,10 @@ public class BlockCoverTests
     }
 
     [Fact]
-    public void DamagePastZeroCountsOnlyWhenAnAttackDealtSomeOfTheLoss()
+    public void OnlyTheAttackDamagePastZeroGotThrough()
     {
-        HpOutcome killed = new(0, 1d, [new HpLoss(HpLoss.ATTACK, 9)], 0, 6);
+        // The attack goes 6 past zero HP, and Poison would take 5 more.
+        HpOutcome killed = new(0, 1d, [new HpLoss(HpLoss.ATTACK, 9)], 0, 11) { AttackOverkill = 6 };
         HpOutcome poisoned = new(0, 1d, [new HpLoss(POISON, 9)], 0, 6);
 
         Assert.Equal(15, BlockCover.Of(3, 0, [new CreatureForecast([killed])]).Through);

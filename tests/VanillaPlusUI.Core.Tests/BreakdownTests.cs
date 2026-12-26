@@ -131,12 +131,52 @@ public class BreakdownTests
         Assert.Equal([new HpLoss(HpLoss.ATTACK, 30), new HpLoss("Tail", -20)], yours.HpLosses);
     }
 
+    /// <summary>
+    ///     The attack goes 2 past zero HP. The dead do nothing, and Poison would have taken 3 more had you
+    ///     stood. What would have hit the enemy still doesn't.
+    /// </summary>
+    [Fact]
+    public void WhatWouldStillHaveComeCountsAsOverkill()
+    {
+        Ledger start = new(
+            [new CreatureState(you, Side.Player, 10, 80, 5), new CreatureState(enemyA, Side.Enemy, 44, 44)]
+        );
+        StepReader poison = new(
+            RoundStep.PlayerTurnStart,
+            you,
+            ledger => ledger[you].IsAlive ? [Strike(you, 3, POISON), Strike(enemyA, 9, BURN)] : []
+        );
+
+        ForecastResult result = Run(start, [Attack(enemyA, 17), poison]);
+
+        Assert.Equal((5, 2), (result.For(you).Likeliest.Overkill, result.For(you).Likeliest.AttackOverkill));
+        Assert.Equal(15, result.For(you).Likeliest.Loss);
+        Assert.Equal(44, result.For(enemyA).Likeliest.Hp);
+    }
+
+    /// <summary>
+    ///     Doom of 12 kills you on 10 HP, so you need 3 more. The attack of 5 would leave you above zero.
+    ///     One of 15 leaves you 5 short, so you need 6 more.
+    /// </summary>
+    [Theory]
+    [InlineData(5, 2)]
+    [InlineData(15, 5)]
+    public void DoomAsksForMoreHpThanItCounts(int attack, int overkill)
+    {
+        Ledger start = new(
+            [new CreatureState(you, Side.Player, 10, 80), new CreatureState(enemyA, Side.Enemy, 44, 44)]
+        );
+        StepReader doom = new(RoundStep.PlayerAfterTurnEnd, you, _ => [new Kill(you, DOOM, Above: 12)]);
+
+        Assert.Equal(overkill, Run(start, [doom, Attack(enemyA, attack)]).For(you).Likeliest.Overkill);
+    }
+
     [Fact]
     public void AHitOnADeadOwnerLeavesItsSummonAlone()
     {
         Ledger start = new(
             [
-                new CreatureState(you, Side.Player, 9, 80, 4),
+                new CreatureState(you, Side.Player, 1, 80, 4),
                 new CreatureState(pet, Side.Player, 7, 7, OwnerId: you).WithPowerDelta(FakeStages.GUARD, 1),
                 new CreatureState(enemyA, Side.Enemy, 44, 44),
             ]
@@ -145,10 +185,10 @@ public class BreakdownTests
 
         ForecastResult result = Run(start, [doom, Attack(enemyA, 10, 2)]);
 
-        // Block takes 4 of the 20. The summon takes 6 of the first hit and 7 of the second.
+        // Block takes 4 of the 20. The summon takes 6 of the first hit and 7 of the second, and 1 HP goes first.
         Assert.Equal(7, result.For(pet).Likeliest.Hp);
-        Assert.Equal([new HpLoss(DOOM, 9)], result.For(you).Likeliest.HpLosses);
-        Assert.Equal(3, result.For(you).Likeliest.Overkill);
+        Assert.Equal([new HpLoss(DOOM, 1)], result.For(you).Likeliest.HpLosses);
+        Assert.Equal(2, result.For(you).Likeliest.Overkill);
     }
 
     [Fact]

@@ -17,6 +17,7 @@ using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast.Cards;
 using VanillaPlusUI.Forecast.Fights;
@@ -51,7 +52,17 @@ internal static class ForecastService
     /// </summary>
     public static ForecastRun? Start(params IEffectReader[] extra)
     {
-        return Start(null, null, extra);
+        return Start(null, null, null, extra);
+    }
+
+    /// <summary>
+    ///     Starts a forecast as <see cref="Start(IEffectReader[])"/> does, which also writes the
+    ///     <see cref="ForecastResult.Receipt"/> of <paramref name="hovered"/>. It works out what every
+    ///     modifier did, so start one only for a creature the player looks at.
+    /// </summary>
+    public static ForecastRun? StartReceipt(CreatureId hovered, params IEffectReader[] extra)
+    {
+        return Start(null, null, hovered, extra);
     }
 
     /// <summary>
@@ -65,10 +76,10 @@ internal static class ForecastService
         List<Creature> targets = card.CombatState?.Creatures.Where(c => c.IsHittable && card.IsValidTarget(c)).ToList()
             ?? [];
         Creature? aim = targets is [var only] ? only : targets.Find(c => c == target);
-        return card.CanPlayTargeting(aim) ? Start(card, aim, []) : null;
+        return card.CanPlayTargeting(aim) ? Start(card, aim, null, []) : null;
     }
 
-    private static ForecastRun? Start(CardModel? card, Creature? target, IEffectReader[] extra)
+    private static ForecastRun? Start(CardModel? card, Creature? target, CreatureId? hovered, IEffectReader[] extra)
     {
         if (!NGame.IsMainThread() || CombatManager.Instance.ShouldSkipCombatEffect)
             return null;
@@ -78,7 +89,7 @@ internal static class ForecastService
         {
             CurrentSide: CombatSide.Player,
         } combat
-            ? WithPurityCheck(() => Start(me.RunState, combat, card, target, extra))
+            ? WithPurityCheck(() => Start(me.RunState, combat, card, target, hovered, extra))
             : null;
     }
 
@@ -99,6 +110,7 @@ internal static class ForecastService
         ICombatState combat,
         CardModel? card,
         Creature? target,
+        CreatureId? hovered,
         IEffectReader[] extra
     )
     {
@@ -117,9 +129,14 @@ internal static class ForecastService
         FightCode code = new(combat, map, listeners, stages);
         PlayerTurns playerTurns = new(combat, card);
         TurnReaders turns = new(combat, map, stages, playerTurns, played);
-        ReactionReader reactions = new(played?.Play.CardId, combat, map, code, playerTurns);
+        ReactionReader reactions = new(played?.Play.CardId, combat, map, listeners, code, playerTurns);
+        GameDamageStages damage = new(map, listeners, card);
+        ReceiptRecorder? recorder = hovered is
+            { } creature
+            ? new ReceiptRecorder(creature, damage, new ModifierReader(listeners, damage, stages))
+            : null;
         ForecastRunner runner = new(
-            new DamageResolver(new GameDamageStages(map, listeners, card)),
+            new DamageResolver(recorder ?? (IDamageStages)damage),
             [
                 new BlockClearReader(map, listeners), new PoisonReader(), new IntentReader(map, stages, code),
                 .. turns.Effects, new DurationReader(map), .. counters, reactions, .. extra,
@@ -135,7 +152,8 @@ internal static class ForecastService
             playerTurns.Steps,
             Unread(code.ChangedSteps(ledger)),
             !stages.HeldOpen,
-            (step, id) => playerTurns.TakesPart(step, map[id])
+            (step, id) => playerTurns.TakesPart(step, map[id]),
+            recorder
         );
 
         IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Unread(IReadOnlyList<string> changed)

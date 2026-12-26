@@ -23,9 +23,9 @@ public sealed class OwnedRules
     }
 
     /// <summary>The owner gains block.</summary>
-    public OwnedEffect Block(RoundStep step, CreatureId owner, decimal amount)
+    public OwnedEffect Block(RoundStep step, CreatureId owner, decimal amount, string source)
     {
-        return new OwnedEffect(step, owner, _ => [effects.Block(owner, amount)]);
+        return new OwnedEffect(step, owner, _ => [effects.Block(owner, amount, source)]);
     }
 
     /// <summary>
@@ -42,7 +42,7 @@ public sealed class OwnedRules
     ///     turn. The block comes after Plating's, so <paramref name="ready"/> names a note that the ledger
     ///     keeps until then.
     /// </summary>
-    public IEnumerable<OwnedEffect> Orichalcum(CreatureId owner, decimal amount, string ready)
+    public IEnumerable<OwnedEffect> Orichalcum(CreatureId owner, decimal amount, string source, string ready)
     {
         yield return new OwnedEffect(
             RoundStep.PlayerTurnEndVeryEarly,
@@ -53,7 +53,7 @@ public sealed class OwnedRules
             RoundStep.PlayerTurnEnd,
             owner,
             ledger => ledger[owner].PowerAmount(ready) > 0
-                ? [new ChangePower(owner, ready, -1), effects.Block(owner, amount)]
+                ? [new ChangePower(owner, ready, -1), effects.Block(owner, amount, source)]
                 : []
         );
     }
@@ -151,12 +151,12 @@ public sealed class OwnedRules
     /// <summary>
     ///     Rampart gives block to each of <paramref name="allies"/> as the players' turn starts.
     /// </summary>
-    public OwnedEffect Rampart(CreatureId owner, decimal amount, IReadOnlyList<CreatureId> allies)
+    public OwnedEffect Rampart(CreatureId owner, decimal amount, IReadOnlyList<CreatureId> allies, string source)
     {
         return new OwnedEffect(
             RoundStep.PlayerTurnStart,
             owner,
-            _ => allies.Select(a => effects.Block(a, amount)).ToList()
+            _ => allies.Select(a => effects.Block(a, amount, source)).ToList()
         );
     }
 }

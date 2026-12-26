@@ -24,7 +24,7 @@ namespace VanillaPlusUI.Core.Ledgers;
 public sealed record CreatureState
     (CreatureId Id, Side Side, int Hp, int MaxHp, int Block = 0, CreatureId? OwnerId = null)
 {
-    private static readonly ImmutableArray<History> untouched = [new([], 0, 0, 1d)];
+    private static readonly ImmutableArray<History> untouched = [new([], 0, default(Aftermath), 1d)];
 
     /// <summary>
     ///     Power amounts keyed by the adapter's power identifier, in ordinal order.
@@ -58,6 +58,11 @@ public sealed record CreatureState
     ///     Whether the creature has HP left and is still in the fight.
     /// </summary>
     public bool IsAlive => Hp > 0 && !HasLeft;
+
+    /// <summary>
+    ///     The HP a dead creature would have by now, had nothing been able to kill it.
+    /// </summary>
+    internal int HpHadItStood => Histories[0].Aftermath.Hp;
 
     /// <inheritdoc/>
     public bool Equals(CreatureState? other)
@@ -111,11 +116,12 @@ public sealed record CreatureState
     }
 
     /// <summary>
-    ///     Returns this creature with <paramref name="amount"/> more damage past zero HP.
+    ///     Returns this dead creature after <paramref name="lost"/> more HP it no longer has. See
+    ///     <see cref="Aftermath.After"/>.
     /// </summary>
-    internal CreatureState WithOverkill(int amount)
+    internal CreatureState WithAftermath(int lost, string? source, int above = 0)
     {
-        return WithHistories(h => h with { Overkill = h.Overkill + amount });
+        return WithHistories(h => h with { Aftermath = h.Aftermath.After(lost, source, above) });
     }
 
     /// <summary>

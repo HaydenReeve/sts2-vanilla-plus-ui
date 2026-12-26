@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Forecast.Cards;
 
 namespace VanillaPlusUI.Forecast;
 
@@ -21,7 +22,13 @@ namespace VanillaPlusUI.Forecast;
 ///     The run and the combat to hand the game's dispatchers. The damage and HP-loss dispatchers walk
 ///     the run's hook listeners, and the redirect dispatchers walk the combat's.
 /// </summary>
-internal sealed record HookStates(IRunState Run, ICombatState Combat);
+internal sealed record HookStates(IRunState Run, ICombatState Combat)
+{
+    /// <summary>
+    ///     The creatures to hand the dispatchers in place of the game's own, if any.
+    /// </summary>
+    public IReadOnlyDictionary<Creature, Creature> Copies { get; init; } = new Dictionary<Creature, Creature>();
+}
 
 /// <summary>
 ///     Hands the game's own dispatchers the hook listeners as the forecast has them. While every
@@ -51,6 +58,15 @@ internal sealed class LedgerListeners
     private static readonly AccessTools.FieldRef<PowerModel, object?> internalDataRef
         = AccessTools.FieldRefAccess<PowerModel, object?>("_internalData");
 
+    private static readonly AccessTools.FieldRef<Creature, int> hpRef
+        = AccessTools.FieldRefAccess<Creature, int>("_currentHp");
+
+    private static readonly AccessTools.FieldRef<Creature, List<PowerModel>> powersRef
+        = AccessTools.FieldRefAccess<Creature, List<PowerModel>>("_powers");
+
+    private static readonly Func<object, object> memberwiseClone
+        = AccessTools.MethodDelegate<Func<object, object>>(AccessTools.Method(typeof(object), nameof(MemberwiseClone)));
+
     /// <summary>What copying a power runs.</summary>
     private static readonly string[] copying = ["DeepCloneFields", "AfterCloned", "InitInternalData"];
 
@@ -62,7 +78,15 @@ internal sealed class LedgerListeners
 
     private readonly HookStates live;
     private readonly CreatureMap map;
+
+    /// <summary>
+    ///     Whether something in the fight changes damage by a creature's HP, as Undying Sigil does.
+    /// </summary>
+    private readonly bool readsHp;
+
     private readonly IRunState run;
+    private Ledger? damageLedger;
+    private HookStates damageStates;
     private Ledger? lastLedger;
     private HookStates lastStates;
 
@@ -74,6 +98,10 @@ internal sealed class LedgerListeners
         this.baseline = baseline;
         live = new HookStates(run, combat);
         lastStates = live;
+        damageStates = live;
+        readsHp = run
+            .IterateHookListeners(combat)
+            .Any(l => ModelCode.LookupsOf(l.GetType()).Contains($"get_{nameof(Creature.CurrentHp)}"));
     }
 
     /// <summary>
@@ -146,6 +174,60 @@ internal sealed class LedgerListeners
         }
 
         return lastStates;
+    }
+
+    /// <summary>
+    ///     Returns the run and combat for the damage modifiers. When one of those reads HP, each enemy
+    ///     that has changed gets a detached copy with the HP and powers <paramref name="ledger"/> has.
+    /// </summary>
+    public HookStates ForDamage(Ledger ledger)
+    {
+        if (readsHp && !ReferenceEquals(ledger, damageLedger))
+        {
+            damageLedger = ledger;
+            damageStates = WithCopies(For(ledger), ledger);
+        }
+
+        return readsHp ? damageStates : For(ledger);
+    }
+
+    private HookStates WithCopies(HookStates states, Ledger ledger)
+    {
+        Dictionary<Creature, Creature> copies = ledger
+            .Alive(Side.Enemy)
+            .Where(c => baseline.Contains(c.Id) && c != baseline[c.Id])
+            .Where(c => map[c.Id].Powers.All(p => CanCopy(p.GetType())))
+            .ToDictionary(c => map[c.Id], Copy);
+        List<AbstractModel> listeners = states.Run.IterateHookListeners(states.Combat).ToList();
+
+        for (int i = 0; i < listeners.Count; i++)
+        {
+            if (listeners[i] is PowerModel
+                {
+                    IsMutable: true,
+                } power
+                && OwnerOf(power) is
+                    { } owner
+                && copies.TryGetValue(owner, out Creature? copy))
+            {
+                PowerModel copied = CloneOf(power, copy, power.Amount, DataOf(power));
+                powersRef(copy).Add(copied);
+                listeners[i] = copied;
+            }
+        }
+
+        return states with
+        {
+            Run = StandIn.For(states.Run, nameof(IRunState.IterateHookListeners), listeners), Copies = copies,
+        };
+
+        Creature Copy(CreatureState state)
+        {
+            Creature copy = (Creature)memberwiseClone(map[state.Id]);
+            hpRef(copy) = state.Hp;
+            powersRef(copy) = new List<PowerModel>();
+            return copy;
+        }
     }
 
     private HookStates Lookup(Ledger ledger)

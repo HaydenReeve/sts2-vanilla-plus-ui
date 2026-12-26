@@ -7,6 +7,7 @@ using System.Linq;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 
 namespace VanillaPlusUI.Core.Rounds;
 
@@ -31,8 +32,16 @@ public sealed class ForecastRun
     private readonly Dictionary<CreatureId, IReadOnlyList<string>> leftOut;
 
     private readonly int maxBranches;
+
+    /// <summary>
+    ///     The players alive at the start. One who dies in the round goes on needing more HP for all that
+    ///     would still have come.
+    /// </summary>
+    private readonly HashSet<CreatureId> players;
+
     private readonly IReactiveReader[] reactors;
     private readonly IEffectReader[] readers;
+    private readonly ReceiptRecorder? recorder;
     private readonly DamageResolver resolver;
 
     private readonly Func<RoundStep, CreatureId, bool>? takesPart;
@@ -75,14 +84,17 @@ public sealed class ForecastRun
         IEnumerable<RoundStep> steps,
         IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed,
         bool canWin,
-        Func<RoundStep, CreatureId, bool>? takesPart
+        Func<RoundStep, CreatureId, bool>? takesPart,
+        ReceiptRecorder? recorder
     )
     {
         this.takesPart = takesPart;
+        this.recorder = recorder;
         this.resolver = resolver;
         this.readers = readers;
         this.reactors = reactors;
         this.maxBranches = maxBranches;
+        players = start.Alive(Side.Player).Where(p => p.OwnerId is null).Select(p => p.Id).ToHashSet();
         leftOut = new Dictionary<CreatureId, IReadOnlyList<string>>(
             notPreviewed ?? new Dictionary<CreatureId, IReadOnlyList<string>>()
         );
@@ -123,7 +135,8 @@ public sealed class ForecastRun
     private IEnumerator Replay(Ledger start, IEnumerable<RoundStep> steps, bool canWin)
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
-        List<Branch> branches = [new(new Ledger(start.Creatures.Select(c => c.WithoutPast())), 1d)];
+        Ledger fresh = new(start.Creatures.Select(c => c.WithoutPast()));
+        List<Branch> branches = [new(fresh, 1d) { Trails = recorder is null ? null : Trails.Start }];
 
         foreach (RoundStep step in steps)
         {
@@ -149,6 +162,14 @@ public sealed class ForecastRun
                         Ledger ledger = branches[i].Ledger;
                         IReadOnlyList<ForecastEffect> effects = Listed(reader.Read(step, actor, ledger));
 
+                        if (effects.Count == 0
+                            && HasFallen(actor, ledger)
+                            && Listed(reader.Read(step, actor, Standing(actor, ledger))) is
+                            {
+                                Count: > 0,
+                            } missed)
+                            effects = [new Deferred(state => state[actor].IsAlive ? missed : [])];
+
                         // The fight ends with the last enemy, and the rest of the round never comes.
                         if (effects.Count == 0 || (canWin && !ledger.Alive(Side.Enemy).Any()))
                         {
@@ -163,7 +184,7 @@ public sealed class ForecastRun
                             yield return null;
                         }
 
-                        work.Push(ApplyAll(branches[i], effects, step, 1, next));
+                        work.Push(ApplyAll(branches[i], effects, step, 1, next, actor));
                         yield return null;
 
                         // Later branches can still merge into these, so the set gets some room past the limit.
@@ -195,13 +216,19 @@ public sealed class ForecastRun
             yield return null;
         }
 
-        Result = new ForecastResult(branches, truncated, creatures);
+        if (recorder is not null)
+        {
+            work.Push(recorder.Write(start[recorder.Creature], branches, creatures[recorder.Creature].Likeliest));
+            yield return null;
+        }
+
+        Result = new ForecastResult(branches, truncated, creatures) { Receipt = recorder?.Receipt };
     }
 
     /// <summary>
     ///     Whether a loop over branches pauses before the item at <paramref name="index"/>.
     /// </summary>
-    private static bool PauseAt(int index)
+    internal static bool PauseAt(int index)
     {
         return index % PACE == PACE - 1;
     }
@@ -312,22 +339,19 @@ public sealed class ForecastRun
 
     /// <summary>
     ///     Applies <paramref name="effects"/> in order to a branch, and adds every branch that comes of it
-    ///     to <paramref name="output"/>.
+    ///     to <paramref name="output"/>. They are what <paramref name="actor"/> does, or an answer when
+    ///     that is <see langword="null"/>.
     /// </summary>
     private IEnumerator ApplyAll(
         Branch branch,
         IReadOnlyList<ForecastEffect> effects,
         RoundStep step,
         int depth,
-        BranchSet output
+        BranchSet output,
+        CreatureId? actor = null
     )
     {
-        if (depth > ForecastRunner.MAX_DEPTH)
-        {
-            throw new InvalidOperationException(
-                $"Forecast effects nested deeper than {ForecastRunner.MAX_DEPTH} at {step}; a reader may be feeding itself."
-            );
-        }
+        CheckDepth(depth, step);
 
         if (effects.Count == 0)
             output.Add(branch);
@@ -341,7 +365,7 @@ public sealed class ForecastRun
 
             foreach (Branch current in branches)
             {
-                Apply(current, effects[i], step, depth, next);
+                Apply(current, effects[i], step, depth, next, actor);
                 yield return null;
             }
 
@@ -361,10 +385,25 @@ public sealed class ForecastRun
     ///     Applies one effect to a branch. The branches that come of it reach <paramref name="output"/>
     ///     now, or once the work this pushes has finished.
     /// </summary>
-    private void Apply(Branch branch, ForecastEffect effect, RoundStep step, int depth, BranchSet output)
+    private void Apply(
+        Branch branch,
+        ForecastEffect effect,
+        RoundStep step,
+        int depth,
+        BranchSet output,
+        CreatureId? actor
+    )
     {
         Ledger ledger = branch.Ledger;
+        Trails? trails = branch.Trails;
         events.Clear();
+
+        if (FallenTargetOf(effect, ledger) is
+            { } fallen)
+        {
+            output.Add(Endure(branch, fallen, [effect], step, depth));
+            return;
+        }
 
         switch (effect)
         {
@@ -389,12 +428,33 @@ public sealed class ForecastRun
 
                 // The last item pushed runs first, so the candidates go on in reverse.
                 for (int i = results.Count - 1; i >= 0; i--)
-                    work.Push(ApplyAll(share, results[i], step, depth + 1, output));
+                    work.Push(ApplyAll(share, results[i], step, depth + 1, output, actor));
 
                 return;
 
             case Deferred deferred:
-                work.Push(ApplyAll(branch, Listed(deferred.Resolve(ledger)), step, depth + 1, output));
+                IReadOnlyList<ForecastEffect> resolved = Listed(deferred.Resolve(ledger));
+
+                // What a player who has died no longer does still goes on for them.
+                if (resolved.Count == 0
+                    && actor is
+                        { } player
+                    && HasFallen(player, ledger))
+                    output.Add(Endure(branch, player, [deferred], step, depth));
+                else
+                    work.Push(ApplyAll(branch, resolved, step, depth + 1, output, actor));
+
+                return;
+
+            case Outlived
+            {
+                Hit: var landed,
+            }:
+                output.Add(
+                    HasFallen(landed.Creature, ledger)
+                        ? Endure(branch, landed.Creature, Answers(landed, step, branch), step, depth)
+                        : branch
+                );
                 return;
 
             case NotPreviewed unknown:
@@ -404,7 +464,25 @@ public sealed class ForecastRun
 
             case Hit hit:
                 foreach (DamageRequest request in hit.Requests)
-                    ledger = resolver.Resolve(ledger, request, events);
+                {
+                    Ledger before = ledger;
+
+                    if (HasFallen(request.Target, ledger))
+                    {
+                        Branch endured = Endure(
+                            branch with { Ledger = ledger, Trails = trails },
+                            request.Target,
+                            [new Hit(request)],
+                            step,
+                            depth
+                        );
+                        (ledger, trails) = (endured.Ledger, endured.Trails);
+                        continue;
+                    }
+
+                    ledger = resolver.Resolve(ledger, request, ledger[request.Target].IsAlive ? events : []);
+                    trails = recorder?.Record(trails!, request, step, before, ledger);
+                }
 
                 // The game takes the dead away last, once everything has answered the hit itself.
                 List<LedgerEvent> deaths = events.FindAll(e => e is Died);
@@ -438,7 +516,7 @@ public sealed class ForecastRun
                 {
                     // What it took to kill the creature no longer matters once it is back.
                     if (!healed.IsAlive)
-                        healed = healed.WithHistories(h => h with { Overkill = 0 });
+                        healed = healed.WithHistories(h => h with { Aftermath = default(Aftermath) });
 
                     ledger = ledger.With(healed.WithHpLost(-regained, heal.Source));
                 }
@@ -503,17 +581,31 @@ public sealed class ForecastRun
                 break;
 
             case Kill kill:
-                if (ledger[kill.Target].IsAlive)
+                if (ledger[kill.Target] is
+                    {
+                        IsAlive: true, Hp: var left,
+                    })
                 {
                     (ledger, _) = DamageResolver.LoseHp(
                         ledger,
                         kill.Target,
-                        ledger[kill.Target].Hp,
+                        left,
                         null,
                         kill.Source,
                         events,
                         kill.Forced
                     );
+                    CreatureState killed = ledger[kill.Target];
+
+                    // A summon that goes with its owner would have stood with them.
+                    if (players.Contains(killed.Id))
+                        killed = killed.WithAftermath(-left, null, kill.Above ?? left);
+                    else if (killed.OwnerId is
+                                 { } owner
+                             && HasFallen(owner, ledger))
+                        killed = killed.WithAftermath(-left, null, left);
+
+                    ledger = ledger.With(killed);
                 }
 
                 break;
@@ -526,7 +618,10 @@ public sealed class ForecastRun
                 );
         }
 
-        Branch applied = branch with { Ledger = ledger };
+        if (effect is not Hit)
+            trails = recorder?.Record(trails!, effect, step, branch.Ledger, ledger);
+
+        Branch applied = branch with { Ledger = ledger, Trails = trails };
         List<ForecastEffect>? reactions = null;
 
         foreach (LedgerEvent change in events)
@@ -539,9 +634,151 @@ public sealed class ForecastRun
             }
         }
 
+        foreach (HitLanded killer in events.OfType<HitLanded>().Where(e => HasFallen(e.Creature, ledger)))
+        {
+            int past = ledger[killer.Creature].Histories[0].Aftermath.Overkill;
+            (reactions ??= new List<ForecastEffect>()).Add(new Outlived(killer with { HpLost = killer.HpLost + past }));
+        }
+
         if (reactions is null)
             output.Add(applied);
         else
             work.Push(ApplyAll(applied, reactions, step, depth + 1, output));
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="creature"/> is a player who has died in this round.
+    /// </summary>
+    private bool HasFallen(CreatureId creature, Ledger ledger)
+    {
+        return players.Contains(creature) && ledger[creature].Hp == 0;
+    }
+
+    /// <summary>
+    ///     Returns the player that <paramref name="effect"/> is for, when they have died and it doesn't
+    ///     bring them back.
+    /// </summary>
+    private CreatureId? FallenTargetOf(ForecastEffect effect, Ledger ledger)
+    {
+        CreatureId? target = effect switch
+        {
+            GainBlock gain => gain.Target,
+            Heal
+            {
+                Revives: false,
+            } heal => heal.Target,
+            ClearBlock clear => clear.Target,
+            ChangePower change => change.Target,
+            Kill kill => kill.Target,
+            _ => null,
+        };
+        return target is
+                { } player
+            && HasFallen(player, ledger)
+                ? player
+                : null;
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="ledger"/> with a player who has died back on their feet, for a reader
+    ///     to say what they would still go through.
+    /// </summary>
+    private static Ledger Standing(CreatureId player, Ledger ledger)
+    {
+        return ledger.WithStanding(player, 1);
+    }
+
+    /// <summary>
+    ///     Puts a player who has died through what <paramref name="effects"/> would still do to them.
+    ///     Nobody else feels any of it.
+    /// </summary>
+    private Branch Endure(
+        Branch branch,
+        CreatureId player,
+        IEnumerable<ForecastEffect> effects,
+        RoundStep step,
+        int depth
+    )
+    {
+        CheckDepth(depth, step);
+
+        foreach (ForecastEffect effect in effects)
+        {
+            CreatureState fallen = branch.Ledger[player];
+
+            switch (effect)
+            {
+                case Deferred deferred:
+                    branch = Endure(branch, player, deferred.Resolve(Standing(player, branch.Ledger)), step, depth + 1);
+                    break;
+
+                case Hit hit:
+                    foreach (DamageRequest request in hit.Requests.Where(r => r.Target == player))
+                    {
+                        List<LedgerEvent> answered = [];
+                        Ledger after = resolver.Resolve(branch.Ledger, request, answered);
+                        branch = new Branch(after, branch.Probability)
+                        {
+                            Trails = recorder?.Record(branch.Trails!, request, step, branch.Ledger, after),
+                        };
+
+                        foreach (LedgerEvent change in answered)
+                            branch = Endure(branch, player, Answers(change, step, branch), step, depth + 1);
+                    }
+
+                    break;
+
+                case Kill kill when kill.Target == player
+                    && kill.Above is
+                        { } above:
+                    Change(fallen.WithAftermath(0, null, above));
+                    break;
+
+                case Heal heal when heal.Target == player:
+                    Change(fallen.WithAftermath(-heal.Amount, null));
+                    break;
+
+                case GainBlock gain when gain.Target == player:
+                    Change(fallen with { Block = fallen.Block + gain.Amount });
+                    break;
+
+                case ClearBlock clear when clear.Target == player:
+                    Change(fallen with { Block = Math.Min(fallen.Block, clear.Keep) });
+                    break;
+
+                case ChangePower change when change.Target == player:
+                    Change(fallen.WithPowerDelta(change.PowerId, change.Delta));
+                    break;
+            }
+
+            void Change(CreatureState now)
+            {
+                Ledger after = branch.Ledger.With(now);
+                branch = branch with
+                {
+                    Ledger = after, Trails = recorder?.Record(branch.Trails!, effect, step, branch.Ledger, after),
+                };
+            }
+        }
+
+        return branch;
+    }
+
+    /// <summary>
+    ///     Returns what answers <paramref name="change"/> to a player who has died, had they stood.
+    /// </summary>
+    private List<ForecastEffect> Answers(LedgerEvent change, RoundStep step, Branch branch)
+    {
+        return reactors.SelectMany(r => r.React(change, step, Standing(change.Creature, branch.Ledger))).ToList();
+    }
+
+    private static void CheckDepth(int depth, RoundStep step)
+    {
+        if (depth > ForecastRunner.MAX_DEPTH)
+        {
+            throw new InvalidOperationException(
+                $"Forecast effects nested deeper than {ForecastRunner.MAX_DEPTH} at {step}; a reader may be feeding itself."
+            );
+        }
     }
 }

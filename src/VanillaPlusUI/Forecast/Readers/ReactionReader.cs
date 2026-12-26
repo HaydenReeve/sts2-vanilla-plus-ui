@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -47,26 +48,31 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 
     private readonly string? card;
     private readonly FightCode code;
+    private readonly LedgerListeners listeners;
     private readonly CreatureMap map;
+    private readonly IReadOnlyList<(AbstractModel Model, Creature Holder)> onDeath;
     private readonly IReadOnlyList<(AbstractModel Model, Creature Holder)> onHit;
     private readonly PlayerTurns turns;
 
     /// <summary>
-    ///     Everything in the fight that acts for a creature.
+    ///     Everything that acts for a creature as the round begins.
     /// </summary>
     public IReadOnlyList<(AbstractModel Model, Creature Holder)> Held { get; }
-
-    /// <summary>
-    ///     What does something when a creature dies.
-    /// </summary>
-    public IReadOnlyList<(AbstractModel Model, Creature Holder)> OnDeath { get; }
 
     /// <summary>
     ///     Creates a reader. <paramref name="card"/> names the card being previewed, if there is one, and
     ///     that card's own code already covers what answers its hits.
     /// </summary>
-    public ReactionReader(string? card, ICombatState combat, CreatureMap map, FightCode code, PlayerTurns turns)
+    public ReactionReader(
+        string? card,
+        ICombatState combat,
+        CreatureMap map,
+        LedgerListeners listeners,
+        FightCode code,
+        PlayerTurns turns
+    )
     {
+        this.listeners = listeners;
         this.card = card;
         this.turns = turns;
         this.map = map;
@@ -77,8 +83,8 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             .Where(l => l.Item2 is not null)
             .Select(l => (l.l, l.Item2!))
             .ToList();
-        OnDeath = Held.Where(l => deaths.Matches(l.Model.GetType())).ToList();
-        onHit = Held.Where(l => hits.Matches(l.Model.GetType()) && !ModelCode.IsForecast(l.Model.GetType())).ToList();
+        onDeath = Held.Where(l => deaths.Matches(l.Model.GetType())).ToList();
+        onHit = Held.Where(l => AnswersHits(l.Model.GetType())).ToList();
     }
 
     /// <summary>
@@ -89,7 +95,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     {
         return step is RoundStep.EnemyTurnStartBefore or RoundStep.PlayerTurnStartBefore
             ? Answers(
-                onHit.Concat(OnDeath).Where(l => l.Holder == map[actor]),
+                onHit.Concat(onDeath).Where(l => l.Holder == map[actor]),
                 nameof(AbstractModel.BeforeSideTurnStart),
                 null,
                 step,
@@ -108,6 +114,29 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             HitLanded hit when step != RoundStep.CardPlay => AnswerHit(hit, step, ledger),
             _ => [],
         };
+    }
+
+    /// <summary>
+    ///     Returns what does something when a creature dies.
+    /// </summary>
+    public IEnumerable<(AbstractModel Model, Creature Holder)> OnDeath(Ledger ledger)
+    {
+        return onDeath.Concat(Gained(deaths.Matches, ledger));
+    }
+
+    private static bool AnswersHits(Type type)
+    {
+        return hits.Matches(type) && !ModelCode.IsForecast(type);
+    }
+
+    /// <summary>
+    ///     Returns the powers creatures have gained in the round whose type <paramref name="answers"/>.
+    /// </summary>
+    private IEnumerable<(AbstractModel Model, Creature Holder)> Gained(Func<Type, bool> answers, Ledger ledger)
+    {
+        return ledger
+            .Creatures.SelectMany(c => listeners.Gained(c).Select(p => ((AbstractModel)p, map[c.Id])))
+            .Where(g => answers(g.Item1.GetType()));
     }
 
     private IEnumerable<ForecastEffect> AnswerHit(HitLanded hit, RoundStep step, Ledger ledger)
@@ -135,10 +164,12 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             },
         };
 
+        List<(AbstractModel, Creature)> answering = [.. onHit, .. Gained(AnswersHits, ledger)];
+
         if (hit.Blocked > 0 && state.Block == 0)
         {
             foreach (ForecastEffect effect in Answers(
-                         onHit,
+                         answering,
                          nameof(AbstractModel.AfterBlockBroken),
                          null,
                          step,
@@ -149,7 +180,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 
         // A monster that Thorns kills keeps its powers until its move is over.
         foreach (ForecastEffect effect in Answers(
-                     onHit,
+                     answering,
                      nameof(AbstractModel.AfterDamageGiven),
                      hit.Dealer,
                      step,
@@ -161,7 +192,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             yield break;
 
         foreach (ForecastEffect effect in Answers(
-                     onHit,
+                     answering,
                      nameof(AbstractModel.AfterDamageReceived),
                      null,
                      step,

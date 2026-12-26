@@ -34,7 +34,7 @@ internal static class ForecastFeed
     private static readonly TimeSpan slice = TimeSpan.FromMilliseconds(0.25);
 
     /// <summary>
-    ///     The longest the warm-up may hold up the loading of a room.
+    ///     The longest each part of the warm-up may hold up the loading of a room.
     /// </summary>
     private static readonly TimeSpan warmUp = TimeSpan.FromMilliseconds(250);
 
@@ -129,16 +129,22 @@ internal static class ForecastFeed
     }
 
     /// <summary>
-    ///     Forecasts and draws once while each fight's room loads. The first forecast of a session waits
-    ///     for its code to compile, which would show as a hitch during a turn.
+    ///     Forecasts, draws, and writes a receipt once while each fight's room loads. The first of each in
+    ///     a session waits for its code to compile, which would show as a hitch during a turn.
     /// </summary>
     private static void WarmUp()
     {
         if (ForecastDisplay.Layout is null)
             return;
 
-        ForecastDisplay.Show(ForecastService.TryForecast(warmUp, new WarmUpReader())?.Creatures);
+        ForecastResult? forecast = ForecastService.TryForecast(warmUp, new WarmUpReader());
+        ForecastDisplay.Show(forecast?.Creatures);
         ForecastDisplay.Show(null);
+
+        if (forecast is not null
+            && ForecastService.StartReceipt(forecast.Creatures.Keys.First(), new WarmUpReader()) is
+                { } receipt)
+            ForecastService.Advance(receipt, warmUp);
     }
 
     private static void OnFrame()

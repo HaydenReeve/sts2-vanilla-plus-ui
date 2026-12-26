@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Encounters;
+using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
@@ -30,6 +31,45 @@ public class DeathTests
 
         Assert.Empty(comparison.Differences);
         Assert.Equal(18, fight.You.CurrentHp);
+    }
+
+    /// <summary>
+    ///     The Waterfall Giant's first move gives it the power that turns its death into its last form,
+    ///     whose HP the forecast leaves out.
+    /// </summary>
+    [GameFact]
+    public void APowerGainedInTheRoundAnswersADeath()
+    {
+        using Fight fight = new(typeof(WaterfallGiantBoss));
+        fight.Give<DoomPower>(fight.Enemies[0], 999);
+
+        Assert.Contains("POWER.STEAM_ERUPTION_POWER", fight.Play().Unread);
+    }
+
+    /// <summary>
+    ///     Beating Remnant caps what you lose in a turn at 20 HP, and the game doesn't count the hit that
+    ///     kills. So after the Fairy brings you back with 24, the next hit still costs its 15.
+    /// </summary>
+    [GameFact]
+    public void ALossCapForgetsTheHitThatKills()
+    {
+        using Fight fight = new(2, 15);
+        Fight.SetHp(fight.You, 10, 80);
+        fight.GiveRelic(typeof(BeatingRemnant)).GivePotion(typeof(FairyInABottle));
+
+        AssertRight(fight, 24 - 15);
+    }
+
+    [GameFact]
+    public void YourDoomWaitsNoLongerOnceTheFightIsWon()
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.You, 20, 80);
+        Fight.SetHp(fight.Enemies[0], 3, 40);
+        fight.AddOrb(typeof(GlassOrb), 1).Give<DoomPower>(fight.You, 25);
+
+        AssertRight(fight, 20);
+        Assert.True(fight.IsOver);
     }
 
     /// <summary>

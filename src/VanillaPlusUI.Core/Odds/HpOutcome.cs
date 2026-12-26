@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 
 using VanillaPlusUI.Core.Ledgers;
-using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Core.Odds;
 
@@ -26,9 +25,13 @@ namespace VanillaPlusUI.Core.Odds;
 ///     first.
 /// </param>
 /// <param name="Overkill">
-///     The likeliest damage past zero HP when <paramref name="HpLosses"/> and
-///     <paramref name="BlockArriving"/> are as given, including hits after the one that kills. A
-///     <see cref="Kill"/> adds none, and damage a summon passes on counts against its owner only.
+///     How much more HP the creature needed at the worst point of the round, had it stood through all
+///     of it, in the likeliest case when <paramref name="HpLosses"/> and
+///     <paramref name="BlockArriving"/> are as given. With that much more it still dies, and with one
+///     more it lives. For a player it counts everything that would still have come, such as Poison
+///     after an attack that kills. Block that gets in the way of it does as well as HP, and nothing
+///     gets in the way of Poison. A death that no HP prevents adds none, and damage a summon passes on
+///     counts against its owner only.
 /// </param>
 public sealed record HpOutcome
     (int Hp, double Chance, IReadOnlyList<HpLoss> HpLosses, int BlockArriving = 0, int Overkill = 0)
@@ -38,6 +41,11 @@ public sealed record HpOutcome
     /// </summary>
     internal const double ROUNDING = 1e-9;
 
+    /// <summary>
+    ///     The attack damage that got past the creature's block after its HP ran out.
+    /// </summary>
+    public int AttackOverkill { get; init; }
+
     /// <summary>Whether the creature dies.</summary>
     public bool Dies => Hp == 0;
 
@@ -45,8 +53,8 @@ public sealed record HpOutcome
     public bool Certain => IsCertain(Chance);
 
     /// <summary>
-    ///     The loss to show: the HP lost, plus any damage past zero, so a player who dies sees how much
-    ///     more block they need.
+    ///     The loss to show: the HP lost, plus the <see cref="Overkill"/>, so a player who dies sees how
+    ///     much more they need.
     /// </summary>
     public int Loss => HpLosses.Sum(l => l.Amount) + Overkill;
 

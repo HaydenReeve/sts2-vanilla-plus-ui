@@ -10,6 +10,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\VanillaPlusUI.Core.Tests\FakeGame.cs" Link="FakeGame.cs" />
     <Compile Include="..\VanillaPlusUI.Core.Tests\Fakes.cs" Link="Fakes.cs" />
   </ItemGroup>
 

@@ -156,6 +156,56 @@ public class ReactionTests
     }
 
     /// <summary>
+    ///     Undying Sigil halves the attack of an enemy whose HP is no more than its Doom, which this one's
+    ///     only is once something has hit it.
+    /// </summary>
+    [GameTheory]
+    [InlineData("orb", 1, 74)]
+    [InlineData("Poison", 1, 74)]
+    [InlineData("Thorns", 3, 56)]
+    public void UndyingSigilFollowsAnEnemyIntoItsDoom(string cause, int hits, int hp)
+    {
+        using Fight fight = new(1, 12);
+        Creature enemy = fight.Enemies[0];
+        Fight.SetHp(enemy, 11, 40);
+        fight.GiveRelic(typeof(UndyingSigil)).Give<DoomPower>(enemy, 8).Attack(enemy, 12, hits);
+        if (cause == "orb")
+            fight.AddOrb(typeof(GlassOrb), 1);
+        else if (cause == "Poison")
+            fight.Give<PoisonPower>(enemy, 4);
+        else
+            fight.Give<ThornsPower>(fight.You, 3);
+
+        AssertRight(fight, hp);
+    }
+
+    /// <summary>
+    ///     Its 10 block takes what Loop adds as your next turn starts.
+    /// </summary>
+    [GameFact]
+    public void AnEnemysOwnBlockTakesTheHitsOfLoop()
+    {
+        using Fight fight = new(typeof(PunchConstructNormal));
+        fight.AddOrb(typeof(LightningOrb), 1).Give<FocusPower>(fight.You, 2).Give<LoopPower>(fight.You, 2);
+
+        AssertRight(fight, 80);
+        Assert.Equal(0, fight.Enemies[0].Block);
+    }
+
+    /// <summary>
+    ///     The game answers for you before it answers for the Osty that stood in for you.
+    /// </summary>
+    [GameFact]
+    public void FlameBarrierAnswersBeforeNecroMastery()
+    {
+        using Fight fight = new();
+        fight.SummonOsty(20).Give<FlameBarrierPower>(fight.You, 3).Give<NecroMasteryPower>(fight.You, 1);
+
+        Assert.Empty(fight.Play().Differences);
+        Assert.Equal(40 - 3 - 10, fight.Enemies[0].CurrentHp);
+    }
+
+    /// <summary>
     ///     Demon Tongue heals the first loss of your own turn only, and is ready again on the next one.
     /// </summary>
     [GameFact]

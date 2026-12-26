@@ -120,7 +120,7 @@ internal sealed class DeathReader : IReactiveReader
         if (doubt is not null)
             effects.Add(new LeaveOut(died.Creature, doubt));
 
-        effects.AddRange(Answers(reactions.OnDeath, nameof(AbstractModel.AfterDeath)));
+        effects.AddRange(Answers(reactions.OnDeath(ledger), nameof(AbstractModel.AfterDeath)));
 
         if (saver is
             { } found)

@@ -18,6 +18,8 @@ using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Encounters.Mocks;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Monsters.Mocks;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
@@ -25,6 +27,7 @@ using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Unlocks;
 
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast;
 
@@ -194,6 +197,22 @@ internal sealed class Fight : IDisposable
         return this;
     }
 
+    /// <summary>
+    ///     Makes <paramref name="enemy"/> attack for <paramref name="damage"/> several times this turn.
+    /// </summary>
+    public Fight Attack(Creature enemy, int damage, int hits)
+    {
+        enemy.Monster!.SetMoveImmediate(
+            new MoveState(
+                "ATTACKS",
+                _ => DamageCmd.Attack(damage).WithHitCount(hits).FromMonster(enemy.Monster).Execute(null),
+                new MultiAttackIntent(damage, hits)
+            ) { FollowUpStateId = enemy.Monster.NextMove.Id },
+            true
+        );
+        return this;
+    }
+
     public Fight SummonOsty(int hp)
     {
         Run(c => OstyCmd.Summon(c, Me, hp, null));
@@ -264,7 +283,7 @@ internal sealed class Fight : IDisposable
         card?.UpdateDynamicVarPreview(CardPreviewMode.Normal, target, card.DynamicVars);
         byte[] before = SyncedState();
         AfterCard spy = new();
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, card, target, [spy]);
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, card, target, null, [spy]);
         run.Advance(TimeSpan.MaxValue);
         if (!before.AsSpan().SequenceEqual(SyncedState()))
             return new Comparison(null, ["the forecast changed the fight"]);
@@ -295,9 +314,20 @@ internal sealed class Fight : IDisposable
         if (unread.Count > 0 || IsOver)
             return new Comparison(null, differences) { Unread = unread };
 
-        EndTurn();
-        Compare("at the next turn", ends, false);
-        return new Comparison(null, differences) { Unread = unread };
+        List<RealRound> rounds = combat.Creatures.Select(Follow).OfType<RealRound>().ToList();
+
+        try
+        {
+            EndTurn();
+            Compare("at the next turn", ends, false);
+            differences.AddRange(rounds.SelectMany(r => r.Differences(players.All(p => p.Creature.IsDead))));
+        }
+        finally
+        {
+            rounds.ForEach(r => r.Dispose());
+        }
+
+        return new Comparison(null, differences) { Unread = unread, Receipts = rounds.Count };
 
         // The game stops when the last player dies, and the forecast goes on to count how far short you fall.
         void Compare(string when, IEnumerable<Ledger> forecasts, bool withPowers)
@@ -323,6 +353,29 @@ internal sealed class Fight : IDisposable
             else
                 differences.Add($"{when}: forecast {string.Join(" or ", expected)}, but the game has {real}");
         }
+    }
+
+    /// <summary>
+    ///     Forecasts the rest of the round again with the receipt of <paramref name="creature"/>, and
+    ///     starts to follow it, unless the forecast leaves something out.
+    /// </summary>
+    private RealRound? Follow(Creature creature)
+    {
+        ForecastResult? result = Forecast(creature);
+        return result?.Creatures.Values.All(c => c.NotPreviewed.Count == 0) == true
+            ? new RealRound(combat, creature, result.For(CreatureMap.IdOf(creature)), result.Receipt!)
+            : null;
+    }
+
+    /// <summary>
+    ///     Forecasts the round with the receipt of <paramref name="creature"/>, or returns
+    ///     <see langword="null"/> when it can't.
+    /// </summary>
+    public ForecastResult? Forecast(Creature creature)
+    {
+        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, CreatureMap.IdOf(creature), []);
+        run.Advance(TimeSpan.MaxValue);
+        return run.Result;
     }
 
     /// <summary>
@@ -470,4 +523,9 @@ internal sealed record Comparison(string? Refused, IReadOnlyList<string> Differe
     ///     What the forecast marks as left out, in which case the round after the card isn't compared.
     /// </summary>
     public IReadOnlyList<string> Unread { get; init; } = [];
+
+    /// <summary>
+    ///     How many receipts were compared, one for each creature.
+    /// </summary>
+    public int Receipts { get; init; }
 }

@@ -38,7 +38,11 @@ public sealed class PowerRules
             plating,
             (owner, amount) => [new ChangePower(owner.Id, plating, -Math.Min(amount, drop(owner.Id)))]
         );
-        yield return new PowerEffect(TurnPoint.EndEarly, plating, (owner, amount) => [effects.Block(owner.Id, amount)]);
+        yield return new PowerEffect(
+            TurnPoint.EndEarly,
+            plating,
+            (owner, amount) => [effects.Block(owner.Id, amount, plating)]
+        );
     }
 
     /// <summary>
@@ -104,7 +108,7 @@ public sealed class PowerRules
         IReadOnlyList<ForecastEffect> On(Side side, CreatureState owner)
         {
             return owner.Side == side && owner.OwnerId is null
-                ? [effects.While(owner.Id, ledger => Kills(owner.Id, Doomed(side, ledger)))]
+                ? [effects.While(owner.Id, ledger => Kills(owner.Id, Doomed(side, ledger), ledger))]
                 : [];
         }
 
@@ -117,10 +121,14 @@ public sealed class PowerRules
                 .ToList();
         }
 
-        IReadOnlyList<ForecastEffect> Kills(CreatureId owner, List<CreatureId> doomed)
+        IReadOnlyList<ForecastEffect> Kills(CreatureId owner, List<CreatureId> doomed, Ledger ledger)
         {
             return doomed.FirstOrDefault() == owner
-                ? [.. doomed.Select(d => new Kill(d, doom)), .. doomed.SelectMany(answer)]
+                ?
+                [
+                    .. doomed.Select(d => new Kill(d, doom, Above: ledger[d].PowerAmount(doom))),
+                    .. doomed.SelectMany(answer),
+                ]
                 : [];
         }
     }
@@ -154,7 +162,7 @@ public sealed class PowerRules
         return new PowerEffect(
             TurnPoint.BlockCleared,
             power,
-            (owner, amount) => [effects.Block(owner.Id, amount), Remove(owner, power)]
+            (owner, amount) => [effects.Block(owner.Id, amount, power), Remove(owner, power)]
         );
     }
 
@@ -166,7 +174,7 @@ public sealed class PowerRules
         return new PowerEffect(
             TurnPoint.Start,
             coolant,
-            (owner, amount) => [effects.Block(owner.Id, amount * orbKinds(owner))]
+            (owner, amount) => [effects.Block(owner.Id, amount * orbKinds(owner), coolant)]
         );
     }
 
@@ -187,7 +195,7 @@ public sealed class PowerRules
                     mantle,
                     DamageFlags.Unblockable | DamageFlags.Unpowered
                 ),
-                effects.Block(owner.Id, amount),
+                effects.Block(owner.Id, amount, mantle),
             ]
         );
     }

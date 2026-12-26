@@ -40,11 +40,20 @@ public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
 }
 
 /// <summary>
-///     The target gains block. The reader has already applied the game's block modifiers.
+///     The target gains block from <paramref name="Source"/>, which names it as
+///     <see cref="HpLoss.Source"/> does. The reader has already applied the game's block modifiers.
 ///     <paramref name="Shared"/> marks block that Beacon of Hope passes on, which sets off no Beacon
 ///     of its own.
 /// </summary>
-public sealed record GainBlock(CreatureId Target, int Amount, bool Shared = false) : ForecastEffect;
+public sealed record GainBlock(CreatureId Target, int Amount, bool Shared = false, string? Source = null)
+    : ForecastEffect
+{
+    /// <summary>
+    ///     The block before the game's block modifiers, or <see langword="null"/> when the reader doesn't
+    ///     say.
+    /// </summary>
+    public decimal? Unmodified { get; init; }
+}
 
 /// <summary>
 ///     The target regains HP, up to its maximum. The breakdown counts it as a loss below zero, so the
@@ -70,9 +79,12 @@ public sealed record GainMaxHp(CreatureId Target, int Amount, string? Source = n
 
 /// <summary>
 ///     The target dies outright, as with Doom, and loses all its HP to <see cref="Source"/>. See
-///     <see cref="HpLoss.Source"/>. Nothing can prevent a <paramref name="Forced"/> death.
+///     <see cref="HpLoss.Source"/>. Nothing can prevent a <paramref name="Forced"/> death. The target
+///     would have lived on more HP than <paramref name="Above"/>, or on none when that is
+///     <see langword="null"/>.
 /// </summary>
-public sealed record Kill(CreatureId Target, string? Source = null, bool Forced = false) : ForecastEffect;
+public sealed record Kill(CreatureId Target, string? Source = null, bool Forced = false, int? Above = null)
+    : ForecastEffect;
 
 /// <summary>
 ///     The target does something else in place of the move it planned, as when it is stunned.
@@ -122,6 +134,12 @@ public sealed record Deferred(Func<Ledger, IReadOnlyList<ForecastEffect>> Resolv
 public sealed record RandomChoice
     (Func<Ledger, IReadOnlyList<CreatureId>> Candidates, Func<CreatureId, IReadOnlyList<ForecastEffect>> Then)
     : ForecastEffect;
+
+/// <summary>
+///     A hit that killed a player is answered as if they had stood, with all of its damage, for what
+///     keeps count of the damage they take.
+/// </summary>
+internal sealed record Outlived(HitLanded Hit) : ForecastEffect;
 
 /// <summary>
 ///     Something happens here that the forecast can't work out, so the run ends with no result.

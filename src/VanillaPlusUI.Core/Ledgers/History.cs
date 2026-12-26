@@ -14,14 +14,15 @@ namespace VanillaPlusUI.Core.Ledgers;
 /// <param name="BlockArriving">
 ///     The block gained before the enemies' actions, less any that cleared before them.
 /// </param>
-/// <param name="Overkill">
-///     The damage past zero HP, which no other creature took.
+/// <param name="Aftermath">
+///     What the creature would have been through since it died, had it stood.
 /// </param>
 /// <param name="Weight">
 ///     The chance of this history. The weights of one creature's histories in one branch sum to one,
 ///     less the histories dropped to stay within <see cref="MOST"/>.
 /// </param>
-internal readonly record struct History(ImmutableArray<HpLoss> HpLosses, int BlockArriving, int Overkill, double Weight)
+internal readonly record struct History
+    (ImmutableArray<HpLoss> HpLosses, int BlockArriving, Aftermath Aftermath, double Weight)
 {
     /// <summary>
     ///     How many histories one creature carries from one effect, or one reader, to the next. Past it,
@@ -58,12 +59,12 @@ internal readonly record struct History(ImmutableArray<HpLoss> HpLosses, int Blo
 
     /// <summary>
     ///     Whether <paramref name="other"/> shows the player the same breakdown: the same HP lost to each
-    ///     source, in any order, the same block arriving, and the same overkill.
+    ///     source, in any order, the same block arriving, and the same aftermath.
     /// </summary>
     public bool HasBreakdownOf(History other)
     {
         if (BlockArriving != other.BlockArriving
-            || Overkill != other.Overkill
+            || Aftermath != other.Aftermath
             || HpLosses.Length != other.HpLosses.Length)
             return false;
 

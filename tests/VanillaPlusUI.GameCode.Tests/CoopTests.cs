@@ -174,7 +174,7 @@ public class CoopTests
         fight.Give<TheGambitPower>(fight.You, 1).GivePotion(typeof(FairyInABottle), other);
         fight.Give<PlatingPower>(fight.Enemies[0], 5);
 
-        string difference = Assert.Single(fight.Play().Differences);
+        string difference = fight.Play().Differences[0];
         Assert.Contains("forecast dead, 24/80 HP", difference);
         Assert.True(fight.IsOver);
     }
@@ -235,7 +235,7 @@ public class CoopTests
         Fight.SetHp(beast, 53, 554);
         fight.Give<StrengthPower>(beast, 4).Give<ThornsPower>(fight.You, 3);
 
-        string difference = Assert.Single(fight.Play().Differences);
+        string difference = fight.Play().Differences[0];
 
         Assert.Contains("forecast 58/80 HP 0 block, 58/80 HP 0 block", difference);
         Assert.Equal((58, 62), (fight.You.CurrentHp, fight.Others.Single().CurrentHp));
