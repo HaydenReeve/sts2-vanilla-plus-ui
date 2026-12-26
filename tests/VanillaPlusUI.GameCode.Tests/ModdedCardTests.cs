@@ -76,7 +76,7 @@ public class ModdedCardTests
     }
 
     /// <summary>
-    ///     The first card asks for a power once it has given block, which can't have changed any power. The
+    ///     The first card asks for a power after it has added block, which can't have changed any power. The
     ///     second asks once it has given that power itself.
     /// </summary>
     [GameTheory]
