@@ -1,6 +1,8 @@
 # Vanilla+ UI
 
-<!-- picture: hero, a fight with the line beside each health bar. Add the Mega Crit art notice under Licence with it. -->
+<p align="center">
+  <img src="assets/readme/hero.webp" width="100%" alt="The Ironclad facing four enemies. A line beside each health bar shows the HP that the round costs.">
+</p>
 
 A Slay the Spire 2 mod that shows what the round will cost before you end your turn.
 
@@ -10,9 +12,9 @@ It shows the damage each player and enemy takes, the block that covers it, and t
 
 ## The line beside a health bar
 
-<!-- picture: the line beside a health bar -->
-
 A creature that loses HP, or whose block stops every hit, has a line beside its health bar. It reads as a sum that starts with the number in the creature's block shield.
+
+<img src="assets/readme/line.webp" width="640" alt="A health bar with 7 block, then 3 more block, 19 damage, 8 damage from Vulnerable, and 3 healing, for a total of 14 HP lost.">
 
 | You see | It means |
 | --- | --- |
@@ -25,7 +27,7 @@ Where chance decides, the line shows the outcome that costs that creature the mo
 
 Point at the bar or the line to read the round in order. With a controller, focus the creature.
 
-<!-- picture: the tooltip that lists the round in order -->
+<img src="assets/readme/tooltip.webp" width="640" alt="A tooltip that lists what happens as your turn ends, then what the enemies do, with your block and HP after each step.">
 
 The forecast covers the end of your turn and the enemies' turn. It leaves out what happens as your next turn starts. After you end your turn, the line stays, and each part of it disappears as the game plays it. If the round goes differently, the line disappears.
 
@@ -37,7 +39,7 @@ While you hover, hold, or aim a card, the lines show the round with that card pl
 - A faded part of the line is an attack that the card stops.
 - A card with random hits shows their total, and each enemy whose fate is left to chance shows a range of HP loss or its chance to die.
 
-<!-- picture: a hovered card with green numbers -->
+![Shrug It Off hovered in the hand. The block in the line is green, because the card stops every hit.](assets/readme/card.webp)
 
 ## What a `?` means
 
@@ -52,7 +54,7 @@ The forecast can't be sure.
 
 A faded intent belongs to an enemy that never gets to act.
 
-<!-- picture: a line and an icon with a question mark -->
+<img src="assets/readme/question-mark.webp" width="640" alt="A line that ends in a question mark, and a question mark on the Stampede icon below it.">
 
 ## Switching it off
 
@@ -68,7 +70,7 @@ Its manifest sets `affects_gameplay` to `false`. The mod doesn't add game conten
 
 Teammates' lines show in the party list.
 
-<!-- picture: the party list with a teammate's line, with test names only -->
+<img src="assets/readme/party-list.webp" width="560" alt="The party list, with a line beside each of three players.">
 
 ## Other mods
 
@@ -137,7 +139,9 @@ To run the tools locally, install the .NET 9 SDK for the build and the .NET 10 S
 1. `dotnet tool restore`
 2. `dotnet build --no-incremental` lists the compiler warnings.
 3. `dotnet jb inspectcode VanillaPlusUI.sln --no-build --severity=WARNING --output=artifacts/inspection.sarif --disable-settings-layers="GlobalAll;GlobalPerProduct"` writes the inspection warnings to a report.
-4. `dotnet jb cleanupcode VanillaPlusUI.sln --no-build --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct" --include="**/*.cs"` cleans up the code. Commit your own changes first.
+4. `dotnet jb cleanupcode VanillaPlusUI.sln --no-build --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct" --include="src/VanillaPlusUI/YourFile.cs"` cleans up the file you name. Commit your own changes first.
+
+Clean up only the files that you changed. A clean-up of the whole solution also reorders static fields, and some of them depend on their order.
 
 ## Contributing
 
