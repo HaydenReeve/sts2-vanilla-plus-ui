@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
+using Godot;
+
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Combat.History;
 using MegaCrit.Sts2.Core.Combat.History.Entries;
@@ -16,6 +18,7 @@ using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Cards;
@@ -54,8 +57,9 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     private static readonly HashSet<string> showingCalls =
     [
-        "Flash", "InvokeDisplayAmountChanged", nameof(MelodyCmd.PlayMelodyVfx), "StartPulsing", "StopPulsing",
-        "set_Status", nameof(CreatureCmd.TriggerAnim), nameof(CardCmd.Preview), nameof(CardCmd.PreviewCardPileAdd),
+        "PlayPowerCardFlyVfx", nameof(DynamicVar.UpdateCardPreview), "Flash", "InvokeDisplayAmountChanged",
+        nameof(MelodyCmd.PlayMelodyVfx), "StartPulsing", "StopPulsing", "set_Status",
+        nameof(CreatureCmd.TriggerAnim), nameof(CardCmd.Preview), nameof(CardCmd.PreviewCardPileAdd),
         nameof(AbstractModel.InvokeExecutionFinished),
     ];
 
@@ -66,6 +70,11 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     ///     What the code did to cards, and every hook it raises that its steps don't show.
     /// </summary>
     public CardMoves Moves { get; } = new(card);
+
+    /// <summary>
+    ///     Whether the card has left its pile to be played.
+    /// </summary>
+    public bool Started { get; set; }
 
     /// <summary>
     ///     Whether the card has been played in full, and only what answers it is left.
@@ -101,6 +110,12 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         {
             case nameof(CardModel.CreateClone) or "CloneCard" when arguments[^1] is CardModel copied:
                 return new Call(new Stub(copied.GetType()));
+
+            // Another mod's patch asks whose a card is that the code has made.
+            case "get_Owner" when type == typeof(CardModel)
+                && arguments[0] is not CardModel
+                && card?.CombatState?.Players is [var only]:
+                return new Call(only);
 
             // The card's pile is the only thing that decides this, and it is one of the fight's throughout.
             case "get_CombatState" when arguments[0] is CardModel owned && card is not null:
@@ -163,9 +178,9 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
     {
-        // Without a card this never looks at the fight, but a creature stays on its side for good.
+        // Without a card this never looks at the fight, but a creature stays who it is for good.
         if (card is null)
-            return field.Name == "<Side>k__BackingField";
+            return field.Name is "<Side>k__BackingField" or "<Player>k__BackingField";
 
         // The forecast runs the stages apart from the trace, so it never sees what they write.
         if (at.Steps.Count > 0 && ModelCode.IsWrittenByStage(field))
@@ -200,13 +215,25 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         return CanKeep(field) && !field.DeclaringType!.IsAssignableTo(typeof(MonsterModel));
     }
 
+    public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
+    {
+        return OtherMods.NotesOf(method);
+    }
+
     /// <summary>
     ///     Whether another mod changes what a call does, where the game doesn't answer it itself.
-    ///     <paramref name="card"/> is the card being played, if there is one.
+    ///     <paramref name="card"/> is the card being played, if there is one, and <paramref name="about"/>
+    ///     the creature to ask about when the call names none.
     /// </summary>
-    public static bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, CardModel? card, ITracePoint at)
+    public static bool IsChanged(
+        MethodBase method,
+        IReadOnlyList<object?> arguments,
+        CardModel? card,
+        ITracePoint at,
+        Creature? about = null
+    )
     {
-        return !IsAsked(method, arguments) && OtherMods.Change(method, arguments, card, at);
+        return !IsAsked(method, arguments) && OtherMods.Change(method, arguments, card, at, about);
     }
 
     /// <summary>
@@ -218,6 +245,20 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         Type type = method.DeclaringType!;
         if (OnlyShows(method) || type == typeof(Rng))
             return new Call(CodeTracer.Unknown);
+
+        // Nothing in a round gives a player a relic or takes one away, changes the rules of the run, or
+        // leaves the room.
+        switch (method.Name)
+        {
+            case "get_Relics" when arguments is [Player collector]:
+                return new Call(collector.Relics.ToArray<object?>());
+
+            case "get_Modifiers" when arguments is [IRunState run]:
+                return new Call(run.Modifiers.ToArray<object?>());
+
+            case "get_CurrentRoom" when arguments is [IRunState at]:
+                return new Call(at.CurrentRoom);
+        }
 
         if (type == typeof(CombatManager) && method.IsSpecialName)
         {
@@ -297,6 +338,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     private object ReadPile(CardPile? pile)
     {
         return pile is null || card is null || Moves.Raised.Count > 0 || Played ? CodeTracer.Unknown :
+            !Started ? pile.Cards.ToArray<object?>() :
             pile.Type == PileType.Play ? pile.Cards.Append(card).ToArray<object?>() :
             pile.Cards.Where(c => c != card).ToArray<object?>();
     }
@@ -315,7 +357,16 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
         // Another mod's patch can ask before the attack lands.
         if (method.IsSpecialName && method.Name.StartsWith("get_", StringComparison.Ordinal))
-            return new Call(method.Name == "get_ModelSource" ? card : CodeTracer.Unknown);
+        {
+            return new Call(
+                method.Name switch
+                {
+                    "get_ModelSource" => card,
+                    "get_Attacker" => attack.Dealer ?? card?.Owner.Creature,
+                    _ => CodeTracer.Unknown,
+                }
+            );
+        }
 
         Attack? next = method.Name switch
         {
@@ -536,6 +587,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         return OnlyShows(type)
             || (showingCalls.Contains(method.Name)
                 && (type.IsAssignableTo(typeof(AbstractModel))
+                    || type.IsAssignableTo(typeof(DynamicVar))
                     || type == typeof(CardCmd)
                     || type == typeof(MelodyCmd)
                     || type == typeof(CreatureCmd)));
@@ -546,6 +598,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     {
         string space = type.Namespace ?? "";
         return showing.Contains(type)
+            || type.IsAssignableTo(typeof(Node))
             || (space != typeof(DynamicVar).Namespace
                 && showingSpaces.Any(s => space == s || space.StartsWith(s + ".", StringComparison.Ordinal)));
     }

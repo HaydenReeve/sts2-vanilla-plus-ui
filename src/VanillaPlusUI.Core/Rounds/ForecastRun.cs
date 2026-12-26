@@ -512,6 +512,9 @@ public sealed class ForecastRun
                 CreatureState healed = ledger[heal.Target];
                 int regained = Math.Min(heal.Amount, healed.MaxHp - healed.Hp);
 
+                if (healed.IsAlive || heal.Revives)
+                    events.Add(new Healed(heal.Target, heal.Amount, !healed.IsAlive));
+
                 if ((healed.IsAlive || heal.Revives) && regained > 0)
                 {
                     // What it took to kill the creature no longer matters once it is back.

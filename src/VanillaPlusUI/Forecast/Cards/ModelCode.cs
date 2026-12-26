@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 using HarmonyLib;
@@ -102,7 +103,14 @@ internal static class ModelCode
         typeof(FocusPower), typeof(HibernatePower), typeof(FeelNoPainPower),
     ];
 
-    private static readonly ConcurrentDictionary<Type, bool> changed = new();
+    /// <summary>
+    ///     What the names of the hooks have in common that the game runs outside a round.
+    /// </summary>
+    private static readonly Regex elsewhere = new(
+        "Combat|Room|ActEntered|Reward|Map|Merchant|RestSite|Gold|Deck|Event|Treasure|Shuffle|Item|Travel|Ancient"
+    );
+
+    private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> acting = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> hooks = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> reactions = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<object>> lookups = new();
@@ -119,16 +127,109 @@ internal static class ModelCode
     /// </summary>
     public static bool IsForecast(Type type)
     {
-        return (forecast.Contains(type) && !IsChanged(type)) || TurnReaders.Reads(type);
+        return forecast.Contains(type) || TurnReaders.Reads(type);
     }
 
     /// <summary>
-    ///     Whether another mod's patch may change what a model of <paramref name="type"/> does in a hook
-    ///     that the forecast doesn't run.
+    ///     Returns the methods with which a model of <paramref name="type"/> may act before the round is
+    ///     over, apart from those the forecast runs itself. Only what a power, a relic, or an orb has of
+    ///     its own can belong to nothing else, as a move or a card's own play does.
     /// </summary>
-    public static bool IsChanged(Type type)
+    public static IReadOnlyList<MethodInfo> ActingMethods(Type type)
     {
-        return changed.GetOrAdd(type, static t => Hooks(t).Any(h => !IsStage(h) && OtherMods.MayChange(h)));
+        return acting.GetOrAdd(
+            type,
+            static t => t
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(m => m is
+                    {
+                        IsSpecialName: false, DeclaringType.IsAbstract: false,
+                    }
+                    && (t.IsAssignableTo(typeof(PowerModel))
+                        || t.IsAssignableTo(typeof(RelicModel))
+                        || t.IsAssignableTo(typeof(OrbModel)))
+                )
+                .Union(Hooks(t))
+                .Where(m => !IsStage(m) && !idle.Contains(m.Name) && m.DeclaringType != typeof(object))
+                .ToList()
+        );
+    }
+
+    /// <summary>
+    ///     Whether a hook of <paramref name="listener"/> may do something before the round is over, apart
+    ///     from the stages the forecast asks, when it runs in the fight as it is now.
+    /// </summary>
+    public static bool Acts(AbstractModel listener, ICombatState combat)
+    {
+        CodeTracer tracer = new(new AnyMoment(combat.PlayerCreatures[0], null, false));
+        List<MethodInfo> round = Hooks(listener.GetType())
+            .Where(h => !stages.Contains(h.Name) && !idle.Contains(h.Name) && !elsewhere.IsMatch(h.Name))
+            .ToList();
+        Trace noted = Trace.Empty;
+        int known;
+
+        // One hook can write down what makes another act.
+        do
+        {
+            known = noted.Memory.Count;
+
+            foreach (MethodInfo hook in round)
+            {
+                // Most hooks don't say whose turn it is.
+                CombatSide[] sides = Array.Exists(hook.GetParameters(), p => p.ParameterType == typeof(CombatSide))
+                    ? [CombatSide.Player, CombatSide.Enemy]
+                    : [CombatSide.Player];
+
+                foreach (CombatSide side in sides)
+                {
+                    if (Pass(hook, side) is not
+                        { } trace)
+                        return true;
+
+                    noted = noted.Or(trace);
+                }
+            }
+        } while (noted.Memory.Count > known);
+
+        return false;
+
+        Trace? Pass(MethodInfo hook, CombatSide side)
+        {
+            object?[] values = ArgumentsOf(hook, listener, combat, side);
+            Trace? trace = Follow(tracer, hook, values, noted);
+            return trace?.Steps.Count == 0
+                && (hook.ReturnType == typeof(Task)
+                    || Equals(trace.Result, Follow(tracer, hook.GetBaseDefinition(), values)?.Result))
+                    ? trace
+                    : null;
+        }
+    }
+
+    /// <summary>
+    ///     Returns what the game gives a <paramref name="hook"/> of <paramref name="listener"/> in the
+    ///     turn of <paramref name="side"/>, as far as that is sure.
+    /// </summary>
+    private static object?[] ArgumentsOf(MethodInfo hook, AbstractModel listener, ICombatState combat, CombatSide side)
+    {
+        return hook
+            .GetParameters()
+            .Select(p => p.ParameterType == typeof(CombatSide) ? (int)side :
+                p.ParameterType == hook.ReturnType ? Given :
+                p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
+                p.ParameterType == typeof(ICombatState) ? combat :
+                p.Name == "participants" ? combat.Creatures.Where(c => c.Side == side).ToArray<object?>() :
+                CodeTracer.Unknown
+            )
+            .Prepend(listener)
+            .ToArray();
+    }
+
+    /// <summary>
+    ///     Forgets what was read together with other mods' patches.
+    /// </summary>
+    public static void Forget()
+    {
+        reactions.Clear();
     }
 
     /// <summary>
@@ -155,6 +256,23 @@ internal static class ModelCode
                     .ToDictionary(r => r.Hook.Name, r => r.Hook);
             }
         );
+    }
+
+    /// <summary>
+    ///     Returns what the stages of <paramref name="listener"/> look up. A mod's rule of the run can go
+    ///     through all of the mod's code, so its stages are followed in the fight as it is now.
+    /// </summary>
+    public static IReadOnlySet<object> LookupsOf(AbstractModel listener, ICombatState combat)
+    {
+        if (listener is PowerModel || LedgerListeners.IsFromGame(listener) || FightCode.HolderOf(listener) is not null)
+            return LookupsOf(listener.GetType());
+
+        AnyMoment moment = new(combat.PlayerCreatures[0], null, false);
+        CodeTracer tracer = new(moment);
+        IEnumerable<MethodInfo> asked = Hooks(listener.GetType()).Where(h => stages.Contains(h.Name));
+        return asked.All(h => Follow(tracer, h, ArgumentsOf(h, listener, combat, CombatSide.Enemy)) is not null)
+            ? moment.Asked
+            : new HashSet<object> { "get_CurrentHp", "get_Block", "get_Powers" };
     }
 
     /// <summary>
@@ -306,6 +424,15 @@ internal static class ModelCode
     public static bool Answers(Type type, string hook)
     {
         return Hooks(type).Any(h => h.Name == hook);
+    }
+
+    /// <summary>
+    ///     Returns the code that a model of <paramref name="type"/>, which <see cref="Answers"/> it, has
+    ///     for <paramref name="hook"/>. A mod can have methods of its own by the same name.
+    /// </summary>
+    public static MethodInfo HookOf(Type type, string hook)
+    {
+        return Hooks(type).First(h => h.Name == hook);
     }
 
     /// <summary>

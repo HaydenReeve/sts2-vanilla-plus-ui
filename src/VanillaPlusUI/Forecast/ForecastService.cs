@@ -114,6 +114,7 @@ internal static class ForecastService
         IEffectReader[] extra
     )
     {
+        OtherMods.Refresh(combat);
         (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
         LedgerListeners listeners = new(run, combat, map, ledger);
         PlayedCard? played = card is null ? null : CardPlays.Read(card, target, run, combat);
@@ -130,6 +131,7 @@ internal static class ForecastService
         PlayerTurns playerTurns = new(combat, card);
         TurnReaders turns = new(combat, map, stages, playerTurns, played);
         ReactionReader reactions = new(played?.Play.CardId, combat, map, listeners, code, playerTurns);
+        PatchReader patches = new(combat, map, card);
         GameDamageStages damage = new(map, listeners, card);
         ReceiptRecorder? recorder = hovered is
             { } creature
@@ -144,26 +146,31 @@ internal static class ForecastService
             // The counts go up before an effect that answers the same loss can deal more damage.
             [
                 new SlipperyReader(), new BufferReader(), .. counters, .. turns.Reactions, reactions,
-                new DeathReader(played?.Play.CardId, run, combat, map, code, reactions),
+                new DeathReader(played?.Play.CardId, run, combat, map, code, reactions), patches,
             ]
         );
         return runner.Start(
             ledger,
             playerTurns.Steps,
-            Unread(code.ChangedSteps(ledger)),
+            Unread(patches.Find(reactions.Held)),
             !stages.HeldOpen,
             (step, id) => playerTurns.TakesPart(step, map[id]),
             recorder
         );
 
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Unread(IReadOnlyList<string> changed)
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Unread(
+            IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> changed
+        )
         {
             IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> held = UnreadEffects.Find(combat, played);
             return changed.Count == 0
                 ? held
                 : ledger.Creatures.ToDictionary(
                     c => c.Id,
-                    c => (IReadOnlyList<string>)[.. held.GetValueOrDefault(c.Id, []), .. changed]
+                    c => (IReadOnlyList<string>)
+                    [
+                        .. held.GetValueOrDefault(c.Id, []), .. changed.GetValueOrDefault(c.Id, []),
+                    ]
                 );
         }
     }

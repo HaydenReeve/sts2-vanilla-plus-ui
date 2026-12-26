@@ -31,8 +31,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         [nameof(AbstractModel.AfterDeath)],
         m => m.DeclaringType == typeof(CreatureCmd)
             || m.DeclaringType == typeof(PowerCmd)
-            || m.Name is nameof(MonsterModel.SetMoveImmediate) or nameof(AbstractModel.AssertMutable),
-        OtherMods.MayChange
+            || m.Name is nameof(MonsterModel.SetMoveImmediate) or nameof(AbstractModel.AssertMutable)
     );
 
     private static readonly OverrideFinder hits = new(
@@ -42,8 +41,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             nameof(AbstractModel.AfterDamageReceived),
         ],
         m => UnreadEffects.ChangesHpOrBlock(m)
-            || m.Name is nameof(CreatureCmd.Stun) or nameof(MonsterModel.SetMoveImmediate),
-        OtherMods.MayChange
+            || m.Name is nameof(CreatureCmd.Stun) or nameof(MonsterModel.SetMoveImmediate)
     );
 
     private readonly string? card;

@@ -67,22 +67,25 @@ internal sealed class Fight : IDisposable
     /// <summary>
     ///     Starts a fight against enemies that each attack once a turn for <paramref name="damage"/>, on
     ///     the players' first turn, with 80 HP a player, 40 HP an enemy, and 10 energy. The players have
-    ///     no cards or relics, or those <paramref name="character"/> starts a run with.
+    ///     no cards or relics, or those <paramref name="character"/> starts a run with, and
+    ///     <paramref name="rule"/> is a modifier of the run.
     /// </summary>
-    public Fight(int enemies = 1, int damage = 10, int playerCount = 1, Type? character = null) : this(
-        typeof(MockMonsterEncounter),
-        playerCount,
-        character,
-        combat =>
-        {
-            for (int i = 0; i < enemies; i++)
+    public Fight(int enemies = 1, int damage = 10, int playerCount = 1, Type? character = null, Type? rule = null) :
+        this(
+            typeof(MockMonsterEncounter),
+            playerCount,
+            character,
+            combat =>
             {
-                MockAttackMonster monster = (MockAttackMonster)ModelDb.Monster<MockAttackMonster>().ToMutable();
-                monster.DamageToDeal = damage;
-                combat.AddCreature(combat.CreateCreature(monster, CombatSide.Enemy, null));
-            }
-        }
-    )
+                for (int i = 0; i < enemies; i++)
+                {
+                    MockAttackMonster monster = (MockAttackMonster)ModelDb.Monster<MockAttackMonster>().ToMutable();
+                    monster.DamageToDeal = damage;
+                    combat.AddCreature(combat.CreateCreature(monster, CombatSide.Enemy, null));
+                }
+            },
+            rule
+        )
     {
         foreach (Creature enemy in Enemies)
             SetHp(enemy, 40, 40);
@@ -103,7 +106,7 @@ internal sealed class Fight : IDisposable
         }
     ) { }
 
-    private Fight(Type encounter, int playerCount, Type? character, Action<CombatState> addEnemies)
+    private Fight(Type encounter, int playerCount, Type? character, Action<CombatState> addEnemies, Type? rule = null)
     {
         Headless.Start();
         SynchronizationContext.SetSynchronizationContext(later);
@@ -116,11 +119,14 @@ internal sealed class Fight : IDisposable
                 )
             )
             .ToList();
-        RunState run = RunState.CreateForTest(players, seed: "FORECAST");
+        List<ModifierModel> rules = rule is null
+            ? []
+            : [ModelDb.GetById<ModifierModel>(ModelDb.GetId(rule)).ToMutable()];
+        RunState run = RunState.CreateForTest(players, modifiers: rules, seed: "FORECAST");
         RunManager.Instance.SetUpTest(run, playerCount == 1 ? new NetSingleplayerGameService() : new Host());
         RunManager.Instance.Launch();
 
-        combat = new CombatState(ModelDb.GetById<EncounterModel>(ModelDb.GetId(encounter)).ToMutable(), run);
+        combat = new CombatState(ModelDb.GetById<EncounterModel>(ModelDb.GetId(encounter)).ToMutable(), run, rules);
 
         foreach (Player player in players)
         {
@@ -189,11 +195,12 @@ internal sealed class Fight : IDisposable
     /// <summary>
     ///     Gives you <paramref name="slots"/> orb slots and puts an orb in the first empty one.
     /// </summary>
-    public Fight AddOrb(Type orb, int slots)
+    public Fight AddOrb(Type orb, int slots, Player? to = null)
     {
-        OrbQueue queue = Me.PlayerCombatState!.OrbQueue;
+        Player owner = to ?? Me;
+        OrbQueue queue = owner.PlayerCombatState!.OrbQueue;
         queue.AddCapacity(slots - queue.Capacity);
-        Run(c => OrbCmd.Channel(c, ModelDb.GetById<OrbModel>(ModelDb.GetId(orb)).ToMutable(), Me));
+        Run(c => OrbCmd.Channel(c, ModelDb.GetById<OrbModel>(ModelDb.GetId(orb)).ToMutable(), owner));
         return this;
     }
 

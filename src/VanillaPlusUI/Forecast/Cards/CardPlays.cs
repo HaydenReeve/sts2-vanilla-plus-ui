@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
+using HarmonyLib;
+
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Runs;
@@ -128,6 +131,15 @@ internal sealed class CardPlays
 
     private Trace? Follow()
     {
+        // What ends the play runs once the card has changed the fight, so the fight as it is now only
+        // tells what begins it.
+        CodeTracer lasting = new(new AnyMoment(card.Owner.Creature, card, true));
+        if (IsChanged(lasting, typeof(Hook), nameof(Hook.AfterCardPlayed))
+            || (IsChanged(lasting, typeof(CardModel), nameof(CardModel.OnPlayWrapper))
+                && IsChanged(tracer, typeof(CardModel), nameof(CardModel.OnPlayWrapper))))
+            return null;
+
+        vocabulary.Started = true;
         Trace? trace = Answers(before, Trace.Empty);
         trace = OnPlay(card, trace);
         trace = OnPlay(card.Enchantment, trace);
@@ -146,6 +158,17 @@ internal sealed class CardPlays
             trace = Notes(trace);
 
         return trace is null || MissesChanges(trace) || GivesAnAnswer(trace) || HidesATurnEffect(trace) ? null : trace;
+    }
+
+    /// <summary>
+    ///     Whether another mod changes a method that the game plays the card with, as far as
+    ///     <paramref name="reader"/> can tell.
+    /// </summary>
+    private bool IsChanged(CodeTracer reader, Type type, string name)
+    {
+        MethodInfo method = AccessTools.Method(type, name);
+        IEnumerable<object?> given = method.GetParameters().Select(p => p.Name == "isAutoPlay" ? 0 : ArgumentFor(p));
+        return reader.IsChanged(method, method.IsStatic ? [.. given] : [card, .. given], Trace.Empty);
     }
 
     /// <summary>
@@ -407,7 +430,7 @@ internal sealed class CardPlays
         given.AddRange(given.OfType<ITemporaryPower>().Select(p => p.InternallyAppliedPower).ToList());
         bool damages = trace.Steps.Any(s => s is CardDamage or CardMaxHp);
         bool blocks = trace.Steps.Any(s => s is CardBlock);
-        return listeners.Concat(given).Any(l => ModelCode.LookupsOf(l.GetType()).Any(o => IsChanged(l, o)));
+        return listeners.Concat(given).Any(l => ModelCode.LookupsOf(l, combat).Any(o => Alters(l, o)));
 
         // A listener that can't be copied goes on with the amount it has in the live fight.
         static bool IsStuck(PowerModel held, CardPower added)
@@ -415,7 +438,7 @@ internal sealed class CardPlays
             return PowerKeys.Of(held) == added.PowerId && !LedgerListeners.CanCopy(held.GetType());
         }
 
-        bool IsChanged(AbstractModel listener, object lookup)
+        bool Alters(AbstractModel listener, object lookup)
         {
             return lookup switch
             {

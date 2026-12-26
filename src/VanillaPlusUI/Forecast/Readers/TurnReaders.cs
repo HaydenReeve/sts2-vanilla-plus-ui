@@ -129,7 +129,7 @@ internal sealed class TurnReaders
     /// <inheritdoc cref="Reads(AbstractModel)"/>
     public static bool Reads(Type listener)
     {
-        return read.Contains(listener) && !ModelCode.IsChanged(listener);
+        return read.Contains(listener);
     }
 
     /// <summary>

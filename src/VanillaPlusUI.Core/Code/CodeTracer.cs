@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Threading;
 
 namespace VanillaPlusUI.Core.Code;
 
@@ -34,12 +35,24 @@ public sealed class CodeTracer(ICallReader reader)
 
     private readonly ICallReader calls = reader;
     private readonly Dictionary<MethodBase, bool> harmless = new();
+
+    /// <summary>
+    ///     The field that each of .NET's own live objects was read from, such as a list, where the code
+    ///     can keep a write to the field aside.
+    /// </summary>
+    private readonly Dictionary<object, (object, object)> keepers = new(ReferenceEqualityComparer.Instance);
+
     private int spent;
 
     /// <summary>
     ///     Stands for every value the trace can't follow.
     /// </summary>
     public static object Unknown { get; } = new();
+
+    /// <summary>
+    ///     Stands for every object that has a field, where a trace has lost track of what the field holds.
+    /// </summary>
+    public static Stub Anything { get; } = new(null);
 
     /// <summary>
     ///     Returns what <paramref name="method"/> does after <paramref name="before"/>, or
@@ -56,12 +69,16 @@ public sealed class CodeTracer(ICallReader reader)
 
     /// <summary>
     ///     Whether more than the code of <paramref name="method"/> runs when it is called with
-    ///     <paramref name="values"/>, before anything else has happened.
+    ///     <paramref name="values"/> after <paramref name="before"/>.
     /// </summary>
-    public bool IsChanged(MethodBase method, IReadOnlyList<object?> values)
+    public bool IsChanged(MethodBase method, IReadOnlyList<object?> values, Trace before)
     {
         spent = 0;
-        return calls.IsChanged(method, values, new Point(this, new Path(), 0));
+        return calls.IsChanged(
+            method,
+            values,
+            new Point(this, new Path { Memory = before.Memory, Steps = before.Steps }, 0)
+        );
     }
 
     private Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Path from, int depth)
@@ -86,17 +103,21 @@ public sealed class CodeTracer(ICallReader reader)
     }
 
     /// <summary>
-    ///     Returns what lasts once the methods have returned, which leaves out the objects they made.
+    ///     Returns what lasts once the methods have returned, which leaves out the objects they made but
+    ///     for those they hand back in a <see cref="Variable"/>.
     /// </summary>
     private static ImmutableDictionary<(object, object), object?> Kept(
         ImmutableDictionary<(object Holder, object Name), object?> memory
     )
     {
+        HashSet<object?> handed = memory.Where(m => m.Key.Holder is Variable).Select(m => m.Value).ToHashSet();
         return memory
-            .RemoveRange(memory.Keys.Where(k => k.Holder is Allocation or Cursor))
+            .RemoveRange(memory.Keys.Where(k => k.Holder is Allocation or Cursor && !handed.Contains(k.Holder)))
             .SetItems(
                 memory
-                    .Where(m => m.Key.Holder is not (Allocation or Cursor) && m.Value is Allocation or Cursor)
+                    .Where(m => m.Key.Holder is not (Allocation or Cursor or Variable)
+                        && m.Value is Allocation or Cursor
+                    )
                     .Select(m => KeyValuePair.Create(m.Key, (object?)Unknown))
             );
     }
@@ -107,7 +128,9 @@ public sealed class CodeTracer(ICallReader reader)
     /// </summary>
     private IReadOnlyList<Path>? Run(MethodBase method, IReadOnlyList<object?> values, Path from, int depth)
     {
+        // A method made at run time belongs to no class, and .NET won't show its code.
         return depth < MAX_DEPTH
+            && method.DeclaringType is not null
             && bodies.GetOrAdd(method, Body.Read) is
             {
                 Code.Count: > 0,
@@ -255,7 +278,7 @@ public sealed class CodeTracer(ICallReader reader)
         /// </summary>
         public object? Result { get; init; }
 
-        public ImmutableList<object?> Stack { get; init; } = [];
+        public ImmutableArray<object?> Stack { get; init; } = [];
         public ImmutableList<object> Steps { get; init; } = [];
 
         public Path Push(object? value)
@@ -263,10 +286,10 @@ public sealed class CodeTracer(ICallReader reader)
             return this with { Stack = Stack.Add(value) };
         }
 
-        public Path Pop(int count, out ImmutableList<object?> values)
+        public Path Pop(int count, out ImmutableArray<object?> values)
         {
-            values = Stack.GetRange(Stack.Count - count, count);
-            return this with { Stack = Stack.RemoveRange(Stack.Count - count, count) };
+            values = Stack[^count..];
+            return this with { Stack = Stack[..^count] };
         }
 
         public Path Store((object, object) place, object? value)
@@ -281,7 +304,7 @@ public sealed class CodeTracer(ICallReader reader)
         {
             return this with
             {
-                Stack = Stack.ConvertAll(v => ReferenceEquals(v, was) ? now : v),
+                Stack = [.. Stack.Select(v => ReferenceEquals(v, was) ? now : v)],
                 Memory = Memory.SetItems(
                     Memory.Where(m => ReferenceEquals(m.Value, was)).Select(m => KeyValuePair.Create(m.Key, now))
                 ),
@@ -305,12 +328,17 @@ public sealed class CodeTracer(ICallReader reader)
     /// <summary>Where a call reader is asked from.</summary>
     private sealed class Point(CodeTracer tracer, Path path, int depth) : ITracePoint
     {
-        public IReadOnlyDictionary<(object Holder, object Name), object?> Memory => path.Memory;
-        public IReadOnlyList<object> Steps => path.Steps;
+        public ImmutableDictionary<(object Holder, object Name), object?> Memory => path.Memory;
+        public ImmutableList<object> Steps => path.Steps;
 
-        public Trace? Follow(MethodBase method, IReadOnlyList<object?> values)
+        public Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Trace? after = null)
         {
-            return tracer.Follow(method, values, path, depth + 1);
+            Path from = after is null ? path : new Path { Memory = after.Memory, Steps = after.Steps };
+            int spent = tracer.spent;
+            Trace? trace = tracer.Follow(method, values, from, depth + 1);
+            // A side question that goes nowhere mustn't use up what the trace has left.
+            tracer.spent = spent;
+            return trace;
         }
     }
 
@@ -432,12 +460,12 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "starg":
-                    next = next.Pop(1, out ImmutableList<object?> argument);
+                    next = next.Pop(1, out ImmutableArray<object?> argument);
                     open.Push(next.Store((frame, operand!), argument[0]));
                     return true;
 
                 case "stloc":
-                    next = next.Pop(1, out ImmutableList<object?> local);
+                    next = next.Pop(1, out ImmutableArray<object?> local);
                     open.Push(next.Store((frame, ~Index(name, operand)), local[0]));
                     return true;
 
@@ -449,6 +477,10 @@ public sealed class CodeTracer(ICallReader reader)
                     open.Push(next.Push(operand));
                     return true;
 
+                case "ldtoken":
+                    open.Push(next.Push(operand as Type ?? Unknown));
+                    return true;
+
                 case "ldnull":
                     open.Push(next.Push(null));
                     return true;
@@ -458,7 +490,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "ldfld" or "ldflda":
-                    next = next.Pop(1, out ImmutableList<object?> source);
+                    next = next.Pop(1, out ImmutableArray<object?> source);
                     object? holder = Value(path, source[0]);
 
                     // Reading a field of nothing throws.
@@ -476,14 +508,13 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "stfld":
-                    next = next.Pop(2, out ImmutableList<object?> stored);
+                    next = next.Pop(2, out ImmutableArray<object?> stored);
                     if (stored[0] is null)
                         return true;
 
-                    // Copies of a struct look like one object here, so a write to one makes it unknown.
                     open.Push(
                         stored[0] is Address part
-                            ? next.Store(part.Place, Unknown)
+                            ? Rewrite(next, part, (FieldInfo)operand!, stored[1], path.At)
                             : next.Store((stored[0]!, operand!), stored[1])
                     );
                     return stored[0] is Address or Stub
@@ -502,7 +533,7 @@ public sealed class CodeTracer(ICallReader reader)
 
                 case "stsfld":
                     FieldInfo target = (FieldInfo)operand!;
-                    next = next.Pop(1, out ImmutableList<object?> kept);
+                    next = next.Pop(1, out ImmutableArray<object?> kept);
                     bool generated = IsGenerated(target.DeclaringType!);
                     open.Push(generated ? next : next.Store((target.DeclaringType!, target), kept[0]));
                     return generated || tracer.calls.CanWrite(target);
@@ -512,7 +543,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "initobj":
-                    next = next.Pop(1, out ImmutableList<object?> cleared);
+                    next = next.Pop(1, out ImmutableArray<object?> cleared);
                     bool empty = operand is Type
                     {
                         IsValueType: false,
@@ -525,12 +556,12 @@ public sealed class CodeTracer(ICallReader reader)
                     return cleared[0] is Address or Allocation;
 
                 case "ldobj" or "ldind":
-                    next = next.Pop(1, out ImmutableList<object?> pointer);
+                    next = next.Pop(1, out ImmutableArray<object?> pointer);
                     open.Push(next.Push(Value(path, pointer[0])));
                     return true;
 
                 case "stobj" or "stind":
-                    next = next.Pop(2, out ImmutableList<object?> written);
+                    next = next.Pop(2, out ImmutableArray<object?> written);
                     open.Push(written[0] is Address there ? next.Store(there.Place, written[1]) : next);
                     return written[0] is Address
                     {
@@ -540,8 +571,24 @@ public sealed class CodeTracer(ICallReader reader)
                 case "cpobj" or "cpblk" or "initblk" or "calli" or "jmp":
                     return false;
 
+                case "ldlen":
+                    next = next.Pop(1, out ImmutableArray<object?> measured);
+                    open.Push(next.Push(measured[0] is Array whole ? whole.Length : Unknown));
+                    return true;
+
+                case "ldelem":
+                    next = next.Pop(2, out ImmutableArray<object?> indexed);
+
+                    // Reading past the end throws.
+                    if (indexed is not [Array items, int place])
+                        open.Push(next.Push(Unknown));
+                    else if (place >= 0 && place < items.Length)
+                        open.Push(next.Push(SystemCalls.Plain(items.GetValue(place))));
+
+                    return true;
+
                 case "stelem":
-                    open.Push(next.Pop(3, out ImmutableList<object?> element));
+                    open.Push(next.Pop(3, out ImmutableArray<object?> element));
                     return element[0] is Allocation;
 
                 case "newarr":
@@ -549,7 +596,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "isinst":
-                    next = next.Pop(1, out ImmutableList<object?> tested);
+                    next = next.Pop(1, out ImmutableArray<object?> tested);
                     open.Push(next.Push(Cast(tested[0], (Type)operand!)));
                     return true;
 
@@ -562,12 +609,12 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "neg" or "not":
-                    next = next.Pop(1, out ImmutableList<object?> turned);
-                    open.Push(next.Push(turned[0] is not int whole ? Unknown : name[0] == "neg" ? -whole : ~whole));
+                    next = next.Pop(1, out ImmutableArray<object?> turned);
+                    open.Push(next.Push(turned[0] is not int number ? Unknown : name[0] == "neg" ? -number : ~number));
                     return true;
 
                 case "add" or "sub" or "mul" or "div" or "rem" or "and" or "or" or "xor":
-                    next = next.Pop(2, out ImmutableList<object?> terms);
+                    next = next.Pop(2, out ImmutableArray<object?> terms);
                     if (terms is not [int left, int right])
                         open.Push(next.Push(Unknown));
                     else if (right != 0 || name[0] is not ("div" or "rem"))
@@ -576,7 +623,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "ceq" or "cgt" or "clt":
-                    next = next.Pop(2, out ImmutableList<object?> compared);
+                    next = next.Pop(2, out ImmutableArray<object?> compared);
                     open.Push(
                         next.Push(
                             Test(name[0], compared, op.Name!.Contains(".un")) switch
@@ -596,13 +643,13 @@ public sealed class CodeTracer(ICallReader reader)
                 case "brtrue" or "brfalse" or "beq" or "bne" or "bge" or "bgt" or "ble" or "blt":
                     next = next.Pop(
                         op.StackBehaviourPop == StackBehaviour.Popi ? 1 : 2,
-                        out ImmutableList<object?> sides
+                        out ImmutableArray<object?> sides
                     );
                     Choose(path, next, Test(name[0], sides, op.Name!.Contains(".un")), (int)operand!);
                     return true;
 
                 case "switch":
-                    next = next.Pop(1, out ImmutableList<object?> choice);
+                    next = next.Pop(1, out ImmutableArray<object?> choice);
                     int[] targets = (int[])operand!;
 
                     if (choice[0] is int picked)
@@ -632,7 +679,7 @@ public sealed class CodeTracer(ICallReader reader)
                     return true;
 
                 case "ldvirtftn":
-                    next = next.Pop(1, out ImmutableList<object?> owner);
+                    next = next.Pop(1, out ImmutableArray<object?> owner);
                     open.Push(
                         next.Push(
                             TypeOf(owner[0]) is
@@ -658,7 +705,7 @@ public sealed class CodeTracer(ICallReader reader)
             ParameterInfo[] parameters = method.GetParameters();
             bool creates = kind == "newobj";
             int self = method.IsStatic || creates ? 0 : 1;
-            next = next.Pop(parameters.Length + self, out ImmutableList<object?> raw);
+            next = next.Pop(parameters.Length + self, out ImmutableArray<object?> raw);
 
             if (creates && typeof(Delegate).IsAssignableFrom(method.DeclaringType))
             {
@@ -673,6 +720,11 @@ public sealed class CodeTracer(ICallReader reader)
                 open.Push(HasResult(method) ? next.Push(method.Name == "get_IsCompleted" ? 1 : values[0]) : next);
                 return true;
             }
+
+            if (method.DeclaringType?.Namespace == typeof(MemberInfo).Namespace
+                && Reflect(path, next, method, values) is
+                    { } known)
+                return known;
 
             if (self == 1)
             {
@@ -735,6 +787,17 @@ public sealed class CodeTracer(ICallReader reader)
                         return result;
                     }
                 );
+
+                if (call is null && self == 1 && tracer.keepers.TryGetValue(values[0]!, out (object, object) keeper))
+                {
+                    // Nobody can say what a list holds once the code has changed it, unless it took everything out.
+                    Type held = TypeOf(values[0])!;
+                    Stub changed = method.Name == "Clear" ? new Emptied(held) : new Stub(held);
+                    tracer.keepers[changed] = keeper;
+                    next = next.Replace(values[0]!, changed).Store(keeper, changed);
+                    call = new Call(Unknown);
+                }
+
                 if (call is null || !(reads ?? AreHarmless(values)))
                     return false;
             }
@@ -769,8 +832,15 @@ public sealed class CodeTracer(ICallReader reader)
                 else if (Enter(next, method, Passed(self), method))
                     return true;
                 else
+                {
                     // A getter changes nothing, even when nobody can tell what it returns.
-                    call = isGetter ? new Call(Unknown) : Call.Unreadable;
+                    IReadOnlyCollection<FieldInfo>? notes = isGetter ? [] :
+                        AreHarmless(values) ? tracer.calls.NotesOf(method) : null;
+                    if (notes is not null)
+                        next = next with { Memory = Code.Trace.Forget(next.Memory, notes) };
+
+                    call = notes is not null ? new Call(Unknown) : Call.Unreadable;
+                }
             }
 
             if (ReferenceEquals(call, Call.Unreadable))
@@ -782,7 +852,7 @@ public sealed class CodeTracer(ICallReader reader)
             if (call.Changes)
                 next = next.Replace(values[0]!, call.Result);
 
-            for (int i = 0; i < raw.Count; i++)
+            for (int i = 0; i < raw.Length; i++)
             {
                 // A getter leaves the value it is called on alone, and any other call through a reference may not.
                 if (raw[i] is Address address && (i >= self || (!isGetter && method.DeclaringType!.IsValueType)))
@@ -806,6 +876,46 @@ public sealed class CodeTracer(ICallReader reader)
             bool AreHarmless(IEnumerable<object?> given)
             {
                 return given.OfType<Lambda>().All(l => tracer.IsHarmless(l, depth + 1));
+            }
+        }
+
+        /// <summary>
+        ///     Follows a call that reads or writes a field, or empties a collection, through reflection, as if
+        ///     the code had named the member. Any other that writes or runs something can't be read, and it
+        ///     returns <see langword="null"/> for the rest.
+        /// </summary>
+        private bool? Reflect(Path path, Path next, MethodBase method, object?[] values)
+        {
+            object? on = values.Length > 1 && values[1] != Unknown ? values[1] : null;
+
+            switch (values.FirstOrDefault())
+            {
+                case FieldInfo
+                {
+                    IsStatic: false,
+                } field when values.Length == 2 && on is not null:
+                    open.Push(next.Push(Load(path, on, field)));
+                    return true;
+
+                case FieldInfo
+                {
+                    IsStatic: false,
+                } field when values.Length == 3 && on is not (null or Stub):
+                    open.Push(next.Store((on, field), values[2]));
+                    return tracer.calls.CanWrite(field);
+
+                case MethodInfo
+                {
+                    Name: "Clear",
+                } clear when values is [_, not null, null] && SystemCalls.Owns(clear):
+                    if (!FollowCall(path, next.Push(on), clear, "callvirt"))
+                        return false;
+
+                    open.Push(open.Pop().Push(null));
+                    return true;
+
+                default:
+                    return method.Name is "SetValue" or "Invoke" ? false : null;
             }
         }
 
@@ -883,6 +993,34 @@ public sealed class CodeTracer(ICallReader reader)
             }
         }
 
+        /// <summary>
+        ///     Writes to a field of the struct at <paramref name="address"/>. Copies of a struct look like one
+        ///     object here, so the write makes a new one. One inside another struct becomes unknown.
+        /// </summary>
+        private Path Rewrite(Path path, Address address, FieldInfo field, object? value, int at)
+        {
+            if (address.Place.Holder is Allocation
+                {
+                    Type.IsValueType: true, Position: >= 0,
+                })
+                return path.Store(address.Place, Unknown);
+
+            object? was = Load(path, address.Place.Holder, address.Place.Name);
+            Allocation now = Allocate(path, field.DeclaringType, at);
+            List<KeyValuePair<(object, object), object?>> fields = path
+                .Memory.Where(m => m.Key.Holder.Equals(was))
+                .Select(m => KeyValuePair.Create((Holder: (object)now, m.Key.Name), m.Value))
+                .ToList();
+            return path with
+            {
+                Memory = path
+                    .Memory.RemoveRange(path.Memory.Keys.Where(k => now.Equals(k.Holder)))
+                    .SetItems(fields)
+                    .SetItem((now, field), value)
+                    .SetItem(address.Place, now),
+            };
+        }
+
         private Allocation Allocate(Path path, Type? type, int at)
         {
             Allocation created = new(type, body.Method, at, 0);
@@ -957,15 +1095,31 @@ public sealed class CodeTracer(ICallReader reader)
             if (path.Memory.TryGetValue((holder, name), out object? value))
                 return value;
 
+            if (path.Memory.TryGetValue((Anything, name), out value))
+                return value;
+
             if (holder is Stub
                 || name is not FieldInfo field
                 || (!field.IsStatic && !field.DeclaringType!.IsInstanceOfType(holder)))
                 return Unknown;
 
             object? live = field.IsStatic ? null : holder;
-            return tracer.calls.IsCurrent(field, live, new Point(tracer, path, depth))
-                ? SystemCalls.Plain(field.GetValue(live))
-                : Unknown;
+            if (!tracer.calls.IsCurrent(field, live, new Point(tracer, path, depth)))
+                return Unknown;
+
+            value = SystemCalls.Plain(field.GetValue(live));
+            // What code keeps for the length of a call says nothing about the next one.
+            if (value?.GetType() is
+                {
+                    IsGenericType: true,
+                } kept
+                && kept.GetGenericTypeDefinition() == typeof(AsyncLocal<>))
+                return new Stub(kept);
+
+            if (value is not null && SystemCalls.Holds(value.GetType()) && tracer.calls.CanWrite(field))
+                tracer.keepers[value] = (holder, name);
+
+            return value;
         }
 
         /// <summary>

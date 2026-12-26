@@ -60,11 +60,16 @@ internal static class UnreadEffects
         nameof(CreatureCmd.LoseMaxHp),
     ];
 
-    private static readonly OverrideFinder finder = new(
+    private static readonly OverrideFinder finder = new(typeof(AbstractModel).Assembly, hooks, ChangesHpOrBlock);
+
+    /// <summary>
+    ///     What gives a power while the enemies' turn is still to come. The readers know what each of the
+    ///     game's own models gives then, and none of what a mod's does.
+    /// </summary>
+    private static readonly OverrideFinder givers = new(
         typeof(AbstractModel).Assembly,
-        hooks,
-        ChangesHpOrBlock,
-        OtherMods.MayChange
+        [.. hooks.TakeWhile(h => h != nameof(AbstractModel.AfterBlockCleared))],
+        m => m.DeclaringType == typeof(PowerCmd) && m.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount)
     );
 
     private static readonly (OverrideFinder Starts, OverrideFinder Answers) discards = Chain(
@@ -93,14 +98,12 @@ internal static class UnreadEffects
         new OverrideFinder(
             typeof(AbstractModel).Assembly,
             [.. hooks, nameof(AbstractModel.AfterDamageReceived), nameof(AbstractModel.AfterDeath)],
-            m => m.DeclaringType == typeof(CardPileCmd) && m.Name == nameof(CardPileCmd.Draw),
-            OtherMods.MayChange
+            m => m.DeclaringType == typeof(CardPileCmd) && m.Name == nameof(CardPileCmd.Draw)
         ),
         new OverrideFinder(
             typeof(AbstractModel).Assembly,
             [nameof(AbstractModel.AfterCardDrawn)],
-            m => ChangesHpOrBlock(m) || (m.DeclaringType == typeof(PowerCmd) && m.Name == nameof(PowerCmd.Apply)),
-            OtherMods.MayChange
+            m => ChangesHpOrBlock(m) || (m.DeclaringType == typeof(PowerCmd) && m.Name == nameof(PowerCmd.Apply))
         ));
 
     /// <summary>
@@ -129,6 +132,12 @@ internal static class UnreadEffects
     )
     {
         Dictionary<CreatureId, IReadOnlyList<string>> found = new();
+        // What belongs to no creature, such as a rule of the run, can reach them all.
+        List<string> rules = combat
+            .IterateHookListeners()
+            .Where(l => l is not BadgeModel && FightCode.HolderOf(l) is null && ModelCode.Acts(l, combat))
+            .Select(l => l.Id.ToString())
+            .ToList();
 
         foreach (Creature creature in combat.Creatures.Where(c => c.IsAlive))
         {
@@ -148,9 +157,10 @@ internal static class UnreadEffects
             List<string> unread = held
                 .Concat(cards.Where(c => answers.Contains(c.GetType())))
                 .Where(m => answers.Contains(m.GetType())
-                    || (!TurnReaders.Reads(m) && m is not SpeedsterPower && finder.Matches(m.GetType()))
+                    || (!TurnReaders.Reads(m) && m is not SpeedsterPower && Acts(m.GetType()))
                 )
                 .Select(m => m.Id.ToString())
+                .Concat(rules)
                 .Distinct()
                 .ToList();
 
@@ -204,7 +214,12 @@ internal static class UnreadEffects
     {
         return !type.IsAssignableTo(typeof(CacophonyPower))
             && !type.IsAssignableTo(typeof(SpeedsterPower))
-            && finder.Matches(type);
+            && Acts(type);
+    }
+
+    private static bool Acts(Type type)
+    {
+        return finder.Matches(type) || (type.Assembly != typeof(AbstractModel).Assembly && givers.Matches(type));
     }
 
     /// <summary>
@@ -265,9 +280,8 @@ internal static class UnreadEffects
             new OverrideFinder(
                 game,
                 hooks,
-                m => m.DeclaringType == commands && m.Name.StartsWith(start, StringComparison.Ordinal),
-                OtherMods.MayChange
-            ), new OverrideFinder(game, [answer], ChangesHpOrBlock, OtherMods.MayChange));
+                m => m.DeclaringType == commands && m.Name.StartsWith(start, StringComparison.Ordinal)
+            ), new OverrideFinder(game, [answer], ChangesHpOrBlock));
     }
 
     private static IEnumerable<AbstractModel> HeldBy(Player player)

@@ -7,16 +7,25 @@ using System.Threading.Tasks;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Orbs;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.ValueProps;
+
+using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Forecast;
 
 using Xunit;
 
@@ -32,6 +41,8 @@ public sealed class PatchTests : IDisposable
     public void Dispose()
     {
         OtherMod.Changes = "";
+        OtherMod.Chosen = null;
+        OtherMod.HasReduced = false;
     }
 
     /// <summary>
@@ -73,15 +84,111 @@ public sealed class PatchTests : IDisposable
     }
 
     [GameTheory]
-    [InlineData("attack", "Execute")]
-    [InlineData("damage", "Execute")]
-    [InlineData("turn", "TakeTurn")]
-    public void EveryNumberIsInDoubtWhenAPatchChangesTheEnemiesTurn(string changes, string step)
+    [InlineData("attack", "MONSTER.MOCK_ATTACK_MONSTER")]
+    [InlineData("damage", "Damage")]
+    [InlineData("turn", "MONSTER.MOCK_ATTACK_MONSTER")]
+    [InlineData("repeat", "MONSTER.MOCK_ATTACK_MONSTER")]
+    [InlineData("listeners", "StartTurn")]
+    [InlineData("list", "MONSTER.MOCK_ATTACK_MONSTER")]
+    public void ANumberIsInDoubtWhenAPatchChangesTheEnemiesTurn(string changes, string source)
     {
         using Fight fight = new();
         OtherMod.Changes = changes;
 
-        Assert.Equal([step], fight.Play().Unread);
+        Assert.Equal([source], fight.Play().Unread);
+    }
+
+    [GameFact]
+    public void OnlyTheCreatureThatAPatchPicksIsInDoubt()
+    {
+        using Fight fight = new(2);
+        fight.Give<PlatingPower>(fight.Enemies[0], 3).Give<PlatingPower>(fight.Enemies[1], 3);
+        OtherMod.Chosen = fight.Enemies[1];
+
+        ForecastResult result = fight.Forecast(fight.You)!;
+
+        Assert.Empty(result.For(CreatureMap.IdOf(fight.You)).NotPreviewed);
+        Assert.Empty(result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed);
+        Assert.Equal(["GainBlock"], result.For(CreatureMap.IdOf(fight.Enemies[1])).NotPreviewed);
+    }
+
+    /// <summary>
+    ///     Block of an unknown amount only matters once something hits the enemy, but a patch can turn it
+    ///     into anything.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEnemyWhoseBlockAPatchChangesIsMarked(bool isChosen)
+    {
+        using Fight fight = new();
+        Creature enemy = fight.Enemies[0];
+        MoveState move = new(
+            "DEFEND",
+            async _ => await CreatureCmd.GainBlock(enemy, 5m, ValueProp.Move, null),
+            new DefendIntent()
+        ) { FollowUpStateId = enemy.Monster!.NextMove.Id };
+        enemy.Monster.SetMoveImmediate(move);
+        OtherMod.Chosen = isChosen ? enemy : null;
+
+        Assert.Equal(isChosen ? ["GainBlock"] : [], fight.Play().Unread);
+    }
+
+    /// <summary>
+    ///     The patch on one of the power's hooks writes down what the patch on another acts on.
+    /// </summary>
+    [GameTheory]
+    [InlineData("")]
+    [InlineData("slippery")]
+    public void PatchesOnTheHooksOfOneModelAreReadTogether(string changes)
+    {
+        using Fight fight = new();
+        fight.Give<SlipperyPower>(fight.You, 2);
+        OtherMod.Changes = changes;
+
+        Assert.Equal(changes == "" ? [] : ["POWER.SLIPPERY_POWER"], fight.Play().Unread);
+    }
+
+    /// <summary>
+    ///     The patch only does something for each orb while it is on. A player's orbs reach the enemies as
+    ///     well.
+    /// </summary>
+    [GameTheory]
+    [InlineData(1, false, "orbs", false)]
+    [InlineData(2, false, "orbs", false)]
+    [InlineData(1, true, "orbs", true)]
+    [InlineData(2, true, "orbs", true)]
+    [InlineData(2, true, "", false)]
+    public void APatchOnOrbsLooksAtTheOrbsThere(int players, bool hasOrbs, string changes, bool isMarked)
+    {
+        using Fight fight = new(playerCount: players);
+        OtherMod.Changes = changes;
+        foreach (Creature player in hasOrbs ? fight.Others.Prepend(fight.You) : [])
+            fight.AddOrb(typeof(FrostOrb), 1, player.Player);
+
+        ForecastResult result = fight.Forecast(fight.You)!;
+
+        Assert.Equal(isMarked, result.For(CreatureMap.IdOf(fight.You)).NotPreviewed.Count > 0);
+        Assert.Equal(isMarked, result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.Count > 0);
+    }
+
+    [GameFact]
+    public void APatchMadeAfterAFightIsSeenInTheNext()
+    {
+        Harmony late = new("late");
+        using (Fight fight = new())
+            Assert.Empty(fight.Play().Unread);
+
+        try
+        {
+            late.CreateClassProcessor(typeof(OtherMod.Late)).Patch();
+            using Fight next = new();
+            Assert.Equal(["MONSTER.MOCK_ATTACK_MONSTER"], next.Play().Unread);
+        }
+        finally
+        {
+            late.UnpatchAll("late");
+        }
     }
 
     [GameFact]
@@ -104,12 +211,22 @@ internal static class OtherMod
     public static string Changes { get; set; } = "";
     public static int Hits { get; private set; }
 
+    /// <summary>The creature that gains more block.</summary>
+    public static Creature? Chosen { get; set; }
+
+    /// <summary>
+    ///     Whether Slippery has reduced a hit since the last test.
+    /// </summary>
+    public static bool HasReduced { get; set; }
+
     public static void Load(Harmony harmony)
     {
         foreach (Type patch in new[]
                  {
                      typeof(Defend), typeof(Strike), typeof(MoreHits), typeof(Wave), typeof(CountHits),
                      typeof(Attacks), typeof(Losses), typeof(Turns), typeof(Amounts), typeof(FreeBlock),
+                     typeof(Repeats), typeof(Listeners), typeof(Lists), typeof(Blocks), typeof(Reduces),
+                     typeof(Consumes), typeof(Hands), typeof(Orbs),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -258,6 +375,134 @@ internal static class OtherMod
         {
             if (Changes == "powers" && target.IsEnemy)
                 amount++;
+        }
+    }
+
+    /// <summary>
+    ///     Its patches hand each other a number that takes longer to work out than a trace may go on.
+    /// </summary>
+    [HarmonyPatch(typeof(MonsterModel), nameof(MonsterModel.PerformMove))]
+    private static class Repeats
+    {
+        private static void Prefix(out int __state)
+        {
+            __state = 0;
+            for (int i = 0; Changes == "repeat" && i < 20_000; i++)
+                __state ^= i;
+        }
+
+        private static void Postfix(MonsterModel __instance, int __state, ref Task __result)
+        {
+            if (__state > 0)
+                __result = CreatureCmd.Heal(__instance.Creature, 1m);
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterSideTurnStart))]
+    private static class Listeners
+    {
+        private static void Postfix(IReadOnlyList<Creature> participants, ref Task __result)
+        {
+            if (Changes == "listeners")
+                __result = CreatureCmd.Heal(participants[0], 1m);
+        }
+    }
+
+    [HarmonyPatch(typeof(Creature), nameof(Creature.TakeTurn))]
+    private static class Lists
+    {
+        private static void Prefix(List<PowerModel> ____powers)
+        {
+            if (Changes == "list")
+                ____powers.Clear();
+        }
+    }
+
+    [HarmonyPatch(
+        typeof(CreatureCmd),
+        nameof(CreatureCmd.GainBlock),
+        typeof(Creature),
+        typeof(decimal),
+        typeof(ValueProp),
+        typeof(CardPlay),
+        typeof(bool)
+    )]
+    private static class Blocks
+    {
+        private static void Prefix(Creature creature, ref decimal amount)
+        {
+            if (creature == Chosen)
+                amount++;
+        }
+    }
+
+    [HarmonyPatch(typeof(SlipperyPower), nameof(SlipperyPower.ModifyHpLostAfterOsty))]
+    private static class Reduces
+    {
+        private static void Postfix()
+        {
+            HasReduced |= Changes == "slippery";
+        }
+    }
+
+    [HarmonyPatch(typeof(SlipperyPower), nameof(SlipperyPower.AfterDamageReceived))]
+    private static class Consumes
+    {
+        private static void Postfix(Creature target, ref Task __result)
+        {
+            if (HasReduced)
+                __result = CreatureCmd.Heal(target, 1m);
+        }
+    }
+
+    /// <summary>
+    ///     Looks into a pile of cards while the next hand comes about.
+    /// </summary>
+    [HarmonyPatch(typeof(CombatManager), "SetupPlayerTurn", MethodType.Async)]
+    private static class Hands
+    {
+        private static readonly AccessTools.FieldRef<CardPile, List<CardModel>> cardsRef
+            = AccessTools.FieldRefAccess<CardPile, List<CardModel>>("_cards");
+
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code)
+        {
+            return code.Prepend(new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(Hands), nameof(Look))));
+        }
+
+        private static void Look()
+        {
+            if (Changes == "hand")
+                cardsRef(new CardPile(PileType.Hand)).Clear();
+        }
+    }
+
+    [HarmonyPatch(typeof(OrbQueue), nameof(OrbQueue.BeforeTurnEnd))]
+    private static class Orbs
+    {
+        private static void Postfix(OrbQueue __instance, ref Task __result)
+        {
+            __result = Finish(__result, __instance);
+        }
+
+        private static async Task Finish(Task before, OrbQueue queue)
+        {
+            await before;
+
+            foreach (OrbModel orb in queue.Orbs.ToArray())
+            {
+                if (Changes == "orbs")
+                    await CreatureCmd.Heal(orb.Owner.Creature, 0m);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(Creature), nameof(Creature.TakeTurn))]
+    public static class Late
+    {
+        private static bool Prefix(out Task __result)
+        {
+            __result = Task.CompletedTask;
+            return false;
         }
     }
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Reflection;
 
 namespace VanillaPlusUI.Core.Code;
@@ -33,6 +34,12 @@ public interface ICallReader
     ///     step may change makes the code unreadable.
     /// </summary>
     bool CanWrite(FieldInfo field);
+
+    /// <summary>
+    ///     Returns the fields that <paramref name="method"/>, which can't be read, may write to or change
+    ///     what they hold, or <see langword="null"/> when it may do anything else.
+    /// </summary>
+    IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method);
 }
 
 /// <summary>Where a trace is when it meets a call.</summary>
@@ -41,16 +48,17 @@ public interface ITracePoint
     /// <summary>
     ///     What the code has written so far. See <see cref="Trace.Memory"/>.
     /// </summary>
-    IReadOnlyDictionary<(object Holder, object Name), object?> Memory { get; }
+    ImmutableDictionary<(object Holder, object Name), object?> Memory { get; }
 
     /// <summary>The steps taken so far, in order.</summary>
-    IReadOnlyList<object> Steps { get; }
+    ImmutableList<object> Steps { get; }
 
     /// <summary>
-    ///     Traces another method from here, as if the code had called it, and leaves this trace as it is.
-    ///     It returns <see langword="null"/> when the method can't be read.
+    ///     Traces another method from here, or from what <paramref name="after"/> left, as if the code had
+    ///     called it, and leaves this trace as it is. It returns <see langword="null"/> when the method
+    ///     can't be read.
     /// </summary>
-    Trace? Follow(MethodBase method, IReadOnlyList<object?> values);
+    Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Trace? after = null);
 }
 
 /// <summary>What one call does.</summary>

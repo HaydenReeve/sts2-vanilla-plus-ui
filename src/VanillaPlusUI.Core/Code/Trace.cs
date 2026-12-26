@@ -63,10 +63,47 @@ public sealed record Trace
         return this with
         {
             Result = Equals(Result, other.Result) ? Result : CodeTracer.Unknown,
-            Memory = Memory.SetItems(
-                disputed.ToList().Select(k => KeyValuePair.Create(k, (object?)CodeTracer.Unknown))
-            ),
+            Memory = Memory.SetItems(disputed.ToList().Select(k => KeyValuePair.Create(k, (object?)Lost(k.Item2)))),
         };
+    }
+
+    /// <summary>
+    ///     Returns this trace with nothing known of what <paramref name="fields"/> hold, whatever the
+    ///     object.
+    /// </summary>
+    public Trace Forget(IEnumerable<FieldInfo> fields)
+    {
+        return this with { Memory = Forget(Memory, fields) };
+    }
+
+    internal static ImmutableDictionary<(object, object), object?> Forget(
+        ImmutableDictionary<(object Holder, object Name), object?> memory,
+        IEnumerable<FieldInfo> fields
+    )
+    {
+        HashSet<object> lost = [.. fields];
+        return memory.SetItems(
+            memory
+                .Keys.Where(k => lost.Contains(k.Name))
+                .Concat(lost.Select(f => (Holder: (object)CodeTracer.Anything, Name: f)))
+                .ToList()
+                .Select(k => KeyValuePair.Create(k, (object?)Lost(k.Name)))
+        );
+    }
+
+    /// <summary>
+    ///     Returns what stands in a field once nobody can say what it holds. A list that nothing can
+    ///     replace is still a list, whatever is in it.
+    /// </summary>
+    private static object Lost(object name)
+    {
+        return name is FieldInfo
+            {
+                IsInitOnly: true,
+            } field
+            && SystemCalls.Holds(field.FieldType)
+                ? new Stub(field.FieldType)
+                : CodeTracer.Unknown;
     }
 
     /// <summary>
@@ -93,6 +130,11 @@ public sealed record Trace
 ///     An object the trace knows nothing about but its type, until the code writes to it.
 /// </summary>
 public record Stub(Type? Type);
+
+/// <summary>
+///     A collection that the code has taken everything out of.
+/// </summary>
+internal sealed record Emptied(Type Type) : Stub(Type);
 
 /// <summary>
 ///     A method kept as a value, with the object it is called on.

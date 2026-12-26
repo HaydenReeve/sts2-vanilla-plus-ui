@@ -1,0 +1,222 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+
+using HarmonyLib;
+
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Commands.Builders;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+
+using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Forecast.Cards;
+using VanillaPlusUI.Forecast.Fights;
+
+namespace VanillaPlusUI.Forecast.Readers;
+
+/// <summary>
+///     Marks each number that another mod's patch may change, where the forecast plays the game's code
+///     out itself: a turn, a move, a hit, a gain of block, a heal, a death, or a change to a power. A
+///     patch that finds nothing to do in this fight leaves no mark.
+/// </summary>
+internal sealed class PatchReader : IReactiveReader
+{
+    private static readonly MethodInfo apply = AccessTools.FirstMethod(
+        typeof(PowerCmd),
+        m => m is
+        {
+            Name: nameof(PowerCmd.Apply), IsGenericMethod: false,
+        }
+    );
+
+    private static readonly MethodInfo block = OnOne(nameof(CreatureCmd.GainBlock));
+    private static readonly MethodInfo damage = OnOne(nameof(CreatureCmd.Damage));
+    private static readonly MethodInfo heal = OnOne(nameof(CreatureCmd.Heal));
+    private static readonly MethodInfo kill = OnOne(nameof(CreatureCmd.Kill));
+
+    /// <summary>
+    ///     What the game runs between the end of the players' turn and the start of their next.
+    /// </summary>
+    private static readonly IReadOnlyList<MethodInfo> turns = AccessTools
+        .GetDeclaredMethods(typeof(CombatManager))
+        .Where(m => m.Name is "EndPlayerTurnPhaseOneInternal" or "EndPlayerTurnPhaseTwoInternal"
+            or "SwitchFromPlayerToEnemySide" or "StartTurn" or "EndEnemyTurnInternal"
+        )
+        .ToList();
+
+    private readonly CardModel? card;
+    private readonly ICombatState combat;
+    private readonly Dictionary<Question, bool> known = new();
+    private readonly CreatureMap map;
+
+    /// <summary>
+    ///     Creates a reader. <paramref name="card"/> is the card being previewed, if there is one.
+    /// </summary>
+    public PatchReader(ICombatState combat, CreatureMap map, CardModel? card)
+    {
+        this.combat = combat;
+        this.map = map;
+        this.card = card;
+    }
+
+    public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
+    {
+        Question? asked = change switch
+        {
+            HitLanded hit => new Question(damage, change.Creature) { Dealer = hit.Dealer },
+            BlockGained or PowerChanged
+            {
+                PowerId: FightVocabulary.UNKNOWN_BLOCK,
+            } => new Question(block, change.Creature) { Lives = true },
+            Healed healed => new Question(heal, change.Creature) { Amount = healed.Amount, Lives = !healed.Revived },
+            Died => new Question(kill, change.Creature),
+            PowerChanged given when !PowerKeys.IsNote(given.PowerId) => new Question(apply, change.Creature)
+            {
+                Power = given.PowerId,
+            },
+            _ => null,
+        };
+        if (asked is null)
+            return [];
+
+        bool plays = step == RoundStep.CardPlay;
+        asked = asked with { Plays = plays };
+        if (!known.TryGetValue(asked, out bool changes))
+            known[asked] = changes = Changes(asked);
+
+        return !changes ? [] :
+            plays ? [new NotPreviewed(card!.Id.ToString())] : [new LeaveOut(change.Creature, asked.Command.Name)];
+    }
+
+    private bool Changes(Question asked)
+    {
+        CardModel? played = asked.Plays ? card : null;
+        IEnumerable<object?> arguments = asked
+            .Command.GetParameters()
+            .Select(p => p.Name switch
+                {
+                    "target" or "creature" => map[asked.Creature],
+                    "dealer" => asked.Dealer is
+                        { } dealer
+                        ? map[dealer]
+                        : null,
+                    "power" => new Stub(PowerKeys.ModelOf(asked.Power!).GetType()),
+                    "amount" when asked.Amount is
+                        { } amount => (decimal)amount,
+                    "cardSource" => played,
+                    "cardPlay" when played is null => null,
+                    _ => CodeTracer.Unknown,
+                }
+            );
+        return Changes(asked.Command, map[asked.Creature], arguments, played, asked.Lives);
+    }
+
+    /// <summary>
+    ///     Whether another mod changes the move that <paramref name="monster"/> makes.
+    /// </summary>
+    public static bool ChangesMove(Creature monster, Lambda move)
+    {
+        object?[] targets = [CodeTracer.Unknown];
+        return Changes(AccessTools.Method(typeof(Creature), nameof(Creature.TakeTurn)), monster, [monster])
+            || Changes(
+                AccessTools.Method(typeof(MonsterModel), nameof(MonsterModel.PerformMove)),
+                monster,
+                [monster.Monster]
+            )
+            || Changes(
+                AccessTools.Method(typeof(MoveState), nameof(MoveState.PerformMove)),
+                monster,
+                [monster.Monster!.NextMove, .. targets]
+            )
+            || Changes(move.Method, monster, move.Method.IsStatic ? targets : [move.Target, .. targets]);
+    }
+
+    /// <summary>
+    ///     Whether another mod changes the attacks of <paramref name="monster"/>.
+    /// </summary>
+    public static bool ChangesAttack(Creature monster)
+    {
+        Stub attack = new(typeof(AttackCommand));
+        return Changes(
+            AccessTools.Method(typeof(AttackCommand), nameof(AttackCommand.Execute)),
+            monster,
+            [attack, CodeTracer.Unknown],
+            before: Trace
+                .Empty.With(attack, "<Attacker>k__BackingField", monster)
+                .With(attack, "<ModelSource>k__BackingField", null)
+        );
+    }
+
+    /// <summary>
+    ///     Returns what another mod changes for each creature whatever happens in the round: how the turns
+    ///     go, and what the powers and relics there do in them.
+    /// </summary>
+    public IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Find(
+        IEnumerable<(AbstractModel Model, Creature Holder)> held
+    )
+    {
+        List<string> models = held
+            .Where(l => ModelCode
+                .ActingMethods(l.Model.GetType())
+                .Any(m => Changes(m, l.Holder, m.GetParameters().Select(_ => CodeTracer.Unknown).Prepend(l.Model)))
+            )
+            .Select(l => l.Model.Id.ToString())
+            .ToList();
+        return combat
+            .Creatures.Select(c => (Id: CreatureMap.IdOf(c),
+                Changed: (IReadOnlyList<string>)
+                [
+                    .. models,
+                    .. turns
+                        .Where(t => Changes(t, c, Enumerable.Repeat(CodeTracer.Unknown, t.GetParameters().Length + 1)))
+                        .Select(t => t.Name),
+                ])
+            )
+            .Where(c => c.Changed.Count > 0)
+            .ToDictionary(c => c.Id, c => c.Changed);
+    }
+
+    private static bool Changes(
+        MethodBase method,
+        Creature about,
+        IEnumerable<object?> arguments,
+        CardModel? card = null,
+        bool lives = false,
+        Trace? before = null
+    )
+    {
+        return new CodeTracer(new AnyMoment(about, card, lives)).IsChanged(
+            method,
+            arguments.ToList(),
+            before ?? Trace.Empty
+        );
+    }
+
+    private static MethodInfo OnOne(string command)
+    {
+        return AccessTools.FirstMethod(
+            typeof(CreatureCmd),
+            m => m.Name == command
+                && m.GetParameters().Any(p => p.ParameterType == typeof(Creature))
+                && m.GetParameters().Any(p => p.Name is "amount" or "force")
+        );
+    }
+
+    /// <summary>
+    ///     A command that does something to <paramref name="Creature"/>, with what else the forecast knows
+    ///     of it. <see cref="Plays"/> says that the card being previewed is behind it.
+    /// </summary>
+    private sealed record Question(MethodInfo Command, CreatureId Creature)
+    {
+        public int? Amount { get; init; }
+        public CreatureId? Dealer { get; init; }
+        public bool Lives { get; init; }
+        public bool Plays { get; init; }
+        public string? Power { get; init; }
+    }
+}

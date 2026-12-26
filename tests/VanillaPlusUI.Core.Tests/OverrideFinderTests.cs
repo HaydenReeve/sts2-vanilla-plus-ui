@@ -10,7 +10,7 @@ namespace VanillaPlusUI.Core.Tests;
 
 public class OverrideFinderTests
 {
-    private readonly OverrideFinder finder = new(typeof(Model).Assembly, [nameof(Model.TurnEnd)], IsHurt, IsChanged);
+    private readonly OverrideFinder finder = new(typeof(Model).Assembly, [nameof(Model.TurnEnd)], IsHurt);
 
     [Theory]
     [InlineData(typeof(Hurts))]
@@ -18,7 +18,6 @@ public class OverrideFinderTests
     [InlineData(typeof(HurtsThroughAHelper))]
     [InlineData(typeof(HurtsInALambda))]
     [InlineData(typeof(HurtsThroughItsBase))]
-    [InlineData(typeof(DrawsThroughAPatchedHelper))]
     public void ATypeWhoseOverrideReachesTheCallMatches(Type type)
     {
         Assert.True(finder.Matches(type));
@@ -38,14 +37,9 @@ public class OverrideFinderTests
     public void AModsHelpersInOtherClassesAreFollowed()
     {
         // Seen from the game's side, ToString is the hook, and this assembly is the mod's.
-        OverrideFinder mods = new(typeof(object).Assembly, [nameof(ToString)], IsHurt, IsChanged);
+        OverrideFinder mods = new(typeof(object).Assembly, [nameof(ToString)], IsHurt);
 
         Assert.True(mods.Matches(typeof(ModThatHurts)));
-    }
-
-    private static bool IsChanged(MethodBase method)
-    {
-        return method.DeclaringType == typeof(DrawsThroughAPatchedHelper) && method.Name == "Helper";
     }
 
     private static bool IsHurt(MethodBase method)
@@ -136,19 +130,6 @@ public class OverrideFinderTests
         protected override Task OnTurnEnd()
         {
             return Command.Hurt();
-        }
-    }
-
-    private sealed class DrawsThroughAPatchedHelper : Model
-    {
-        public override Task TurnEnd()
-        {
-            return Helper();
-        }
-
-        private static Task Helper()
-        {
-            return Command.Draw();
         }
     }
 
