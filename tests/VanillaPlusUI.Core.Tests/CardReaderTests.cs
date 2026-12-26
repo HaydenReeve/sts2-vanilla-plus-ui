@@ -8,6 +8,8 @@ using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 
+using Shouldly;
+
 using Xunit;
 
 namespace VanillaPlusUI.Core.Tests;
@@ -201,6 +203,20 @@ public class CardReaderTests
 
         Assert.Equal(40, Play(start, [hit]).For(enemyA).Likeliest.Hp);
         Assert.Equal(44, Play(start, [hit with { FromCard = false }]).For(enemyA).Likeliest.Hp);
+    }
+
+    /// <summary>
+    ///     Your 3 Strength doesn't add to the 2 that a rule deals, and the 9 of the attack come after it.
+    /// </summary>
+    [Fact]
+    public void AHitThatNobodyDealsBelongsToWhatCausesIt()
+    {
+        Ledger start = Fight(80, 50, yours: (CardRules.STRENGTH, 3));
+        CardDamage hit = new(you, 2) { FromCard = false, Source = "Rule" };
+
+        Play(start, [hit])
+            .For(you)
+            .Likeliest.HpLosses.ShouldBe([new HpLoss("Rule", 2), new HpLoss(HpLoss.ATTACK, 9)], true);
     }
 
     [Fact]

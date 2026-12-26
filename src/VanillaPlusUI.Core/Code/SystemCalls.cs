@@ -36,18 +36,25 @@ public static class SystemCalls
         "GetEnumerator", "get_Count", "get_Length", "get_Item", "Contains",
     ];
 
-    private static readonly HashSet<string> removing = ["Remove", "TryRemove", "RemoveAll", "RemoveWhere", "Clear"];
+    /// <summary>
+    ///     What finds nothing in an empty collection, and takes nothing out of it.
+    /// </summary>
+    private static readonly HashSet<string> missing =
+    [
+        "TryGetValue", "ContainsKey", "Contains", "Remove", "TryRemove", "RemoveAll", "RemoveWhere", "Clear",
+    ];
 
     /// <summary>
     ///     Whether <paramref name="method"/> belongs to .NET. Reflection can reach anything, so it doesn't
-    ///     count.
+    ///     count. Neither does making a tuple, because its code can be followed like any other.
     /// </summary>
     public static bool Owns(MethodBase method)
     {
         return method.DeclaringType?.Namespace is
                 { } space
             && (space == "System" || space.StartsWith("System.", StringComparison.Ordinal))
-            && space != "System.Reflection";
+            && space != "System.Reflection"
+            && !(method.IsConstructor && method.DeclaringType!.Name.StartsWith("ValueTuple`", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -70,7 +77,7 @@ public static class SystemCalls
 
         object? first = arguments.FirstOrDefault();
         // A step changes which things there are, but not a set of kinds, such as the rules that apply.
-        acted &= first?.GetType().GetGenericArguments() is not
+        acted = acted && first?.GetType().GetGenericArguments() is not
         [
             {
                 IsEnum: true,
@@ -112,6 +119,13 @@ public static class SystemCalls
         if (values.Contains(type) || isPair || type.IsAssignableTo(typeof(Type)))
             return new Call(Run(method, arguments, reads));
 
+        if (type == typeof(CollectionExtensions)
+            && method.Name == nameof(CollectionExtensions.GetValueOrDefault)
+            && arguments is [_, _, var fallback]
+            && isOpen
+            && IsEmpty(first, reads))
+            return new Call(fallback);
+
         if (method.IsStatic || method.IsConstructor)
             return new Call(CodeTracer.Unknown);
 
@@ -139,7 +153,7 @@ public static class SystemCalls
             return new Call(Run(method, arguments.Take(2).ToList(), reads));
 
         // Nothing is in an empty collection, and nothing comes out of it.
-        if (looking.Concat(removing).Contains(method.Name) && isOpen && IsEmpty(first, reads))
+        if (missing.Contains(method.Name) && isOpen && IsEmpty(first, reads))
             return new Call(0);
 
         if (method.Name == "GetOrAdd"

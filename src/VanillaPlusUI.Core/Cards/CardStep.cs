@@ -1,6 +1,7 @@
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Turns;
 
 namespace VanillaPlusUI.Core.Cards;
 
@@ -32,6 +33,12 @@ public sealed record CardDamage
     ///     Who deals the damage, or <see langword="null"/> for the player who plays the card.
     /// </summary>
     public CreatureId? Dealer { get; init; }
+
+    /// <summary>
+    ///     What hurts the target when nobody deals the damage, such as a rule of the run that answers the
+    ///     card, or <see langword="null"/> when somebody does. See <see cref="HpLoss.Source"/>.
+    /// </summary>
+    public string? Source { get; init; }
 }
 
 /// <summary>
@@ -61,3 +68,8 @@ public sealed record CardPower(CardTarget Target, string PowerId, int Amount) : 
 ///     The card raises a creature's maximum HP by <paramref name="Amount"/>, and its HP with it.
 /// </summary>
 public sealed record CardMaxHp(CardTarget Target, int Amount) : CardStep(Target);
+
+/// <summary>
+///     The card does something to a player's orbs, such as channelling one.
+/// </summary>
+public sealed record CardOrbs(OrbCommand Command) : CardStep(Command.Owner);

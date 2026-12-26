@@ -180,4 +180,9 @@ public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, strin
     ///     Whether every way the round can go has this line.
     /// </summary>
     public bool Certain => HpOutcome.IsCertain(Chance);
+
+    /// <summary>
+    ///     Whether the creature's own block stopped the hits, or a part of them.
+    /// </summary>
+    public bool MeetsBlock => Event == ReceiptEvent.Hit && BlockChange < 0;
 }

@@ -12,21 +12,14 @@ namespace VanillaPlusUI.Core.Ledgers;
 /// <param name="Hp">
 ///     The HP it would have by now, below zero for each point it is short.
 /// </param>
-/// <param name="Attacks">
-///     The attack damage past its block since the HP it had ran out.
-/// </param>
-internal readonly record struct Aftermath(int Overkill, int Hp, int Attacks)
+internal readonly record struct Aftermath(int Overkill, int Hp)
 {
     /// <summary>
-    ///     Returns the aftermath of <paramref name="lost"/> more HP lost to <paramref name="source"/>. The
-    ///     creature needs more than <paramref name="above"/> HP then, as when Doom counts it.
+    ///     Returns the aftermath of <paramref name="lost"/> more HP lost. The creature needs more than
+    ///     <paramref name="above"/> HP then, as when Doom counts it.
     /// </summary>
-    public Aftermath After(int lost, string? source, int above = 0)
+    public Aftermath After(int lost, int above = 0)
     {
-        return new Aftermath(
-            Math.Max(Overkill, above - (Hp - lost)),
-            Hp - lost,
-            source == HpLoss.ATTACK ? Attacks + lost : Attacks
-        );
+        return new Aftermath(Math.Max(Overkill, above - (Hp - lost)), Hp - lost);
     }
 }

@@ -144,17 +144,18 @@ public class EffectTests
     }
 
     /// <summary>
-    ///     Spinner channels Glass as your next turn starts. That only matters when a full queue evokes an
-    ///     orb to make room, or when Loop finds nothing else to trigger.
+    ///     Spinner channels Glass as your next turn starts. The forecast works out what that does
+    ///     when a full queue evokes an orb to make room, or when Loop finds nothing else to
+    ///     trigger.
     /// </summary>
     [GameTheory]
-    [InlineData(3, 1, 1, 0, false)]
-    [InlineData(3, 1, 2, 1, false)]
-    [InlineData(3, 0, 1, 0, false)]
-    [InlineData(3, 0, 1, 1, true)]
-    [InlineData(1, 1, 1, 0, true)]
-    [InlineData(3, 2, 2, 0, true)]
-    public void SpinnerIsMarkedOnlyWhenItMatters(int slots, int orbs, int spinner, int loop, bool isMarked)
+    [InlineData(3, 1, 1, 0)]
+    [InlineData(3, 1, 2, 1)]
+    [InlineData(3, 0, 1, 0)]
+    [InlineData(3, 0, 1, 1)]
+    [InlineData(1, 1, 1, 0)]
+    [InlineData(3, 2, 2, 0)]
+    public void SpinnerIsNeverMarked(int slots, int orbs, int spinner, int loop)
     {
         using Fight fight = new();
         fight.Me.PlayerCombatState!.OrbQueue.AddCapacity(slots);
@@ -163,10 +164,7 @@ public class EffectTests
 
         fight.Give<SpinnerPower>(fight.You, spinner).Give<LoopPower>(fight.You, loop);
 
-        Comparison comparison = fight.Play();
-
-        Assert.Empty(comparison.Differences);
-        Assert.Equal(isMarked ? ["POWER.SPINNER_POWER"] : [], comparison.Unread);
+        fight.AssertRight();
     }
 
     /// <summary>
@@ -294,9 +292,7 @@ public class EffectTests
 
         foreach (Creature enemy in fight.Enemies)
         {
-            result
-                .For(CreatureMap.IdOf(enemy))
-                .NotPreviewed.ShouldBe(isMarked ? ["POWER.CACOPHONY_POWER"] : []);
+            result.For(CreatureMap.IdOf(enemy)).NotPreviewed.ShouldBe(isMarked ? ["POWER.CACOPHONY_POWER"] : []);
         }
     }
 
@@ -327,8 +323,7 @@ public class EffectTests
         else
             fight.Give(other, held, 2);
 
-        fight
-            .Forecast()!
+        fight.Forecast()!
             .For(CreatureMap.IdOf(fight.Enemies[0]))
             .NotPreviewed.Contains("POWER.CACOPHONY_POWER")
             .ShouldBe(isMarked);

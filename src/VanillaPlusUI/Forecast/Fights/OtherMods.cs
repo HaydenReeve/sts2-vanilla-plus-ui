@@ -68,6 +68,12 @@ internal static class OtherMods
     private static readonly ConcurrentDictionary<MethodBase, Code> codes = new();
     private static readonly ConcurrentDictionary<MethodBase, IReadOnlyList<MethodInfo>> patches = new();
     private static readonly ConcurrentDictionary<Assembly, IReadOnlyList<Type>> types = new();
+
+    /// <summary>
+    ///     The empty fields that some code was found to do nothing with. A mod can fill one in later.
+    /// </summary>
+    private static readonly ConcurrentDictionary<FieldInfo, bool> unanswered = new();
+
     private static readonly WeakReference<ICombatState?> fight = new(null);
 
     /// <summary>
@@ -94,7 +100,9 @@ internal static class OtherMods
             return;
 
         fight.SetTarget(combat);
-        if (GameplayMods.Refresh() || !patches.All(p => PatchesOn(p.Key).SequenceEqual(p.Value)))
+        if (GameplayMods.Refresh()
+            || unanswered.Keys.Any(f => StaticFields.Read(f) is not null)
+            || !patches.All(p => PatchesOn(p.Key).SequenceEqual(p.Value)))
             Forget();
     }
 
@@ -113,6 +121,8 @@ internal static class OtherMods
     {
         patches.Clear();
         doubts.Clear();
+        codes.Clear();
+        unanswered.Clear();
         ModelCode.Forget();
         KnownAnswers.Forget();
     }
@@ -144,18 +154,34 @@ internal static class OtherMods
             return false;
 
         IReadOnlyList<IReadOnlyList<Patch>> found = doubts.GetOrAdd(method, Doubts);
-        bool changes = found.Count > 0
-            && at
-                .LookAll(() => CreaturesOf(method, arguments, card, about))
-                .Any(c => found.Any(mod => at
-                        .LookAll(() => OrbsAround(c, mod))
-                        .Any(orbs => !PassBy(mod, new Situation(method, arguments, c, card, at, orbs)))
-                    )
-                );
-        if (changes)
-            ForecastLog.FindsChange(method);
+        // Few methods have a patch, and what the lambdas in AnyActs hold is only made for those.
+        if (found.Count == 0 || !AnyActs(found, method, arguments, card, at, about))
+            return false;
 
-        return changes;
+        ForecastLog.FindsChange(method);
+        return true;
+    }
+
+    /// <summary>
+    ///     Whether any of the mods' <paramref name="patches"/> does something in a call. See
+    ///     <see cref="Change"/>.
+    /// </summary>
+    private static bool AnyActs(
+        IReadOnlyList<IReadOnlyList<Patch>> patches,
+        MethodBase method,
+        IReadOnlyList<object?> arguments,
+        CardModel? card,
+        ITracePoint at,
+        Creature? about
+    )
+    {
+        return at
+            .LookAll(() => CreaturesOf(method, arguments, card, about))
+            .Any(c => patches.Any(mod => at
+                    .LookAll(() => OrbsAround(c, mod))
+                    .Any(orbs => !PassBy(mod, new Situation(method, arguments, c, card, at, orbs)))
+                )
+            );
     }
 
     /// <summary>
@@ -453,7 +479,10 @@ internal static class OtherMods
             }
             && kind!.IsAssignableTo(typeof(Delegate))
             && code.Any(f =>
-                f.Operand is FieldInfo field && field.FieldType == kind && !field.DeclaringType!.Name.StartsWith('<')
+                f.Operand is FieldInfo field
+                && field.FieldType == kind
+                && !field.DeclaringType!.Name.StartsWith('<')
+                && !IsUnanswered(field)
             )
         );
         return isAccessor
@@ -474,6 +503,24 @@ internal static class OtherMods
                     _ => refers && i.Op.Name!.StartsWith("st", StringComparison.Ordinal) && i.Op.Name.Contains("ind"),
                 }
             );
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="field"/> is a mod's place for a method that answers a question, and is
+    ///     empty. <see cref="LookAgain"/> asks again whether it still is.
+    /// </summary>
+    private static bool IsUnanswered(FieldInfo field)
+    {
+        Type answer = field.FieldType.GetMethod("Invoke")!.ReturnType;
+        if (!field.IsStatic
+            || !KnowsGame(field.DeclaringType!.Assembly)
+            || answer == typeof(void)
+            || answer.IsAssignableTo(typeof(Task))
+            || StaticFields.Read(field) is not null)
+            return false;
+
+        unanswered[field] = true;
+        return true;
     }
 
     /// <summary>
@@ -720,20 +767,22 @@ internal static class OtherMods
         while (true)
         {
             Trace? last = from;
+            MethodBase? on = null;
+            Dictionary<Type, object?> states = new();
 
-            foreach (IGrouping<MethodBase, Patch> on in patches.GroupBy(p => p.On))
+            // The patches on one method come one after another.
+            foreach (Patch patch in patches)
             {
-                // Harmony hands what one patch of a class puts in its state to the next.
-                Dictionary<Type, object?> states = new();
+                // Harmony hands what one patch of a class puts in its state to the next on the same method.
+                if (patch.On != on)
+                    states.Clear();
 
-                foreach (Patch patch in on)
-                {
-                    Trace? next = patch.Method is null ? null : PassBy(patch.Method, on.Key, now, states, last);
-                    if (next is null)
-                        return false;
+                on = patch.On;
+                Trace? next = patch.Method is null ? null : PassBy(patch.Method, on, now, states, last);
+                if (next is null)
+                    return false;
 
-                    last = next;
-                }
+                last = next;
             }
 
             if (last is null)
@@ -760,7 +809,7 @@ internal static class OtherMods
                 holder is Stub ? CodeTracer.Unknown : now.At.Look(
                     holder,
                     field,
-                    () => SystemCalls.Plain(field.IsStatic ? StaticFields.Read(field) : field.GetValue(holder))
+                    () => Reads.Find(holder, field)
                 );
         }
     }
@@ -783,22 +832,25 @@ internal static class OtherMods
         bool passesOn = patch.ReturnType != typeof(void)
             && patch.ReturnType != typeof(Exception)
             && patch.ReturnType == parameters.FirstOrDefault()?.ParameterType;
-        object?[] before = parameters
-            .Select((p, i) => passesOn && i == 0
-                ? ModelCode.Given
-                :
-                p.Name == "__state"
-                    ? states.GetValueOrDefault(owner)
-                    :
-                    now.ValueOf(p, method) is var value && p.ParameterType.IsByRef && value == CodeTracer.Unknown
-                        ?
-                        ModelCode.Given
-                        : value
-            )
-            .ToArray();
-        object?[] values = parameters
-            .Select((p, i) => p.ParameterType.IsByRef ? new Variable(before[i]) : before[i])
-            .ToArray();
+        object?[] before = new object?[parameters.Length];
+        object?[] values = new object?[parameters.Length];
+
+        for (int i = 0; i < parameters.Length; i++)
+        {
+            bool isByRef = parameters[i].ParameterType.IsByRef;
+
+            if (passesOn && i == 0)
+                before[i] = ModelCode.Given;
+            else if (parameters[i].Name == "__state")
+                before[i] = states.GetValueOrDefault(owner);
+            else
+            {
+                object? given = now.ValueOf(parameters[i], method);
+                before[i] = isByRef && given == CodeTracer.Unknown ? ModelCode.Given : given;
+            }
+
+            values[i] = isByRef ? new Variable(before[i]) : before[i];
+        }
 
         Trace? read = now.At.Follow(patch, values, last);
 

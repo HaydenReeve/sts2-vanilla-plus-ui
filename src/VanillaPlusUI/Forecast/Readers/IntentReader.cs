@@ -51,26 +51,33 @@ internal sealed class IntentReader : IEffectReader
         Creature monster = map[actor];
 
         if (ledger[actor].NewMove is Lambda replaced)
-        {
-            return code.Perform(
-                    monster,
-                    replaced,
-                    a => a is
-                    {
-                        Damage:
-                        { } damage,
-                        Hits:
-                        { } hits,
-                    }
-                        ? MonsterAttack.Hits(actor, [new MonsterAttack(damage, hits)], [], CanBeHit)
-                        : ledger.Alive(Side.Player).Select(p => new LeaveOut(p.Id, SourceOf(monster))),
-                    ledger
-                )
-                ?? (IEnumerable<ForecastEffect>)ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)));
-        }
+            return Replaced(monster, replaced, actor, ledger);
 
         // One that was dead before the round is waiting to come back.
         return ledger[actor].IsAlive || monster.IsDead ? Planned(monster, actor, ledger) : [];
+    }
+
+    /// <summary>
+    ///     Returns what <paramref name="monster"/> does in <paramref name="move"/>, which took the place
+    ///     of the one it planned.
+    /// </summary>
+    private IEnumerable<ForecastEffect> Replaced(Creature monster, Lambda move, CreatureId actor, Ledger ledger)
+    {
+        return code.Perform(
+                monster,
+                move,
+                a => a is
+                {
+                    Damage:
+                    { } damage,
+                    Hits:
+                    { } hits,
+                }
+                    ? MonsterAttack.Hits(actor, [new MonsterAttack(damage, hits)], [], CanBeHit)
+                    : ledger.Alive(Side.Player).Select(p => new LeaveOut(p.Id, SourceOf(monster))),
+                ledger
+            )
+            ?? (IEnumerable<ForecastEffect>)ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)));
     }
 
     private IEnumerable<ForecastEffect> Planned(Creature monster, CreatureId actor, Ledger ledger)

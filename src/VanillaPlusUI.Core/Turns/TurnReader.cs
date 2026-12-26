@@ -20,31 +20,43 @@ public sealed record PowerEffect
 ///     owner lives. <paramref name="Power"/> names the power it comes from, if it comes from one.
 /// </summary>
 public sealed record OwnedEffect
-    (RoundStep Step, CreatureId Owner, Func<Ledger, IReadOnlyList<ForecastEffect>> Effects, string? Power = null);
+    (RoundStep Step, CreatureId Owner, Func<Ledger, IReadOnlyList<ForecastEffect>> Effects, string? Power = null)
+{
+    /// <summary>
+    ///     Whether it comes before whatever else acts at the step, as with
+    ///     <see cref="TurnPoint.EnergyReset"/>.
+    /// </summary>
+    public bool IsEarly { get; init; }
+}
 
 /// <summary>
 ///     Forecasts effects that act at a set point of the round. Within a step, a creature's powers act
-///     in the order it gained them, then its relics act in theirs.
+///     in the order it gained them, then its relics act in theirs. What comes with a player's energy is
+///     done before the rest.
 /// </summary>
 public sealed class TurnReader : IEffectReader
 {
+    private readonly Func<CreatureState, IEnumerable<OwnedEffect>>? gained;
     private readonly IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> held;
     private readonly IReadOnlyList<OwnedEffect> owned;
-    private readonly ILookup<TurnPoint, PowerEffect> powers;
+    private readonly IGrouping<TurnPoint, PowerEffect>[] powers;
 
     /// <summary>
     ///     Creates a reader for <paramref name="powers"/> and <paramref name="owned"/>.
     ///     <paramref name="held"/> lists the powers each creature has as the round begins, in the order it
-    ///     gained them. The rest act after those, in the order given here.
+    ///     gained them. The rest act after those, in the order given here. <paramref name="gained"/> returns
+    ///     what the powers do that a creature has gained since.
     /// </summary>
     public TurnReader(
         IEnumerable<PowerEffect> powers,
         IEnumerable<OwnedEffect> owned,
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> held
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> held,
+        Func<CreatureState, IEnumerable<OwnedEffect>>? gained = null
     )
     {
+        this.gained = gained;
         this.held = held;
-        this.powers = powers.ToLookup(p => p.Point);
+        this.powers = powers.GroupBy(p => p.Point).ToArray();
         this.owned = owned.ToList();
     }
 
@@ -65,17 +77,32 @@ public sealed class TurnReader : IEffectReader
             foreach (PowerEffect power in point)
             {
                 if (owner.PowerAmount(power.Power) is var amount and > 0)
-                    (acting ??= []).Add((PlaceOf(actor, power.Power), power.Effects(owner, amount)));
+                    Add(power.Power, point.Key == TurnPoint.EnergyReset, power.Effects(owner, amount));
             }
         }
 
         foreach (OwnedEffect effect in owned)
         {
-            if (effect.Owner == actor && effect.Step == step)
-                (acting ??= []).Add((PlaceOf(actor, effect.Power), effect.Effects(ledger)));
+            if (effect.Owner == actor)
+                AddOwned(effect);
         }
 
+        foreach (OwnedEffect effect in gained?.Invoke(owner) ?? [])
+            AddOwned(effect);
+
         return acting?.OrderBy(a => a.Place).SelectMany(a => a.Effects) ?? [];
+
+        void AddOwned(OwnedEffect effect)
+        {
+            if (effect.Step == step)
+                Add(effect.Power, effect.IsEarly, effect.Effects(ledger));
+        }
+
+        void Add(string? power, bool isEarly, IReadOnlyList<ForecastEffect> effects)
+        {
+            int place = PlaceOf(actor, power);
+            (acting ??= []).Add((isEarly ? place - int.MaxValue : place, effects));
+        }
     }
 
     private int PlaceOf(CreatureId owner, string? power)

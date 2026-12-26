@@ -37,7 +37,7 @@ internal static class LedgerReader
                 { } owner
                 ? CreatureMap.IdOf(owner.Creature)
                 : null
-        );
+        ) { Orbs = GameOrbStages.RowOf(creature.Player) };
         foreach (PowerModel power in creature.Powers)
             state = state.WithPowerDelta(PowerKeys.Of(power), power.Amount);
 

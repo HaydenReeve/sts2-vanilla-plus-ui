@@ -32,7 +32,13 @@ internal sealed class PoisonReader : IEffectReader
         Side opponents = owner.Side == Side.Enemy ? Side.Player : Side.Enemy;
         int accelerantStacks = ledger.Alive(opponents).Sum(o => o.PowerAmount(accelerant));
         int ticks = Math.Min(amount, 1 + accelerantStacks);
-        return Enumerable.Repeat(new Deferred(state => Tick(state[actor])), ticks);
+        return Enumerable.Repeat(TickOf(actor), ticks);
+    }
+
+    // Apart from Read, where the lambda's captures would be made at every step.
+    private static Deferred TickOf(CreatureId actor)
+    {
+        return new Deferred(state => Tick(state[actor]));
     }
 
     private static IReadOnlyList<ForecastEffect> Tick(CreatureState owner)

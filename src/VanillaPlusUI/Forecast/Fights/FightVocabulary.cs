@@ -6,11 +6,14 @@ using System.Reflection;
 using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Combat.History;
+using MegaCrit.Sts2.Core.Combat.History.Entries;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.FoolArrows;
+using MegaCrit.Sts2.Core.Entities.Orbs;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Hooks;
@@ -18,12 +21,14 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Turns;
 using VanillaPlusUI.Forecast.Cards;
 using VanillaPlusUI.Forecast.Readers;
 
@@ -32,8 +37,8 @@ namespace VanillaPlusUI.Forecast.Fights;
 /// <summary>
 ///     Knows the fight as the forecast has it, for the code of a monster's move and for what a model
 ///     does when a creature is hit or dies. A step is a <see cref="ForecastEffect"/>, a
-///     <see cref="MoveAttack"/>, or a <see cref="CardBlock"/> or <see cref="CardPower"/> that the
-///     game's modifiers have yet to change.
+///     <see cref="MoveAttack"/>, an <see cref="OrbCommand"/>, or a <see cref="CardBlock"/> or
+///     <see cref="CardPower"/> that the game's modifiers have yet to change.
 /// </summary>
 /// <param name="combat">The live combat.</param>
 /// <param name="ledger">
@@ -66,6 +71,15 @@ internal sealed class FightVocabulary
     ///     something hits it.
     /// </summary>
     public const string UNKNOWN_BLOCK = "unknown block";
+
+    /// <summary>
+    ///     A note on a creature that something has hit in the round, before the players' next turn, and
+    ///     that block didn't save. Only a model that looks back at such hits needs it.
+    /// </summary>
+    public const string HIT = "hit this turn";
+
+    private static readonly AccessTools.FieldRef<CombatHistoryEntry, Dictionary<ulong, int>> turnNumbers
+        = AccessTools.FieldRefAccess<CombatHistoryEntry, Dictionary<ulong, int>>("_playerTurnNumbers");
 
     /// <summary>
     ///     Each question the code asked of the ledger, as whether another ledger answers it the same.
@@ -171,6 +185,34 @@ internal sealed class FightVocabulary
         if (method.Name == "get_Amount" && arguments[0] is PowerModel power)
             return new Call(AmountOf(power, at));
 
+        // The round adds to the history, so the code has to say which part of it to look at.
+        if (type == typeof(CombatHistory) && method.Name == "get_Entries")
+            return new Call(arguments[0]);
+
+        if (method is
+            {
+                Name: nameof(Enumerable.OfType), IsGenericMethod: true,
+            }
+            && arguments[0] is CombatHistory history)
+            return new Call(ReadHistory(history, method.GetGenericArguments()[0], at));
+
+        if (method.Name == nameof(CombatHistoryEntry.HappenedLastPlayerTurn)
+            && arguments is [CombatHistoryEntry entry, Player asking])
+        {
+            return new Call(
+                turnNumbers(entry).TryGetValue(asking.NetId, out int number)
+                && number == turns.TurnAt(step, asking.PlayerCombatState!) - 1
+                    ? 1
+                    : 0
+            );
+        }
+
+        if (type == typeof(OrbQueue)
+            && method.IsSpecialName
+            && combat.Players.FirstOrDefault(p => p.PlayerCombatState?.OrbQueue == arguments[0]) is
+                { } player)
+            return new Call(ReadRow(method, CreatureMap.IdOf(player.Creature), at));
+
         if (type == typeof(Creature)
             && arguments.Count > 0
             && arguments[0] is Creature creature
@@ -212,7 +254,20 @@ internal sealed class FightVocabulary
     /// <inheritdoc/>
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
     {
-        return AnyMoment.IsFixed(field, holder);
+        // What an orb has charged or spent by now is in the ledger alone.
+        return holder switch
+        {
+            OrbQueue => field.Name == "_owner",
+            OrbModel => field.DeclaringType!.IsAssignableFrom(typeof(OrbModel)),
+            // The note doesn't say whose hit it was, or how hard.
+            DamageReceivedEntry
+            {
+                Result: NotedHit,
+            } => field.Name is not ("<Dealer>k__BackingField" or "<CardSource>k__BackingField"
+                or "<CurrentSide>k__BackingField"),
+            NotedHit => field.Name is "<Receiver>k__BackingField" or "<WasFullyBlocked>k__BackingField",
+            _ => AnyMoment.IsFixed(field, holder),
+        };
     }
 
     /// <inheritdoc/>
@@ -395,9 +450,63 @@ internal sealed class FightVocabulary
             : null;
     }
 
+    /// <summary>
+    ///     Returns the entries of <paramref name="kind"/> in the game's history, with the hits that the
+    ///     round has added. The forecast plays no cards of its own, and nobody notes the rest.
+    /// </summary>
+    private object ReadHistory(CombatHistory history, Type kind, ITracePoint at)
+    {
+        if (kind == typeof(CardPlayStartedEntry) || kind == typeof(CardPlayFinishedEntry))
+            return history.Entries.Where(kind.IsInstanceOfType).ToArray<object?>();
+
+        if (kind != typeof(DamageReceivedEntry) || MayHurt(at))
+            return CodeTracer.Unknown;
+
+        IEnumerable<DamageReceivedEntry> noted = combat
+            .Creatures.Where(c => IdOf(c) is
+                    { } id
+                && Ask(l => l[id].PowerAmount(HIT) > 0)
+            )
+            .Select(c => new DamageReceivedEntry(
+                    new NotedHit(c),
+                    c,
+                    null,
+                    null,
+                    combat.RoundNumber,
+                    combat.CurrentSide,
+                    history,
+                    combat.Players
+                )
+            );
+        return history.Entries.OfType<DamageReceivedEntry>().Concat(noted).ToArray<object?>();
+    }
+
+    private static bool MayHurt(ITracePoint at)
+    {
+        return at.Steps.Any(s => s is MoveAttack or Hit or Kill or Heal or LeaveOut or OrbCommand);
+    }
+
+    /// <summary>
+    ///     Returns the orbs a player holds or how many slots they have, which is unknown once the code has
+    ///     changed either.
+    /// </summary>
+    private object ReadRow(MethodBase method, CreatureId owner, ITracePoint at)
+    {
+        return at.Steps.Any(s => s is OrbCommand)
+            || Ask(l => l[owner].Orbs) is not
+                { } row
+                ? CodeTracer.Unknown
+                : method.Name switch
+                {
+                    "get_Orbs" => row.Orbs.Select(o => o.Model).ToArray<object?>(),
+                    "get_Capacity" => row.Slots,
+                    _ => CodeTracer.Unknown,
+                };
+    }
+
     private Call? ReadCreature(MethodBase method, Creature creature, CreatureId id, ITracePoint at)
     {
-        bool isHurt = at.Steps.Any(s => s is MoveAttack or Hit or Kill or Heal or LeaveOut);
+        bool isHurt = MayHurt(at);
         bool isBlocked = isHurt || at.Steps.Any(s => s is CardBlock or ClearBlock);
 
         switch (method.Name)
@@ -628,6 +737,10 @@ internal sealed class FightVocabulary
                 && command["applier"] is null or Creature:
                 return Change(command["power"], (int)offset, at, command["applier"] as Creature);
 
+            case (nameof(OrbCmd), _) when OrbCalls.Read(method, command) is
+                { } orbs:
+                return new Call(CodeTracer.Unknown, [orbs]);
+
             // None of these changes HP, block, or a power by itself. While a card is played, something may answer
             // them, which nobody follows here.
             case (nameof(CardPileCmd) or nameof(CardCmd) or nameof(CardSelectCmd) or nameof(PlayerCmd)
@@ -695,6 +808,11 @@ internal sealed class FightVocabulary
 
         return new Call(CodeTracer.Unknown, steps);
     }
+
+    /// <summary>
+    ///     A hit in the round on a creature with the note <see cref="HIT"/>.
+    /// </summary>
+    private sealed class NotedHit(Creature receiver) : DamageResult(receiver, default(ValueProp));
 }
 
 /// <summary>

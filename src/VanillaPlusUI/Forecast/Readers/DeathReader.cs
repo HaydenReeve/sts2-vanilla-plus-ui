@@ -20,15 +20,10 @@ namespace VanillaPlusUI.Forecast.Readers;
 ///     Forecasts what follows a death, from the code of whatever answers it. Something can bring the
 ///     creature back, as Fairy in a Bottle does. Otherwise a player takes their Osty with them, and
 ///     the last primary enemy takes its secondary enemies. A card isn't previewed when it kills a
-///     creature and something prevents the death or keeps the creature in the fight.
+///     creature and something acts before the death, prevents it, or keeps the creature in the fight.
 /// </summary>
 internal sealed class DeathReader : IReactiveReader
 {
-    private static readonly string[] hooks =
-    [
-        nameof(AbstractModel.BeforeDeath), nameof(AbstractModel.ShouldStopCombatFromEnding),
-    ];
-
     /// <summary>
     ///     The hooks that prevent a death, in the order the game asks them.
     /// </summary>
@@ -86,7 +81,7 @@ internal sealed class DeathReader : IReactiveReader
             || SaverOf(died, step, ledger, out string? doubt) is not null
             || doubt is not null
                 ? [new NotPreviewed(card!)]
-                : Follow(died, step, ledger);
+                : [.. reactions.BeforeDeathInACard(died.Creature, ledger), .. Follow(died, step, ledger)];
     }
 
     /// <summary>
@@ -110,11 +105,11 @@ internal sealed class DeathReader : IReactiveReader
             if (!MayAct(model, holder, map[died.Creature], ledger))
                 continue;
 
-            bool? dies = code.Ask(model, hook, map[died.Creature], step, ledger);
-            if (dies == false)
+            object? dies = code.Ask(model, hook, [map[died.Creature]], step, ledger);
+            if (dies is 0)
                 return (model, holder);
 
-            if (dies is null)
+            if (dies is not 1)
                 doubt = model.Id.ToString();
         }
 
@@ -190,7 +185,12 @@ internal sealed class DeathReader : IReactiveReader
 
     private bool IsAnswered(Creature creature)
     {
-        return run.IterateHookListeners(combat).Any(l => ModelCode.ReactionsOf(l.GetType()).Keys.Any(hooks.Contains))
+        return run
+                .IterateHookListeners(combat)
+                .Any(l => ModelCode
+                    .ReactionsOf(l.GetType())
+                    .ContainsKey(nameof(AbstractModel.ShouldStopCombatFromEnding))
+                )
             || !Hook.ShouldCreatureBeRemovedFromCombatAfterDeath(combat, creature)
             || creature.Powers.Any(p => ModelCode.ReactionsOf(p.GetType()).ContainsKey(nameof(PowerModel.AfterRemoved))
             );

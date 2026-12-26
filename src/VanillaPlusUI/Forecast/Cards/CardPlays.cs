@@ -93,6 +93,12 @@ internal sealed class CardPlays
     /// </summary>
     private readonly List<AbstractModel> redirecting = [];
 
+    /// <summary>
+    ///     Where the card goes once it is played, unless something redirects it, or
+    ///     <see langword="null"/> when the card has a rule of its own for that.
+    /// </summary>
+    private readonly CardLocation? usual;
+
     private readonly CardVocabulary vocabulary;
 
     /// <summary>
@@ -123,6 +129,9 @@ internal sealed class CardPlays
         this.card = card;
         this.combat = combat;
         exhausts = card.Keywords.Contains(CardKeyword.Exhaust);
+        usual = AccessTools.Method(card.GetType(), "GetResultLocationForCardPlay").DeclaringType == typeof(CardModel)
+            ? new CardLocation(card.Owner, UsualPile(), CardPilePosition.Bottom)
+            : null;
         vocabulary = new CardVocabulary(card);
         listeners = vocabulary.Listeners.Cast<AbstractModel>().ToList();
         tracer = new CodeTracer(vocabulary);
@@ -146,21 +155,21 @@ internal sealed class CardPlays
     /// </summary>
     public static PlayedCard? Read(CardModel card, Creature? target, ICombatState combat)
     {
-        bool canFollow = card.GetEnchantedReplayCount() == 0
-            && combat.Creatures.Where(c => c.IsAlive).All(c => c.IsHittable);
-        CardPlays? read = null;
-
-        if (!canFollow)
+        // Every listener has a say in whether a creature can be hit, so a card that has been read isn't asked about.
+        if (!KnownAnswers.TryGetForNow(combat, nameof(CardPlays), (card, target), out CardPlays? read))
         {
-            ForecastLog.ReadsCard();
-            ForecastLog.Stops("a card that plays more than once, or a creature that can't be hit");
-        }
-        else
-        {
-            CardPlays asked = new(card, target, combat);
-            read = KnownAnswers.GetForNow(combat, nameof(CardPlays), (card, target), null, asked.Follow);
-            if (read is null)
-                return null;
+            if (card.GetEnchantedReplayCount() == 0 && combat.Creatures.Where(c => c.IsAlive).All(c => c.IsHittable))
+            {
+                CardPlays asked = new(card, target, combat);
+                read = KnownAnswers.GetForNow(combat, nameof(CardPlays), (card, target), null, asked.Follow);
+                if (read is null)
+                    return null;
+            }
+            else
+            {
+                ForecastLog.ReadsCard();
+                ForecastLog.Stops("a card that plays more than once, or a creature that can't be hit");
+            }
         }
 
         Trace? trace = read?.Settle();
@@ -169,17 +178,9 @@ internal sealed class CardPlays
             new CardPlay(
                 card.Id.ToString(),
                 CreatureMap.IdOf(card.Owner.Creature),
-                trace?.Steps.OfType<CardStep>().ToList()
-            ),
-            trace?.Steps.OfType<OrbModel>().Select(o => Channelled(o, card.Owner)).ToList() ?? []
-        ) { InDoubt = trace is null ? Trace.Empty.Memory : Trace.Empty.Or(trace).Memory };
-    }
-
-    private static OrbModel Channelled(OrbModel orb, Player owner)
-    {
-        OrbModel channelled = orb.ToMutable();
-        channelled.Owner = owner;
-        return channelled;
+                trace?.Steps.Cast<CardStep>().ToList()
+            )
+        ) { InDoubt = trace is null ? Trace.Empty : Trace.Empty.Or(trace) };
     }
 
     /// <summary>
@@ -284,6 +285,12 @@ internal sealed class CardPlays
         return reader.IsChanged(method, method.IsStatic ? [.. given] : [card, .. given], Trace.Empty);
     }
 
+    private PileType UsualPile()
+    {
+        return card.IsDupe || card.Type == CardType.Power ? PileType.None :
+            exhausts || card.ExhaustOnNextPlay ? PileType.Exhaust : PileType.Discard;
+    }
+
     /// <summary>
     ///     Whether the card exhausts and does so to no other card.
     /// </summary>
@@ -318,10 +325,9 @@ internal sealed class CardPlays
     }
 
     /// <summary>
-    ///     Whether something at the end of the turn depends on cards or orbs in a way the card leaves
+    ///     Whether something at the end of the turn depends on cards in a way the card leaves
     ///     open: what is left in the hand once it has moved other cards, a card that plays itself from
-    ///     another pile, which orb is first in an empty queue, or a power that joins with something else
-    ///     to answer what happens there.
+    ///     another pile, or a power that joins with something else to answer what happens there.
     /// </summary>
     private bool HidesATurnEffect(Trace trace)
     {
@@ -332,20 +338,13 @@ internal sealed class CardPlays
             : ExhaustsOnlyItself()
                 ? [card]
                 : [];
-        bool fillsQueue = trace.Steps.Any(s => s is OrbModel) && card.Owner.PlayerCombatState!.OrbQueue.Orbs.Count == 0;
         return combat.Creatures.Any(c => StartsAChain(c, trace))
             || ((movesCards || MovesResult()) && TurnReaders.ReadsHand(card.Owner))
             || exhausted.Any(c => !c.HasTurnEndInHandEffect && UnreadEffects.MayChangeHpOrBlock(c.GetType()))
             || (movesCards && MayLeaveEtherealCards())
             || (movesCards
                 && card.Owner.PlayerCombatState!.AllCards.Any(c => c is IAmInvincible && c.Pile?.Type != PileType.Draw))
-            || (MovesResult() && UnreadEffects.MayChangeHpOrBlock(card.GetType()))
-            || (fillsQueue
-                && listeners.Any(l => ModelCode.Answers(
-                        l.GetType(),
-                        nameof(AbstractModel.ModifyOrbPassiveTriggerCounts)
-                    )
-                ));
+            || (MovesResult() && UnreadEffects.MayChangeHpOrBlock(card.GetType()));
     }
 
     /// <summary>
@@ -464,7 +463,8 @@ internal sealed class CardPlays
             return null;
 
         HashSet<string> hooks = [.. always];
-        if (from.Steps.Any(s => s is CardDamage or CardMaxHp))
+        // ReactionReader follows what answers the hits of anything else.
+        if (OwnHits(from).Any() || from.Steps.Any(s => s is CardMaxHp))
             hooks.UnionWith(damaging);
 
         if (from.Steps.Any(s => s is CardBlock))
@@ -527,7 +527,7 @@ internal sealed class CardPlays
     /// </summary>
     private Creature? AttackerOf(Trace trace)
     {
-        return trace.Steps.OfType<CardDamage>().Select(d => d.Dealer).Distinct().ToList() switch
+        return OwnHits(trace).Select(d => d.Dealer).Distinct().ToList() switch
         {
             [] or [null] => card.Owner.Creature,
             [{ } id] => Find(id),
@@ -542,7 +542,7 @@ internal sealed class CardPlays
     private Creature? OnlyOneHitBy(Trace trace)
     {
         if (trace.Steps.Any(s => s is CardMaxHp)
-            || trace.Steps.OfType<CardDamage>().Select(d => d.Target).Distinct().ToList() is not
+            || OwnHits(trace).Select(d => d.Target).Distinct().ToList() is not
                 [CardTarget.One { Id: var id }]
             || listeners.Any(l =>
                 ModelCode.ReactionsOf(l.GetType()).ContainsKey(nameof(AbstractModel.AfterDeath))
@@ -551,6 +551,14 @@ internal sealed class CardPlays
 
         Creature hit = Find(id);
         return listeners.All(l => passingOn.All(h => StaysOn(hit, l, h))) ? hit : null;
+    }
+
+    /// <summary>
+    ///     Returns the damage in <paramref name="trace"/> that somebody deals by playing the card.
+    /// </summary>
+    private static IEnumerable<CardDamage> OwnHits(Trace trace)
+    {
+        return trace.Steps.OfType<CardDamage>().Where(d => d.Source is null);
     }
 
     private Creature Find(CreatureId id)
@@ -615,13 +623,19 @@ internal sealed class CardPlays
 
     private Trace? Answer(object listener, MethodInfo hook, Trace from)
     {
+        vocabulary.Answering = listener as AbstractModel;
         Trace? trace = ModelCode.Follow(
             tracer,
             hook,
             [listener, .. hook.GetParameters().Select(p => ArgumentFor(p, hook.ReturnType))],
             from
         );
-        return trace is not null && ModelCode.PassesOn(hook, trace.Result) ? trace : null;
+        vocabulary.Answering = null;
+        bool passesOn = trace is not null
+            && (hook.ReturnType == typeof(CardLocation) && usual is not null
+                ? usual.Equals(trace.Result)
+                : ModelCode.PassesOn(hook, trace.Result));
+        return passesOn ? trace : null;
     }
 
     private object? ArgumentFor(ParameterInfo parameter, Type? changing = null)
@@ -630,7 +644,7 @@ internal sealed class CardPlays
         // Until the card is played, the game tells only of the card and its owner. After that, a hook can
         // be about any card that moves.
         bool isCertain = !vocabulary.Played;
-        return type == changing ? ModelCode.Given :
+        return type == changing ? type == typeof(CardLocation) && usual is not null ? usual : ModelCode.Given :
             type == typeof(GamePlay) ? play :
             type == typeof(Creature) && parameter.Name == "target" && changing is null ? play.Target :
             type == typeof(Creature) && parameter.Name is "dealer" or "breaker" && dealer is not null ? dealer :

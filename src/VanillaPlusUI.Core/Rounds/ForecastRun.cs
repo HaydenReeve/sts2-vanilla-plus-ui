@@ -114,6 +114,28 @@ public sealed class ForecastRun
     }
 
     /// <summary>
+    ///     Creates a run that has ended before it began. What it leaves out is never read.
+    /// </summary>
+    private ForecastRun(string source)
+    {
+        NotPreviewed = source;
+        leftOut = [];
+        players = [];
+        readers = [];
+        reactors = [];
+        resolver = null!;
+    }
+
+    /// <summary>
+    ///     Returns a run without a <see cref="Result"/>, because nobody can say what
+    ///     <paramref name="source"/> does.
+    /// </summary>
+    public static ForecastRun Refuse(string source)
+    {
+        return new ForecastRun(source);
+    }
+
+    /// <summary>
     ///     Works until the run ends or <paramref name="budget"/> is spent, and returns whether it ended.
     ///     It always makes progress, and looks at the time after each effect on a branch, and after at
     ///     most <see cref="PACE"/> branches it only reads, copies, trims, or summarises. Marking the dead
@@ -576,6 +598,10 @@ public sealed class ForecastRun
                 ledger = ledger.With(ledger[replaced.Target] with { NewMove = replaced.Move });
                 break;
 
+            case ChangeOrbs held:
+                ledger = ledger.With(ledger[held.Target] with { Orbs = held.Orbs });
+                break;
+
             case Leave gone:
                 ledger = ledger.With(ledger[gone.Target] with { HasLeft = true });
                 break;
@@ -620,11 +646,11 @@ public sealed class ForecastRun
 
                     // A summon that goes with its owner would have stood with them.
                     if (players.Contains(killed.Id))
-                        killed = killed.WithAftermath(-left, null, kill.Above ?? left);
+                        killed = killed.WithAftermath(-left, kill.Above ?? left);
                     else if (killed.OwnerId is
                                  { } owner
                              && HasFallen(owner, ledger))
-                        killed = killed.WithAftermath(-left, null, left);
+                        killed = killed.WithAftermath(-left, left);
 
                     ledger = ledger.With(killed);
                 }
@@ -690,6 +716,7 @@ public sealed class ForecastRun
             } heal => heal.Target,
             ClearBlock clear => clear.Target,
             ChangePower change => change.Target,
+            ChangeOrbs held => held.Target,
             Kill kill => kill.Target,
             _ => null,
         };
@@ -753,11 +780,11 @@ public sealed class ForecastRun
                 case Kill kill when kill.Target == player
                     && kill.Above is
                         { } above:
-                    Change(fallen.WithAftermath(0, null, above));
+                    Change(fallen.WithAftermath(0, above));
                     break;
 
                 case Heal heal when heal.Target == player:
-                    Change(fallen.WithAftermath(-heal.Amount, null));
+                    Change(fallen.WithAftermath(-heal.Amount));
                     break;
 
                 case GainBlock gain when gain.Target == player:
@@ -770,6 +797,10 @@ public sealed class ForecastRun
 
                 case ChangePower change when change.Target == player:
                     Change(fallen.WithPowerDelta(change.PowerId, change.Delta));
+                    break;
+
+                case ChangeOrbs held when held.Target == player:
+                    Change(fallen with { Orbs = held.Orbs });
                     break;
             }
 

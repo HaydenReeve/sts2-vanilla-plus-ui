@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Threading.Tasks;
 
 using Godot;
@@ -388,7 +387,15 @@ internal static class ForecastFeed
 
     private static bool AnyPlayerIn(PlayerTurnPhase phase)
     {
-        IEnumerable<Player> players = RunManager.Instance.DebugOnlyGetState()?.Players ?? [];
-        return players.Any(p => p.PlayerCombatState?.Phase == phase);
+        IReadOnlyList<Player> players = RunManager.Instance.DebugOnlyGetState()?.Players ?? [];
+
+        // Every frame of a forecast asks this three times, so it doesn't allocate.
+        for (int i = 0; i < players.Count; i++)
+        {
+            if (players[i].PlayerCombatState?.Phase == phase)
+                return true;
+        }
+
+        return false;
     }
 }

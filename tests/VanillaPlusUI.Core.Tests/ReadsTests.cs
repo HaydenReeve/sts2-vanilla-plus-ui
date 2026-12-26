@@ -44,6 +44,15 @@ public class ReadsTests
     }
 
     [Fact]
+    public void RowsAreTheSameWhenEachValueIs()
+    {
+        Alike held = new();
+        Reads.AreAllSame([1, "two", held], [1, "two", held]).ShouldBeTrue();
+        Reads.AreAllSame([1, "two", held], [1, "two", new Alike()]).ShouldBeFalse();
+        Reads.AreAllSame([1, "two"], [1, "two", held]).ShouldBeFalse();
+    }
+
+    [Fact]
     public void ATraceHoldsUntilAFieldItReadChanges()
     {
         Counter counter = new() { Count = 2 };

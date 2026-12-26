@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
@@ -31,7 +32,7 @@ public sealed class RuleTests : IDisposable
     /// <summary>
     ///     The models the tests add to the game's own.
     /// </summary>
-    public static IReadOnlyList<Type> Added { get; } = [typeof(CharmRule)];
+    public static IReadOnlyList<Type> Added { get; } = [typeof(CharmRule), typeof(TollRule), typeof(DebtRule), typeof(DetourRule)];
 
     public void Dispose()
     {
@@ -100,6 +101,92 @@ public sealed class RuleTests : IDisposable
         Assert.NotNull(Play(typeof(Bash)).Refused);
     }
 
+    /// <summary>
+    ///     The rule takes its 2 with nobody behind it, once the card is done. So your Strength adds
+    ///     nothing to it, the block that the card gives stops it, and only the card's own hits meet Thorns.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(StrikeIronclad), 77)]
+    [InlineData(typeof(DefendIronclad), 80)]
+    [InlineData(typeof(Bloodletting), 75)]
+    public void WhatARuleTakesForACardIsPartOfThePreview(Type type, int hp)
+    {
+        using Fight fight = new(damage: 0, rule: typeof(TollRule));
+        fight.Give<StrengthPower>(fight.You, 3).Give<ThornsPower>(fight.Enemies[0], 1);
+        CardModel card = fight.Add(PileType.Hand, type);
+
+        Comparison comparison = fight.Play(card, fight.TargetFor(card));
+
+        comparison.Refused.ShouldBeNull();
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.ShouldBeEmpty();
+        fight.You.CurrentHp.ShouldBe(hp);
+    }
+
+    /// <summary>
+    ///     Inferno burns every enemy for 4 when you lose HP on your turn, whoever takes it.
+    /// </summary>
+    [GameFact]
+    public void WhatAnswersARuleDuringACardIsPartOfThePreview()
+    {
+        using Fight fight = new(2, 0, rule: typeof(TollRule));
+        fight.Give<InfernoPower>(fight.You, 4);
+
+        Comparison comparison = fight.Play(fight.Add(PileType.Hand, typeof(Inflame)));
+
+        comparison.Refused.ShouldBeNull();
+        comparison.Differences.ShouldBeEmpty();
+        fight.Enemies.ShouldAllBe(e => e.CurrentHp == 36);
+    }
+
+    /// <summary>
+    ///     The rule has nothing to do in the round until you play a card.
+    /// </summary>
+    [GameFact]
+    public void ACardThatARuleActsOnLaterMarksEveryNumber()
+    {
+        using Fight fight = new(rule: typeof(DebtRule));
+
+        fight.Play().Unread.ShouldBeEmpty();
+        fight.Play(fight.Add(PileType.Hand, typeof(DefendIronclad))).Unread.ShouldBe(["MODIFIER.DEBT_RULE"]);
+    }
+
+    /// <summary>
+    ///     The rule tells every charm of a death, and most of them do nothing about it.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(Spite), false)]
+    [InlineData(typeof(Grudge), true)]
+    public void ACardThatKillsHasAPreviewUnlessARuleActsOnTheDeath(Type charm, bool isRefused)
+    {
+        CharmRule.Charms = [(Charm)Activator.CreateInstance(charm)!];
+        using Fight fight = new(2, rule: typeof(CharmRule));
+        Fight.SetHp(fight.Enemies[0], 3, 40);
+
+        Comparison comparison = fight.Play(fight.Add(PileType.Hand, typeof(StrikeIronclad)), fight.Enemies[0]);
+
+        (comparison.Refused is not null).ShouldBe(isRefused);
+        comparison.Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     The rule takes apart where each card goes and puts it together again, and sends only your Bash
+    ///     elsewhere. Feel No Pain answers a card that exhausts.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(StrikeIronclad), false)]
+    [InlineData(typeof(Bash), true)]
+    public void OnlyACardThatARuleSendsElsewhereHasNoPreview(Type type, bool isRefused)
+    {
+        using Fight fight = new(rule: typeof(DetourRule));
+        fight.Give<FeelNoPainPower>(fight.You, 3);
+
+        Comparison comparison = fight.Play(fight.Add(PileType.Hand, type), fight.Enemies[0]);
+
+        (comparison.Refused is not null).ShouldBe(isRefused);
+        comparison.Differences.ShouldBeEmpty();
+    }
+
     private static Comparison Play(Type? type)
     {
         using Fight fight = new(2, rule: typeof(CharmRule));
@@ -115,6 +202,11 @@ public sealed class RuleTests : IDisposable
         }
 
         public virtual void OnHit(CharmRule rule, Creature dealer) { }
+
+        public virtual Task OnDeath(Creature dying)
+        {
+            return Task.CompletedTask;
+        }
 
         public virtual decimal Strengthen(Creature dealer)
         {
@@ -148,6 +240,15 @@ public sealed class RuleTests : IDisposable
         public override void OnHit(CharmRule rule, Creature dealer)
         {
             rule.Landed.Add(dealer);
+        }
+    }
+
+    private sealed class Grudge : Charm
+    {
+        public override async Task OnDeath(Creature dying)
+        {
+            foreach (Creature enemy in dying.CombatState!.Enemies.Where(e => e != dying).ToList())
+                await CreatureCmd.GainBlock(enemy, 3m, ValueProp.Unpowered, null);
         }
     }
 
@@ -201,6 +302,13 @@ public sealed class RuleTests : IDisposable
             return Task.CompletedTask;
         }
 
+        public override async Task BeforeDeath(Creature creature)
+        {
+            Walk walk = new(Charms);
+            while (walk.Next(out Charm? charm))
+                await charm!.OnDeath(creature);
+        }
+
         public override decimal ModifyDamageMultiplicative(
             Creature? target,
             decimal amount,
@@ -220,6 +328,73 @@ public sealed class RuleTests : IDisposable
                 strength *= charm!.Strengthen(dealer);
 
             return strength;
+        }
+    }
+
+    /// <summary>
+    ///     Takes 2 HP from a player for each card they live through, and nobody deals it.
+    /// </summary>
+    private sealed class TollRule : ModifierModel
+    {
+        public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+        {
+            Creature player = cardPlay.Card.Owner.Creature;
+            if (!player.IsDead)
+                await CreatureCmd.Damage(choiceContext, player, 2m, ValueProp.Unpowered, null, null, null);
+        }
+    }
+
+    /// <summary>
+    ///     Takes 1 HP from a player at the end of the turn for each card they played in it.
+    /// </summary>
+    private sealed class DebtRule : ModifierModel
+    {
+        private int owed;
+
+        public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+        {
+            owed++;
+            return Task.CompletedTask;
+        }
+
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side != CombatSide.Player || owed == 0)
+                return;
+
+            foreach (Creature player in participants.ToList())
+                await CreatureCmd.Damage(choiceContext, player, owed, ValueProp.Unblockable, null, null, null);
+
+            owed = 0;
+        }
+    }
+
+    private sealed class DetourRule : ModifierModel
+    {
+        public override CardLocation ModifyCardPlayResultLocation(
+            CardModel card,
+            bool isAutoPlay,
+            ResourceInfo resources,
+            CardLocation location
+        )
+        {
+            (PileType pile, CardPilePosition position) = Detour(card, location.pileType, location.position);
+            location.pileType = pile;
+            location.position = position;
+            return location;
+        }
+
+        private static (PileType Pile, CardPilePosition Position) Detour(
+            CardModel card,
+            PileType pile,
+            CardPilePosition position
+        )
+        {
+            return card is Bash ? (PileType.Exhaust, position) : (pile, position);
         }
     }
 

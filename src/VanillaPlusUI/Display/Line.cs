@@ -30,14 +30,27 @@ internal enum Change
 ///     What the loss is made of, each with what the hovered card does to it.
 /// </param>
 /// <param name="Loss">
-///     The HP lost, or 0 when the line has only its terms and no result.
+///     The HP lost, or 0 when the line ends in <see cref="BlockLeft"/> or has only its terms.
 /// </param>
-/// <param name="LossChange">What the hovered card does to it.</param>
-/// <param name="InDoubt">Whether the loss may be another.</param>
+/// <param name="ResultChange">
+///     What the hovered card does. This applies to the number that the line ends in.
+/// </param>
+/// <param name="InDoubt">Whether that number may be another.</param>
 /// <param name="Heart">What the heart shows.</param>
 internal sealed record LineText
-    (IReadOnlyList<(Term Term, Change Change)> Terms, int Loss, Change LossChange, bool InDoubt, HeartState Heart)
+    (IReadOnlyList<(Term Term, Change Change)> Terms, int Loss, Change ResultChange, bool InDoubt, HeartState Heart)
 {
+    /// <summary>
+    ///     The block left once it has stopped every hit, which a shield then has in place of the heart, or
+    ///     <see langword="null"/> when the line doesn't end in it.
+    /// </summary>
+    public int? BlockLeft { get; init; }
+
+    /// <summary>
+    ///     Whether the line ends in a number, and not in its terms.
+    /// </summary>
+    public bool HasResult => Loss > 0 || BlockLeft is not null;
+
     /// <summary>
     ///     The HP that chance is likely to take, as in <c>5–10</c>, which the heart then has in place of
     ///     <see cref="Loss"/>.
@@ -50,22 +63,22 @@ internal sealed record LineText
     public bool Equals(LineText? other)
     {
         return other is not null
-            && (Loss, LossChange, InDoubt, Heart, Range)
-            == (other.Loss, other.LossChange, other.InDoubt, other.Heart, other.Range)
+            && (Loss, BlockLeft, ResultChange, InDoubt, Heart, Range)
+            == (other.Loss, other.BlockLeft, other.ResultChange, other.InDoubt, other.Heart, other.Range)
             && Terms.SequenceEqual(other.Terms);
     }
 
     /// <inheritdoc/>
     public override int GetHashCode()
     {
-        return HashCode.Combine(Terms.Count, Loss, LossChange, InDoubt, Heart, Range);
+        return HashCode.Combine(Terms.Count, Loss, BlockLeft, ResultChange, InDoubt, Heart, Range);
     }
 }
 
 /// <summary>
-///     The line beside a health bar: each term as the game draws a power, an equals sign, and the
-///     heart with the loss in it, or the skull. It keeps its nodes, and touches them only when what
-///     they show changes.
+///     The line beside a health bar. It shows each term as the game draws a power, then an equals
+///     sign. After that comes the heart with the loss in it, the skull, or a shield with the block
+///     left. The line keeps its nodes, and touches them only when what they show changes.
 /// </summary>
 internal sealed class Line
 {
@@ -88,6 +101,11 @@ internal sealed class Line
     private const int RANGE_FONT = 20;
 
     /// <summary>
+    ///     The outline of the number in the shield, which is as wide as in the game's own.
+    /// </summary>
+    private const float SHIELD_OUTLINE = 14f / 24f;
+
+    /// <summary>
     ///     How many terms a new line has the nodes for. It gets them with its bar, so that few cards need
     ///     more as they are hovered.
     /// </summary>
@@ -99,16 +117,21 @@ internal sealed class Line
     private readonly MegaLabel equals;
     private readonly Heart heart;
     private readonly MegaLabel like;
-    private readonly MegaLabel loss;
     private readonly MegaLabel mark;
+    private readonly MegaLabel result;
     private readonly Control root = new() { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+    private readonly TextureRect shield = new()
+    {
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore,
+    };
+
     private readonly LineSize size;
     private (bool HasShield, float Room) place;
     private Tween? popTween;
     private bool rowsFaded;
     private LineText? shown;
 
-    private int LossFont => shown?.Range is null ? size.ResultFont : RANGE_FONT;
+    private int ResultFont => shown?.Range is null ? size.ResultFont : RANGE_FONT;
 
     /// <summary>
     ///     The area that the line covers, from the bar's right end and its middle line. It is empty when
@@ -125,10 +148,10 @@ internal sealed class Line
         this.size = size;
         bar.AddChild(root);
         heart = new Heart(root);
+        root.AddChild(shield);
         equals = Digits.Add(root, like, size.ResultFont);
         equals.Text = "=";
-        loss = Digits.Add(root, like, size.ResultFont, HEART_OUTLINE);
-        loss.AddThemeColorOverride(ThemeConstants.Label.FontShadowColor, Colors.Transparent);
+        result = Digits.Add(root, like, size.ResultFont, HEART_OUTLINE);
         mark = Digits.AddMark(root, like, size.ResultFont);
         AddCells(READY);
         CardPicture.Prepare();
@@ -177,16 +200,17 @@ internal sealed class Line
         if (next.Loss == 0)
             heart.Clear();
 
-        if (next.Loss == 0 || next == last)
+        if (!next.HasResult || next == last)
             return;
 
-        if (heart.Show(next.Heart) && last?.Loss != next.Loss)
+        bool changes = next.Loss == 0 || heart.Show(next.Heart);
+        if (changes && (last?.Loss, last?.BlockLeft) != (next.Loss, next.BlockLeft))
         {
             Vector2 middle = new(
-                Digits.WidthOf(loss, loss.Text, LossFont) / 2f,
-                Digits.MiddleOf(loss, LossFont)
+                Digits.WidthOf(result, result.Text, ResultFont) / 2f,
+                Digits.MiddleOf(result, ResultFont)
             );
-            popTween = Digits.Pop(loss, ColorOf(next.LossChange), middle);
+            popTween = Digits.Pop(result, ColorOf(next.ResultChange), middle);
         }
     }
 
@@ -243,12 +267,20 @@ internal sealed class Line
         }
 
         popTween?.Kill();
-        loss.Scale = Vector2.One;
-        loss.Visible = text.Loss > 0;
+        bool isBlock = text.BlockLeft is not null;
+        result.Scale = Vector2.One;
+        result.Visible = text.HasResult;
+        shield.Visible = isBlock;
         equals.Visible = HasEquals(text);
-        loss.Text = text.Range ?? TipText.Signed(-text.Loss);
-        Digits.SetSize(loss, LossFont, HEART_OUTLINE);
-        Digits.SetColor(loss, ColorOf(text.LossChange));
+        result.Text = text.Range ?? (isBlock ? $"{text.BlockLeft}" : TipText.Signed(-text.Loss));
+        Digits.SetSize(result, ResultFont, isBlock ? SHIELD_OUTLINE : HEART_OUTLINE);
+        Digits.SetColor(result, ColorOf(text.ResultChange));
+        if (isBlock)
+            result.AddThemeColorOverride(ThemeConstants.Label.FontOutlineColor, Art.DarkBlue);
+        result.AddThemeColorOverride(
+            ThemeConstants.Label.FontShadowColor,
+            isBlock ? new Color(0f, 0f, 0f, 0.25f) : Colors.Transparent
+        );
         mark.Visible = text.InDoubt;
     }
 
@@ -257,7 +289,7 @@ internal sealed class Line
     /// </summary>
     private static bool HasEquals(LineText text)
     {
-        return text.Loss > 0 && (text.Range is null || text.Terms.Count > 0);
+        return text.HasResult && (text.Range is null || text.Terms.Count > 0);
     }
 
     private void Arrange(LineText text, bool hasShield, float room)
@@ -266,9 +298,10 @@ internal sealed class Line
         LineLayout layout = LineLayout.Of(
             cells.Take(text.Terms.Count).Select(c => c.Width).ToList(),
             new ResultWidth(
-                Digits.WidthOf(loss, loss.Text, LossFont),
+                Digits.WidthOf(result, result.Text, ResultFont),
                 text.InDoubt ? Digits.WidthOf(mark, "?", font) : 0f,
-                text.Loss == 0 || HasEquals(text)
+                !text.HasResult || HasEquals(text),
+                text.BlockLeft is null ? LineLayout.HEART_SHAPE : Art.ShieldIcon.Shape
             ),
             hasShield,
             room,
@@ -279,13 +312,15 @@ internal sealed class Line
             cells[i].Place(layout.Terms[i], -layout.TermsUp);
 
         Digits.Place(equals, layout.EqualsSign, -layout.ResultUp, font);
-        Digits.Place(loss, layout.Number, -layout.ResultUp, LossFont);
-        Digits.Place(mark, text.Loss > 0 ? layout.Mark : layout.EqualsSign, -layout.ResultUp, font);
+        Digits.Place(result, layout.Number, -layout.ResultUp, ResultFont);
+        Digits.Place(mark, text.HasResult ? layout.Mark : layout.EqualsSign, -layout.ResultUp, font);
         heart.Place(layout);
+        Rect2 drawn = Art.ShieldIcon.DrawOn(shield, layout.SlotHeight);
+        shield.Position = Icon.PlaceOf(drawn, layout.Slot, -layout.ResultUp);
 
         float half = (ICON * size.Scale) / 2f;
         float low = (NUMBER_DOWN * size.Scale) + (size.TermFont / 2f);
-        float end = text.Loss > 0
+        float end = text.HasResult
             ? Math.Max(layout.TermsEnd, layout.Slot + layout.SlotWidth)
             : Math.Max(layout.TermsEnd, layout.EqualsSign);
         if (text.InDoubt)

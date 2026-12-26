@@ -46,6 +46,12 @@ public sealed record HitLanded(CreatureId Creature, CreatureId? Dealer, DamageFl
     public string? Source { get; init; }
 
     /// <summary>
+    ///     Whether the game counts the hit as fully blocked. A hit for nothing on a creature without block
+    ///     isn't.
+    /// </summary>
+    public bool WasBlocked { get; init; }
+
+    /// <summary>
     ///     Whether the game counts the hit as an attack, which Strength raises and Thorns answers.
     /// </summary>
     public bool IsPoweredAttack => Flags.HasFlag(DamageFlags.Move) && !Flags.HasFlag(DamageFlags.Unpowered);

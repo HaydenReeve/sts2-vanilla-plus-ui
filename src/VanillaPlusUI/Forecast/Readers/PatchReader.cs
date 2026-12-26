@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -12,6 +13,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
 using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast.Cards;
@@ -49,19 +51,19 @@ internal sealed class PatchReader : IReactiveReader
         )
         .ToList();
 
-    private readonly CardModel? card;
     private readonly ICombatState combat;
     private readonly Dictionary<Question, bool> known = new();
     private readonly CreatureMap map;
+    private readonly PlayedCard? played;
 
     /// <summary>
-    ///     Creates a reader. <paramref name="card"/> is the card being previewed, if there is one.
+    ///     Creates a reader. <paramref name="played"/> is the card being previewed, if there is one.
     /// </summary>
-    public PatchReader(ICombatState combat, CreatureMap map, CardModel? card)
+    public PatchReader(ICombatState combat, CreatureMap map, PlayedCard? played)
     {
         this.combat = combat;
         this.map = map;
-        this.card = card;
+        this.played = played;
     }
 
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
@@ -88,7 +90,8 @@ internal sealed class PatchReader : IReactiveReader
             return [];
 
         bool plays = step == RoundStep.CardPlay;
-        asked = asked with { Plays = plays };
+        // The game tells a hit that isn't the card's of no card, even while one is played.
+        asked = asked with { Plays = plays && !(change is HitLanded any && !any.Flags.HasFlag(DamageFlags.Card)) };
         if (!known.TryGetValue(asked, out bool changes))
             known[asked] = changes = Changes(asked);
 
@@ -99,12 +102,12 @@ internal sealed class PatchReader : IReactiveReader
         }
 
         return !changes ? [] :
-            plays ? [new NotPreviewed(card!.Id.ToString())] : [new LeaveOut(change.Creature, asked.Command.Name)];
+            plays ? [new NotPreviewed(played!.Card.Id.ToString())] : [new LeaveOut(change.Creature, asked.Command.Name)];
     }
 
     private bool Changes(Question asked)
     {
-        CardModel? played = asked.Plays ? card : null;
+        CardModel? card = asked.Plays ? played!.Card : null;
         IEnumerable<object?> arguments = asked
             .Command.GetParameters()
             .Select(p => p.Name switch
@@ -117,12 +120,19 @@ internal sealed class PatchReader : IReactiveReader
                     "power" => new Stub(PowerKeys.ModelOf(asked.Power!).GetType()),
                     "amount" when asked.Amount is
                         { } amount => (decimal)amount,
-                    "cardSource" => played,
-                    "cardPlay" when played is null => null,
+                    "cardSource" => card,
+                    "cardPlay" when card is null => null,
                     _ => CodeTracer.Unknown,
                 }
             );
-        return Changes(asked.Command, map[asked.Creature], arguments, played, asked.Lives);
+        return Changes(
+            asked.Command,
+            map[asked.Creature],
+            arguments,
+            card,
+            asked.Lives,
+            played?.InDoubt ?? Trace.Empty
+        );
     }
 
     /// <summary>
@@ -168,6 +178,22 @@ internal sealed class PatchReader : IReactiveReader
     }
 
     /// <summary>
+    ///     Whether another mod changes what an orb of <paramref name="type"/> does once
+    ///     <paramref name="owner"/> has channelled it in the round.
+    /// </summary>
+    public static bool ChangesOrb(Creature owner, Type type)
+    {
+        if (!GameplayMods.Any)
+            return false;
+
+        Stub orb = new(type);
+        Trace held = Trace.Empty.With(orb, "_owner", owner.Player);
+        return ModelCode
+            .ActingMethods(type)
+            .Any(m => Changes(m, owner, m.GetParameters().Select(_ => CodeTracer.Unknown).Prepend(orb), before: held));
+    }
+
+    /// <summary>
     ///     Returns what another mod changes for each creature whatever happens in the round: how the turns
     ///     go, and what the powers and relics there do in them.
     /// </summary>
@@ -208,13 +234,13 @@ internal sealed class PatchReader : IReactiveReader
         Trace? before = null
     )
     {
-        List<object?> values = arguments.ToList();
+        object?[] values = [.. arguments];
         before ??= Trace.Empty;
-        KnownAnswers.Values given = new([.. values, .. before.Memory.SelectMany(m => new[] { m.Key.Name, m.Value })]);
+        KnownAnswers.Values given = new(values);
         // One that has left the combat is asked about for the last time.
         return about.CombatState is
             { } combat
-            ? KnownAnswers.Get(combat, (method, about, card, lives, given), false, Find)
+            ? KnownAnswers.Get(combat, (method, about, card, lives, given, KnownAnswers.Values.Of(before)), false, Find)
             : Find(null);
 
         bool Find(Reads? reads)

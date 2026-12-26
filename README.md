@@ -4,7 +4,7 @@ A Slay the Spire 2 mod that forecasts the round before you end your turn: the da
 
 It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no game content, and sends nothing over the network, so that it works when you are the only player in the party who has it. A co-op test confirms this before the first release.
 
-A creature that loses HP has a line beside its health bar with everything that costs it. Point at the bar or the line to read the round in order.
+A creature that loses HP has a line beside its health bar with everything that costs it. When your block stops every hit, your line ends in the block you have left. Point at the bar or the line to read the round in order.
 
 The line stays once you end your turn, and each part of it goes as the game does it. If the round goes another way, the line leaves at once. While you hover, hold, or aim a card, everything shows the round after it. A card with a `?` on its corner is one that the forecast can't read.
 

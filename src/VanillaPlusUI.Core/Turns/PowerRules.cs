@@ -77,12 +77,12 @@ public sealed class PowerRules
     ///     Hailstorm hits every enemy as its owner's turn ends, while <paramref name="ready"/> says the
     ///     owner holds enough Frost.
     /// </summary>
-    public PowerEffect Hailstorm(string hailstorm, Func<CreatureId, bool> ready)
+    public PowerEffect Hailstorm(string hailstorm, Func<CreatureState, bool> ready)
     {
         return new PowerEffect(
             TurnPoint.End,
             hailstorm,
-            (owner, amount) => ready(owner.Id) ? [effects.HitAll(owner.Id, amount, hailstorm)] : []
+            (owner, amount) => ready(owner) ? [effects.HitAll(owner.Id, amount, hailstorm)] : []
         );
     }
 
@@ -241,13 +241,13 @@ public sealed class PowerRules
     }
 
     /// <summary>
-    ///     A power that gives its owner stars as they draw their hand, <paramref name="once"/> or every
+    ///     A power that gives its owner stars as their energy comes back, <paramref name="once"/> or every
     ///     turn. The stars change no HP, but <paramref name="blackHole"/> hits every enemy for them.
     /// </summary>
     public PowerEffect GivesStars(string power, string blackHole, bool once)
     {
         return new PowerEffect(
-            TurnPoint.SetUp,
+            TurnPoint.EnergyReset,
             power,
             (owner, _) =>
             [

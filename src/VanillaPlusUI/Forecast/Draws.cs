@@ -161,7 +161,7 @@ internal static class Draws
     {
         IEnumerable<AbstractModel> held = [.. player.Creature.Powers, .. UnreadEffects.HeldBy(player)];
         bool isKnown = !held.Any(m => drawing.Matches(m.GetType()))
-            && !RulesMayDraw(combat)
+            && !RulesMayDraw(combat, played)
             // A card that makes someone draw now has no forecast while something waits for draws.
             && played?.Play.Steps?.OfType<CardPower>().Any(p => ChangesHandDraw(p, player)) != true;
         if (!isKnown)
@@ -178,16 +178,17 @@ internal static class Draws
     }
 
     /// <summary>
-    ///     Whether a rule of the run may draw cards, or have a player draw more.
+    ///     Whether a rule of the run may draw cards, or have a player draw more, once it has seen
+    ///     <paramref name="played"/>.
     /// </summary>
-    private static bool RulesMayDraw(ICombatState combat)
+    private static bool RulesMayDraw(ICombatState combat, PlayedCard? played)
     {
         return combat
             .IterateHookListeners()
             .Any(l => l is not BadgeModel
                 && FightCode.HolderOf(l) is null
                 && drawing.Matches(l.GetType())
-                && ModelCode.Acts(l, combat)
+                && ModelCode.Acts(l, combat, played)
             );
     }
 

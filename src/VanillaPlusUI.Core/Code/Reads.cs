@@ -30,6 +30,33 @@ public sealed class Reads
     }
 
     /// <summary>
+    ///     Returns what <paramref name="field"/> of <paramref name="holder"/>, which is its class for a
+    ///     static one, holds. It reads the field once.
+    /// </summary>
+    public object? Note(object holder, FieldInfo field)
+    {
+        return places.TryGetValue((holder, field), out Reading known) ? known.Value() : NoteFirst(holder, field);
+    }
+
+    /// <summary>
+    ///     Notes a field that is new here, apart from <see cref="Note(object, FieldInfo)"/>, where
+    ///     the lambda's captures would be made for every read.
+    /// </summary>
+    private object? NoteFirst(object holder, FieldInfo field)
+    {
+        return Note(holder, field, () => Find(holder, field));
+    }
+
+    /// <summary>
+    ///     Returns what <paramref name="field"/> of <paramref name="holder"/>, which is its class for a
+    ///     static one, holds now.
+    /// </summary>
+    public static object? Find(object holder, FieldInfo field)
+    {
+        return SystemCalls.Plain(field.IsStatic ? StaticFields.Read(field) : field.GetValue(holder));
+    }
+
+    /// <summary>
     ///     Returns what <paramref name="read"/> finds, for a read that belongs to no one place.
     /// </summary>
     public object? Note(Func<object?> read)
@@ -76,18 +103,40 @@ public sealed class Reads
             {
                 null => false,
                 string or Stub or Pointer => one.Equals(other),
-                Snapshot items => other is Snapshot others
-                    && items.Items.Length == others.Items.Length
-                    && items.Items.Zip(others.Items).All(p => AreSame(p.First, p.Second)),
+                Snapshot items => other is Snapshot others && AreAllSame(items.Items, others.Items),
                 ValueType => one.GetType() == other?.GetType()
-                    && (one is IConvertible or nint or nuint
-                        ? one.Equals(other)
-                        : one
-                            .GetType()
-                            .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                            .All(f => AreSame(f.GetValue(one), f.GetValue(other)))),
+                    && (one is IConvertible or nint or nuint ? one.Equals(other) : HaveSameFields(one, other)),
                 _ => false,
             };
+    }
+
+    /// <summary>
+    ///     Whether two rows hold the same values in the same order. See <see cref="AreSame"/>.
+    /// </summary>
+    public static bool AreAllSame(object?[] ones, object?[] others)
+    {
+        if (ones.Length != others.Length)
+            return false;
+
+        for (int i = 0; i < ones.Length; i++)
+        {
+            if (!AreSame(ones[i], others[i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Compares two structs. It is apart from <see cref="AreSame"/>, where the lambda's
+    ///     captures would be made for every value.
+    /// </summary>
+    private static bool HaveSameFields(object one, object? other)
+    {
+        return one
+            .GetType()
+            .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .All(f => AreSame(f.GetValue(one), f.GetValue(other)));
     }
 
     private readonly record struct Reading(Func<object?> Read, object? Found)

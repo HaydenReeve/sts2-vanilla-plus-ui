@@ -44,6 +44,12 @@ internal sealed class FightCode
     private readonly PlayerTurns turns;
 
     /// <summary>
+    ///     Plays out the commands for orbs that the code gives. Those ask back what answers them, so this
+    ///     comes once the readers are there.
+    /// </summary>
+    public OrbEffects? Orbs { get; set; }
+
+    /// <summary>
     ///     What the card being previewed may have written down by the time something answers it. See
     ///     <see cref="PlayedCard.InDoubt"/>.
     /// </summary>
@@ -107,7 +113,7 @@ internal sealed class FightCode
                 known.Add((asked, trace));
         }
 
-        return trace is null ? null : Effects(trace, monster.Monster!, attack, ledger);
+        return trace is null ? null : Effects(trace, monster.Monster!, attack, RoundStep.EnemyActions, ledger);
     }
 
     /// <summary>
@@ -153,7 +159,7 @@ internal sealed class FightCode
         if (trace is null || (plays && (Forgets(trace, notes) || GivesUnread(trace))))
             return unread(ledger);
 
-        IReadOnlyList<ForecastEffect> effects = Effects(trace, listener, _ => [], ledger);
+        IReadOnlyList<ForecastEffect> effects = Effects(trace, listener, _ => [], step, ledger);
         // The round marks who such a change reaches, and a card has a preview only without one.
         return plays
             && effects.Any(e => e is LeaveOut or ChangePower
@@ -195,19 +201,20 @@ internal sealed class FightCode
 
     /// <summary>
     ///     Returns what <paramref name="listener"/> answers when the game asks its <paramref name="hook"/>
-    ///     about <paramref name="creature"/> at <paramref name="step"/>, or <see langword="null"/> when
-    ///     that can't be read.
+    ///     about <paramref name="given"/> at <paramref name="step"/>, or <see langword="null"/> when that
+    ///     can't be read. A yes is 1, and a no is 0.
     /// </summary>
-    public bool? Ask(AbstractModel listener, string hook, Creature creature, RoundStep step, Ledger ledger)
+    public object? Ask(
+        AbstractModel listener,
+        string hook,
+        IReadOnlyList<object?> given,
+        RoundStep step,
+        Ledger ledger
+    )
     {
         MethodInfo method = ModelCode.HookOf(listener.GetType(), hook);
         FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, listener);
-        return Follow(vocabulary, method, [listener, creature], Notes(ledger))?.Result switch
-        {
-            0 => false,
-            1 => true,
-            _ => null,
-        };
+        return Follow(vocabulary, method, [listener, .. given], Notes(ledger))?.Result;
     }
 
     private static Trace? Follow(
@@ -224,6 +231,7 @@ internal sealed class FightCode
         Trace trace,
         AbstractModel model,
         Func<MoveAttack, IEnumerable<ForecastEffect>> attack,
+        RoundStep at,
         Ledger ledger
     )
     {
@@ -235,6 +243,7 @@ internal sealed class FightCode
             return step switch
             {
                 MoveAttack hits => attack(hits),
+                OrbCommand command => [Orbs!.Do(command, at)],
                 CardStep
                 {
                     Target: CardTarget.One

@@ -17,8 +17,9 @@ public sealed class RoundInPlay
     private readonly Dictionary<CreatureId, Followed> creatures;
 
     /// <summary>
-    ///     The forecast of what is still to come. A creature isn't in it any more once nothing left costs
-    ///     it HP, or once the game has done what no way of its round foretold.
+    ///     The forecast of what is still to come. A creature leaves it once nothing left costs it
+    ///     HP or meets its block. It also leaves once the game has done what no way of its round
+    ///     foretold.
     /// </summary>
     public ForecastResult Left { get; private set; }
 
@@ -183,8 +184,8 @@ public sealed class RoundInPlay
         }
 
         /// <summary>
-        ///     Returns what is still to come, or <see langword="null"/> when nothing costs HP or no way is
-        ///     left.
+        ///     Returns what is still to come, or <see langword="null"/> when nothing costs HP or meets block,
+        ///     or no way is left.
         /// </summary>
         public (CreatureForecast, Receipt)? Left()
         {
@@ -195,7 +196,7 @@ public sealed class RoundInPlay
                 .OrderByDescending(o => Math.Round(o.Chance, 9))
                 .ThenBy(o => o.Hp)
                 .ToList();
-            if (IsGone || outcomes.TrueForAll(o => o.Loss <= 0))
+            if (IsGone || (outcomes.TrueForAll(o => o.Loss <= 0) && !Has(l => l.MeetsBlock)))
                 return null;
 
             ReceiptWriter writer = new(hp, block, ways);
@@ -255,7 +256,7 @@ public sealed class RoundInPlay
                     .Lines.Where(l => l.Event == ReceiptEvent.BlockGained && l.Moment < ReceiptMoment.EnemyActions)
                     .Sum(l => l.BlockChange),
                 way.Aftermath.Overkill
-            ) { AttackOverkill = way.Aftermath.Attacks };
+            );
         }
     }
 }

@@ -79,13 +79,15 @@ internal sealed class ReceiptWriter
 
     /// <summary>
     ///     Returns the way that leaves the least HP. Among those that kill, it is the one that would take
-    ///     the most HP or block to live through, and among those that are as bad, the likeliest.
+    ///     the most HP or block to live through. Among those that are as bad, it is the one whose hits
+    ///     leave the least block, and then the likeliest.
     /// </summary>
     private static Trail Worst(int hp, IReadOnlyDictionary<Trail, double> ways)
     {
         return ways
             .OrderBy(w => w.Key.EndFrom(hp))
             .ThenByDescending(w => w.Key.Aftermath.Overkill)
+            .ThenBy(w => w.Key.Lines.LastOrDefault(l => l.MeetsBlock)?.BlockAfter ?? int.MaxValue)
             .ThenByDescending(w => w.Value)
             .First()
             .Key;

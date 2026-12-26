@@ -74,6 +74,22 @@ public class RoundInPlayTests
         round.Left.For(you).Likeliest.BlockArriving.ShouldBe(0);
     }
 
+    /// <summary>
+    ///     A hit that costs no HP is still to come until it lands, and nothing is left after it.
+    /// </summary>
+    [Fact]
+    public void AHitThatBlockStopsStaysUntilItLands()
+    {
+        StepReader plating = new(RoundStep.PlayerTurnEndEarly, you, _ => [new GainBlock(you, 4, Source: PLATING)]);
+        RoundInPlay round = Start([plating, Attack(first, 5)], Player(you, 30, 2), Enemy(first));
+
+        round.Follow(you, 30, 6).ShouldBeTrue();
+        Line(round).ShouldBe("6 ATTACK 5 = -0");
+
+        round.Follow(you, 30, 1).ShouldBeTrue();
+        round.Left.Creatures.ShouldNotContainKey(you);
+    }
+
     [Theory]
     // More damage than the forecast said, then less, and block from nowhere.
     [InlineData(23, 0)]

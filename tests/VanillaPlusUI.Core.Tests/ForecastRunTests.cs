@@ -194,6 +194,18 @@ public class ForecastRunTests
     }
 
     [Fact]
+    public void ARefusedRunHasEndedAndNamesWhatCannotBeRead()
+    {
+        ForecastRun run = ForecastRun.Refuse("CARD.UNREADABLE");
+
+        run.IsDone.ShouldBeTrue();
+        run.Advance(TimeSpan.MaxValue).ShouldBeTrue();
+        run.Result.ShouldBeNull();
+        run.Refused.ShouldBe(Refusal.Unreadable);
+        run.NotPreviewed.ShouldBe("CARD.UNREADABLE");
+    }
+
+    [Fact]
     public void AReaderWithEndlessEffectsEndsTheRunWithNoResult()
     {
         Hit hit = new(new DamageRequest(you, 1));

@@ -15,6 +15,11 @@ public enum TurnPoint
     BlockCleared,
 
     /// <summary>
+    ///     As a player's energy comes back, before anything else of <see cref="SetUp"/>.
+    /// </summary>
+    EnergyReset,
+
+    /// <summary>
     ///     As a player draws their hand. Enemies have no such point.
     /// </summary>
     SetUp,
@@ -53,7 +58,7 @@ public static class TurnPoints
         return point switch
         {
             TurnPoint.BlockCleared => enemy ? RoundStep.EnemyBlockClear : RoundStep.PlayerBlockCleared,
-            TurnPoint.SetUp => enemy ? null : RoundStep.PlayerSetUp,
+            TurnPoint.EnergyReset or TurnPoint.SetUp => enemy ? null : RoundStep.PlayerSetUp,
             TurnPoint.Start => enemy ? RoundStep.EnemyTurnStart : RoundStep.PlayerTurnStart,
             TurnPoint.EndVeryEarly => enemy ? RoundStep.EnemyTurnEndVeryEarly : RoundStep.PlayerTurnEndVeryEarly,
             TurnPoint.EndEarly => enemy ? RoundStep.EnemyTurnEndEarly : RoundStep.PlayerTurnEndEarly,

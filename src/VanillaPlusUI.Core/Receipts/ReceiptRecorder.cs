@@ -288,7 +288,7 @@ public sealed class ReceiptRecorder : IDamageStages
     {
         return was.IsAlive || now.IsAlive
             ? _ => now.Histories[0].Aftermath
-            : past => past.After(was.HpHadItStood - now.HpHadItStood, null, above);
+            : past => past.After(was.HpHadItStood - now.HpHadItStood, above);
     }
 
     private static ReceiptLine Line(

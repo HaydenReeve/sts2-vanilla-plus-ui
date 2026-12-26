@@ -9,8 +9,8 @@ namespace VanillaPlusUI.Display;
 
 /// <summary>
 ///     The game's own shield, moved from the left end of the bar to its right end. Its top darkens by
-///     the share of the attack that goes past the block, and its number takes in the block that a
-///     hovered card gives.
+///     the share of the block that hits use up, and its number takes in the block that a hovered card
+///     gives.
 /// </summary>
 internal sealed class Shield
 {

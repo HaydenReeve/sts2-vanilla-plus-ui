@@ -34,18 +34,24 @@ internal sealed class BlockClearReader : IEffectReader
         if (step != clearStep || creature.Block == 0)
             return [];
 
-        Creature owner = map[actor];
-        AbstractModel? keeper = listeners
-            .For(ledger)
-            .Combat.IterateHookListeners()
-            .Where(LedgerListeners.IsFromGame)
-            .FirstOrDefault(l => !l.ShouldClearBlock(owner));
-        return keeper switch
+        return KeeperOf(map[actor], ledger) switch
         {
             null => [new ClearBlock(actor)],
             // Sturdy Clamp keeps only part of the block, and only when nothing before it keeps the whole.
             SturdyClamp clamp => [new ClearBlock(actor, clamp.DynamicVars.Block.IntValue)],
             _ => [],
         };
+    }
+
+    /// <summary>
+    ///     Returns the first thing that keeps the block of <paramref name="owner"/>.
+    /// </summary>
+    private AbstractModel? KeeperOf(Creature owner, Ledger ledger)
+    {
+        return listeners
+            .For(ledger)
+            .Combat.IterateHookListeners()
+            .Where(LedgerListeners.IsFromGame)
+            .FirstOrDefault(l => !l.ShouldClearBlock(owner));
     }
 }

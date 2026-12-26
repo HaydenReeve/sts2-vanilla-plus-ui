@@ -31,7 +31,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
 
         // The dead leave the combat, but a player who dies stays.
         if (method.Name == "get_Players" && arguments is [ICombatState combat])
-            return new Call(at.LookAll(() => combat.Players));
+            return new Call(PlayersOf(combat, at));
 
         if (lives && method.Name is "get_IsAlive" or "get_IsDead" && arguments is [Creature asked] && asked == about)
             return new Call(method.Name == "get_IsAlive" ? 1 : 0);
@@ -58,6 +58,12 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
     public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
     {
         return OtherMods.NotesOf(method);
+    }
+
+    // Apart from Read, where the lambda's captures would be made for every call.
+    private static object?[] PlayersOf(ICombatState combat, ITracePoint at)
+    {
+        return at.LookAll(() => combat.Players);
     }
 
     /// <summary>

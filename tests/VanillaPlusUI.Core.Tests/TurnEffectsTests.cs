@@ -9,6 +9,8 @@ using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Turns;
 
+using Shouldly;
+
 using Xunit;
 
 using static VanillaPlusUI.Core.Tests.FakeRound;
@@ -408,12 +410,13 @@ public class TurnEffectsTests
     [Fact]
     public void PlatingAndFrostFillTheShield()
     {
-        // 5 block now, then 4 from Plating and 3 from Frost. Burn uses up 2, so a 24 attack gets 24 - 10 = 14 through.
+        // 5 block now, then 4 from Plating and 3 from Frost. Burn uses up 2, so a 24 attack gets 24 - 10 = 14 past it.
         Ledger start = new([Player(you, 50, 5, (PLATING, 4)), Enemy(enemyA, 30)]);
 
         CreatureForecast yours = Run(start, [Plating(), Orbs(Frost(3)), Hand(0, Burn()), Attack(enemyA, 24)]).For(you);
 
-        Assert.Equal(new BlockCover(5, 7, 14), BlockCover.Of(5, yours.Likeliest.BlockArriving, [yours]));
+        yours.Likeliest.BlockArriving.ShouldBe(7);
+        yours.Likeliest.Hp.ShouldBe(36);
     }
 
     [Fact]
@@ -447,7 +450,7 @@ public class TurnEffectsTests
     public void GlassWeakensWithEachTrigger()
     {
         // Glass deals 4, then 3 for its second trigger: 7 to each enemy.
-        Orb glass = new(GLASS, OrbPassive.HitAll, 2, (_, past) => 4 - past);
+        Orb glass = Glass(4, 2);
         Ledger start = new([Player(you, 50), Enemy(enemyA, 30), Enemy(enemyB, 20)]);
 
         Ledger end = End(start, [Orbs(glass)]);
@@ -460,14 +463,19 @@ public class TurnEffectsTests
     {
         Ledger start = new([Player(you, 50), Enemy(enemyA, 30)]);
 
-        Assert.Equal(start, End(start, [Orbs(new Orb("Dark", OrbPassive.None, 1, (_, _) => 6m))]));
+        Orb dark = new("Dark", OrbKind.HitWeakest, 6m, 6m, new FakeOrb());
+        Orb plasma = new("Plasma", OrbKind.None, 1m, 0m, new FakeOrb());
+
+        Ledger end = End(start, [Orbs(dark, plasma)]);
+
+        Assert.Equal((50, 0, 30), (end[you].Hp, end[you].Block, end[enemyA].Hp));
     }
 
     [Fact]
     public void LoopTriggersTheFirstOrbAgainNextTurn()
     {
         // The Glass has triggered once, for 4. Two Loops then trigger it for 3 and 2: 9 in all. The Frost sits out.
-        Orb glass = new(GLASS, OrbPassive.HitAll, 1, (_, past) => 4 - past);
+        Orb glass = Glass(4);
         Ledger start = new([Player(you, 50, 0, (LOOP, 2)), Enemy(enemyA, 30)]);
 
         Ledger end = End(start, [Orbs(glass, Frost(2))]);
@@ -711,18 +719,23 @@ public class TurnEffectsTests
 
     private static Orb Frost(int block, int triggers = 1)
     {
-        return new Orb(FROST, OrbPassive.Block, triggers, (_, _) => block);
+        return new Orb(FROST, OrbKind.Block, block, 5m, new FakeOrb(triggers));
     }
 
     private static Orb Bolt(int damage)
     {
-        return new Orb(LIGHTNING, OrbPassive.HitRandom, 1, (_, _) => damage);
+        return new Orb(LIGHTNING, OrbKind.HitRandom, damage, 8m, new FakeOrb());
     }
 
-    private static OrbReader Orbs(params Orb[] orbs)
+    private static Orb Glass(int damage, int triggers = 1)
     {
-        Dictionary<CreatureId, IReadOnlyList<Orb>> held = new() { [you] = orbs, [ally] = [] };
-        return new OrbReader(held, HIBERNATE, LOOP, _ => false, effects);
+        return new Orb(GLASS, OrbKind.HitAll, damage, 0m, new FakeOrb(triggers));
+    }
+
+    private static HeldOrbs Orbs(params Orb[] orbs)
+    {
+        OrbEffects rules = new(new FakeOrbStages(), effects, HIBERNATE);
+        return new HeldOrbs(new OrbRow([.. orbs], 3), new OrbReader(rules, LOOP, _ => false, effects));
     }
 
     private static HandCard Burn()
@@ -756,6 +769,19 @@ public class TurnEffectsTests
             : []
         );
         return new StepReader(RoundStep.EnemyActions, enemyA, _ => Enumerable.Repeat(hit, hits));
+    }
+
+    /// <summary>
+    ///     Gives you a row of orbs before anything happens, and any other player an empty one.
+    /// </summary>
+    private sealed class HeldOrbs(OrbRow row, OrbReader reader) : IEffectReader
+    {
+        public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
+        {
+            return step != RoundStep.CardPlay ? reader.Read(step, actor, ledger) :
+                ledger[actor].Side == Side.Player ? [new ChangeOrbs(actor, actor == you ? row : new OrbRow([], 0))] :
+                [];
+        }
     }
 
     /// <summary>
