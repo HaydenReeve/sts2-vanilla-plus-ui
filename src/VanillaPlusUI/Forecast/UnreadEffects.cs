@@ -97,6 +97,8 @@ internal static class UnreadEffects
         m => m.DeclaringType == typeof(PowerCmd) && m.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount)
     );
 
+    private static readonly OverrideFinder triggers = new(typeof(AbstractModel).Assembly, hooks, TriggersOrb);
+
     private static readonly (OverrideFinder Starts, OverrideFinder Answers) discards = Chain(
         typeof(CardCmd),
         nameof(CardCmd.Discard),
@@ -170,11 +172,13 @@ internal static class UnreadEffects
     }
 
     /// <summary>
-    ///     Returns the model identifiers of what may change each creature that the forecast can't work out,
-    ///     once <paramref name="played"/> has been. What a creature holds itself always counts.
+    ///     Returns the model identifiers of what may change each creature that the forecast can't work
+    ///     out, once <paramref name="played"/> has been. What a creature holds itself always counts.
+    ///     <paramref name="again"/> says that a player takes another turn straight away.
     /// </summary>
     public static IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Find(
         ICombatState combat,
+        bool again,
         PlayedCard? played = null
     )
     {
@@ -186,7 +190,7 @@ internal static class UnreadEffects
             .Where(l => l is not BadgeModel
                 && FightCode.HolderOf(l) is null
                 && !TurnReaders.Reads(l)
-                && ModelCode.Acts(l, combat, played)
+                && ModelCode.Acts(l, combat, again, played)
             )
             .Select(l => l.Id.ToString())
             .ToList();
@@ -211,7 +215,13 @@ internal static class UnreadEffects
             IEnumerable<AbstractModel> unread = held
                 .Concat(cards.Where(c => answers.Contains(c.GetType())))
                 .Where(m => answers.Contains(m.GetType())
-                    || (!TurnReaders.Reads(m) && m is not SpeedsterPower && Acts(m.GetType()))
+                    || (!TurnReaders.Reads(m)
+                        && m is not SpeedsterPower
+                        && Acts(m.GetType())
+                        // A mod's relic often waits for a turn, or for something it writes down itself.
+                        && (m is not RelicModel
+                            || LedgerListeners.IsFromGame(m)
+                            || ModelCode.Acts(m, combat, again, played)))
                 );
 
             foreach (AbstractModel model in unread)
@@ -246,7 +256,8 @@ internal static class UnreadEffects
     {
         return !GameplayMods.IsCosmetic(type)
             && ((finder.Matches(type) && !ReactionReader.FollowsOrbs(type))
-                || (type.Assembly != typeof(AbstractModel).Assembly && givers.Matches(type)));
+                || (type.Assembly != typeof(AbstractModel).Assembly
+                    && (givers.Matches(type) || triggers.Matches(type))));
     }
 
     /// <summary>
@@ -256,6 +267,15 @@ internal static class UnreadEffects
     public static bool ActsOnOrbsAlone(Type type)
     {
         return orbs.Matches(type) && !orbsElsewhere.Matches(type) && !withoutOrbs.Matches(type);
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="method"/> triggers an orb without one of the game's commands, as only
+    ///     the orbs themselves do in the game.
+    /// </summary>
+    public static bool TriggersOrb(MethodBase method)
+    {
+        return method.DeclaringType == typeof(OrbModel) && method.Name == nameof(OrbModel.TriggerPassive);
     }
 
     private static bool CommandsOrbs(MethodBase method)
@@ -346,10 +366,9 @@ internal static class UnreadEffects
             .Exhaust.GetPile(player)
             .Cards.Where(c => !c.HasTurnEndInHandEffect && c is not IAmInvincible)
             .Concat(PileType.Draw.GetPile(player).Cards.OfType<IAmInvincible>());
-        // No hand is large enough to run a draw pile of ten cards out, so nothing shuffles.
         IEnumerable<RelicModel> relics = LedgerListeners
             .RelicsOf(player)
-            .Where(r => r is not TheAbacus || PileType.Draw.GetPile(player).Cards.Count < CardPile.MaxCardsInHand);
+            .Where(r => r is not TheAbacus || Draws.MayShuffle(player));
         return [.. relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. piled];
     }
 
@@ -361,6 +380,8 @@ internal static class UnreadEffects
         Type? type = method.DeclaringType;
         return (type == typeof(CreatureCmd) && creatureChanges.Contains(method.Name))
             || (type == typeof(DamageCmd) && method.Name == nameof(DamageCmd.Attack))
+            // Osty comes back with what is summoned, or gains it.
+            || (type == typeof(OstyCmd) && method.Name == nameof(OstyCmd.Summon))
             || (type == typeof(CardCmd) && method.Name == nameof(CardCmd.AutoPlay))
             || (type == typeof(CardPileCmd) && method.Name == nameof(CardPileCmd.AutoPlayFromDrawPile))
             || (type == typeof(OrbCmd)

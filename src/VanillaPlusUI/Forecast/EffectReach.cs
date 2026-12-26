@@ -32,6 +32,7 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
     private static readonly HashSet<string> helping =
     [
         nameof(CreatureCmd.GainBlock), nameof(CreatureCmd.Heal), nameof(CreatureCmd.GainMaxHp),
+        nameof(OstyCmd.Summon),
     ];
 
     private bool foes;
@@ -88,7 +89,7 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
             { } shared)
             return shared;
 
-        if (type.Namespace != typeof(CreatureCmd).Namespace)
+        if (type.Namespace != typeof(CreatureCmd).Namespace && !UnreadEffects.TriggersOrb(method))
             return null;
 
         if (!Changes(method))
@@ -140,6 +141,7 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
     private static bool Changes(MethodBase method)
     {
         return UnreadEffects.ChangesHpOrBlock(method)
+            || UnreadEffects.TriggersOrb(method)
             || (method.DeclaringType == typeof(PowerCmd)
                 && method.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount))
             // A card with Sly plays itself.

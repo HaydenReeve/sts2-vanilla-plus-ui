@@ -84,13 +84,16 @@ internal sealed class ReceiptWriter
     /// </summary>
     private static Trail Worst(int hp, IReadOnlyDictionary<Trail, double> ways)
     {
-        return ways
-            .OrderBy(w => w.Key.EndFrom(hp))
-            .ThenByDescending(w => w.Key.Aftermath.Overkill)
-            .ThenBy(w => w.Key.Lines.LastOrDefault(l => l.MeetsBlock)?.BlockAfter ?? int.MaxValue)
-            .ThenByDescending(w => w.Value)
-            .First()
-            .Key;
+        // Most creatures come through a round in one way.
+        return ways.Count == 1
+            ? ways.First().Key
+            : ways
+                .OrderBy(w => w.Key.EndFrom(hp))
+                .ThenByDescending(w => w.Key.Aftermath.Overkill)
+                .ThenBy(w => w.Key.Lines.LastOrDefault(l => l.MeetsBlock)?.BlockAfter ?? int.MaxValue)
+                .ThenByDescending(w => w.Value)
+                .First()
+                .Key;
     }
 
     /// <summary>

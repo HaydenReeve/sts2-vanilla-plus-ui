@@ -67,11 +67,23 @@ internal static class ForecastService
     /// </summary>
     public static ForecastRun? StartPreview(CardModel card, Creature? target)
     {
-        // Every listener has a say in whether a creature can be hit, so that comes second.
-        List<Creature> targets = card.CombatState?.Creatures.Where(c => card.IsValidTarget(c) && c.IsHittable).ToList()
-            ?? [];
-        Creature? aim = targets is [var only] ? only : targets.Find(c => c == target);
-        return card.CanPlayTargeting(aim) ? Start(card, aim, []) : null;
+        if (card.CombatState is not
+            { } combat)
+            return null;
+
+        KnownAnswers.MakeSure(combat);
+        (bool canPlay, Creature? aim) = KnownAnswers.Keep(combat, (nameof(Aim), card, target), Aim);
+        return canPlay ? Start(card, aim, []) : null;
+
+        (bool, Creature?) Aim()
+        {
+            // Every listener has a say in whether a creature can be hit, so that comes second.
+            List<Creature> targets = combat
+                .Creatures.Where(c => card.IsValidTarget(c) && CardPlays.CanBeHit(c, combat))
+                .ToList();
+            Creature? found = targets is [var only] ? only : targets.Find(c => c == target);
+            return (card.CanPlayTargeting(found), found);
+        }
     }
 
     /// <summary>
@@ -119,7 +131,14 @@ internal static class ForecastService
     )
     {
         OtherMods.Refresh(combat);
-        PlayedCard? played = card is null ? null : CardPlays.Read(card, target, combat);
+        KnownAnswers.MakeSure(combat);
+        PlayedCard? played = card is null
+            ? null
+            : KnownAnswers.Keep(
+                combat,
+                (nameof(CardPlays), card, target),
+                () => CardPlays.Read(card, target, combat)
+            );
         if (card is not null && played is null)
             return null;
 
@@ -130,8 +149,20 @@ internal static class ForecastService
             })
             return ForecastRun.Refuse(played.Play.CardId);
 
-        (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
-        LedgerListeners listeners = new(run, combat, map, ledger);
+        // A start that was thrown away may have left a reason that no longer counts.
+        if (played is not null)
+            ForecastLog.ReadsCard();
+
+        (Ledger ledger, CreatureMap map) = KnownAnswers.Keep(
+            combat,
+            nameof(LedgerReader),
+            () => LedgerReader.Read(combat)
+        );
+        LedgerListeners listeners = KnownAnswers.Keep(
+            combat,
+            nameof(LedgerListeners),
+            () => new LedgerListeners(run, combat, map, ledger)
+        );
         IReadOnlyList<TurnLossCounter> counters = TurnLossCaps.Counters(map);
         GameTurnStages stages = new(combat, map, listeners);
 
@@ -176,7 +207,7 @@ internal static class ForecastService
         ForecastRun forecast = runner.Start(
             ledger,
             playerTurns.Steps,
-            Unread(patches.Find(reactions.Held)),
+            KnownAnswers.Keep(combat, (nameof(Unread), card, target), Unread),
             !stages.HeldOpen,
             (step, id) => playerTurns.TakesPart(step, map[id]),
             recorder
@@ -192,11 +223,15 @@ internal static class ForecastService
 
         return forecast;
 
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Unread(
-            IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> changed
-        )
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Unread()
         {
-            IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> held = UnreadEffects.Find(combat, played);
+            IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> changed = KnownAnswers.Keep(
+                combat,
+                nameof(PatchReader),
+                () => patches.Find(reactions.Held)
+            );
+            IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> held
+                = UnreadEffects.Find(combat, playerTurns.Again, played);
             return changed.Count == 0
                 ? held
                 : ledger.Creatures.ToDictionary(

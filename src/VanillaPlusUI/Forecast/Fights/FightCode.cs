@@ -34,11 +34,13 @@ internal sealed class FightCode
     private readonly LedgerListeners listeners;
     private readonly CreatureMap map;
 
+
     /// <summary>
-    ///     What each move has been read to do, with what it asked about the round. Most branches give a
-    ///     move the same answers.
+    ///     What each move and each answer has been read to do, with what it was given and what it asked
+    ///     about the round. Most branches give the same, and so do most cards.
     /// </summary>
-    private readonly Dictionary<Lambda, List<(FightVocabulary Asked, Trace? Trace)>> moves = new();
+    private readonly Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?),
+        List<(object?[] Given, FightVocabulary Asked, Trace? Trace)>> known;
 
     private readonly ITurnStages stages;
     private readonly PlayerTurns turns;
@@ -71,6 +73,15 @@ internal sealed class FightCode
         this.map = map;
         this.listeners = listeners;
         this.stages = stages;
+        // The code can ask which turn it is, and another one straight away numbers them its own way.
+        known = turns.Again
+            ? []
+            : KnownAnswers.Keep(
+                combat,
+                nameof(FightCode),
+                () => new Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?),
+                    List<(object?[], FightVocabulary, Trace?)>>()
+            );
     }
 
     /// <summary>
@@ -93,26 +104,16 @@ internal sealed class FightCode
         Ledger ledger
     )
     {
-        ImmutableDictionary<(object, object), object?> notes = Notes(ledger);
-
-        if (!moves.TryGetValue(move, out List<(FightVocabulary Asked, Trace? Trace)>? known))
-            moves[move] = known = [];
-
-        int same = notes.Count > 0 ? -1 : known.FindIndex(k => k.Asked.Holds(ledger));
-        Trace? trace;
-
-        if (same >= 0)
-            trace = known[same].Trace;
-        else
-        {
-            object?[] targets = combat.PlayerCreatures.ToArray<object?>();
-            object?[] values = move.Method.IsStatic ? [targets] : [move.Target, targets];
-            FightVocabulary asked = new(combat, ledger, listeners, turns, RoundStep.EnemyActions, monster.Monster!);
-            trace = Follow(asked, move.Method, values, notes);
-            if (notes.Count == 0)
-                known.Add((asked, trace));
-        }
-
+        object?[] targets = combat.PlayerCreatures.ToArray<object?>();
+        object?[] values = move.Method.IsStatic ? [targets] : [move.Target, targets];
+        (_, Trace? trace) = Follow(
+            monster.Monster!,
+            RoundStep.EnemyActions,
+            move.Method,
+            values,
+            Notes(ledger),
+            ledger
+        );
         return trace is null ? null : Effects(trace, monster.Monster!, attack, RoundStep.EnemyActions, ledger);
     }
 
@@ -136,13 +137,20 @@ internal sealed class FightCode
         IEnumerable<object?> values = method
             .GetParameters()
             .Select(p => arguments.GetValueOrDefault(p.Name!, CodeTracer.Unknown));
-        FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, listener) { Picked = picked };
         ImmutableDictionary<(object, object), object?> notes = Notes(ledger);
         bool plays = step == RoundStep.CardPlay;
         if (plays)
             notes = notes.SetItems(InDoubt);
 
-        Trace? trace = Follow(vocabulary, method, [listener, .. values], notes);
+        (FightVocabulary vocabulary, Trace? trace) = Follow(
+            listener,
+            step,
+            method,
+            [listener, .. values],
+            notes,
+            ledger,
+            picked
+        );
 
         // The code is read again for each creature, a step at a time.
         if (picked is null && vocabulary.Choices.Count > 0)
@@ -213,18 +221,60 @@ internal sealed class FightCode
     )
     {
         MethodInfo method = ModelCode.HookOf(listener.GetType(), hook);
-        FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, listener);
-        return Follow(vocabulary, method, [listener, .. given], Notes(ledger))?.Result;
+        return Follow(listener, step, method, [listener, .. given], Notes(ledger), ledger).Trace?.Result;
     }
 
-    private static Trace? Follow(
-        FightVocabulary vocabulary,
+    /// <summary>
+    ///     Follows <paramref name="method"/> of <paramref name="model"/>, or returns what it did the last
+    ///     time that it was given the same and the round gave it the same answers.
+    /// </summary>
+    private (FightVocabulary Asked, Trace? Trace) Follow(
+        AbstractModel model,
+        RoundStep step,
         MethodBase method,
-        IReadOnlyList<object?> values,
-        ImmutableDictionary<(object, object), object?> notes
+        object?[] values,
+        ImmutableDictionary<(object, object), object?> notes,
+        Ledger ledger,
+        Creature? picked = null
     )
     {
-        return ModelCode.Follow(new CodeTracer(vocabulary), method, values, Trace.Empty with { Memory = notes });
+        // The log says why a card has no preview, which following its code finds out.
+        bool isKept = notes.Count == 0 && step != RoundStep.CardPlay;
+        List<(object?[] Given, FightVocabulary Asked, Trace? Trace)>? before = null;
+
+        if (isKept && !known.TryGetValue((method, model, step, picked), out before))
+            known[(method, model, step, picked)] = before = [];
+
+        foreach ((object?[] given, FightVocabulary asked, Trace? found) in before ?? [])
+        {
+            if (AreAllSame(given, values) && asked.Holds(ledger))
+                return (asked, found);
+        }
+
+        FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, model) { Picked = picked };
+        Trace? trace = ModelCode.Follow(
+            new CodeTracer(vocabulary),
+            method,
+            values,
+            Trace.Empty with { Memory = notes }
+        );
+        before?.Add((values, vocabulary, trace));
+        return (vocabulary, trace);
+    }
+
+    /// <summary>
+    ///     Whether both hold the same values. A side of the fight is a new list each time.
+    /// </summary>
+    private static bool AreAllSame(object?[] ones, object?[] others)
+    {
+        for (int i = 0; i < ones.Length; i++)
+        {
+            if (!Reads.AreSame(ones[i], others[i])
+                && !(ones[i] is object?[] some && others[i] is object?[] same && Reads.AreAllSame(some, same)))
+                return false;
+        }
+
+        return true;
     }
 
     private IReadOnlyList<ForecastEffect> Effects(
@@ -266,13 +316,28 @@ internal sealed class FightCode
     /// </summary>
     private ImmutableDictionary<(object, object), object?> Notes(Ledger ledger)
     {
+        // Few rounds hold any, and the code of everything that answers something asks for them.
+        if (!ledger.Creatures.Any(HasNotes))
+            return Trace.Empty.Memory;
+
         return Trace.Empty.Memory.SetItems(
             from state in ledger.Creatures
-            where state.Powers.Keys.Any(PowerKeys.IsNote)
+            where HasNotes(state)
             from model in ModelsOf(map[state.Id])
             from note in LedgerListeners.NotesOn(model, state)
             select KeyValuePair.Create<(object, object), object?>((model, note.Field), note.Value)
         );
+
+        static bool HasNotes(CreatureState state)
+        {
+            foreach ((string key, _) in state.Powers)
+            {
+                if (PowerKeys.IsNote(key))
+                    return true;
+            }
+
+            return false;
+        }
     }
 
     /// <summary>

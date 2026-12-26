@@ -33,6 +33,11 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     /// </summary>
     private const int MAX_INSTRUCTIONS = 10_000;
 
+    /// <summary>
+    ///     How many instructions the trace follows to learn what a call returns to code that only keeps notes.
+    /// </summary>
+    private const int MAX_INSTRUCTIONS_ASIDE = 1_000;
+
     private const int MAX_DEPTH = 24;
 
     /// <summary>
@@ -84,7 +89,22 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
     private readonly Reads? noted = reads;
 
+    /// <summary>
+    ///     How many calls that return nothing and only keep notes the trace is inside of.
+    /// </summary>
+    private int aside;
+
+    /// <summary>
+    ///     How far <see cref="spent"/> can go before the call that is being followed is given up.
+    /// </summary>
+    private int limit = MAX_INSTRUCTIONS;
+
     private int spent;
+
+    /// <summary>
+    ///     Which calls the traces can pass by, or <see langword="null"/> to follow every one.
+    /// </summary>
+    public Shortcuts? Shortcuts { get; init; }
 
     /// <summary>
     ///     Stands for every value the trace can't follow.
@@ -104,7 +124,10 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     /// </summary>
     public Trace? Trace(MethodBase method, IReadOnlyList<object?> values, Trace? before = null)
     {
+        aside = 0;
         spent = 0;
+        limit = MAX_INSTRUCTIONS;
+        Shortcuts?.Start();
         endless.Clear();
         before ??= Code.Trace.Empty;
         return Follow(method, values, new Path(this, null, 0) { Memory = before.Memory, Steps = before.Steps }, 0);
@@ -116,7 +139,10 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     /// </summary>
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> values, Trace before)
     {
+        aside = 0;
         spent = 0;
+        limit = MAX_INSTRUCTIONS;
+        Shortcuts?.Start();
         endless.Clear();
         return calls.IsChanged(
             method,
@@ -211,12 +237,17 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         if (!harmless.TryGetValue(lambda.Method, out bool known))
         {
             int count = lambda.Method.GetParameters().Length + (lambda.Method.IsStatic ? 0 : 1);
+            int before = spent;
+            MethodBase[] ended = [.. endless];
             Trace? trace = Follow(
                 lambda.Method,
                 Enumerable.Repeat(Unknown, count).ToArray(),
                 new Path(this, null, depth),
                 depth
             );
+            // Code that never ends when it knows nothing of what it is given can end once it does.
+            spent = before;
+            endless.IntersectWith(ended);
             harmless[lambda.Method] = known = trace is
             {
                 Steps.Count: 0, Memory.Count: 0,
@@ -715,13 +746,44 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         public bool Matches(Path other)
         {
+            return MatchesApartFromMemory(other)
+                && Memory.Count == other.Memory.Count
+                && IsKnownTo(other.Memory, false);
+        }
+
+        /// <summary>
+        ///     Goes on as either this path or <paramref name="other"/>, so that everything in which their
+        ///     memories differ is unknown, and returns whether they are alike apart from that. How far a loop
+        ///     has come has to be the same.
+        /// </summary>
+        public bool TryJoin(Path other)
+        {
+            if (!MatchesApartFromMemory(other) || !HaveComeAsFar(other) || !other.HaveComeAsFar(this))
+                return false;
+
+            Memory = new Trace(Steps, null, Memory).Or(new Trace(Steps, null, other.Memory)).Memory;
+            return true;
+        }
+
+        private bool MatchesApartFromMemory(Path other)
+        {
             return Equals(Result, other.Result)
                 && slots.AsSpan(0, top).SequenceEqual(other.slots.AsSpan(0, other.top))
                 && SameSteps(Steps, other.Steps)
                 && Leaving.SequenceEqual(other.Leaving)
-                && HoldTheSame(Caller, other.Caller)
-                && Memory.Count == other.Memory.Count
-                && IsKnownTo(other.Memory, false);
+                && HoldTheSame(Caller, other.Caller);
+        }
+
+        private bool HaveComeAsFar(Path other)
+        {
+            foreach (((object Holder, object Name) place, object? at) in Memory)
+            {
+                if (place.Holder is Cursor
+                    && !(other.Memory.TryGetValue(place, out object? there) && Equals(at, there)))
+                    return false;
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -823,7 +885,10 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
             while (open.TryPop(out Path? path))
             {
-                if (tracer.spent++ >= MAX_INSTRUCTIONS || path.At >= body.Code.Count)
+                if (tracer.Shortcuts is not null && open.Count > 0)
+                    path = Join(path);
+
+                if (tracer.spent++ >= tracer.limit || path.At >= body.Code.Count)
                     return null;
 
                 if (body.Code[path.At].Op != OpCodes.Ret)
@@ -843,6 +908,28 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             }
 
             return ends;
+        }
+
+        /// <summary>
+        ///     Returns whichever of <paramref name="path"/> and the open ones is furthest back in the code,
+        ///     together with those that only remember something else there. So what comes after a choice, or
+        ///     after a loop, is followed once.
+        /// </summary>
+        private Path Join(Path path)
+        {
+            if (path.At < open.Nearest())
+                return path;
+
+            List<Path> waiting = [path, .. open.TakeAll()];
+            Path first = waiting.MinBy(p => p.At)!;
+
+            foreach (Path other in waiting)
+            {
+                if (other != first && !(other.At == first.At && first.TryJoin(other)))
+                    open.Push(other);
+            }
+
+            return first;
         }
 
         /// <summary>
@@ -1233,18 +1320,36 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 }
                 else
                 {
+                    bool returns = HasResult(method) || method.IsConstructor;
+                    IReadOnlyCollection<FieldInfo>? notes = tracer.Shortcuts is null || (returns && tracer.aside == 0)
+                        ? null
+                        : NotesOf(method, parameters, values);
+                    bool isAside = !returns && notes is not null;
+                    bool passesBy = notes is not null
+                        && (returns ? tracer.Shortcuts!.AllowUnknown(notes) : tracer.Shortcuts!.Allow(notes));
                     int before = tracer.spent;
-                    if (!tracer.endless.Contains(method)
-                        && Enter(path, method, Passed(method, parameters, raw, values), method))
+                    int limit = tracer.limit;
+                    if (returns && notes is not null)
+                        tracer.limit = Math.Min(limit, before + MAX_INSTRUCTIONS_ASIDE);
+
+                    tracer.aside += isAside ? 1 : 0;
+                    bool followed = !passesBy
+                        && !tracer.endless.Contains(method)
+                        && Enter(path, method, Passed(method, parameters, raw, values), method);
+                    tracer.aside -= isAside ? 1 : 0;
+                    bool isEndless = tracer.spent >= tracer.limit;
+                    tracer.limit = limit;
+                    if (followed)
                         return true;
 
                     // A getter changes nothing, even when nobody can tell what it returns.
-                    IReadOnlyCollection<FieldInfo>? notes = isGetter ? [] :
-                        AreHarmless(values) ? tracer.calls.NotesOf(method) : null;
+                    notes ??= isGetter ? [] : NotesOf(method, parameters, values);
+
                     if (notes is not null)
                     {
                         path.Memory = Code.Trace.Forget(path.Memory, notes);
-                        if (tracer.spent >= MAX_INSTRUCTIONS)
+
+                        if (isEndless)
                         {
                             tracer.endless.Add(method);
                             tracer.spent = before;
@@ -1268,7 +1373,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             {
                 // A getter leaves the value it is called on alone, and any other call through a reference may not.
                 if (raw[i] is Address address && (i >= self || (!isGetter && method.DeclaringType!.IsValueType)))
-                    path.Store(address.Place, method.IsConstructor && i < self ? call.Result : Unknown);
+                    path.Store(address.Place, method.IsConstructor && i < self ? call.Result : call.Out);
             }
 
             object? result = creates && call.Result == Unknown
@@ -1337,6 +1442,34 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             return passed;
         }
 
+        /// <summary>
+        ///     Returns the fields that a call may write to, or <see langword="null"/> when it may do anything
+        ///     else.
+        /// </summary>
+        private IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method, ParameterInfo[] parameters, object?[] values)
+        {
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                if (IsChangeable(values[(values.Length - parameters.Length) + i], parameters[i].ParameterType))
+                    return null;
+            }
+
+            return AreHarmless(values) ? tracer.calls.NotesOf(method) : null;
+        }
+
+        /// <summary>
+        ///     Whether <paramref name="value"/> is a collection whose items the trace knows, and that a method
+        ///     which takes it as a <paramref name="type"/> can change.
+        /// </summary>
+        private static bool IsChangeable(object? value, Type type)
+        {
+            return (value is Array or Emptied
+                    || (value is not (null or Stub) && SystemCalls.Holds(value.GetType())))
+                && !(type.IsInterface
+                    && (type.Name.StartsWith("IReadOnly", StringComparison.Ordinal)
+                        || type.Name.StartsWith("IEnumerable", StringComparison.Ordinal)));
+        }
+
         private bool AreHarmless(object?[] values)
         {
             foreach (object? value in values)
@@ -1373,6 +1506,12 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     open.Push(path.Store((on, field), values[2]));
                     return tracer.calls.CanWrite(field);
 
+                // What .NET runs for this depends on how often the field has been read.
+                case var _ when method.Name == nameof(FieldInfo.GetValue)
+                    && method.DeclaringType!.IsAssignableTo(typeof(FieldInfo)):
+                    open.Push(path.Push(Unknown));
+                    return true;
+
                 case MethodInfo
                 {
                     Name: "Clear",
@@ -1403,6 +1542,21 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             if (tracer.Run(method, values, path, depth + 1) is not
                 { } ends)
                 return false;
+
+            // All that these ends differ in is what they wrote down, and each one costs as much to go on from.
+            if (tracer.Shortcuts is not null
+                && ends.Count > 1
+                && ends.TrueForAll(e => e.Caller == path
+                    && Equals(e.Result, ends[0].Result)
+                    && SameSteps(e.Steps, path.Steps)
+                ))
+            {
+                ends[0].Memory = ends
+                    .Select(e => new Trace(e.Steps, null, e.Memory))
+                    .Aggregate((one, other) => one.Or(other))
+                    .Memory;
+                ends.RemoveRange(1, ends.Count - 1);
+            }
 
             foreach (Path end in ends)
             {
@@ -1466,7 +1620,12 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private bool Step(Path path, Cursor cursor, string call)
         {
-            int at = path.Memory.TryGetValue((cursor, nameof(Cursor)), out object? position) ? (int)position! : -1;
+            if (!path.Memory.TryGetValue((cursor, nameof(Cursor)), out object? position))
+                position = -1;
+
+            // Two ways through a call can leave a loop at different places.
+            if (position is not int at)
+                return false;
 
             switch (call)
             {
@@ -1612,7 +1771,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
             ways.Add((outline, path.Copy()));
             if (ways.Count > MAX_WAYS)
-                tracer.spent = MAX_INSTRUCTIONS;
+                tracer.spent = tracer.limit;
 
             return true;
         }
@@ -1668,9 +1827,13 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private object? Load(Path path, object holder, object name)
         {
-            if (path.TryLoad(holder, name, out object? value)
-                || path.Memory.TryGetValue((Anything, name), out value))
+            if (path.TryLoad(holder, name, out object? value) || path.Memory.TryGetValue((Anything, name), out value))
+            {
+                if (tracer is { Shortcuts: { } shortcuts, aside: 0 } && name is FieldInfo written)
+                    shortcuts.Read(written);
+
                 return value;
+            }
 
             if (holder is Stub
                 || name is not FieldInfo field
@@ -1814,6 +1977,32 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     {
         private Path? latest;
         private Stack<Path>? earlier;
+
+        public readonly int Count => (latest is null ? 0 : 1) + (earlier?.Count ?? 0);
+
+        /// <summary>
+        ///     Returns where in the code the path is that is furthest back.
+        /// </summary>
+        public readonly int Nearest()
+        {
+            int nearest = latest?.At ?? int.MaxValue;
+            if (earlier is null)
+                return nearest;
+
+            foreach (Path path in earlier)
+                nearest = Math.Min(nearest, path.At);
+
+            return nearest;
+        }
+
+        public IReadOnlyList<Path> TakeAll()
+        {
+            List<Path> all = [];
+            while (TryPop(out Path? path))
+                all.Add(path);
+
+            return all;
+        }
 
         public void Push(Path path)
         {

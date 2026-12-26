@@ -126,6 +126,12 @@ public static class SystemCalls
             && IsEmpty(first, reads))
             return new Call(fallback);
 
+        if (type == typeof(CollectionExtensions)
+            && method.Name == nameof(CollectionExtensions.GetValueOrDefault)
+            && IsKnown(first)
+            && !acted)
+            return new Call(Run(method, arguments, reads));
+
         if (method.IsStatic || method.IsConstructor)
             return new Call(CodeTracer.Unknown);
 
@@ -150,7 +156,12 @@ public static class SystemCalls
             && IsKnown(first)
             && IsKnown(arguments[1])
             && (!acted || arguments[1] is Type))
-            return new Call(Run(method, arguments.Take(2).ToList(), reads));
+        {
+            object? has = Run(method, arguments.Take(2).ToList(), reads);
+            return has == CodeTracer.Unknown || method.Name != "TryGetValue"
+                ? new Call(has)
+                : new Call(has) { Out = Found(method, first!, arguments[1], reads) };
+        }
 
         // Nothing is in an empty collection, and nothing comes out of it.
         if (missing.Contains(method.Name) && isOpen && IsEmpty(first, reads))
@@ -194,6 +205,22 @@ public static class SystemCalls
             || !typeof(IEnumerable).IsAssignableFrom(type)
                 ? new Call(CodeTracer.Unknown)
                 : null;
+    }
+
+    /// <summary>
+    ///     Returns what <paramref name="looks"/>, which tries to get a value, writes to its variable for
+    ///     the <paramref name="key"/> in the live <paramref name="table"/>.
+    /// </summary>
+    private static object? Found(MethodBase looks, object table, object? key, Reads? reads)
+    {
+        return reads is null ? Find() : reads.Note(table, (looks, key), Find);
+
+        object? Find()
+        {
+            object?[] given = [Typed(key, looks.GetParameters()[0].ParameterType), null];
+            looks.Invoke(table, given);
+            return Plain(given[1]);
+        }
     }
 
     /// <summary>
@@ -406,12 +433,15 @@ public static class SystemCalls
         {
             return type.IsInstanceOfType(value) || (value is int && (type.IsEnum || type.IsPrimitive));
         }
+    }
 
-        static object? Typed(object? value, Type type)
-        {
-            return value is null || type.IsInstanceOfType(value) ? value :
-                type.IsEnum ? Enum.ToObject(type, value) : Convert.ChangeType(value, type);
-        }
+    /// <summary>
+    ///     Returns a value the way a method that takes a <paramref name="type"/> has to be given it.
+    /// </summary>
+    private static object? Typed(object? value, Type type)
+    {
+        return value is null || type.IsInstanceOfType(value) ? value :
+            type.IsEnum ? Enum.ToObject(type, value) : Convert.ChangeType(value, type);
     }
 }
 

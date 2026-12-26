@@ -102,6 +102,15 @@ internal static class Draws
     }
 
     /// <summary>
+    ///     Whether the next hand can run out the draw pile of <paramref name="player"/>. No hand is large
+    ///     enough for a pile of ten cards.
+    /// </summary>
+    public static bool MayShuffle(Player player)
+    {
+        return PileType.Draw.GetPile(player).Cards.Count < CardPile.MaxCardsInHand;
+    }
+
+    /// <summary>
     ///     Whether a drawn card is all that makes a model of <paramref name="type"/> change HP or block.
     /// </summary>
     public static bool WaitsForDraws(Type type)
@@ -188,7 +197,8 @@ internal static class Draws
             .Any(l => l is not BadgeModel
                 && FightCode.HolderOf(l) is null
                 && drawing.Matches(l.GetType())
-                && ModelCode.Acts(l, combat, played)
+                // Any turn will do, because this only asks for the most that they may draw.
+                && ModelCode.Acts(l, combat, true, played)
             );
     }
 

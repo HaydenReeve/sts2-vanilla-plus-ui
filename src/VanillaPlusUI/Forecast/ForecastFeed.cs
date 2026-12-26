@@ -170,7 +170,10 @@ internal static class ForecastFeed
             {
                 IsCompleted: false,
             })
+        {
             round = null;
+            KnownAnswers.EndMoment();
+        }
 
         if (round?.IsDone != true
             && ForecastDisplay.IsOn
@@ -269,7 +272,7 @@ internal static class ForecastFeed
         }
 
         ForecastRun? run = round?.IsDone == true ? afterCard : round;
-        if (EffectsAreRunning() || KnownAnswers.AreComing() || (run is null && !ModelReader.KnowsFight()))
+        if (EffectsAreRunning() || KnownAnswers.AreComing() || (round is null && !ModelReader.KnowsFight()))
             return;
 
         if (round?.IsDone != true)

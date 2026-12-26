@@ -3,15 +3,19 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
+using Godot;
+
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
@@ -32,7 +36,11 @@ public sealed class RuleTests : IDisposable
     /// <summary>
     ///     The models the tests add to the game's own.
     /// </summary>
-    public static IReadOnlyList<Type> Added { get; } = [typeof(CharmRule), typeof(TollRule), typeof(DebtRule), typeof(DetourRule)];
+    public static IReadOnlyList<Type> Added { get; } =
+    [
+        typeof(CharmRule), typeof(TollRule), typeof(DebtRule), typeof(PanelRule), typeof(DawnRule), typeof(GraspRule),
+        typeof(DetourRule),
+    ];
 
     public void Dispose()
     {
@@ -185,6 +193,53 @@ public sealed class RuleTests : IDisposable
 
         (comparison.Refused is not null).ShouldBe(isRefused);
         comparison.Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     The code that draws the panel has no end that anyone can see, and it goes through the same list
+    ///     as the rest of the rule.
+    /// </summary>
+    [GameTheory]
+    [InlineData("thorns", false)]
+    [InlineData("mending", true)]
+    public void ARuleThatDrawsWhatItHoldsOnlyLeavesAMarkWhenThatActs(string held, bool isMarked)
+    {
+        PanelRule.Offered = [held];
+        using Fight fight = new(2, rule: typeof(PanelRule));
+        foreach (PanelRule rule in fight.You.Player!.RunState.Modifiers.OfType<PanelRule>())
+            rule.Held();
+
+        Comparison comparison = fight.Play();
+
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.ShouldBe(isMarked ? ["MODIFIER.PANEL_RULE"] : []);
+    }
+
+    /// <summary>
+    ///     The rule heals the enemies as the second round starts, which is where the first forecast ends.
+    /// </summary>
+    [GameFact]
+    public void ARuleThatWaitsForARoundLeavesAMarkInTheOneBefore()
+    {
+        using Fight fight = new(2, rule: typeof(DawnRule));
+
+        fight.Play().Unread.ShouldBe(["MODIFIER.DAWN_RULE"]);
+
+        Comparison second = fight.EndTurn().Play();
+        second.Unread.ShouldBeEmpty();
+        second.Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     Your hand is empty now, and the next one isn't.
+    /// </summary>
+    [GameFact]
+    public void ARuleThatLooksAtTheNextHandLeavesAMark()
+    {
+        using Fight fight = new(rule: typeof(GraspRule));
+        fight.Add(PileType.Draw, typeof(StrikeIronclad));
+
+        fight.Play().Unread.ShouldBe(["MODIFIER.GRASP_RULE"]);
     }
 
     private static Comparison Play(Type? type)
@@ -395,6 +450,125 @@ public sealed class RuleTests : IDisposable
         )
         {
             return card is Bash ? (PileType.Exhaust, position) : (pile, position);
+        }
+    }
+
+    /// <summary>
+    ///     Works out what it holds once, and draws that in a panel whenever something may have changed.
+    /// </summary>
+    private sealed class PanelRule : ModifierModel
+    {
+        private List<string>? held;
+        public static List<string>? Offered { get; set; }
+
+        public List<string> Held()
+        {
+            return held ??= Offered!.Where(o => o.Length > 0).OrderByDescending(o => o).ToList();
+        }
+
+        public override Task AfterOstyRevived(Creature osty)
+        {
+            Panel.Refresh(this);
+            return Task.CompletedTask;
+        }
+
+        public override async Task BeforeSideTurnStart(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IReadOnlyList<Creature> participants,
+            ICombatState combatState
+        )
+        {
+            Panel.Refresh(this);
+            if (side != CombatSide.Enemy || !Held().Contains("mending"))
+                return;
+
+            foreach (Creature enemy in combatState.Enemies.ToList())
+                await CreatureCmd.Heal(enemy, 2m);
+        }
+    }
+
+    /// <summary>
+    ///     A panel on the screen, which nothing in the fight looks at.
+    /// </summary>
+    private static class Panel
+    {
+        private static Label? badge;
+        private static HBoxContainer? strip;
+
+        public static void Refresh(PanelRule rule)
+        {
+            if (NGame.IsMainThread())
+                Draw(rule);
+            else
+                Callable.From(() => Draw(rule)).CallDeferred();
+        }
+
+        private static void Draw(PanelRule rule)
+        {
+            List<string> held = rule.Held();
+            if (NRun.Instance?.GlobalUi is not
+                { } screen)
+                return;
+
+            strip ??= new HBoxContainer();
+            Fill(strip, held);
+            badge = FindLabel(screen);
+        }
+
+        private static void Fill(HBoxContainer row, IReadOnlyList<string> held)
+        {
+            foreach (Node old in row.GetChildren())
+                old.QueueFree();
+
+            for (int i = 0; i < row.GetChildCount(); i++)
+            {
+                foreach (string name in held)
+                    row.AddChild(new Label { Text = badge is null ? name : $"{name} {i}" });
+            }
+        }
+
+        private static Label? FindLabel(Node node)
+        {
+            foreach (Node child in node.GetChildren())
+            {
+                if (child is Label label || (label = FindLabel(child)!) is not null)
+                    return label;
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     Heals every enemy by 2 as the second round starts.
+    /// </summary>
+    private sealed class DawnRule : ModifierModel
+    {
+        public override async Task BeforeSideTurnStart(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IReadOnlyList<Creature> participants,
+            ICombatState combatState
+        )
+        {
+            if (side != CombatSide.Player || combatState.RoundNumber != 2)
+                return;
+
+            foreach (Creature enemy in combatState.Enemies.ToList())
+                await CreatureCmd.Heal(enemy, 2m);
+        }
+    }
+
+    /// <summary>
+    ///     Takes 1 HP from each player who starts a turn with a card in hand.
+    /// </summary>
+    private sealed class GraspRule : ModifierModel
+    {
+        public override async Task AfterPlayerTurnStart(PlayerChoiceContext choiceContext, Player player)
+        {
+            if (PileType.Hand.GetPile(player).Cards.Count > 0)
+                await CreatureCmd.Damage(choiceContext, player.Creature, 1m, ValueProp.Unblockable, null, null, null);
         }
     }
 

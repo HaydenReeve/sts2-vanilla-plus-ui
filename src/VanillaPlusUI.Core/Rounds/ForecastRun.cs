@@ -110,7 +110,7 @@ public sealed class ForecastRun
         leftOut = new Dictionary<CreatureId, IReadOnlyList<string>>(
             notPreviewed ?? new Dictionary<CreatureId, IReadOnlyList<string>>()
         );
-        work.Push(Replay(start, steps, canWin && start.Alive(Side.Enemy).Any()));
+        work.Push(Replay(start, steps, canWin && start.HasAlive(Side.Enemy)));
     }
 
     /// <summary>
@@ -202,7 +202,7 @@ public sealed class ForecastRun
                             effects = [OnceBack(actor, missed)];
 
                         // The fight ends with the last enemy, and the rest of the round never comes.
-                        if (effects.Count == 0 || (canWin && !ledger.Alive(Side.Enemy).Any()))
+                        if (effects.Count == 0 || (canWin && !ledger.HasAlive(Side.Enemy)))
                         {
                             next?.Add(branches[i]);
                             continue;
@@ -681,8 +681,11 @@ public sealed class ForecastRun
             }
         }
 
-        foreach (HitLanded killer in events.OfType<HitLanded>().Where(e => HasFallen(e.Creature, ledger)))
+        foreach (LedgerEvent change in events)
         {
+            if (change is not HitLanded killer || !HasFallen(killer.Creature, ledger))
+                continue;
+
             int past = ledger[killer.Creature].Histories[0].Aftermath.Overkill;
             (reactions ??= new List<ForecastEffect>()).Add(new Outlived(killer with { HpLost = killer.HpLost + past }));
         }

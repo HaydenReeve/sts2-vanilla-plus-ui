@@ -128,6 +128,86 @@ public class CodeTracerTests
             .ShouldBe([first ?? $"Hit {CodeTracer.Unknown}", "Hit 3"]);
     }
 
+    /// <summary>
+    ///     The search inside the lambda has no end that anyone can see until the memo it goes through is
+    ///     known.
+    /// </summary>
+    [Fact]
+    public void ALambdaThatEndsForWhatItHoldsIsFollowedToItsEnd()
+    {
+        Trace(nameof(Cards.HitsAfterALateSearch), new Memo { Kept = 6, Other = 3 }).ShouldBe(["Hit 6"]);
+    }
+
+    /// <summary>
+    ///     The first trace passes by the search, which may write the note, and the next one looks at it.
+    /// </summary>
+    [Fact]
+    public void ACallThatOnlyKeepsNotesIsFollowedOnceTheyAreNeeded()
+    {
+        CodeTracer tracer = new(new HitReader()) { Shortcuts = new Shortcuts() };
+        MethodInfo method = typeof(Cards).GetMethod(nameof(Cards.HitsAfterASearch))!;
+        Memo memo = new() { Kept = 6, Other = 3 };
+
+        tracer.Trace(method, [memo])!.Steps.ShouldBe([$"Hit {CodeTracer.Unknown}"]);
+        tracer.Shortcuts.CanLookCloser().ShouldBeTrue();
+        tracer.Trace(method, [memo])!.Steps.ShouldBe(["Hit 6"]);
+        tracer.Shortcuts.CanLookCloser().ShouldBeFalse();
+    }
+
+    /// <summary>
+    ///     Measuring takes thousands of instructions each time, and all it says is how wide a label is.
+    /// </summary>
+    [Fact]
+    public void ACallThatOnlyKeepsNotesIsFollowedPastWhatTakesLong()
+    {
+        CodeTracer tracer = new(new HitReader()) { Shortcuts = new Shortcuts() };
+        MethodInfo method = typeof(Cards).GetMethod(nameof(Cards.HitsAfterADrawing))!;
+        Memo memo = new() { Other = 600 };
+
+        tracer.Trace(method, [memo])!.Steps.ShouldBe([$"Hit {CodeTracer.Unknown}"]);
+        tracer.Shortcuts.CanLookCloser().ShouldBeTrue();
+        tracer.Trace(method, [memo])!.Steps.ShouldBe(["Hit 4"]);
+    }
+
+    /// <summary>
+    ///     The tidying takes what it writes from a call that keeps a note of its own. The trace only follows
+    ///     that call once nothing else is left to look at.
+    /// </summary>
+    [Fact]
+    public void WhatACallReturnsToCodeThatKeepsNotesIsWorkedOutLast()
+    {
+        CodeTracer tracer = new(new HitReader()) { Shortcuts = new Shortcuts() };
+        MethodInfo method = typeof(Cards).GetMethod(nameof(Cards.HitsAfterTidying))!;
+        Memo memo = new() { Kept = 6 };
+
+        tracer.Trace(method, [memo])!.Steps.ShouldBe([$"Hit {CodeTracer.Unknown}"]);
+        tracer.Shortcuts.CanLookCloser().ShouldBeTrue();
+        tracer.Trace(method, [memo])!.Steps.ShouldBe([$"Hit {CodeTracer.Unknown}"]);
+        tracer.Shortcuts.CanLookCloser().ShouldBeTrue();
+        tracer.Trace(method, [memo])!.Steps.ShouldBe(["Hit 7"]);
+        tracer.Shortcuts.CanLookCloser().ShouldBeFalse();
+    }
+
+    /// <summary>
+    ///     Each choice only changes a note, so the ways through meet again after it.
+    /// </summary>
+    [Fact]
+    public void ManyChoicesBetweenNotesComeToOneEnd()
+    {
+        CodeTracer tracer = new(new HitReader()) { Shortcuts = new Shortcuts() };
+        MethodInfo method = typeof(Cards).GetMethod(nameof(Cards.HitsAfterManyNotes))!;
+
+        tracer.Trace(method, [new Memo(), CodeTracer.Unknown])!.Steps.ShouldBe(["Hit 6"]);
+    }
+
+    [Fact]
+    public void ATableSaysWhatItHoldsForAKey()
+    {
+        Trace(nameof(Cards.HitsFromATable), new Dictionary<int, int> { [1] = 4, [2] = 7 })
+            .ShouldBe(["Hit 4", "Hit 7"]);
+        Trace(nameof(Cards.HitsFromATable), new Dictionary<int, int> { [3] = 4 }).ShouldBe(["Hit 0", "Hit 6"]);
+    }
+
     [Fact]
     public void ALoopOverLiveObjectsTakesAStepForEach()
     {
@@ -208,6 +288,12 @@ public class CodeTracerTests
         new CodeTracer(new HitReader())
             .Trace(typeof(Cards).GetMethod(nameof(Cards.PutBackTogether))!, [pair])!
             .Result.ShouldBe(pair);
+    }
+
+    [Fact]
+    public void AFieldOfNobodyKnowsWhatIsReadThroughReflection()
+    {
+        Trace(nameof(Cards.HitsAfterALookThroughReflection), CodeTracer.Unknown).ShouldBe(["Hit 6"]);
     }
 
     [Fact]
@@ -371,7 +457,14 @@ public class CodeTracerTests
 
         public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
         {
-            return method.Name is nameof(Cards.Run) or nameof(Cards.LookForLong) ? [] : null;
+            return method.Name switch
+            {
+                nameof(Cards.Run) or nameof(Cards.LookForLong) => [],
+                nameof(Memo.Measure) => [],
+                nameof(Memo.Next) => [typeof(Memo).GetField(nameof(Memo.Asked))!],
+                nameof(Memo.Search) or nameof(Memo.Draw) or nameof(Memo.Tidy) => Memo.Notes,
+                _ => null,
+            };
         }
     }
 
@@ -503,6 +596,49 @@ public class CodeTracerTests
             Later(() => memo.Look());
             await Hit(memo.Kept);
             await Hit(memo.Other);
+        }
+
+        public static async Task HitsAfterALateSearch(Memo memo)
+        {
+            Later(() => memo.Search());
+            await Hit(memo.Kept);
+        }
+
+        public static async Task HitsAfterASearch(Memo memo)
+        {
+            memo.Search();
+            await Hit(memo.Kept);
+        }
+
+        public static async Task HitsAfterTidying(Memo memo)
+        {
+            memo.Tidy();
+            await Hit(memo.Kept);
+        }
+
+        public static async Task HitsAfterADrawing(Memo memo)
+        {
+            memo.Draw();
+            await Hit(memo.Kept);
+        }
+
+        public static async Task HitsAfterManyNotes(Memo memo, bool strong)
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                if (strong)
+                    memo.Width = i;
+            }
+
+            await Hit(6);
+        }
+
+        public static async Task HitsFromATable(Dictionary<int, int> damages)
+        {
+            damages.TryGetValue(1, out int damage);
+            int other = damages.GetValueOrDefault(2, 6);
+            await Hit(damage);
+            await Hit(other);
         }
 
         public static void Later(Action work)
@@ -648,6 +784,12 @@ public class CodeTracerTests
             await Hit(6);
         }
 
+        public static async Task HitsAfterALookThroughReflection(object memo)
+        {
+            GC.KeepAlive(Memo.Notes[0].GetValue(memo));
+            await Hit(6);
+        }
+
         public static async Task HitsAfterACount(IReadOnlyList<int> creatures)
         {
             GC.KeepAlive(creatures.Count);
@@ -740,13 +882,53 @@ public class CodeTracerTests
     /// </summary>
     private sealed class Memo
     {
+        public static readonly FieldInfo[] Notes
+            = typeof(Memo).GetFields(BindingFlags.Instance | BindingFlags.NonPublic);
+
+        public int Asked;
+
         public int Kept { get; set; }
+        public int Width { get; set; }
         public int Other { get; init; }
 
         public void Look()
         {
             if (Kept == 0)
                 Kept = 4;
+        }
+
+        public void Search()
+        {
+            for (int i = 0; i < Other; i++)
+                Look();
+        }
+
+        public void Tidy()
+        {
+            Kept = Next();
+        }
+
+        public int Next()
+        {
+            Asked++;
+            return Kept + 1;
+        }
+
+        public void Draw()
+        {
+            for (int i = 0; i < 5; i++)
+                Width += Measure();
+
+            Look();
+        }
+
+        public int Measure()
+        {
+            int width = 0;
+            for (int i = 0; i < Other; i++)
+                width += i;
+
+            return width;
         }
     }
 

@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Turns;
+using VanillaPlusUI.Forecast.Fights;
 
 namespace VanillaPlusUI.Forecast;
 
@@ -33,9 +34,13 @@ internal sealed class GameTurnStages : ITurnStages
     {
         this.map = map;
         this.listeners = listeners;
-        HeldOpen = combat
-            .IterateHookListeners()
-            .Any(l => LedgerListeners.IsFromGame(l) && l.ShouldStopCombatFromEnding());
+        HeldOpen = KnownAnswers.Keep(
+            combat,
+            nameof(HeldOpen),
+            () => combat
+                .IterateHookListeners()
+                .Any(l => LedgerListeners.IsFromGame(l) && l.ShouldStopCombatFromEnding())
+        );
     }
 
     /// <inheritdoc/>
@@ -54,7 +59,16 @@ internal sealed class GameTurnStages : ITurnStages
     /// <inheritdoc/>
     public bool FightContinues(Ledger ledger)
     {
-        return ledger.Alive(Side.Enemy).Any(e => map[e.Id].IsPrimaryEnemy) || HeldOpen;
+        if (HeldOpen)
+            return true;
+
+        foreach (CreatureState creature in ledger.Creatures)
+        {
+            if (creature.Side == Side.Enemy && creature.IsAlive && map[creature.Id].IsPrimaryEnemy)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

@@ -217,27 +217,49 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         this.turns = turns;
         this.map = map;
         this.code = code;
-        Held = combat
+        (Held, looksBack, onDeath, onHit, onHitWithGifts, onPower, onTurn, onOrb)
+            = KnownAnswers.Keep(combat, nameof(ReactionReader), () => Sort(combat));
+    }
+
+    /// <summary>
+    ///     Sorts everything in the fight by what it answers.
+    /// </summary>
+    private static (
+        IReadOnlyList<(AbstractModel Model, Creature Holder)> Held,
+        bool LooksBack,
+        IReadOnlyList<(AbstractModel Model, Creature Holder)> OnDeath,
+        IReadOnlyList<(AbstractModel Model, Creature Holder)> OnHit,
+        IReadOnlyList<(AbstractModel Model, Creature Holder)> OnHitWithGifts,
+        IReadOnlyList<(AbstractModel Model, Creature Holder)> OnPower,
+        IReadOnlyList<(AbstractModel Model, Creature Holder)> OnTurn,
+        IReadOnlyList<(AbstractModel Model, Creature Holder)> OnOrb
+        ) Sort(ICombatState combat)
+    {
+        List<(AbstractModel Model, Creature Holder)> held = combat
             .IterateHookListeners()
             .Select(l => (l, FightCode.HolderOf(l)))
             .Where(l => l.Item2 is not null)
             .Select(l => (l.l, l.Item2!))
             .ToList();
-        looksBack = Held.Any(l => pastHits.Matches(l.Model.GetType()));
-        onDeath = Held.Where(l => deaths.Matches(l.Model.GetType())).ToList();
-        onHit = Held.Where(l => AnswersHits(l.Model.GetType())).ToList();
-        onHitWithGifts = Held.Where(l => AnswersHits(l.Model.GetType()) || GivesForHits(l.Model.GetType())).ToList();
-        onPower = Held.Where(l => AnswersPowers(l.Model.GetType())).ToList();
-        onTurn = onHit
-            .Concat(onDeath)
+        List<(AbstractModel Model, Creature Holder)> deadly = held
+            .Where(l => deaths.Matches(l.Model.GetType()))
+            .ToList();
+        List<(AbstractModel Model, Creature Holder)> hitting = held
+            .Where(l => AnswersHits(l.Model.GetType()))
+            .ToList();
+        List<(AbstractModel Model, Creature Holder)> ready = hitting
+            .Concat(deadly)
             .Where(l => ModelCode.Answers(l.Model.GetType(), nameof(AbstractModel.BeforeSideTurnStart)))
             .ToList();
         // What belongs to no creature acts for as long as the first player lives.
-        onOrb = combat
+        List<(AbstractModel, Creature)> orbs = combat
             .IterateHookListeners()
             .Where(l => l is not BadgeModel && AnswersOrbs(l.GetType()))
             .Select(l => (l, FightCode.HolderOf(l) ?? combat.PlayerCreatures[0]))
             .ToList();
+        return (held, held.Any(l => pastHits.Matches(l.Model.GetType())), deadly, hitting,
+            held.Where(l => AnswersHits(l.Model.GetType()) || GivesForHits(l.Model.GetType())).ToList(),
+            held.Where(l => AnswersPowers(l.Model.GetType())).ToList(), ready, orbs);
     }
 
     /// <summary>
@@ -288,13 +310,17 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     /// </summary>
     private IEnumerable<ForecastEffect> FromGained(RoundStep step, CreatureId actor, Ledger ledger)
     {
-        List<(AbstractModel, Creature)> gained = listeners
-            .Gained(ledger[actor], t => TakesPartInPowers(t) && !FollowsOrbs(t))
-            .Select(p => ((AbstractModel)p, map[actor]))
-            .ToList();
-        return gained.Count > 0
-            ? turnHooks.Where(h => h.Step == step).SelectMany(h => AtTurn(gained, h.Hook, step))
-            : [];
+        IReadOnlyList<PowerModel> gained = listeners.Gained(
+            ledger[actor],
+            t => TakesPartInPowers(t) && !FollowsOrbs(t)
+        );
+        return gained.Count > 0 ? FromGained(step, gained.Select(p => ((AbstractModel)p, map[actor])).ToList()) : [];
+    }
+
+    // Apart from above, where what the lambda holds would be made for every creature at every step.
+    private IEnumerable<ForecastEffect> FromGained(RoundStep step, IReadOnlyList<(AbstractModel, Creature)> gained)
+    {
+        return turnHooks.Where(h => h.Step == step).SelectMany(h => AtTurn(gained, h.Hook, step));
     }
 
     /// <summary>
@@ -427,7 +453,9 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 
     private static bool AnswersHits(Type type)
     {
-        return hits.Matches(type) && !ModelCode.IsForecast(type);
+        // A power that one of the game's own gives for a hit only matters where something answers it.
+        return (hits.Matches(type) || (type.Assembly != typeof(AbstractModel).Assembly && hitGifts.Matches(type)))
+            && !ModelCode.IsForecast(type);
     }
 
     private static bool GivesForHits(Type type)
@@ -703,7 +731,12 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             : null;
         Dictionary<string, object?> arguments = new()
         {
-            ["power"] = LedgerListeners.PowerOf(target, change.PowerId, applier),
+            // The same power each time, so that FightCode knows the change again.
+            ["power"] = KnownAnswers.Keep(
+                combat,
+                (nameof(PowerChanged), target, change.PowerId, applier),
+                () => LedgerListeners.PowerOf(target, change.PowerId, applier)
+            ),
             ["amount"] = (decimal)change.Delta,
             ["target"] = target,
             ["applier"] = applier,

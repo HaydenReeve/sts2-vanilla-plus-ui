@@ -58,6 +58,21 @@ public sealed class Ledger : IEquatable<Ledger>
     }
 
     /// <summary>
+    ///     Whether any creature on <paramref name="side"/> lives. Every step asks this, so it allocates
+    ///     nothing.
+    /// </summary>
+    public bool HasAlive(Side side)
+    {
+        foreach (CreatureState creature in Creatures)
+        {
+            if (creature.Side == side && creature.IsAlive)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     ///     Returns a ledger with <paramref name="state"/> replacing the creature of the same identifier.
     /// </summary>
     public Ledger With(CreatureState state)

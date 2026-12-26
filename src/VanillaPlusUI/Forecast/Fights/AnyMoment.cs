@@ -1,9 +1,13 @@
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Combat.History;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 
 using VanillaPlusUI.Core.Code;
@@ -24,6 +28,12 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
     /// </summary>
     public HashSet<object> Asked { get; } = [];
 
+    /// <summary>
+    ///     Whose turn the code runs in, and whether the round has moved on by then, or
+    ///     <see langword="null"/> when that isn't sure.
+    /// </summary>
+    public (CombatSide Side, bool IsNext)? Turn { get; init; }
+
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         if (method.DeclaringType == typeof(Creature))
@@ -32,6 +42,11 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
         // The dead leave the combat, but a player who dies stays.
         if (method.Name == "get_Players" && arguments is [ICombatState combat])
             return new Call(PlayersOf(combat, at));
+
+        // While a card is played, all of these are as they are now.
+        if (card is null && ReadTurn(method, arguments, at) is
+                { } turn)
+            return turn;
 
         if (lives && method.Name is "get_IsAlive" or "get_IsDead" && arguments is [Creature asked] && asked == about)
             return new Call(method.Name == "get_IsAlive" ? 1 : 0);
@@ -47,7 +62,15 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
 
     public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
     {
-        return IsFixed(field, holder);
+        return IsFixed(field, holder)
+            && (card is not null
+                || holder switch
+                {
+                    CardPile => field.Name != "_cards",
+                    CombatHistory => false,
+                    PlayerCombatState => field.Name is not ("_energy" or "_stars" or "_phase"),
+                    _ => true,
+                });
     }
 
     public bool CanWrite(FieldInfo field)
@@ -64,6 +87,28 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
     private static object?[] PlayersOf(ICombatState combat, ITracePoint at)
     {
         return at.LookAll(() => combat.Players);
+    }
+
+    /// <summary>
+    ///     Reads a call that asks how far the fight has come.
+    /// </summary>
+    private Call? ReadTurn(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        return (method.Name, arguments) switch
+        {
+            ("get_CurrentSide", [ICombatState]) => new Call(Turn is null ? CodeTracer.Unknown : (int)Turn.Value.Side),
+            ("get_RoundNumber", [ICombatState fight]) => new Call(NumberOf(fight, () => fight.RoundNumber)),
+            ("get_TurnNumber", [PlayerCombatState state]) => new Call(NumberOf(state, () => state.TurnNumber)),
+            _ => null,
+        };
+
+        object? NumberOf(object counter, Func<int> now)
+        {
+            return Turn is
+                { } turn
+                ? at.Look(counter, (method, turn), () => now() + (turn.IsNext ? 1 : 0))
+                : CodeTracer.Unknown;
+        }
     }
 
     /// <summary>

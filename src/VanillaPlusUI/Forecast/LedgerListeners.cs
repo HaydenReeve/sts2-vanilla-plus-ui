@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
 
@@ -14,7 +15,9 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core;
+using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Forecast.Cards;
 
 namespace VanillaPlusUI.Forecast;
@@ -82,6 +85,11 @@ internal sealed class LedgerListeners
     /// </summary>
     private readonly HookStates live;
 
+    /// <summary>
+    ///     The powers that a creature has gained, by all that it has by then.
+    /// </summary>
+    private readonly Dictionary<(CreatureId, ImmutableSortedDictionary<string, int>), List<PowerModel>> gained = new();
+
     private readonly CreatureMap map;
 
     /// <summary>
@@ -96,7 +104,23 @@ internal sealed class LedgerListeners
     private HookStates lastStates;
 
     /// <summary>
-    ///     Creates the listeners of one forecast, which starts from <paramref name="baseline"/>.
+    ///     The damage of each hit, by the card that modifiers see on it and the listeners asked.
+    /// </summary>
+    public Dictionary<(DamageRequest, CardModel?, HookStates), decimal> Damages { get; } = new();
+
+    /// <summary>
+    ///     The HP that each amount of a hit comes to in one phase, and the powers that changed it.
+    /// </summary>
+    public Dictionary<(DamageRequest, CardModel?, CreatureId, decimal, HpLossPhase, HookStates),
+        (decimal Result, IReadOnlyList<PowerRef> Spenders)> HpLosses { get; } = new();
+
+    /// <summary>
+    ///     What each modifier does, by the listeners asked and what was asked of them.
+    /// </summary>
+    public Dictionary<(HookStates, object), IReadOnlyList<Modifier>> Modifiers { get; } = new();
+
+    /// <summary>
+    ///     Creates the listeners for every forecast that starts from <paramref name="baseline"/>.
     /// </summary>
     public LedgerListeners(IRunState run, ICombatState combat, CreatureMap map, Ledger baseline)
     {
@@ -322,9 +346,9 @@ internal sealed class LedgerListeners
     private List<AbstractModel> Build(IEnumerable<AbstractModel> source, Ledger ledger)
     {
         List<AbstractModel> listeners = new();
-        List<PowerModel> gained = ledger
+        List<PowerModel> added = ledger
             .Creatures.Where(c => c.IsAlive && baseline.Contains(c.Id))
-            .SelectMany(c => Gained(c))
+            .SelectMany(Gained)
             .ToList();
 
         foreach (AbstractModel listener in source)
@@ -339,8 +363,8 @@ internal sealed class LedgerListeners
 
             if (holder is not null)
             {
-                listeners.AddRange(gained.Where(p => OwnerOf(p) == holder));
-                gained.RemoveAll(p => OwnerOf(p) == holder);
+                listeners.AddRange(added.Where(p => OwnerOf(p) == holder));
+                added.RemoveAll(p => OwnerOf(p) == holder);
             }
 
             if (listener is MonsterModel monster
@@ -387,7 +411,7 @@ internal sealed class LedgerListeners
                 listeners.Add(clone);
         }
 
-        listeners.AddRange(gained);
+        listeners.AddRange(added);
         return listeners.ConvertAll(l => WithNotes(TurnLossCaps.WithCount(l, ledger), ledger));
     }
 
@@ -467,15 +491,32 @@ internal sealed class LedgerListeners
     }
 
     /// <summary>
-    ///     Makes a detached power for each one <paramref name="creature"/> has gained since the start of
-    ///     the round, or for each whose type is <paramref name="wanted"/>.
+    ///     Returns a detached power for each one <paramref name="creature"/> has gained since the start of
+    ///     the round.
     /// </summary>
-    public IEnumerable<PowerModel> Gained(CreatureState creature, Func<Type, bool>? wanted = null)
+    public IReadOnlyList<PowerModel> Gained(CreatureState creature)
     {
-        return HasOtherPowers(creature) ? MakeGained(creature, wanted) : [];
+        return HasOtherPowers(creature) ? AllGained(creature) : [];
     }
 
-    private IEnumerable<PowerModel> MakeGained(CreatureState creature, Func<Type, bool>? wanted)
+    /// <summary>
+    ///     Returns those of the <see cref="Gained(CreatureState)"/> powers whose type is
+    ///     <paramref name="wanted"/>.
+    /// </summary>
+    public IReadOnlyList<PowerModel> Gained(CreatureState creature, Func<Type, bool> wanted)
+    {
+        return HasOtherPowers(creature) ? AllGained(creature).FindAll(p => wanted(p.GetType())) : [];
+    }
+
+    private List<PowerModel> AllGained(CreatureState creature)
+    {
+        if (!gained.TryGetValue((creature.Id, creature.Powers), out List<PowerModel>? all))
+            gained[(creature.Id, creature.Powers)] = all = MakeGained(creature).ToList();
+
+        return all;
+    }
+
+    private IEnumerable<PowerModel> MakeGained(CreatureState creature)
     {
         CreatureState start = baseline[creature.Id];
 
@@ -484,11 +525,7 @@ internal sealed class LedgerListeners
             if (start.PowerAmount(key) != 0 || PowerKeys.IsNote(key))
                 continue;
 
-            PowerModel model = PowerKeys.ModelOf(key);
-            if (wanted?.Invoke(model.GetType()) == false)
-                continue;
-
-            PowerModel power = model.ToMutable();
+            PowerModel power = PowerKeys.ModelOf(key).ToMutable();
             ownerRef(power) = map[creature.Id];
             amountRef(power) = amount;
             yield return power;

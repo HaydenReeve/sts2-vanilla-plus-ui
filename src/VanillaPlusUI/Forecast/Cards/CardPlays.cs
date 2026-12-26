@@ -158,7 +158,8 @@ internal sealed class CardPlays
         // Every listener has a say in whether a creature can be hit, so a card that has been read isn't asked about.
         if (!KnownAnswers.TryGetForNow(combat, nameof(CardPlays), (card, target), out CardPlays? read))
         {
-            if (card.GetEnchantedReplayCount() == 0 && combat.Creatures.Where(c => c.IsAlive).All(c => c.IsHittable))
+            if (card.GetEnchantedReplayCount() == 0
+                && combat.Creatures.Where(c => c.IsAlive).All(c => CanBeHit(c, combat)))
             {
                 CardPlays asked = new(card, target, combat);
                 read = KnownAnswers.GetForNow(combat, nameof(CardPlays), (card, target), null, asked.Follow);
@@ -181,6 +182,15 @@ internal sealed class CardPlays
                 trace?.Steps.Cast<CardStep>().ToList()
             )
         ) { InDoubt = trace is null ? Trace.Empty : Trace.Empty.Or(trace) };
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="creature"/> can be hit, in which every listener in
+    ///     <paramref name="combat"/> has a say.
+    /// </summary>
+    public static bool CanBeHit(Creature creature, ICombatState combat)
+    {
+        return KnownAnswers.Keep(combat, (nameof(CanBeHit), creature), () => creature.IsHittable);
     }
 
     /// <summary>
@@ -672,7 +682,20 @@ internal sealed class CardPlays
         bool answered = trace.Steps.Any(vocabulary.IsAnswered);
         bool damages = answered || trace.Steps.Any(s => s is CardDamage or CardMaxHp);
         bool blocks = answered || trace.Steps.Any(s => s is CardBlock);
-        return listeners.Concat(given).Any(l => ModelCode.LookupsOf(l, combat).Any(o => Alters(l, o)));
+        return listeners
+            .Concat(given)
+            .Any(l => ModelCode.LookupsOf(l, combat) is
+                    {
+                        Count: > 0,
+                    } lookups
+                && MayAlter(l, lookups)
+            );
+
+        // Apart from above, where what the lambda holds would be made for every listener.
+        bool MayAlter(AbstractModel listener, IReadOnlySet<object> lookups)
+        {
+            return lookups.Any(o => Alters(listener, o));
+        }
 
         // A listener that can't be copied goes on with the amount it has in the live fight.
         static bool IsStuck(PowerModel held, CardPower added)

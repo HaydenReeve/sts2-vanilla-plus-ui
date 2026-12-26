@@ -125,6 +125,7 @@ internal static class Headless
                      .Concat(PowerAnswerTests.Added)
                      .Concat(CardPowerTests.Added)
                      .Concat(HoveredCardTests.Added)
+                     .Concat(ModdedRelicTests.Added)
                      .Append(CostTests.Added))
             ModelDb.Inject(added);
 
