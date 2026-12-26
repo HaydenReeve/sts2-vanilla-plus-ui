@@ -1351,6 +1351,15 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                             Arguments(new Lambda(live.Target, live.Method), values[1..]),
                             method
                         );
+
+                    // Several in a row are only followed as far as whether any of them does something.
+                    case var other when CodeSearch.RunsDelegate(method)
+                        && !(other is Delegate all
+                            && Array.TrueForAll(
+                                all.GetInvocationList(),
+                                d => tracer.IsHarmless(new Lambda(d.Target, d.Method), depth + 1)
+                            )):
+                        return false;
                 }
 
                 if (kind == "callvirt"

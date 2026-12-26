@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Commands.Builders;
@@ -51,6 +52,12 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
         nameof(CreatureCmd.GainBlock), nameof(CreatureCmd.Heal), nameof(CreatureCmd.GainMaxHp),
         nameof(OstyCmd.Summon),
     ];
+
+    /// <summary>
+    ///     The kinds of model that write down who has them.
+    /// </summary>
+    private static readonly Type[] holdersKnown =
+        [typeof(PowerModel), typeof(RelicModel), typeof(OrbModel), typeof(CardModel)];
 
     private Reach found;
 
@@ -106,6 +113,10 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
 
     private static Reach Read(Type type, IReadOnlyCollection<string> hooks, bool patched)
     {
+        // Others, such as a monster, don't say whose they are in a way that this knows.
+        if (!holdersKnown.Any(type.IsAssignableTo))
+            return Reach.All;
+
         Stub creature = new(typeof(Creature));
         Stub player = new(typeof(Player));
         Stub model = new(type);
@@ -257,8 +268,7 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
 
     /// <summary>
     ///     Counts every command that <paramref name="method"/> leads to in its own code, or in that of its
-    ///     mod, as one that may change another creature, unless it helps whom it names. What nobody can
-    ///     follow may reach anyone.
+    ///     mod, as one that may change another creature. What nobody can follow may reach anyone.
     /// </summary>
     private void Search(MethodInfo method, Type type)
     {
@@ -267,9 +277,11 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
             200,
             (_, code) =>
             {
+                // The code here shows what a delegate does only when it makes that delegate itself.
+                bool makesDelegates = code.Any(i => i.Op == OpCodes.Ldftn);
                 foreach (MethodBase called in CodeSearch.CallsIn(code))
                 {
-                    if (CodeSearch.IsReflection(called))
+                    if (CodeSearch.IsReflection(called) || (!makesDelegates && CodeSearch.RunsDelegate(called)))
                         return true;
 
                     if (!Changes(called))
@@ -277,8 +289,6 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
                         if (called.DeclaringType?.Namespace == typeof(CreatureCmd).Namespace)
                             NotePatches(called);
                     }
-                    else if (helping.Contains(called.Name))
-                        found |= new Reach(true, false, false);
                     else
                         Note(called);
                 }
