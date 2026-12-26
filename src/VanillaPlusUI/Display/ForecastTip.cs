@@ -59,12 +59,12 @@ internal sealed class ForecastTip
 
     private const float COLUMN_GAP = 10f;
 
-    private static readonly Color grey = new("A9B4BA");
-
     /// <summary>
-    ///     Turns the game's pale skull red, as the skull on the line is.
+    ///     What stands for all that has no name a player would know, which is code of another mod's.
     /// </summary>
-    private static readonly Color skullRed = new(0.988f, 0.322f, 0.314f);
+    private const string UNNAMED = "Another mod may change this";
+
+    private static readonly Color grey = new("A9B4BA");
 
     private static readonly AccessTools.FieldRef<Dictionary<Control, NHoverTipSet>> gameTips
         = AccessTools.StaticFieldRefAccess<Dictionary<Control, NHoverTipSet>>(
@@ -75,7 +75,25 @@ internal sealed class ForecastTip
 
     private readonly Font bold;
     private readonly Reused<MegaLabel> boldWords;
+    private readonly Dictionary<string, List<int>> breaks = [];
     private readonly string language = LocManager.Instance.Language;
+    private readonly TipLines lines;
+
+    /// <summary>
+    ///     The effects of a moment with a name for whatever changes them. None is ever broken, because
+    ///     they are used only when each fits in a row.
+    /// </summary>
+    private readonly TipLines named;
+
+    /// <summary>
+    ///     Breaks a text where the game's own tooltips do. It is too narrow for any word, so it breaks at
+    ///     every place that it can.
+    /// </summary>
+    private readonly TextParagraph narrow = new()
+    {
+        Width = 1f, BreakFlags = TextServer.LineBreakFlag.Mandatory | TextServer.LineBreakFlag.WordBound,
+    };
+
     private readonly Reused<TextureRect> pictures;
     private readonly Font plain;
     private readonly Control root;
@@ -108,6 +126,11 @@ internal sealed class ForecastTip
         boldWords = new Reused<MegaLabel>(() => MakeWord(bold), 4);
         words = new Reused<MegaLabel>(() => MakeWord(plain), 16);
         pictures = new Reused<TextureRect>(MakePicture, 16);
+        lines = new TipLines(WIDTH, text => WidthOf(text), BreaksOf);
+        named = new TipLines(float.PositiveInfinity, text => WidthOf(text), BreaksOf);
+
+        // This is wider than a row, so the code that breaks one is compiled now.
+        AddInDoubt(UNNAMED);
     }
 
     /// <summary>
@@ -181,7 +204,7 @@ internal sealed class ForecastTip
             x += widths[i] + GAP;
         }
 
-        if (x + right <= WIDTH)
+        if (right <= 0f || x + right <= WIDTH)
             return rows;
 
         // The last effect goes down beside the figures, if it fits there.
@@ -190,13 +213,30 @@ internal sealed class ForecastTip
         return rows;
     }
 
+    /// <summary>
+    ///     Sets out effects as above, and says whether what changes them has names too. It does when the
+    ///     effects, which are then <paramref name="named"/> wide, take no more rows than without, when
+    ///     they are <paramref name="plain"/> wide.
+    /// </summary>
+    public static (List<int> Rows, bool NamesAll) RowsOf(
+        IReadOnlyList<float> plain,
+        IReadOnlyList<float> named,
+        float right
+    )
+    {
+        List<int> rows = RowsOf(plain, right);
+        List<int> all = RowsOf(named, right);
+        return all.Count <= rows.Count && named.All(w => w <= WIDTH) ? (all, true) : (rows, false);
+    }
+
     private void Fill(TipText text, Change change)
     {
         boldWords.Restart();
         words.Restart();
         pictures.Restart();
-        WriteHeading(text, change);
-        body.CustomMinimumSize = new Vector2(WIDTH, WriteNotCounted(text, WriteMoments(text, HEADING)));
+        float top = WriteHeading(text, change);
+        float end = WriteNotCounted(text, WriteNext(text, WriteMoments(text, top)), top);
+        body.CustomMinimumSize = new Vector2(WIDTH, end);
         foreach (Control left in boldWords.Spare.Concat<Control>(words.Spare).Concat(pictures.Spare))
             left.Visible = false;
 
@@ -205,69 +245,76 @@ internal sealed class ForecastTip
 
     /// <summary>
     ///     Writes the HP before and after, such as 80 to 71, or to a skull with its odds and the HP of
-    ///     every other way it can go.
+    ///     every other way it can go. Returns where it ends.
     /// </summary>
-    private void WriteHeading(TipText text, Change change)
+    private float WriteHeading(TipText text, Change change)
     {
-        const float MIDDLE = HEADING / 2f;
         const float SPACE = 9f;
         const float PICTURE = HEART + 1f;
-        Draw(Art.HeartIcon, 0f, MIDDLE, PICTURE);
-        float x = PAST_HEART + 1f;
-        x += Write($"{text.Hp}", x, MIDDLE, StsColors.cream, true) + SPACE;
-        Draw(Art.ArrowIcon, x, MIDDLE, 15f);
-        x += 21f;
+        const float PAST_PICTURE = PAST_HEART + 1f;
+
+        lines.Clear();
+        lines.Add(PictureOf(Art.HeartIcon, PICTURE, PAST_PICTURE));
+        lines.Add(TextOf($"{text.Hp}", StsColors.cream, isBold: true));
+        lines.Add(PictureOf(Art.ArrowIcon, 15f, 21f) with { Before = SPACE, CanStart = true });
 
         if (text.Worst > 0)
-            x += Write($"{text.Worst}", x, MIDDLE, Line.ColorOf(change), true);
+            lines.Add(TextOf($"{text.Worst}", Line.ColorOf(change), isBold: true));
         else
         {
-            x += Draw(Art.SkullIcon, x, MIDDLE, PICTURE, skullRed);
+            lines.Add(PictureOf(Art.SkullIcon, PICTURE, PICTURE * Art.SkullIcon.Shape));
             if (text.Odds is not null)
-                x += 5f + Write(text.Odds, x + 5f, MIDDLE, StsColors.red, true);
+                lines.Add(TextOf(text.Odds, StsColors.red, 5f, true));
         }
 
         if (text.Others is var (least, most))
         {
-            x += SPACE;
-            x += Write("or", x, MIDDLE, grey) + SPACE;
-            Draw(Art.HeartIcon, x, MIDDLE, PICTURE);
-            x += PAST_HEART + 1f;
-            x += Write(least == most ? $"{most}" : $"{least}\u2013{most}", x, MIDDLE, StsColors.cream, true);
+            string others = least == most ? $"{most}" : $"{least}\u2013{most}";
+            lines.Add(TextOf("or", grey, SPACE) with { CanStart = true });
+            lines.Add(PictureOf(Art.HeartIcon, PICTURE, PAST_PICTURE) with { Before = SPACE });
+            lines.Add(TextOf(others, StsColors.cream, isBold: true));
         }
 
         if (text.NotCounted.Count > 0)
-            Write("?", x + (text.Worst > 0 ? 0f : 5f), MIDDLE, StsColors.gold, true);
+            lines.Add(TextOf("?", StsColors.gold, text.Worst > 0 ? 0f : 5f, true));
+
+        lines.EndEffect();
+        return WriteRows(0f, HEADING);
     }
 
     /// <summary>
-    ///     Writes every moment from <paramref name="y"/> down, and returns where they end. The block and
+    ///     Writes every moment from <paramref name="top"/> down, and returns where they end. The block and
     ///     the HP after a moment are on the right of its last row, each in a column of its own.
     /// </summary>
-    private float WriteMoments(TipText text, float y)
+    private float WriteMoments(TipText text, float top)
     {
         float hpColumn = text.Moments.Select(HpWidth).Prepend(0f).Max();
         float blockColumn = PAST_SHIELD + text.Moments.Select(m => WidthOf($"{m.Block}")).Prepend(0f).Max();
+        float y = top;
 
         foreach (TipMoment moment in text.Moments)
         {
             if (moment.Name is not null)
-                y = WriteName(moment.Name, y);
+                y = WriteName(moment.Name, y, top);
 
-            float right = hpColumn + (moment.Block > 0 ? blockColumn + COLUMN_GAP : 0f);
-            List<int> rows = RowsOf(moment.Effects.Select(WidthOf).ToList(), right);
+            // Words alone leave the figures of the moment before as they are.
+            bool hasFigures = moment.Effects.Any(e => e[0].Color != TipColor.None);
+            float right = !hasFigures ? 0f : hpColumn + (moment.Block > 0 ? blockColumn + COLUMN_GAP : 0f);
 
-            for (int row = 0; row < rows.Count; row++)
+            lines.Clear();
+            named.Clear();
+
+            foreach (IReadOnlyList<TipPart> effect in moment.Effects)
             {
-                float x = 0f;
-                int next = row + 1 < rows.Count ? rows[row + 1] : moment.Effects.Count;
-                for (int i = rows[row]; i < next; i++)
-                    x += WriteEffect(moment.Effects[i], x, y + (ROW / 2f)) + GAP;
-
-                y += ROW;
+                AddEffect(lines, effect, false);
+                AddEffect(named, effect, true);
             }
 
-            WriteFigures(moment, WIDTH - hpColumn, WIDTH - hpColumn - COLUMN_GAP - blockColumn, y - (ROW / 2f));
+            (List<int> rows, bool namesAll) = RowsOf(lines.Widths, named.Widths, right);
+            y = WriteRows(namesAll ? named : lines, rows, y, ROW);
+
+            if (hasFigures)
+                WriteFigures(moment, WIDTH - hpColumn, WIDTH - hpColumn - COLUMN_GAP - blockColumn, y - (ROW / 2f));
         }
 
         return y;
@@ -289,7 +336,7 @@ internal sealed class ForecastTip
         }
         else
         {
-            Draw(Art.SkullIcon, hpColumn, middle, HEART, skullRed);
+            Draw(Art.SkullIcon, hpColumn, middle, HEART);
             if (moment.Missing > 0)
                 Write(TipText.Signed(-moment.Missing), hpColumn + PAST_SKULL, middle, StsColors.cream);
         }
@@ -302,170 +349,241 @@ internal sealed class ForecastTip
     }
 
     /// <summary>
-    ///     Writes the name of each thing that the forecast leaves out, and returns where they end.
+    ///     Writes what comes in the next round, and returns where it ends.
     /// </summary>
-    private float WriteNotCounted(TipText text, float y)
+    private float WriteNext(TipText text, float y)
     {
-        const float SPACE = 7f;
-
-        if (text.NotCounted.Count == 0)
+        if (text.Next is null)
             return y;
 
-        y = WriteName("Not counted", y);
-        float x = 0f;
-
-        foreach (string name in text.NotCounted.Select(n => Fit(Art.NameOf(n), WIDTH - SPACE - WidthOf("?"))))
-        {
-            float wide = WidthOf(name) + SPACE + WidthOf("?");
-
-            if (x > 0f && x + wide > WIDTH)
-            {
-                x = 0f;
-                y += ROW;
-            }
-
-            Write(name, x, y + (ROW / 2f), StsColors.gold);
-            Write("?", x + WidthOf(name) + SPACE, y + (ROW / 2f), StsColors.gold);
-            x += wide + GAP;
-        }
-
-        return y + ROW;
+        lines.Clear();
+        AddPart(lines, text.Next, true, ICON, 0f);
+        lines.EndEffect();
+        return WriteRows(y + NAME_GAP, ROW);
     }
 
     /// <summary>
-    ///     Writes the name of a moment, and returns where its rows start.
+    ///     Writes the name of each thing that the forecast leaves out, and returns where they end.
     /// </summary>
-    private float WriteName(string name, float y)
+    private float WriteNotCounted(TipText text, float y, float top)
     {
-        // The heading has no gap under it.
-        if (y > HEADING)
+        List<string?> titles = text.NotCounted.Select(Art.TitleOf).Distinct().ToList();
+
+        if (titles.Exists(t => t is not null))
+        {
+            y = WriteName("Not counted", y, top);
+            lines.Clear();
+            foreach (string name in titles.OfType<string>())
+                AddInDoubt(name);
+
+            y = WriteRows(y, ROW);
+        }
+
+        if (!titles.Contains(null))
+            return y;
+
+        lines.Clear();
+        AddInDoubt(UNNAMED);
+        return WriteRows(y + NAME_GAP, ROW);
+    }
+
+    /// <summary>
+    ///     Writes the name of a moment, and returns where its rows start. <paramref name="top"/> is where
+    ///     the heading ends, which has no gap under it.
+    /// </summary>
+    private float WriteName(string name, float y, float top)
+    {
+        if (y > top)
             y += NAME_GAP;
 
-        Write(name, 0f, y + (NAME / 2f) + 1f, grey);
-        return y + NAME;
-    }
-
-    private float WidthOf(IReadOnlyList<TipPart> effect)
-    {
-        return WriteEffect(effect, null, 0f);
+        lines.Clear();
+        lines.Add(TextOf(name, grey) with { IsWords = true });
+        lines.EndEffect();
+        return WriteRows(y + 1f, NAME) - 1f;
     }
 
     /// <summary>
-    ///     Writes one effect from <paramref name="left"/>, or only measures it when that is
-    ///     <see langword="null"/>. Returns how wide it is.
+    ///     Adds <paramref name="name"/> in gold with a question mark.
     /// </summary>
-    private float WriteEffect(IReadOnlyList<TipPart> effect, float? left, float middle)
+    private void AddInDoubt(string name)
     {
-        float x = 0f;
-
-        for (int i = 0; i < effect.Count; i++)
-        {
-            (Term? cause, string figure, TipColor tone) = effect[i];
-            if (i > 0)
-                x += TIGHT;
-
-            x += WriteCause(cause, i == 0 ? ICON : SMALL_ICON, WIDTH - WidthOf(figure), left + x, middle);
-            Color color = tone switch
-            {
-                TipColor.Loss => StsColors.red,
-                TipColor.Gain => StsColors.green,
-                _ => StsColors.blue,
-            };
-            x += left is null ? WidthOf(figure) : Write(figure, left.Value + x, middle, color);
-        }
-
-        return x;
+        lines.Add(TextOf(name, StsColors.gold) with { IsWords = true });
+        lines.Add(TextOf("?", StsColors.gold, 7f));
+        lines.EndEffect();
     }
 
     /// <summary>
-    ///     Draws the icon of <paramref name="cause"/>, or writes its name in gold when it has none.
-    ///     Returns how far from <paramref name="left"/> its figure starts, which is
-    ///     <paramref name="room"/> at most.
+    ///     Adds one effect to <paramref name="to"/>. <paramref name="namesAll"/> gives a name to what
+    ///     changes the effect too.
     /// </summary>
-    private float WriteCause(Term? cause, float height, float room, float? left, float middle)
+    private void AddEffect(TipLines to, IReadOnlyList<TipPart> effect, bool namesAll)
+    {
+        AddPart(to, effect[0], effect[0].Count > 0, ICON, 0f);
+        for (int i = 1; i < effect.Count; i++)
+            AddPart(to, effect[i], namesAll, SMALL_ICON, TIGHT);
+
+        to.EndEffect();
+    }
+
+    /// <summary>
+    ///     Adds one part of an effect: its picture, its name in gold when it is <paramref name="isNamed"/>
+    ///     or has no picture, how many there are when it is more than one, and its figure.
+    /// </summary>
+    private void AddPart(TipLines to, TipPart part, bool isNamed, float height, float before)
     {
         const float PAST_ICON = 4f;
-        const float PAST_NAME = 7f;
+        const float PAST_NAME = 5f;
+        const float PAST_LAST = 9f;
 
-        if (cause is not
-            { } named)
+        (Term? cause, string figure, TipColor tone) = part;
+        Icon? icon = cause is null ? null : Art.TipIconOf(cause.Value);
+
+        if (cause is null)
+            AddEmptyShield(to, before);
+        else if (icon is not null)
         {
-            DrawEmptyShield(left, middle);
-            return PAST_SHIELD;
+            height = Math.Min(height, WIDEST_ICON / icon.Value.Shape);
+            float width = (height * icon.Value.Shape) + PAST_ICON;
+            to.Add(PictureOf(icon.Value, height, width) with { Before = before, CanStart = true });
         }
 
-        if (Art.TipIconOf(named) is not
-            { } icon)
-        {
-            string name = Fit(Art.NameOf(named.Source), room - PAST_NAME);
-            if (left is not null)
-                Write(name, left.Value, middle, StsColors.gold);
+        bool hasName = cause is not null && (isNamed || icon is null);
 
-            return WidthOf(name) + PAST_NAME;
+        if (hasName)
+        {
+            TipPiece name = TextOf(Art.NameOf(cause!.Value.Source), StsColors.gold) with { IsWords = true };
+            to.Add(icon is null ? name with { Before = before, CanStart = true } : name);
+            if (part.Count > 1)
+                to.Add(TextOf($"x{part.Count}", StsColors.cream, PAST_NAME));
         }
 
-        Vector2 ink = icon.Ink.Size * icon.Texture.GetSize();
-        height = Math.Min(height, (WIDEST_ICON * ink.Y) / ink.X);
-        if (left is not null)
-            Draw(icon, left.Value, middle, height);
-
-        return ((height * ink.X) / ink.Y) + PAST_ICON;
+        Color color = tone switch
+        {
+            TipColor.Loss => StsColors.red,
+            TipColor.Gain => StsColors.green,
+            TipColor.None => StsColors.cream,
+            _ => StsColors.blue,
+        };
+        to.Add(TextOf(figure, color, hasName ? PAST_LAST : 0f) with { IsWords = tone == TipColor.None });
     }
 
     /// <summary>
-    ///     Draws a dark shield inside the rim of a whole one.
+    ///     Adds a dark shield inside the rim of a whole one, for block that goes.
     /// </summary>
-    private void DrawEmptyShield(float? left, float middle)
+    private static void AddEmptyShield(TipLines to, float before)
     {
         const float RIM = 3f;
+        Icon dark = Art.ShieldIcon with { Tint = new Color(0.22f, 0.25f, 0.3f) };
+        to.Add(PictureOf(Art.ShieldIcon, SHIELD, RIM) with { Before = before, CanStart = true });
+        to.Add(PictureOf(dark, SHIELD - (2f * RIM), PAST_SHIELD - RIM));
+    }
 
-        if (left is null)
-            return;
+    private static TipPiece PictureOf(Icon icon, float height, float width)
+    {
+        return new TipPiece(width) { Picture = icon, Height = height };
+    }
 
-        Draw(Art.ShieldIcon, left.Value, middle, SHIELD);
-        Draw(Art.ShieldIcon, left.Value + RIM, middle, SHIELD - (2f * RIM), new Color(0.22f, 0.25f, 0.3f));
+    private TipPiece TextOf(string text, Color color, float before = 0f, bool isBold = false)
+    {
+        return new TipPiece(WidthOf(text, isBold)) { Text = text, Color = color, Before = before, IsBold = isBold };
     }
 
     /// <summary>
-    ///     Draws <paramref name="icon"/> with its left edge at <paramref name="left"/>, and returns how
-    ///     wide it is.
+    ///     Writes <see cref="lines"/> with no figures beside them, and returns where they end.
     /// </summary>
-    private float Draw(Icon icon, float left, float middle, float height, Color? tint = null)
+    private float WriteRows(float y, float height)
+    {
+        return WriteRows(lines, RowsOf(lines.Widths, 0f), y, height);
+    }
+
+    /// <summary>
+    ///     Writes <paramref name="from"/> in rows from <paramref name="y"/> down, each of which starts
+    ///     with the line that <paramref name="rows"/> gives. Returns where they end.
+    /// </summary>
+    private float WriteRows(TipLines from, List<int> rows, float y, float height)
+    {
+        for (int row = 0; row < rows.Count; row++)
+        {
+            float left = 0f;
+            int next = row + 1 < rows.Count ? rows[row + 1] : from.Widths.Count;
+
+            for (int i = rows[row]; i < next; i++)
+            {
+                WriteLine(from[i], left, y + (height / 2f));
+                left += from.Widths[i] + GAP;
+            }
+
+            y += height;
+        }
+
+        return y;
+    }
+
+    private void WriteLine(ReadOnlySpan<TipPiece> line, float left, float middle)
+    {
+        float x = left - line[0].Before;
+
+        foreach (TipPiece piece in line)
+        {
+            x += piece.Before;
+            if (piece.Picture is
+                { } icon)
+                Draw(icon, x, middle, piece.Height);
+            else
+                Write(piece.Text, x, middle, piece.Color, piece.IsBold);
+
+            x += piece.Width;
+        }
+    }
+
+    /// <summary>
+    ///     Draws <paramref name="icon"/> with its left edge at <paramref name="left"/>.
+    /// </summary>
+    private void Draw(Icon icon, float left, float middle, float height)
     {
         TextureRect node = pictures.Take();
         node.Visible = true;
-        node.Modulate = tint ?? Colors.White;
-        Rect2 ink = icon.DrawOn(node, height);
-        node.Position = Icon.PlaceOf(ink, left, middle);
-        return ink.Size.X;
+        node.Position = Icon.PlaceOf(icon.DrawOn(node, height), left, middle);
     }
 
     /// <summary>
-    ///     Writes <paramref name="text"/> from <paramref name="left"/>, and returns how wide it is.
+    ///     Writes <paramref name="text"/> from <paramref name="left"/>.
     /// </summary>
-    private float Write(string text, float left, float middle, Color color, bool isBold = false)
+    private void Write(string text, float left, float middle, Color color, bool isBold = false)
     {
         MegaLabel label = (isBold ? boldWords : words).Take();
         label.Visible = true;
         label.Text = text;
         label.SelfModulate = color;
         label.Position = new Vector2(left, middle - (ROW / 2f));
-        return WidthOf(text, isBold);
     }
 
     /// <summary>
-    ///     Returns <paramref name="name"/>, or as much of its start as is <paramref name="room"/> wide.
+    ///     Returns where in <paramref name="text"/> each word after the first one starts. In a language
+    ///     without spaces, that is wherever the engine can start a new line.
     /// </summary>
-    private string Fit(string name, float room)
+    private List<int> BreaksOf(string text)
     {
-        if (WidthOf(name) <= room)
-            return name;
+        if (breaks.TryGetValue(text, out List<int>? known))
+            return known;
 
-        int kept = name.Length - 1;
-        while (kept > 0 && WidthOf($"{name[..kept]}\u2026") > room)
-            kept--;
+        narrow.Clear();
+        narrow.AddString(text, plain, FONT);
+        List<int> starts = [];
+        int start = 0;
+        int counted = 0;
 
-        return $"{name[..kept]}\u2026";
+        for (int line = 1; line < narrow.GetLineCount(); line++)
+        {
+            // The engine counts a character such as an emoji as 1, and a string has 2 for it.
+            for (int first = narrow.GetLineRange(line).X; counted < first; counted++)
+                start += char.IsSurrogatePair(text, start) ? 2 : 1;
+
+            starts.Add(start);
+        }
+
+        breaks[text] = starts;
+        return starts;
     }
 
     private float WidthOf(string text, bool isBold = false)

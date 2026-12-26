@@ -2,10 +2,11 @@ using Godot;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Multiplayer.Game.PeerInput;
 using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Forecast;
 
@@ -14,7 +15,8 @@ namespace VanillaPlusUI.Display;
 /// <summary>
 ///     Follows the card you hover, hold, or aim, and asks for the round after it. The game already
 ///     tells the other players about the card, and the card's own text about its target, so this
-///     listens to both and does nothing between them. Harmony calls each method by reflection.
+///     listens to both and does nothing between them. Harmony calls <see cref="AfterAim"/> by
+///     reflection.
 /// </summary>
 // ReSharper disable UnusedMember.Local
 // ReSharper disable InconsistentNaming
@@ -29,11 +31,23 @@ internal static class HoveredCard
 
     private static CardModel? card;
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(HoveredModelTracker), "SynchronizeLocalHoveredModel")]
-    private static void AfterHover(CardModel? ____localSelectedCard, CardModel? ____localHoveredCard)
+    /// <summary>
+    ///     Starts to follow the cards of the run that has newly started. It takes the game's own
+    ///     event. A patch on the small methods that lead to it can be passed over. Once another mod
+    ///     has patched the hand, the runtime has already built them into the hand's code.
+    /// </summary>
+    public static void Follow()
     {
-        CardModel? now = ____localSelectedCard ?? ____localHoveredCard;
+        RunManager.Instance.HoveredModelTracker.HoverChanged += OnHoverChanged;
+    }
+
+    private static void OnHoverChanged(ulong playerId)
+    {
+        if (playerId != LocalContext.NetId)
+            return;
+
+        // A held card comes before one under the mouse.
+        CardModel? now = RunManager.Instance.HoveredModelTracker.GetHoveredModel(playerId) as CardModel;
         if (now == card)
             return;
 

@@ -110,7 +110,7 @@ internal sealed class DeathReader : IReactiveReader
             if (!MayAct(model, holder, map[died.Creature], ledger))
                 continue;
 
-            bool? dies = code.Ask(model, hook, map[died.Creature], ReactionReader.SideAt(step), ledger);
+            bool? dies = code.Ask(model, hook, map[died.Creature], step, ledger);
             if (dies == false)
                 return (model, holder);
 

@@ -28,23 +28,14 @@ internal sealed class GameCardStages : ICardStages
 
     private readonly CardModel? card;
     private readonly ICombatState combat;
-    private readonly Creature giver;
     private readonly LedgerListeners listeners;
     private readonly CreatureMap map;
 
     /// <summary>
-    ///     Creates the stages for what <paramref name="giver"/> gives, with <paramref name="card"/> if it
-    ///     comes from one.
+    ///     Creates the stages for what comes from <paramref name="card"/>, or from no card.
     /// </summary>
-    public GameCardStages(
-        Creature giver,
-        CardModel? card,
-        ICombatState combat,
-        CreatureMap map,
-        LedgerListeners listeners
-    )
+    public GameCardStages(CardModel? card, ICombatState combat, CreatureMap map, LedgerListeners listeners)
     {
-        this.giver = giver;
         this.card = card;
         this.combat = combat;
         this.map = map;
@@ -75,7 +66,13 @@ internal sealed class GameCardStages : ICardStages
         PowerModel power = live ?? model.ToMutable();
         ICombatState now = listeners.For(ledger).Combat;
         CardModel? source = fromCard ? card : null;
-        decimal given = Hook.ModifyPowerAmountGiven(now, power, giver, change.Delta, target, source, out _);
+        Creature? giver = change.Applier is
+            { } applier
+            ? map[applier]
+            : null;
+        decimal given = giver is null
+            ? change.Delta
+            : Hook.ModifyPowerAmountGiven(now, power, giver, change.Delta, target, source, out _);
         decimal received = Hook.ModifyPowerAmountReceived(
             now,
             power,
@@ -98,12 +95,17 @@ internal sealed class GameCardStages : ICardStages
         if (modifiers.OfType<ArtifactPower>().Any())
             effects.Add(new ChangePower(change.Target, artifact, -1));
 
-        // This power gives another one, and takes it back when its owner's turn ends.
+        // This power gives another one, and takes it back when its owner's turn ends. A new one does so before it
+        // takes hold, and one that only grows does so after.
         if (amount != 0 && model is ITemporaryPower temporary)
         {
             int passedOn = ModelCode.Adds(model) == true ? amount : -amount;
-            ChangePower inner = new(change.Target, PowerKeys.Of(temporary.InternallyAppliedPower), passedOn);
-            effects.AddRange(ModifyPower(inner, fromCard, ledger));
+            ChangePower inner = change with
+            {
+                PowerId = PowerKeys.Of(temporary.InternallyAppliedPower), Delta = passedOn,
+            };
+            bool isNew = ledger[change.Target].PowerAmount(change.PowerId) == 0;
+            effects.InsertRange(isNew ? 0 : effects.Count, ModifyPower(inner, fromCard, ledger));
         }
 
         return effects;

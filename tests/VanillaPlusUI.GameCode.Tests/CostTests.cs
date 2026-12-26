@@ -17,6 +17,7 @@ using Shouldly;
 
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast;
 using VanillaPlusUI.Forecast.Cards;
 using VanillaPlusUI.Forecast.Fights;
@@ -94,7 +95,14 @@ public class CostTests
         monster.RollMove(combat.PlayerCreatures);
         (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
         LedgerListeners listeners = new(fight.Me.RunState, combat, map, ledger);
-        FightVocabulary vocabulary = new(combat, ledger, listeners, CombatSide.Enemy, monster);
+        FightVocabulary vocabulary = new(
+            combat,
+            ledger,
+            listeners,
+            new PlayerTurns(combat, null),
+            RoundStep.EnemyActions,
+            monster
+        );
         Lambda move = FightCode.Of(monster.NextMove);
 
         ModelCode

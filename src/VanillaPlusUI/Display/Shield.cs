@@ -15,7 +15,7 @@ namespace VanillaPlusUI.Display;
 internal sealed class Shield
 {
     /// <summary>
-    ///     How long the shield takes to change, after which nothing in its picture moves.
+    ///     How long the shield takes to change, after which only the slow wave moves.
     /// </summary>
     private const float SETTLED = 0.7f;
 
@@ -45,6 +45,13 @@ internal sealed class Shield
                // Seconds since the change.
                uniform float since = 1000.0;
 
+               // A slow wave of 2 pixels of the bar, where x goes from -1 to 1. Its two halves mirror each other, so as
+               // much rises on one side as sinks on the other, and the amount shown stays the same.
+               float wave(float x) {
+                   float t = TIME * TAU / 4.0 - 0.5 * PI;
+                   return 1.968 * (sin(0.5 * PI * x) * sin(t) + 0.6 * sin(PI * x) * cos(t));
+               }
+
                void fragment() {
                    // Pixels of the shield's drawing, which is 93 wide and 98 tall in a picture of 128.
                    vec2 a = UV * 128.0 - vec2(18.0, 20.0);
@@ -57,6 +64,11 @@ internal sealed class Shield
                    vec2 cuts = 1.0 + 96.0 * (1.0 - hold);
                    float cut = mix(cuts.x, cuts.y, go);
                    float y = a.y - 7.0 * (0.5 - abs(a.x - 46.5) / 46.5);
+                   // A pixel of the bar is 96 / 45 of the drawing. The wave gets lower as the shield narrows, and a whole
+                   // shield has no cut, so it stays still.
+                   float side = clamp(1.05 * (95.0 - cut), 4.0, 40.0);
+                   y += wave(clamp((a.x - 46.5) / side, -1.0, 1.0)) * 96.0 / 45.0
+                       * min(1.0, side / 23.0) * clamp((cut - 1.0) / 8.0, 0.0, 1.0);
                    float edge = (1.0 - smoothstep(2.67 - soft, 2.67 + soft, y - cut)) * step(1.5, cut);
                    vec3 kept = mix(art, vec3(0.78, 0.92, 1.0), edge);
                    vec3 c = mix(art, mix(art * vec3(0.33, 0.38, 0.46), kept, smoothstep(-soft, soft, y - cut)), face);

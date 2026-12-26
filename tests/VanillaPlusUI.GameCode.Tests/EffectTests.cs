@@ -16,6 +16,11 @@ using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
+using Shouldly;
+
+using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Forecast;
+
 using Xunit;
 using Xunit.Abstractions;
 
@@ -271,21 +276,115 @@ public class EffectTests
     }
 
     /// <summary>
-    ///     Cacophony hits a random enemy at every 33rd card, and the next hand holds five.
+    ///     Cacophony hits a random enemy at every 33rd card that any player draws, and each player's next
+    ///     hand holds five.
     /// </summary>
     [GameTheory]
-    [InlineData(20, false)]
+    [InlineData(6, 1, false)]
+    [InlineData(5, 1, true)]
+    [InlineData(21, 4, false)]
+    [InlineData(20, 4, true)]
+    public void CacophonyIsMarkedOnlyWhenTheNextHandsSetItOff(int cards, int players, bool isMarked)
+    {
+        using Fight fight = new(2, playerCount: players);
+        Deal(fight, 10);
+        Count(fight, cards);
+
+        ForecastResult result = fight.Forecast()!;
+
+        foreach (Creature enemy in fight.Enemies)
+        {
+            result
+                .For(CreatureMap.IdOf(enemy))
+                .NotPreviewed.ShouldBe(isMarked ? ["POWER.CACOPHONY_POWER"] : []);
+        }
+    }
+
+    /// <summary>
+    ///     Twenty cards come with the next hands of four players. The first three add to them, and the
+    ///     fourth only does so on the first turn. Nobody can say whether the next two draw.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(MachineLearningPower), 22, true)]
+    [InlineData(typeof(MachineLearningPower), 23, false)]
+    [InlineData(typeof(DrawCardsNextTurnPower), 22, true)]
+    [InlineData(typeof(DrawCardsNextTurnPower), 23, false)]
+    [InlineData(typeof(SneckoEye), 22, true)]
+    [InlineData(typeof(SneckoEye), 23, false)]
+    [InlineData(typeof(RingOfTheSnake), 21, false)]
+    [InlineData(typeof(CentennialPuzzle), 25, true)]
+    [InlineData(typeof(CentennialPuzzle), 26, false)]
+    [InlineData(typeof(Pocketwatch), 25, true)]
+    [InlineData(typeof(Pocketwatch), 26, false)]
+    public void CacophonyCountsWhatATeammateDraws(Type held, int cards, bool isMarked)
+    {
+        using Fight fight = new(playerCount: 4);
+        Deal(fight, 10);
+        Count(fight, cards);
+        Creature other = fight.Others.First();
+        if (held.IsAssignableTo(typeof(RelicModel)))
+            fight.GiveRelic(held, other);
+        else
+            fight.Give(other, held, 2);
+
+        fight
+            .Forecast()!
+            .For(CreatureMap.IdOf(fight.Enemies[0]))
+            .NotPreviewed.Contains("POWER.CACOPHONY_POWER")
+            .ShouldBe(isMarked);
+    }
+
+    /// <summary>
+    ///     A player with three cards in all can't draw five.
+    /// </summary>
+    [GameTheory]
+    [InlineData(4, false)]
     [InlineData(3, true)]
-    public void CacophonyIsMarkedOnlyWhenTheNextHandSetsItOff(int cards, bool isMarked)
+    public void CacophonyCountsNoMoreCardsThanAPlayerHas(int cards, bool isMarked)
     {
         using Fight fight = new();
-        for (int i = 0; i < 10; i++)
-            fight.Add(PileType.Draw, typeof(DefendIronclad));
-
-        fight.Give<CacophonyPower>(fight.You, 6);
-        fight.You.GetPower<CacophonyPower>()!.DynamicVars.Cards.BaseValue = cards;
+        Deal(fight, 3);
+        Count(fight, cards);
 
         Assert.Equal(isMarked ? ["POWER.CACOPHONY_POWER"] : [], fight.Play().Unread);
+    }
+
+    /// <summary>
+    ///     A card that draws has no forecast, by itself or through Game Piece, and one that has you draw
+    ///     more next turn counts.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(PommelStrike), 33, true, false)]
+    [InlineData(typeof(Inflame), 33, true, false)]
+    [InlineData(typeof(Predator), 25, false, true)]
+    [InlineData(typeof(StrikeIronclad), 25, false, false)]
+    public void CacophonyCountsWhatAPlayedCardDraws(Type type, int cards, bool isRefused, bool isMarked)
+    {
+        using Fight fight = new(playerCount: 4);
+        Deal(fight, 10);
+        Count(fight, cards);
+        fight.GiveRelic(typeof(GamePiece));
+        CardModel card = fight.Add(PileType.Hand, type);
+
+        Comparison round = fight.Play(card, fight.TargetFor(card));
+
+        (round.Refused is not null).ShouldBe(isRefused);
+        round.Unread.Contains("POWER.CACOPHONY_POWER").ShouldBe(isMarked);
+    }
+
+    private static void Deal(Fight fight, int cards)
+    {
+        foreach (Creature player in fight.Others.Prepend(fight.You))
+        {
+            for (int i = 0; i < cards; i++)
+                fight.Add(PileType.Draw, typeof(DefendIronclad), player);
+        }
+    }
+
+    private static void Count(Fight fight, int cards)
+    {
+        fight.Give<CacophonyPower>(fight.You, 6);
+        fight.You.GetPower<CacophonyPower>()!.DynamicVars.Cards.BaseValue = cards;
     }
 
     /// <summary>

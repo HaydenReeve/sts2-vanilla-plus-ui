@@ -1,5 +1,6 @@
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Core.Cards;
 
@@ -50,7 +51,11 @@ public sealed record CardBlock
 /// <param name="Amount">
 ///     The amount applied, which is negative when it takes some away.
 /// </param>
-public sealed record CardPower(CardTarget Target, string PowerId, int Amount) : CardStep(Target);
+public sealed record CardPower(CardTarget Target, string PowerId, int Amount) : CardStep(Target)
+{
+    /// <inheritdoc cref="ChangePower.Applier"/>
+    public CreatureId? Applier { get; init; }
+}
 
 /// <summary>
 ///     The card raises a creature's maximum HP by <paramref name="Amount"/>, and its HP with it.

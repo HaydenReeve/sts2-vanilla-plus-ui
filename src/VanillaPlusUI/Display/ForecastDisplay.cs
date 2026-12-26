@@ -19,8 +19,10 @@ using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Relics;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
+using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Display;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Lethal;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Core.Rounds;
@@ -51,6 +53,8 @@ internal static class ForecastDisplay
     private const float LEAST_SHIELD = 0.12f;
 
     private static readonly Color dimmed = new(1f, 1f, 1f, 0.4f);
+
+    private static readonly string doom = PowerKeys.Of<DoomPower>();
 
     private static readonly string poison = PowerKeys.Of<PoisonPower>();
 
@@ -92,6 +96,11 @@ internal static class ForecastDisplay
     ///     creature stay beside the forecast's. They do for a controller, which can't point at the powers.
     /// </summary>
     private static (BarMarks Marks, bool KeepsGameTips)? pointed;
+
+    /// <summary>
+    ///     The hits of the hovered card that each pick one of several enemies at random, if it has any.
+    /// </summary>
+    private static RandomHits? random;
 
     private static ForecastResult? shown;
 
@@ -170,18 +179,22 @@ internal static class ForecastDisplay
     ///     <paramref name="cardId"/> names, <paramref name="withoutCard"/> is the round before it, and
     ///     every number takes the colour of what the card does to it. The next call without them lets go
     ///     of the card. <paramref name="refused"/> says why a hovered card has no forecast of its own.
+    ///     With <paramref name="randomHits"/>, the card says what they do in all, and each enemy has the
+    ///     odds of what they do to it.
     /// </summary>
     public static void Show(
         ForecastResult? forecast,
         ForecastResult? withoutCard = null,
         string? cardId = null,
-        Refusal? refused = null
+        Refusal? refused = null,
+        RandomHits? randomHits = null
     )
     {
         Refused = refused;
         shown = forecast;
         shownBefore = withoutCard;
         card = cardId;
+        random = randomHits;
 
         foreach (((Control, int) place, Control badge) in badges)
             lastBadges[place] = badge;
@@ -201,7 +214,10 @@ internal static class ForecastDisplay
         }
 
         if (refused is not null)
-            MarkCard();
+            MarkCard("?", 48, 128f, -192f);
+        else if (random?.Text is
+            { } total)
+            MarkCard(total, 30, null, 156f);
 
         foreach (Control badge in lastBadges.Values.Where(GodotObject.IsInstanceValid))
             badge.QueueFree();
@@ -218,7 +234,7 @@ internal static class ForecastDisplay
                 ? PowerRows.SaidBy(settled.Terms, creature.Powers.Where(p => p.IsVisible))
                 : noPowers;
             LineText? line = sum?.Loss > 0
-                ? TextOf(creature, sum, shownBefore is null ? null : settled ?? Sum.Nothing)
+                ? OddsOf(creature, sum) ?? TextOf(creature, sum, shownBefore is null ? null : settled ?? Sum.Nothing)
                 : TextWithoutLoss(creature, said);
             int had = WorstOf(creature, shown)?.Block ?? creature.Block;
             texts[creature] = (new ShieldBlock(sum?.Block ?? had, had), line, said);
@@ -428,31 +444,42 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Puts a <c>?</c> on the upper right corner of the hovered card, which has no forecast. It goes
-    ///     on the card's holder, because the game uses the card's own node again for another card.
+    ///     Writes <paramref name="text"/> on the hovered card: a <c>?</c> on the upper right corner of one
+    ///     with no forecast, or what its random hits do in all. Its middle is <paramref name="down"/>
+    ///     below the card's. It starts at <paramref name="left"/>, or is in the middle of the card when
+    ///     that is <see langword="null"/>. It goes on the card's holder, because the game uses the card's
+    ///     own node again for another card.
     /// </summary>
-    private static void MarkCard()
+    private static void MarkCard(string text, int font, float? left, float down)
     {
-        const int FONT = 48;
-
         if (ForecastFeed.Previewed is not
-                { } hovered
-            || NPlayerHand.Instance?.GetCardHolder(hovered) is not
-                { } holder
-            || bars.FirstOrDefault()?.HpLabel is not
-                { } like)
+            { } hovered)
             return;
 
-        AddBadge(
+        if (NPlayerHand.Instance?.GetCardHolder(hovered) is not
+            { } holder)
+        {
+            ForecastLog.MissesMark(hovered, "the hand has no holder for the card");
+            return;
+        }
+
+        if (bars.FirstOrDefault()?.HpLabel is not
+            { } like)
+        {
+            ForecastLog.MissesMark(hovered, "no health bar is there to copy the text from");
+            return;
+        }
+
+        // Each of the two is a node of its own, because only the question mark bobs.
+        MegaLabel mark = (MegaLabel)AddBadge(
             holder,
-            0,
-            () =>
-            {
-                MegaLabel mark = Digits.AddMark(holder, like, FONT);
-                Digits.Place(mark, 128f, -192f, FONT);
-                return mark;
-            }
+            left is null ? 1 : 0,
+            () => left is null ? Digits.Add(holder, like, font) : Digits.AddMark(holder, like, font)
         );
+        mark.Text = text;
+        Digits.Place(mark, left ?? (-Digits.WidthOf(mark, text, font) / 2f), down, font);
+        if (left is not null)
+            ForecastLog.FollowsMark(hovered, mark);
     }
 
     private static void MarkIcon(Control icon)
@@ -505,7 +532,7 @@ internal static class ForecastDisplay
             return;
 
         Creature creature = marks.Creature;
-        marks.Draw(ForecastOf(creature), ForecastOf(creature, shownBefore));
+        marks.Draw(WithoutUnlikely(creature, ForecastOf(creature)), ForecastOf(creature, shownBefore));
 
         (ShieldBlock block, LineText? line, IReadOnlySet<PowerModel> said) = texts.GetValueOrDefault(
             creature,
@@ -561,15 +588,20 @@ internal static class ForecastDisplay
 
     private static TipText? TipOf(BarMarks marks)
     {
-        return marks.Forecast is
-            { } forecast
-            ? TipText.Of(
-                forecast,
-                WorstOf(marks.Creature, shown),
-                marks.Creature.CurrentHp,
-                card is null ? null : (card, Art.NameOf(card))
-            )
-            : null;
+        if (marks.Forecast is null
+            || ForecastOf(marks.Creature) is not
+                { } forecast)
+            return null;
+
+        CreatureId id = CreatureMap.IdOf(marks.Creature);
+        DoomAhead ahead = DoomAhead.Of(shown!, id, doom);
+        return TipText.Of(
+            forecast,
+            WorstOf(marks.Creature, shown) ?? TipText.WithoutLoss(shown!.Receipts.GetValueOrDefault(id)),
+            marks.Creature.CurrentHp,
+            card is null ? null : (card, Art.NameOf(card)),
+            (doom, ahead)
+        );
     }
 
     /// <summary>
@@ -609,7 +641,7 @@ internal static class ForecastDisplay
         bool inDoubt = !forecast.Likeliest.Certain || forecast.NotPreviewed.Count > 0 || sum.Terms.Any(t => t.InDoubt);
         return new LineText(
             terms
-                .Select(t => (t,
+                .Select(t => (t with { ShowsCard = creature.Side == CombatSide.Player },
                     before is null || t.Stopped || (sameAttacks && t.IsAttack)
                         ? Change.None
                         : ChangeFrom(t.Amount - before.AmountOf(t)))
@@ -633,6 +665,77 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
+    ///     Writes what the hovered card's random hits are likely to do to <paramref name="creature"/>: the
+    ///     chance that it dies, or the HP that it is likely to lose. What <paramref name="sum"/> has from
+    ///     other causes stays on the line. Returns <see langword="null"/> when chance doesn't
+    ///     decide anything.
+    /// </summary>
+    private static LineText? OddsOf(Creature creature, Sum sum)
+    {
+        if (!IsLeftToChance(creature)
+            || ForecastOf(creature) is not
+                { } forecast)
+            return null;
+
+        List<(Term, Change)> terms = sum.Terms.Where(t => t.Source != card).Select(t => (t, Change.None)).ToList();
+        if (MayDie(forecast))
+        {
+            terms.Add((new Term { DeathOdds = forecast.Death!.Odds }, Change.None));
+            return new LineText(terms, 0, Change.None, forecast.NotPreviewed.Count > 0, default(HeartState));
+        }
+
+        IReadOnlyList<HpOutcome> likely = forecast.Likely;
+        int most = likely.Max(o => o.Loss);
+        float max = creature.MaxHp;
+        return new LineText(
+            terms,
+            most,
+            Change.None,
+            true,
+            new HeartState(
+                creature.CurrentHp / max,
+                likely.Min(o => o.Hp) / max,
+                forecast.BestHp / max,
+                sum.PoisonLoss / max
+            )
+        ) { Range = $"{likely.Min(o => o.Loss)}\u2013{most}" };
+    }
+
+    /// <summary>
+    ///     Whether the hovered card's random hits decide what <paramref name="creature"/> ends on.
+    /// </summary>
+    private static bool IsLeftToChance(Creature creature)
+    {
+        return random is not null
+            && creature.Side == CombatSide.Enemy
+            && ForecastOf(creature)?.Outcomes.Count > 1;
+    }
+
+    /// <summary>
+    ///     Whether a creature that random hits may kill has the chance of it on its line. One below 1%
+    ///     says less than what is likely, unless there is little else to tell.
+    /// </summary>
+    private static bool MayDie(CreatureForecast forecast)
+    {
+        return forecast.Death is
+            { } death
+            && (death.Chance >= 0.01d || forecast.Likely.Contains(death));
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="forecast"/> for the bar of <paramref name="creature"/>, without what
+    ///     random hits are unlikely to do past the range on its line.
+    /// </summary>
+    private static CreatureForecast? WithoutUnlikely(Creature creature, CreatureForecast? forecast)
+    {
+        if (forecast is null || !IsLeftToChance(creature) || MayDie(forecast))
+            return forecast;
+
+        int least = forecast.Likely.Min(o => o.Hp);
+        return forecast with { Outcomes = forecast.Outcomes.Where(o => o.Hp >= least).ToList() };
+    }
+
+    /// <summary>
     ///     Returns what <paramref name="gain"/> more block or HP on <paramref name="creature"/> is to you.
     ///     It is good on your side, and bad on an enemy.
     /// </summary>
@@ -650,7 +753,7 @@ internal static class ForecastDisplay
     ///     Writes the line of <paramref name="creature"/>, which loses nothing. While a hovered card stops
     ///     all the damage, the block of the powers in <paramref name="said"/> keeps its place on the line,
     ///     as far as it still comes, and so do the attacks of the enemies it kills. An effect that the
-    ///     forecast can't tell leaves a question mark.
+    ///     forecast can't tell leaves a question mark, but not on an enemy with no number for it to mark.
     /// </summary>
     private static LineText? TextWithoutLoss(Creature creature, IReadOnlySet<PowerModel> said)
     {
@@ -667,7 +770,8 @@ internal static class ForecastDisplay
             .Concat(StoppedBy(creature))
             .Select(t => (t, Change.None))
             .ToList();
-        bool inDoubt = ForecastOf(creature)?.NotPreviewed.Count > 0;
+        bool inDoubt = ForecastOf(creature)?.NotPreviewed.Count > 0
+            && (creature.Side == CombatSide.Player || terms.Count > 0);
         return terms.Count > 0 || inDoubt ? new LineText(terms, 0, Change.None, inDoubt, default(HeartState)) : null;
     }
 
@@ -753,15 +857,15 @@ internal static class ForecastDisplay
 
     /// <summary>
     ///     Whether the bar gets a line. The other players stand close together beside you, so their lines
-    ///     are in the co-op list, and yours is beside you.
+    ///     are in the co-op list only. Yours is in both places.
     /// </summary>
     private static bool HasLine(BarMarks marks)
     {
         Creature creature = marks.Creature;
-        if (marks.Listed)
-            return !LocalContext.IsMe(creature);
-
-        return creature.Side == CombatSide.Enemy || LocalContext.IsMe(creature) || LocalContext.IsMe(creature.PetOwner);
+        return marks.Listed
+            || creature.Side == CombatSide.Enemy
+            || LocalContext.IsMe(creature)
+            || LocalContext.IsMe(creature.PetOwner);
     }
 
     /// <summary>

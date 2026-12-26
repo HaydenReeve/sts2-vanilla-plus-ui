@@ -22,6 +22,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Nodes.Audio;
+using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Settings;
 using MegaCrit.Sts2.Core.TestSupport;
@@ -47,6 +48,14 @@ internal static class Headless
 
     private static readonly SceneTree tree = (SceneTree)RuntimeHelpers.GetUninitializedObject(typeof(SceneTree));
 
+    private static readonly SceneTreeTimer timer
+        = (SceneTreeTimer)RuntimeHelpers.GetUninitializedObject(typeof(SceneTreeTimer));
+
+    /// <summary>
+    ///     What waits for a timer of the engine's.
+    /// </summary>
+    private static readonly List<Action> waiting = [];
+
     private static readonly SaveManager noSave
         = (SaveManager)RuntimeHelpers.GetUninitializedObject(typeof(SaveManager));
 
@@ -69,6 +78,9 @@ internal static class Headless
         Replace(AccessTools.Method(typeof(Engine), nameof(Engine.GetMainLoop)), nameof(Tree));
         Replace(AccessTools.Method(typeof(SceneTree), "add_ProcessFrame"), nameof(Nothing));
         Replace(AccessTools.Method(typeof(SceneTree), "remove_ProcessFrame"), nameof(Nothing));
+        Replace(AccessTools.Method(typeof(SceneTree), nameof(SceneTree.CreateTimer)), nameof(Timer));
+        Replace(AccessTools.Method(typeof(SceneTreeTimer), "add_Timeout"), nameof(Wait));
+        Replace(AccessTools.Method(typeof(NCard), nameof(NCard.UpdateVisuals)), nameof(Nothing));
         Replace(AccessTools.Method(typeof(Logger), "GetIsRunningFromGodotEditor"), nameof(No));
         Replace(AccessTools.Method(typeof(ConsoleLogPrinter), nameof(ConsoleLogPrinter.Print)), nameof(Print));
         Replace(AccessTools.Method(typeof(PeerVersionInfo), nameof(PeerVersionInfo.LocalDefault)), nameof(NoVersion));
@@ -109,6 +121,10 @@ internal static class Headless
         foreach (Type added in ModdedPowerTests
                      .Added.Concat(RuleTests.Added)
                      .Concat(ModdedCardTests.Added)
+                     .Concat(PartyTests.Added)
+                     .Concat(PowerAnswerTests.Added)
+                     .Concat(CardPowerTests.Added)
+                     .Concat(HoveredCardTests.Added)
                      .Append(CostTests.Added))
             ModelDb.Inject(added);
 
@@ -124,6 +140,17 @@ internal static class Headless
     public static void Start()
     {
         Problems.Clear();
+        waiting.Clear();
+    }
+
+    /// <summary>
+    ///     Runs what waits for a timer, as if its time had passed.
+    /// </summary>
+    public static void EndTimers()
+    {
+        List<Action> due = [.. waiting];
+        waiting.Clear();
+        due.ForEach(a => a());
     }
 
     /// <summary>
@@ -209,6 +236,18 @@ internal static class Headless
     private static bool Tree(out MainLoop __result)
     {
         __result = tree;
+        return false;
+    }
+
+    private static bool Timer(out SceneTreeTimer __result)
+    {
+        __result = timer;
+        return false;
+    }
+
+    private static bool Wait(Action value)
+    {
+        waiting.Add(value);
         return false;
     }
 

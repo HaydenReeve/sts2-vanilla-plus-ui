@@ -26,6 +26,7 @@ using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Forecast.Fights;
+using VanillaPlusUI.Forecast.Readers;
 
 using CardPlay = MegaCrit.Sts2.Core.Entities.Cards.CardPlay;
 
@@ -41,6 +42,11 @@ namespace VanillaPlusUI.Forecast.Cards;
 /// </param>
 internal sealed class CardVocabulary(CardModel? card) : ICallReader
 {
+    /// <summary>
+    ///     Whether each command that the vocabulary doesn't name only shows something.
+    /// </summary>
+    private static readonly ConcurrentDictionary<MethodBase, bool> commandsForShow = new();
+
     /// <summary>
     ///     Whether each type only shows something. A trace asks about the type of every call it meets.
     /// </summary>
@@ -69,13 +75,41 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         nameof(AbstractModel.InvokeExecutionFinished),
     ];
 
-    private readonly Lazy<object?[]> listeners
-        = new(() => card!.Owner.RunState.IterateHookListeners(card.CombatState).ToArray<object?>());
+    // The game runs mods' code to answer these, which only the main thread may do. They are asked for
+    // before the trace begins, so that it can run on any thread.
+    private readonly object?[] enemiesAlive = card?.CombatState?.Enemies.Where(e => e.IsAlive).ToArray<object?>() ?? [];
+
+    private readonly object?[] enemiesHittable = card?.CombatState?.HittableEnemies.ToArray<object?>() ?? [];
+    private readonly int energyToSpend = card?.EnergyCost.GetAmountToSpend() ?? 0;
+    private readonly bool hasOsty = card?.Owner.IsOstyAlive == true;
+
+    /// <summary>
+    ///     Whether anything in the fight, or that the card brings into it, answers a power. Nobody has
+    ///     looked while this is <see langword="null"/>.
+    /// </summary>
+    private bool? answersPowers;
+
+    /// <summary>
+    ///     Every model that the game tells of what happens in the fight, in order.
+    /// </summary>
+    public object?[] Listeners { get; }
+        = card?.Owner.RunState.IterateHookListeners(card.CombatState).ToArray<object?>() ?? [];
 
     /// <summary>
     ///     What the code did to cards, and every hook it raises that its steps don't show.
     /// </summary>
     public CardMoves Moves { get; } = new(card);
+
+    /// <summary>
+    ///     What is paid for the card, or <see langword="null"/> when something may pay with more stars for
+    ///     the energy that the card is short of.
+    /// </summary>
+    public ResourceInfo? Paid { get; } = card is null ? null : PriceOf(card);
+
+    /// <summary>
+    ///     Whether the card still costs what it does in the live fight.
+    /// </summary>
+    public bool CostHolds { get; set; } = true;
 
     /// <summary>
     ///     Whether the card has left its pile to be played.
@@ -102,7 +136,12 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         if (type == typeof(CardModel) && method.Name == "set_TransformIntoAfterPlay")
             Moves.Create();
 
-        if (ReadAnywhere(method, arguments) is
+        // Chance decides nothing when there is only one to pick from.
+        if (type == typeof(Rng) && method.Name == nameof(Rng.NextItem) && arguments[^1] is object?[] and [var sole])
+            return new Call(sole);
+
+        CostHolds &= !ChangesCost(method);
+        if (ReadAnywhere(method, arguments, at) is
             { } shared)
             return shared;
 
@@ -140,22 +179,28 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
             // The game keeps what it spent on X, which in the live fight is still to be spent.
             case "get_CapturedXValue" when arguments[0] is CardEnergyCost cost && cost == card?.EnergyCost:
-                return new Call(cost.GetAmountToSpend());
+                return new Call(energyToSpend);
 
-            // Something can pay for the energy a card is short of with more stars.
             case "get_LastStarsSpent" when card is not null && arguments[0] == card:
-                return new Call(
-                    card.EnergyCost.GetAmountToSpend() > card.Owner.PlayerCombatState!.Energy
-                        ? CodeTracer.Unknown
-                        : Math.Max(0, card.GetStarCostWithModifiers())
-                );
+                return new Call(Paid?.StarsSpent ?? CodeTracer.Unknown);
+
+            // A card brings no Osty to a player who has none.
+            case "get_Osty" when arguments[0] is Player keeper:
+                return new Call(keeper.Osty);
+
+            case nameof(CardEnergyCost.GetResolved) when arguments[0] is CardEnergyCost resolved
+                && resolved == card?.EnergyCost:
+                return new Call(CostHolds ? energyToSpend : CodeTracer.Unknown);
+
+            case "get_Resources" when arguments[0] is CardPlay played && played.Card == card && Paid is null:
+                return new Call(CodeTracer.Unknown);
 
             case nameof(ICombatState.IterateHookListeners) or "IterateCombatHookListeners":
-                return new Call(at.Steps.Count > 0 || card is null ? CodeTracer.Unknown : listeners.Value);
+                return new Call(at.Steps.Count > 0 || card is null ? CodeTracer.Unknown : Listeners);
         }
 
         // By now the game has written these down for this card, and the live fight hasn't.
-        if (method.Name is "get_CardPlaysStarted" or "get_Resources" or "get_ResultPile"
+        if (method.Name is "get_CardPlaysStarted" or "get_ResultPile"
             || (method is
                 {
                     Name: "OfType", IsGenericMethod: true,
@@ -166,9 +211,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         if (method.Name == "get_HittableEnemies" && card is not null)
         {
             return new Call(
-                at.Steps.Any(s => s is CardDamage)
-                    ? CardTarget.EveryEnemy
-                    : card.CombatState!.HittableEnemies.ToArray<object?>()
+                at.Steps.Any(s => s is CardDamage || IsAnswered(s)) ? CardTarget.EveryEnemy : enemiesHittable
             );
         }
 
@@ -195,7 +238,8 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         if (at.Steps.Count > 0 && ModelCode.IsWrittenByStage(field))
             return false;
 
-        bool damaged = at.Steps.Any(s => s is CardDamage or CardMaxHp);
+        bool answered = at.Steps.Any(IsAnswered);
+        bool damaged = answered || at.Steps.Any(s => s is CardDamage or CardMaxHp);
         bool empowered = at.Steps.Any(s => s is CardPower);
 
         return holder switch
@@ -215,7 +259,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             PlayerCombatState => field.Name is not ("_energy" or "_stars"),
             OrbQueue => !at.Steps.Any(s => s is OrbModel),
             CombatState => !damaged || field.Name is not ("_enemies" or "_allies"),
-            _ => true,
+            _ => !answered || !ReactionReader.MayNoteAnAnswer(field),
         };
     }
 
@@ -229,6 +273,16 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
     {
         return OtherMods.NotesOf(method);
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="step"/> gives a power that something may answer, which can change the
+    ///     HP and the block of anyone.
+    /// </summary>
+    public bool IsAnswered(object step)
+    {
+        return step is CardPower
+            && (answersPowers ??= Listeners.OfType<AbstractModel>().Any(ReactionReader.AnswersPowers));
     }
 
     /// <summary>
@@ -251,7 +305,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     ///     Reads a call that only shows something or changes what a card costs, or whose answer is the
     ///     same throughout a fight, whatever code makes it.
     /// </summary>
-    public static Call? ReadAnywhere(MethodBase method, IReadOnlyList<object?> arguments)
+    public static Call? ReadAnywhere(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         Type type = method.DeclaringType!;
         if (OnlyShows(method) || ChangesCost(method) || type == typeof(Rng))
@@ -262,13 +316,17 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         switch (method.Name)
         {
             case "get_Relics" when arguments is [Player collector]:
-                return new Call(collector.Relics.ToArray<object?>());
+                return new Call(at.LookAll(() => collector.Relics));
 
             case "get_Modifiers" when arguments is [IRunState run]:
-                return new Call(run.Modifiers.ToArray<object?>());
+                return new Call(at.LookAll(() => run.Modifiers));
 
-            case "get_CurrentRoom" when arguments is [IRunState at]:
-                return new Call(at.CurrentRoom);
+            case "get_CurrentRoom" when arguments is [IRunState run]:
+                return new Call(at.Look(run, method, () => run.CurrentRoom));
+
+            // Some cards make a new list each time they are asked.
+            case "get_Tags" when arguments is [CardModel tagged]:
+                return new Call(at.LookAll(() => tagged.Tags.Select(t => (object?)(int)t)));
         }
 
         if (type == typeof(CombatManager) && method.IsSpecialName)
@@ -284,8 +342,9 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         if (IsAsked(method, arguments))
         {
             return new Call(
-                arguments is [int pile, Player player] ? CardPile.Get((PileType)pile, player) :
-                method.Invoke(arguments[0], null) is var answer && answer is Enum ? Convert.ToInt32(answer) : answer
+                arguments is [int pile, Player player]
+                    ? at.Look(player, (method, pile), () => CardPile.Get((PileType)pile, player))
+                    : at.Look(arguments[0]!, method, () => SystemCalls.Plain(method.Invoke(arguments[0], null)))
             );
         }
 
@@ -294,7 +353,13 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
         // A model's vars stay the same objects for as long as the model does.
         return type == typeof(DynamicVarSet) && method.IsSpecialName && arguments.All(a => a is DynamicVarSet or string)
-            ? new Call(method.Invoke(arguments[0], arguments.Skip(1).ToArray()))
+            ? new Call(
+                at.Look(
+                    arguments[0]!,
+                    (method, arguments.ElementAtOrDefault(1)),
+                    () => method.Invoke(arguments[0], arguments.Skip(1).ToArray())
+                )
+            )
             : null;
     }
 
@@ -348,7 +413,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     private object ReadPile(CardPile? pile)
     {
-        return pile is null || card is null || Moves.Raised.Count > 0 || Played ? CodeTracer.Unknown :
+        return pile is null || card is null || Moves.MovesCards || Played ? CodeTracer.Unknown :
             !Started ? pile.Cards.ToArray<object?>() :
             pile.Type == PileType.Play ? pile.Cards.Append(card).ToArray<object?>() :
             pile.Cards.Where(c => c != card).ToArray<object?>();
@@ -425,8 +490,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         // The game works out a calculated var at every hit, from what the hits before it left.
         if (amount is CalculatedVar calculated && attack.Hits is 1 && !Equals(attack.Target, CardTarget.RandomEnemy))
         {
-            List<Creature> enemies = card!.CombatState!.Enemies.Where(e => e.IsAlive).ToList();
-            Creature? single = attack.Target as Creature ?? (enemies.Count == 1 ? enemies[0] : null);
+            Creature? single = attack.Target as Creature ?? (enemiesAlive is [Creature only] ? only : null);
             MethodInfo calculate = typeof(CalculatedVar).GetMethod(nameof(CalculatedVar.Calculate))!;
             amount = at.Follow(calculate, [calculated, single])?.Result;
         }
@@ -450,9 +514,15 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         switch (method.DeclaringType!.Name, method.Name)
         {
             // Energy and stars change nothing in the round by themselves.
-            case (nameof(PlayerCmd), nameof(PlayerCmd.GainEnergy) or nameof(PlayerCmd.LoseEnergy)
-                or nameof(PlayerCmd.SetEnergy) or nameof(PlayerCmd.GainStars) or nameof(PlayerCmd.LoseStars)
-                or nameof(PlayerCmd.SetStars)):
+            case (nameof(PlayerCmd), nameof(PlayerCmd.GainEnergy) or nameof(PlayerCmd.SetEnergy)):
+                Moves.Raised.Add(nameof(AbstractModel.AfterModifyingEnergyGain));
+                return new Call(CodeTracer.Unknown);
+
+            case (nameof(PlayerCmd), nameof(PlayerCmd.GainStars) or nameof(PlayerCmd.SetStars)):
+                Moves.Raised.Add(nameof(AbstractModel.AfterStarsGained));
+                return new Call(CodeTracer.Unknown);
+
+            case (nameof(PlayerCmd), nameof(PlayerCmd.LoseEnergy) or nameof(PlayerCmd.LoseStars)):
             case (nameof(OrbCmd), nameof(OrbCmd.AddSlots)):
                 return new Call(CodeTracer.Unknown);
 
@@ -494,8 +564,23 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                     && ReadChange(method, command) is
                         { } steps
                         ? new Call(CodeTracer.Unknown, steps)
-                        : Call.Unreadable;
+                        : IsForShow(method)
+                            ? new Call(CodeTracer.Unknown)
+                            : Call.Unreadable;
         }
+    }
+
+    /// <summary>
+    ///     Whether the code of a command changes nothing in the fight, and tells nobody but the screen.
+    /// </summary>
+    private static bool IsForShow(MethodBase method)
+    {
+        return commandsForShow.GetOrAdd(
+            method,
+            static m => m is MethodInfo command
+                && command.ReturnType == typeof(void)
+                && !OtherMods.ActsOnGame(m, Instruction.Read(m))
+        );
     }
 
     /// <summary>
@@ -534,16 +619,20 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 && PowerKeys.ModelOf(method.GetGenericArguments()[0]) is
                     { } power
                 && ModelCode.CanForecast(power, Holder(command["target"] ?? command["targets"])):
-                return Each(t => new CardPower(t, PowerKeys.Of(power), (int)amount) { FromCard = source is not null });
+                if (ReactionReader.AnswersPowers(power.GetType()))
+                    answersPowers = true;
+
+                return Each(t => new CardPower(t, PowerKeys.Of(power), (int)amount)
+                    {
+                        FromCard = source is not null, Applier = CreatureMap.IdOf(owner),
+                    }
+                );
 
             case nameof(OstyCmd.Summon) when amount is not null
                 && command["summoner"] == card.Owner
-                && card.Owner is
-                {
-                    IsOstyAlive: true,
-                    Osty:
-                    { } osty,
-                }:
+                && hasOsty
+                && card.Owner.Osty is
+                    { } osty:
                 Moves.Raised.Add(nameof(AbstractModel.ModifySummonAmount));
                 Moves.Raised.Add(nameof(AbstractModel.AfterSummon));
                 return [new CardMaxHp(CreatureMap.IdOf(osty), (int)amount)];
@@ -578,7 +667,27 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     }
 
     /// <summary>
-    ///     Whether the call changes only what a card costs, which nothing in the round reads.
+    ///     Returns what the game takes for <paramref name="card"/>, or <see langword="null"/> when its owner
+    ///     is short of energy.
+    /// </summary>
+    private static ResourceInfo? PriceOf(CardModel card)
+    {
+        int energy = card.EnergyCost.GetAmountToSpend();
+        int stars = Math.Max(0, card.GetStarCostWithModifiers());
+        return energy > card.Owner.PlayerCombatState!.Energy
+            ? null
+            : new ResourceInfo
+            {
+                EnergySpent = energy,
+                EnergyValue = energy,
+                StarsSpent = stars,
+                StarValue = stars,
+            };
+    }
+
+    /// <summary>
+    ///     Whether the call changes only what a card costs, which nothing in the round reads once the card
+    ///     is paid for.
     /// </summary>
     private static bool ChangesCost(MethodBase method)
     {

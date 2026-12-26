@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Shouldly;
+
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
@@ -341,6 +343,30 @@ public class ForecastRunnerTests
             ],
             seen
         );
+    }
+
+    [Fact]
+    public void AHitAndBlockSayWhereTheyComeFrom()
+    {
+        Ledger start = new([Player()]);
+        StepReader both = new(
+            RoundStep.PlayerTurnEnd,
+            you,
+            _ => [new GainBlock(you, 2, Source: "Plating"), new Hit(new DamageRequest(you, 3, Source: "Constrict"))]
+        );
+        List<string?> seen = [];
+        LambdaReactor watch = new((change, _) =>
+            {
+                if (change is BlockGained or HitLanded)
+                    seen.Add((change as BlockGained)?.Source ?? (change as HitLanded)?.Source);
+
+                return [];
+            }
+        );
+
+        Run(start, [both], [watch]);
+
+        seen.ShouldBe(["Plating", "Constrict"]);
     }
 
     /// <summary>

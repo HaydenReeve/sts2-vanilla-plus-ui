@@ -11,11 +11,13 @@ using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.FoolArrows;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using MegaCrit.Sts2.Core.Random;
 
 using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
@@ -23,6 +25,7 @@ using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast.Cards;
+using VanillaPlusUI.Forecast.Readers;
 
 namespace VanillaPlusUI.Forecast.Fights;
 
@@ -39,13 +42,24 @@ namespace VanillaPlusUI.Forecast.Fights;
 /// <param name="listeners">
 ///     Makes the powers a creature has gained in the round.
 /// </param>
-/// <param name="side">Whose turn it is.</param>
+/// <param name="turns">
+///     Says which round and turn <paramref name="step"/> comes in.
+/// </param>
+/// <param name="step">Where in the round the code runs.</param>
 /// <param name="model">
 ///     The model whose code it is, which the display shows as the cause. See
 ///     <see cref="HpLoss.Source"/>.
 /// </param>
 internal sealed class FightVocabulary
-    (ICombatState combat, Ledger ledger, LedgerListeners listeners, CombatSide side, AbstractModel model) : ICallReader
+(
+    ICombatState combat,
+    Ledger ledger,
+    LedgerListeners listeners,
+    PlayerTurns turns,
+    RoundStep step,
+    AbstractModel model
+)
+    : ICallReader
 {
     /// <summary>
     ///     A note on a creature that has gained block nobody can put a number to, which only matters once
@@ -60,6 +74,18 @@ internal sealed class FightVocabulary
 
     private readonly Dictionary<CreatureId, List<PowerModel>> gained = new();
     private readonly string source = model.Id.ToString();
+    private int picks;
+
+    /// <summary>
+    ///     The creatures the code lets chance pick from, or none when it doesn't or picks more than once.
+    /// </summary>
+    public IReadOnlyList<CreatureId> Choices { get; private set; } = [];
+
+    /// <summary>
+    ///     The one of <see cref="Choices"/> that chance picks, or <see langword="null"/> while nobody has
+    ///     said.
+    /// </summary>
+    public Creature? Picked { get; init; }
 
     /// <inheritdoc/>
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
@@ -74,9 +100,19 @@ internal sealed class FightVocabulary
                 : null;
         }
 
-        if (CardVocabulary.ReadAnywhere(method, arguments) is
+        if (type == typeof(Rng) && method.Name == nameof(Rng.NextItem) && arguments[^1] is object?[] items)
+            return Pick(items);
+
+        if (CardVocabulary.ReadAnywhere(method, arguments, at) is
             { } shared)
             return shared;
+
+        // The fight is still in the turn that the forecast starts from.
+        if (method.Name == "get_RoundNumber" && arguments is [ICombatState])
+            return new Call(turns.RoundAt(step, combat));
+
+        if (method.Name == "get_TurnNumber" && arguments is [PlayerCombatState own])
+            return new Call(turns.TurnAt(step, own));
 
         // What the code makes takes no part in the round, and only its type matters.
         if (type == typeof(ModelDb) && method.IsGenericMethod)
@@ -143,7 +179,7 @@ internal sealed class FightVocabulary
             return ReadCreature(method, creature, found, at);
 
         if (type.IsAssignableTo(typeof(ICombatState)) && method.Name == "get_CurrentSide")
-            return new Call((int)side);
+            return new Call((int)ReactionReader.SideAt(step));
 
         if (type.IsAssignableTo(typeof(ICombatState))
             && method is MethodInfo
@@ -211,6 +247,24 @@ internal sealed class FightVocabulary
             PowerKeys.Note(potion, $"used from slot {slot}"),
             1
         );
+    }
+
+    /// <summary>
+    ///     Lets chance pick one of <paramref name="items"/>. An enemy that has joined in the round can be
+    ///     picked too, and only <see cref="RandomChoice"/> knows of it.
+    /// </summary>
+    private Call Pick(object?[] items)
+    {
+        if (items.Length == 0)
+            return new Call(null);
+
+        if (items.Length == 1 && Ask(l => l.JoinedBy is null))
+            return new Call(items[0]);
+
+        List<CreatureId> choices = items.OfType<Creature>().Select(CreatureMap.IdOf).ToList();
+        picks++;
+        Choices = picks == 1 && choices.Count == items.Length ? choices : [];
+        return new Call(picks == 1 && Picked is not null ? Picked : CodeTracer.Unknown);
     }
 
     /// <summary>
@@ -407,11 +461,22 @@ internal sealed class FightVocabulary
             gained[id] = added = listeners.Gained(ledger[id]).ToList();
         }
 
-        return creature.Powers.Concat(added).Where(p => AmountOf(p, at) is not 0);
+        return creature
+            .Powers.Concat(added)
+            .Where(p => AmountOf(p, at) is not 0
+                && !at.Steps.Any(s => s is ChangePower
+                    {
+                        Removes: true,
+                    } gone
+                    && gone.Target == id
+                    && gone.PowerId == PowerKeys.Of(p)
+                )
+            );
     }
 
     /// <summary>
-    ///     Returns how much of <paramref name="power"/> its owner has after the steps so far.
+    ///     Returns how much of <paramref name="power"/> its owner has after the steps so far. One that the
+    ///     game has taken away still says how much there was.
     /// </summary>
     private object AmountOf(PowerModel power, ITracePoint at)
     {
@@ -429,7 +494,10 @@ internal sealed class FightVocabulary
         return at.Steps.Any(s => s is CardPower given && given.PowerId == key)
             ? CodeTracer.Unknown
             : Ask(l => l[id].PowerAmount(key))
-            + at.Steps.OfType<ChangePower>().Where(c => c.Target == id && c.PowerId == key).Sum(c => c.Delta);
+            + at
+                .Steps.OfType<ChangePower>()
+                .Where(c => c.Target == id && c.PowerId == key && !c.Removes)
+                .Sum(c => c.Delta);
     }
 
     private Call? ReadCommand(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
@@ -530,9 +598,12 @@ internal sealed class FightVocabulary
             case (nameof(PowerCmd), nameof(PowerCmd.Apply)) when command.Amount is
                     { } given
                 && (method.IsGenericMethod ? method.GetGenericArguments()[0] : (command["power"] as Stub)?.Type) is
-                { } kind:
-                return Each(t =>
-                    new CardPower(t, PowerKeys.Of(PowerKeys.ModelOf(kind)), (int)given) { FromCard = false }
+                { } kind
+                && command["applier"] is null or Creature:
+                return Each(t => new CardPower(t, PowerKeys.Of(PowerKeys.ModelOf(kind)), (int)given)
+                    {
+                        FromCard = false, Applier = CreatureMap.TryIdOf(command["applier"] as Creature),
+                    }
                 );
 
             case (nameof(PowerCmd), nameof(PowerCmd.Remove)) when method.IsGenericMethod:
@@ -553,21 +624,24 @@ internal sealed class FightVocabulary
                 return Change(command["power"], -1, at);
 
             case (nameof(PowerCmd), nameof(PowerCmd.ModifyAmount)) when command.Amount is
-                { } offset:
-                return Change(command["power"], (int)offset, at);
+                    { } offset
+                && command["applier"] is null or Creature:
+                return Change(command["power"], (int)offset, at, command["applier"] as Creature);
 
-            // None of these changes HP, block, or a power by itself.
-            case (nameof(CardPileCmd) or nameof(CardCmd) or nameof(PlayerCmd) or nameof(RewardsCmd) or nameof(PotionCmd)
-                or nameof(RelicCmd) or nameof(ForgeCmd), _):
+            // None of these changes HP, block, or a power by itself. While a card is played, something may answer
+            // them, which nobody follows here.
+            case (nameof(CardPileCmd) or nameof(CardCmd) or nameof(CardSelectCmd) or nameof(PlayerCmd)
+                or nameof(RewardsCmd) or nameof(PotionCmd) or nameof(RelicCmd) or nameof(ForgeCmd), _)
+                when step != RoundStep.CardPlay:
                 return new Call(CodeTracer.Unknown);
 
             default:
                 return Call.Unreadable;
         }
 
-        Call Each(Func<CreatureId, object> step)
+        Call Each(Func<CreatureId, object> change)
         {
-            return Together(t => t.Select(step).ToArray());
+            return Together(t => t.Select(change).ToArray());
         }
 
         Call Together(Func<IReadOnlyList<CreatureId>, IReadOnlyList<object>> steps)
@@ -587,10 +661,11 @@ internal sealed class FightVocabulary
     }
 
     /// <summary>
-    ///     Changes the amount of <paramref name="target"/> by <paramref name="delta"/>, or takes all of it
-    ///     away. A power that goes may do something as it does.
+    ///     Changes the amount of <paramref name="target"/> by <paramref name="delta"/> for
+    ///     <paramref name="applier"/>, or takes all of it away. A power that goes may do something as it
+    ///     does.
     /// </summary>
-    private Call Change(object? target, int? delta, ITracePoint at)
+    private Call Change(object? target, int? delta, ITracePoint at, Creature? applier = null)
     {
         if (target is null)
             return new Call(CodeTracer.Unknown);
@@ -601,7 +676,13 @@ internal sealed class FightVocabulary
             || AmountOf(power, at) is not int amount)
             return Call.Unreadable;
 
-        List<object> steps = [new ChangePower(CreatureMap.IdOf(owner), PowerKeys.Of(power), delta ?? -amount)];
+        List<object> steps =
+        [
+            new ChangePower(CreatureMap.IdOf(owner), PowerKeys.Of(power), delta ?? -amount)
+            {
+                Applier = CreatureMap.TryIdOf(applier), Removes = delta is null,
+            },
+        ];
 
         if (delta is null || amount + delta == 0)
         {

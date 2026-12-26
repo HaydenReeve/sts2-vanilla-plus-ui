@@ -23,6 +23,11 @@ public sealed class ReceiptRecorder : IDamageStages
     private readonly IDamageStages stages;
 
     /// <summary>
+    ///     Who took the hit in progress ahead of any block, if anyone did.
+    /// </summary>
+    private CreatureId? ahead;
+
+    /// <summary>
     ///     The state the hit in progress reads. A hit after the creature's death reads it as alive.
     /// </summary>
     private Ledger? read;
@@ -60,7 +65,7 @@ public sealed class ReceiptRecorder : IDamageStages
     /// <inheritdoc/>
     public CreatureId? RedirectBeforeBlock(DamageRequest request, decimal amount, Ledger ledger)
     {
-        return stages.RedirectBeforeBlock(request, amount, ledger);
+        return ahead = stages.RedirectBeforeBlock(request, amount, ledger);
     }
 
     /// <inheritdoc/>
@@ -96,7 +101,7 @@ public sealed class ReceiptRecorder : IDamageStages
         Ledger after
     )
     {
-        return Each(trails, (id, own) => Record(id, own, request, step, before[id], after[id]));
+        return Each(trails, (id, own) => Record(id, own, request, step, before, after));
     }
 
     /// <summary>
@@ -134,10 +139,12 @@ public sealed class ReceiptRecorder : IDamageStages
         Trails trails,
         DamageRequest request,
         RoundStep step,
-        CreatureState was,
-        CreatureState now
+        Ledger before,
+        Ledger after
     )
     {
+        CreatureState was = before[creature];
+        CreatureState now = after[creature];
         if (!(was.IsAlive && HasChanged(was, now)) && (request.Target != creature || request.Amount <= 0m))
             return trails;
 
@@ -147,6 +154,7 @@ public sealed class ReceiptRecorder : IDamageStages
             {
                 Dealer = request.Dealer,
                 Modifiers = modifiers.OfDamage(request, read!),
+                OthersBlock = OthersBlock(creature, request, before, after),
                 HpModifiers = Modifier.Totals(
                     hpLosses.SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, read!))
                 ),
@@ -183,7 +191,8 @@ public sealed class ReceiptRecorder : IDamageStages
                     Amount: > 0,
                 } full
                 && full.Target == creature
-                && was.IsAlive))
+                && was.IsAlive)
+            && !(effect is Spare missed && missed.Target == creature))
             return trails;
 
         return trails.With(
@@ -201,6 +210,7 @@ public sealed class ReceiptRecorder : IDamageStages
                 Heal heal => Line(ReceiptEvent.Healed, heal.Source, heal.Amount, step, was, now),
                 GainMaxHp more => Line(ReceiptEvent.Healed, more.Source, more.Amount, step, was, now),
                 SetMaxHp => Line(ReceiptEvent.Hit, null, was.Hp - now.Hp, step, was, now),
+                Spare spare => Line(ReceiptEvent.Spared, spare.Source, spare.Amount, step, was, now),
                 Kill kill => Line(ReceiptEvent.Killed, kill.Source, 0m, step, was, now),
                 ClearBlock => Line(ReceiptEvent.BlockCleared, null, 0m, step, was, now),
                 _ => throw new ArgumentOutOfRangeException(nameof(effect), effect, "The receipt has no line for this."),
@@ -227,7 +237,7 @@ public sealed class ReceiptRecorder : IDamageStages
                 outcomes[i].Trails![own].Add(trails, outcomes[i].Probability);
             }
 
-            ReceiptWriter writer = new(start[creature], trails);
+            ReceiptWriter writer = new(start[creature].Hp, start[creature].Block, trails);
             int seen = 0;
 
             foreach ((Trail trail, double weight) in trails)
@@ -241,6 +251,16 @@ public sealed class ReceiptRecorder : IDamageStages
             receipts[creature] = writer.Finish();
             yield return null;
         }
+    }
+
+    /// <summary>
+    ///     Returns the block that stopped a part of the hit before it came to <paramref name="creature"/>,
+    ///     when the block is another's. A summon shares its owner's.
+    /// </summary>
+    private int OthersBlock(CreatureId creature, DamageRequest request, Ledger before, Ledger after)
+    {
+        CreatureId holder = before[request.Target].OwnerId ?? request.Target;
+        return creature == holder || creature == ahead ? 0 : before[holder].Block - after[holder].Block;
     }
 
     private static ReceiptMoment MomentOf(RoundStep step)

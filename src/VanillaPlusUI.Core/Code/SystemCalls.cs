@@ -30,6 +30,12 @@ public static class SystemCalls
     /// </summary>
     private static readonly HashSet<string> looking = ["TryGetValue", "ContainsKey"];
 
+    /// <summary>What needs the items of a collection.</summary>
+    private static readonly HashSet<string> listing =
+    [
+        "GetEnumerator", "get_Count", "get_Length", "get_Item", "Contains",
+    ];
+
     private static readonly HashSet<string> removing = ["Remove", "TryRemove", "RemoveAll", "RemoveWhere", "Clear"];
 
     /// <summary>
@@ -48,13 +54,14 @@ public static class SystemCalls
     ///     Reads a call that <see cref="Owns"/> covers, or returns <see langword="null"/> when it may do
     ///     something to the game. Once the code has <paramref name="acted"/>, the game's own collections
     ///     no longer hold what it would find in them. <paramref name="run"/> works out what a lambda
-    ///     returns.
+    ///     returns, and <paramref name="reads"/> notes what the call finds in the live objects.
     /// </summary>
     public static Call? Read(
         MethodBase method,
         IReadOnlyList<object?> arguments,
         bool acted,
-        Func<Lambda, object?[], object?> run
+        Func<Lambda, object?[], object?> run,
+        Reads? reads = null
     )
     {
         Type type = method.DeclaringType!;
@@ -69,10 +76,13 @@ public static class SystemCalls
                 IsEnum: true,
             },
         ];
-        object?[]? items = acted && first is not (object?[] or Emptied) ? null : Items(first);
+        bool isOpen = !acted || first is object?[] or Emptied;
 
-        if (type == typeof(Enumerable) && items is not null)
-            return new Call(Query(method, items, arguments.Skip(1).ToArray(), run));
+        if (type == typeof(Enumerable)
+            && isOpen
+            && Items(first, reads) is
+                { } queried)
+            return new Call(Query(method, queried, arguments.Skip(1).ToArray(), run, reads));
 
         // A list the code makes is its own, whatever it holds.
         if (type == typeof(Enumerable) && method.Name is nameof(Enumerable.ToList) or nameof(Enumerable.ToArray))
@@ -100,7 +110,7 @@ public static class SystemCalls
 
         bool isPair = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>);
         if (values.Contains(type) || isPair || type.IsAssignableTo(typeof(Type)))
-            return new Call(Run(method, arguments));
+            return new Call(Run(method, arguments, reads));
 
         if (method.IsStatic || method.IsConstructor)
             return new Call(CodeTracer.Unknown);
@@ -112,14 +122,6 @@ public static class SystemCalls
             );
         }
 
-        // Nothing is in an empty collection, and nothing comes out of it.
-        if (items is
-            {
-                Length: 0,
-            }
-            && looking.Concat(removing).Contains(method.Name))
-            return new Call(0);
-
         // What the code has yet to make is in none of the fight's tables.
         if (looking.Contains(method.Name)
             && IsKnown(first)
@@ -130,19 +132,30 @@ public static class SystemCalls
             return new Call(0);
 
         // What a dictionary keeps by type is no part of the fight.
-        if (looking.Contains(method.Name) && IsKnown(first) && (!acted || arguments[1] is Type))
-            return new Call(Run(method, arguments.Take(2).ToList()));
+        if (looking.Contains(method.Name)
+            && IsKnown(first)
+            && IsKnown(arguments[1])
+            && (!acted || arguments[1] is Type))
+            return new Call(Run(method, arguments.Take(2).ToList(), reads));
+
+        // Nothing is in an empty collection, and nothing comes out of it.
+        if (looking.Concat(removing).Contains(method.Name) && isOpen && IsEmpty(first, reads))
+            return new Call(0);
 
         if (method.Name == "GetOrAdd"
             && first is IDictionary table
             && arguments[1] is Type kind
-            && table.Contains(kind))
-            return new Call(Plain(table[kind]));
+            && Kept(table, kind, reads) is var kept
+            && kept != CodeTracer.Unknown)
+            return new Call(kept);
 
         // A type that hides how it implements an interface puts the interface before the name.
         string name = method.Name[(method.Name.LastIndexOf('.') + 1)..];
 
-        if (items is not null)
+        if (isOpen
+            && listing.Contains(name)
+            && Items(first, reads) is
+                { } items)
         {
             switch (name)
             {
@@ -167,6 +180,20 @@ public static class SystemCalls
             || !typeof(IEnumerable).IsAssignableFrom(type)
                 ? new Call(CodeTracer.Unknown)
                 : null;
+    }
+
+    /// <summary>
+    ///     Returns what <paramref name="table"/> keeps for <paramref name="kind"/>, or
+    ///     <see cref="CodeTracer.Unknown"/> when it has nothing yet.
+    /// </summary>
+    private static object? Kept(IDictionary table, Type kind, Reads? reads)
+    {
+        return reads is null ? Find() : reads.Note(table, kind, Find);
+
+        object? Find()
+        {
+            return table.Contains(kind) ? Plain(table[kind]) : CodeTracer.Unknown;
+        }
     }
 
     /// <summary>
@@ -210,23 +237,41 @@ public static class SystemCalls
         return value != CodeTracer.Unknown && value is not Stub;
     }
 
-    private static object?[]? Items(object? value)
+    private static bool IsEmpty(object? value, Reads? reads)
     {
         return value switch
         {
-            object?[] items => items,
+            Emptied => true,
+            string or not IEnumerable => false,
+            IEnumerable live => reads is null
+                ? !live.Cast<object?>().Any()
+                : reads.Note(live, nameof(IsEmpty), () => !live.Cast<object?>().Any()) is true,
+        };
+    }
+
+    private static object?[]? Items(object? value, Reads? reads)
+    {
+        return value switch
+        {
+            object?[] items => reads?.NoteAll(items, () => items) ?? items,
             Emptied => [],
             string or Stub or null => null,
-            IEnumerable live => live.Cast<object?>().Select(Plain).ToArray(),
+            IEnumerable live => reads?.NoteAll(live, () => ItemsOf(live)) ?? ItemsOf(live).ToArray(),
             _ => null,
         };
+
+        static IEnumerable<object?> ItemsOf(IEnumerable live)
+        {
+            return live.Cast<object?>().Select(Plain);
+        }
     }
 
     private static object? Query(
         MethodBase method,
         object?[] items,
         object?[] others,
-        Func<Lambda, object?[], object?> run
+        Func<Lambda, object?[], object?> run,
+        Reads? reads
     )
     {
         Lambda? lambda = others.FirstOrDefault() as Lambda;
@@ -263,8 +308,8 @@ public static class SystemCalls
             case nameof(Enumerable.Select):
                 return results;
 
-            case nameof(Enumerable.SelectMany) when results.All(r => Items(r) is not null):
-                return results.SelectMany(r => Items(r)!).ToArray();
+            case nameof(Enumerable.SelectMany) when results.All(r => Items(r, reads) is not null):
+                return results.SelectMany(r => Items(r, reads)!).ToArray();
 
             case nameof(Enumerable.Sum):
                 object?[] terms = lambda is null ? items : results;
@@ -282,11 +327,11 @@ public static class SystemCalls
                 return items.Contains(others[0]) ? 1 : 0;
 
             case nameof(Enumerable.Except) when others.Length == 1
-                && Items(others[0]) is
+                && Items(others[0], reads) is
                     { } removed:
                 return items.Except(removed).ToArray();
 
-            case nameof(Enumerable.Concat) when Items(others[0]) is
+            case nameof(Enumerable.Concat) when Items(others[0], reads) is
                 { } more:
                 return items.Concat(more).ToArray();
 
@@ -303,7 +348,7 @@ public static class SystemCalls
     ///     Runs a method that depends on its <paramref name="arguments"/> alone, which end before any that
     ///     it only writes to.
     /// </summary>
-    private static object? Run(MethodBase method, IReadOnlyList<object?> arguments)
+    private static object? Run(MethodBase method, IReadOnlyList<object?> arguments, Reads? reads)
     {
         if (!arguments.All(IsKnown))
             return CodeTracer.Unknown;
@@ -322,17 +367,25 @@ public static class SystemCalls
             .Select(p => p.IsOut ? null : Typed(arguments[p.Position + self], p.ParameterType))
             .ToArray();
 
-        try
+        // Plain values never change, and what a live object answers can.
+        return reads is null || arguments.All(a => a is null or string or ValueType or Type)
+            ? Answer()
+            : reads.Note(Answer);
+
+        object? Answer()
         {
-            return Plain(
-                method is ConstructorInfo creator
-                    ? creator.Invoke(typed)
-                    : method.Invoke(self == 0 ? null : arguments[0], typed)
-            );
-        }
-        catch (Exception ex) when (ex is TargetInvocationException or ArgumentException)
-        {
-            return CodeTracer.Unknown;
+            try
+            {
+                return Plain(
+                    method is ConstructorInfo creator
+                        ? creator.Invoke(typed)
+                        : method.Invoke(self == 0 ? null : arguments[0], typed)
+                );
+            }
+            catch (Exception ex) when (ex is TargetInvocationException or ArgumentException)
+            {
+                return CodeTracer.Unknown;
+            }
         }
 
         static bool Fits(object value, Type type)

@@ -123,7 +123,10 @@ public sealed class PowerRules
 
         IReadOnlyList<ForecastEffect> Kills(CreatureId owner, List<CreatureId> doomed, Ledger ledger)
         {
-            return doomed.FirstOrDefault() == owner
+            if (!doomed.Contains(owner))
+                return ledger[owner].IsAlive ? [new Spare(owner, doom, ledger[owner].PowerAmount(doom))] : [];
+
+            return doomed[0] == owner
                 ?
                 [
                     .. doomed.Select(d => new Kill(d, doom, Above: ledger[d].PowerAmount(doom))),
@@ -150,7 +153,11 @@ public sealed class PowerRules
         return new PowerEffect(
             TurnPoint.AfterEnd,
             power,
-            (owner, amount) => [Remove(owner, power), new ChangePower(owner.Id, other, adds ? -amount : amount)]
+            (owner, amount) =>
+            [
+                Remove(owner, power),
+                new ChangePower(owner.Id, other, adds ? -amount : amount) { Applier = owner.Id },
+            ]
         );
     }
 
@@ -252,6 +259,6 @@ public sealed class PowerRules
 
     private static ChangePower Remove(CreatureState owner, string power)
     {
-        return new ChangePower(owner.Id, power, -owner.PowerAmount(power));
+        return new ChangePower(owner.Id, power, -owner.PowerAmount(power)) { Removes = true };
     }
 }

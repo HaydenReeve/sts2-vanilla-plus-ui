@@ -31,6 +31,7 @@ using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast;
+using VanillaPlusUI.Forecast.Fights;
 
 namespace VanillaPlusUI.GameCode.Tests;
 
@@ -185,11 +186,14 @@ internal sealed class Fight : IDisposable
         return this;
     }
 
-    /// <summary>Puts a new card in one of your piles.</summary>
-    public CardModel Add(PileType pile, Type card)
+    /// <summary>
+    ///     Puts a new card in one of your piles, or in one of <paramref name="to"/>.
+    /// </summary>
+    public CardModel Add(PileType pile, Type card, Creature? to = null)
     {
-        CardModel added = combat.CreateCard(ModelDb.GetById<CardModel>(ModelDb.GetId(card)), Me);
-        pile.GetPile(Me).AddInternal(added);
+        Player owner = to?.Player ?? Me;
+        CardModel added = combat.CreateCard(ModelDb.GetById<CardModel>(ModelDb.GetId(card)), owner);
+        pile.GetPile(owner).AddInternal(added);
         return added;
     }
 
@@ -291,7 +295,7 @@ internal sealed class Fight : IDisposable
         card?.UpdateDynamicVarPreview(CardPreviewMode.Normal, target, card.DynamicVars);
         byte[] before = SyncedState();
         AfterCard spy = new();
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, card, target, [spy]);
+        ForecastRun run = Start(card, target, spy);
         run.Advance(TimeSpan.MaxValue);
         if (!before.AsSpan().SequenceEqual(SyncedState()))
             return new Comparison(null, ["the forecast changed the fight"]);
@@ -397,11 +401,40 @@ internal sealed class Fight : IDisposable
     }
 
     /// <summary>
+    ///     Runs the whole forecast of the round after <paramref name="card"/>, which has no target.
+    /// </summary>
+    public ForecastRun Preview(CardModel card)
+    {
+        ForecastRun run = Start(card, null);
+        run.Advance(TimeSpan.MaxValue);
+        return run;
+    }
+
+    /// <summary>
+    ///     Starts a forecast as the game's frames do, with what takes long read on the background thread.
+    /// </summary>
+    private ForecastRun Start(CardModel? card, Creature? target, params IEffectReader[] extra)
+    {
+        ForecastRun? run = null;
+        KnownAnswers.EndMoment();
+
+        for (int i = 0; i < 100 && !TryStart(); i++)
+            SpinWait.SpinUntil(() => !KnownAnswers.AreComing());
+
+        return run ?? throw new InvalidOperationException("The background thread never found every answer.");
+
+        bool TryStart()
+        {
+            return KnownAnswers.TryWith(() => run = ForecastService.Start(Me.RunState, combat, card, target, extra));
+        }
+    }
+
+    /// <summary>
     ///     Forecasts the round, or returns <see langword="null"/> when it can't.
     /// </summary>
     public ForecastResult? Forecast()
     {
-        ForecastRun run = ForecastService.Start(Me.RunState, combat, null, null, []);
+        ForecastRun run = Start(null, null);
         run.Advance(TimeSpan.MaxValue);
         return run.Result;
     }

@@ -39,19 +39,26 @@ internal sealed record LineText
     (IReadOnlyList<(Term Term, Change Change)> Terms, int Loss, Change LossChange, bool InDoubt, HeartState Heart)
 {
     /// <summary>
+    ///     The HP that chance is likely to take, as in <c>5–10</c>, which the heart then has in place of
+    ///     <see cref="Loss"/>.
+    /// </summary>
+    public string? Range { get; init; }
+
+    /// <summary>
     ///     Compares every term, so that a new forecast that says the same is no change.
     /// </summary>
     public bool Equals(LineText? other)
     {
         return other is not null
-            && (Loss, LossChange, InDoubt, Heart) == (other.Loss, other.LossChange, other.InDoubt, other.Heart)
+            && (Loss, LossChange, InDoubt, Heart, Range)
+            == (other.Loss, other.LossChange, other.InDoubt, other.Heart, other.Range)
             && Terms.SequenceEqual(other.Terms);
     }
 
     /// <inheritdoc/>
     public override int GetHashCode()
     {
-        return HashCode.Combine(Terms.Count, Loss, LossChange, InDoubt, Heart);
+        return HashCode.Combine(Terms.Count, Loss, LossChange, InDoubt, Heart, Range);
     }
 }
 
@@ -76,6 +83,11 @@ internal sealed class Line
     private const float HEART_OUTLINE = 0.42f;
 
     /// <summary>
+    ///     The size of two numbers in the heart, which are longer than one.
+    /// </summary>
+    private const int RANGE_FONT = 20;
+
+    /// <summary>
     ///     How many terms a new line has the nodes for. It gets them with its bar, so that few cards need
     ///     more as they are hovered.
     /// </summary>
@@ -95,6 +107,8 @@ internal sealed class Line
     private Tween? popTween;
     private bool rowsFaded;
     private LineText? shown;
+
+    private int LossFont => shown?.Range is null ? size.ResultFont : RANGE_FONT;
 
     /// <summary>
     ///     The area that the line covers, from the bar's right end and its middle line. It is empty when
@@ -117,6 +131,7 @@ internal sealed class Line
         loss.AddThemeColorOverride(ThemeConstants.Label.FontShadowColor, Colors.Transparent);
         mark = Digits.AddMark(root, like, size.ResultFont);
         AddCells(READY);
+        CardPicture.Prepare();
     }
 
     /// <summary>
@@ -168,8 +183,8 @@ internal sealed class Line
         if (heart.Show(next.Heart) && last?.Loss != next.Loss)
         {
             Vector2 middle = new(
-                Digits.WidthOf(loss, loss.Text, size.ResultFont) / 2f,
-                Digits.MiddleOf(loss, size.ResultFont)
+                Digits.WidthOf(loss, loss.Text, LossFont) / 2f,
+                Digits.MiddleOf(loss, LossFont)
             );
             popTween = Digits.Pop(loss, ColorOf(next.LossChange), middle);
         }
@@ -229,10 +244,20 @@ internal sealed class Line
 
         popTween?.Kill();
         loss.Scale = Vector2.One;
-        equals.Visible = loss.Visible = text.Loss > 0;
-        loss.Text = TipText.Signed(-text.Loss);
+        loss.Visible = text.Loss > 0;
+        equals.Visible = HasEquals(text);
+        loss.Text = text.Range ?? TipText.Signed(-text.Loss);
+        Digits.SetSize(loss, LossFont, HEART_OUTLINE);
         Digits.SetColor(loss, ColorOf(text.LossChange));
         mark.Visible = text.InDoubt;
+    }
+
+    /// <summary>
+    ///     Whether there is a sum to write. A range with no terms before it stands alone.
+    /// </summary>
+    private static bool HasEquals(LineText text)
+    {
+        return text.Loss > 0 && (text.Range is null || text.Terms.Count > 0);
     }
 
     private void Arrange(LineText text, bool hasShield, float room)
@@ -240,7 +265,11 @@ internal sealed class Line
         int font = size.ResultFont;
         LineLayout layout = LineLayout.Of(
             cells.Take(text.Terms.Count).Select(c => c.Width).ToList(),
-            new ResultWidth(Digits.WidthOf(loss, loss.Text, font), text.InDoubt ? Digits.WidthOf(mark, "?", font) : 0f),
+            new ResultWidth(
+                Digits.WidthOf(loss, loss.Text, LossFont),
+                text.InDoubt ? Digits.WidthOf(mark, "?", font) : 0f,
+                text.Loss == 0 || HasEquals(text)
+            ),
             hasShield,
             room,
             size
@@ -250,7 +279,7 @@ internal sealed class Line
             cells[i].Place(layout.Terms[i], -layout.TermsUp);
 
         Digits.Place(equals, layout.EqualsSign, -layout.ResultUp, font);
-        Digits.Place(loss, layout.Number, -layout.ResultUp, font);
+        Digits.Place(loss, layout.Number, -layout.ResultUp, LossFont);
         Digits.Place(mark, text.Loss > 0 ? layout.Mark : layout.EqualsSign, -layout.ResultUp, font);
         heart.Place(layout);
 
@@ -324,7 +353,7 @@ internal sealed class Line
                 { } drawing)
                 ink = drawing.DrawOn(Icon, ICON * size.Scale);
 
-            number.Text = TipText.Signed(term.Amount);
+            number.Text = term.DeathOdds ?? TipText.Signed(term.Amount);
             Digits.SetColor(number, color);
             // Few terms are ever in doubt.
             if (term.InDoubt)

@@ -95,7 +95,7 @@ public sealed class CardReader : IEffectReader
                     ),
                 ],
                 CardPower power => stages.ModifyPower(
-                    new ChangePower(target, power.PowerId, power.Amount),
+                    new ChangePower(target, power.PowerId, power.Amount) { Applier = power.Applier },
                     step.FromCard,
                     ledger
                 ),

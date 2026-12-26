@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 
 using MegaCrit.Sts2.Core.Combat;
@@ -15,6 +14,7 @@ using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core.Cards;
+using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
@@ -33,16 +33,6 @@ namespace VanillaPlusUI.Forecast;
 internal static class ForecastService
 {
     /// <summary>
-    ///     The cards that <see cref="Rehearse"/> has played this session.
-    /// </summary>
-    private static readonly HashSet<Type> rehearsed = new();
-
-    /// <summary>
-    ///     How long <see cref="Rehearse"/> works on the round after one card.
-    /// </summary>
-    private static readonly TimeSpan cardEffects = TimeSpan.FromMilliseconds(1);
-
-    /// <summary>
     ///     Returns the whole forecast at once, or <see langword="null"/> when
     ///     <see cref="Start(IEffectReader[])"/> does or when it doesn't finish within
     ///     <paramref name="budget"/>. It adds the effects of <paramref name="extra"/> to the round, and
@@ -55,35 +45,6 @@ internal static class ForecastService
             Advance(run, budget);
 
         return run?.Result;
-    }
-
-    /// <summary>
-    ///     Forecasts the fight for the first time within <paramref name="budget"/>, while its room loads,
-    ///     and returns the round. It plays each card of the deck that this session hasn't seen, because
-    ///     .NET gets the code for a new kind of effect ready the first time it runs.
-    /// </summary>
-    public static ForecastResult? Rehearse(TimeSpan budget)
-    {
-        long began = Stopwatch.GetTimestamp();
-        ForecastResult? round = TryForecast(budget, new WarmUpReader());
-        Player? me = LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState());
-
-        foreach (CardModel card in me?.PlayerCombatState?.AllCards ?? [])
-        {
-            TimeSpan left = budget - Stopwatch.GetElapsedTime(began);
-
-            if (left > TimeSpan.Zero && rehearsed.Add(card.GetType()))
-            {
-                Creature? target = card.CombatState?.Creatures.FirstOrDefault(c => card.IsValidTarget(c));
-                card.CanPlayTargeting(target);
-                // What the card does comes first, and the rest of the round has been forecast above.
-                if (Start(card, target, []) is
-                    { } run)
-                    Advance(run, cardEffects);
-            }
-        }
-
-        return round;
     }
 
     /// <summary>
@@ -110,6 +71,15 @@ internal static class ForecastService
         return card.CanPlayTargeting(aim) ? Start(card, aim, []) : null;
     }
 
+    /// <summary>
+    ///     Starts a forecast as if <paramref name="card"/> had been played on <paramref name="target"/>,
+    ///     whether it can be or not.
+    /// </summary>
+    public static ForecastRun? Start(CardModel card, Creature? target)
+    {
+        return Start(card, target, []);
+    }
+
     private static ForecastRun? Start(CardModel? card, Creature? target, IEffectReader[] extra)
     {
         if (!NGame.IsMainThread() || CombatManager.Instance.ShouldSkipCombatEffect)
@@ -134,9 +104,10 @@ internal static class ForecastService
     }
 
     /// <summary>
-    ///     Starts a forecast of a fight in the players' turn, without looking at whose turn it is.
+    ///     Starts a forecast of a fight in the players' turn, without looking at whose turn it is, or
+    ///     returns <see langword="null"/> while <paramref name="card"/> is being read in the background.
     /// </summary>
-    public static ForecastRun Start(
+    public static ForecastRun? Start(
         IRunState run,
         ICombatState combat,
         CardModel? card,
@@ -145,22 +116,28 @@ internal static class ForecastService
     )
     {
         OtherMods.Refresh(combat);
+        PlayedCard? played = card is null ? null : CardPlays.Read(card, target, combat);
+        if (card is not null && played is null)
+            return null;
+
         (Ledger ledger, CreatureMap map) = LedgerReader.Read(combat);
         LedgerListeners listeners = new(run, combat, map, ledger);
-        PlayedCard? played = card is null ? null : CardPlays.Read(card, target, run, combat);
         IReadOnlyList<TurnLossCounter> counters = TurnLossCaps.Counters(map);
         GameTurnStages stages = new(combat, map, listeners);
 
         if (played is not null)
         {
-            GameCardStages modifiers = new(played.Card.Owner.Creature, played.Card, combat, map, listeners);
+            GameCardStages modifiers = new(played.Card, combat, map, listeners);
             extra = [.. extra, new CardReader(played.Play, modifiers, stages.FightContinues)];
         }
 
-        FightCode code = new(combat, map, listeners, stages);
         PlayerTurns playerTurns = new(combat, card);
-        TurnReaders turns = new(combat, map, stages, playerTurns, played);
+        FightCode code = new(combat, map, listeners, stages, playerTurns)
+        {
+            InDoubt = played?.InDoubt ?? Trace.Empty.Memory,
+        };
         ReactionReader reactions = new(played?.Play.CardId, combat, map, listeners, code, playerTurns);
+        TurnReaders turns = new(combat, map, stages, playerTurns, reactions.Gifts, played);
         PatchReader patches = new(combat, map, card);
         GameDamageStages damage = new(map, listeners, card);
         ReceiptRecorder recorder = new(
@@ -180,7 +157,7 @@ internal static class ForecastService
                 new DeathReader(played?.Play.CardId, run, combat, map, code, reactions), patches,
             ]
         );
-        return runner.Start(
+        ForecastRun forecast = runner.Start(
             ledger,
             playerTurns.Steps,
             Unread(patches.Find(reactions.Held)),
@@ -188,6 +165,16 @@ internal static class ForecastService
             (step, id) => playerTurns.TakesPart(step, map[id]),
             recorder
         );
+        if (played is not null)
+        {
+            forecast.RandomHits = RandomHits.Of(
+                played.Play.Steps,
+                ledger.Alive(Side.Enemy).Count(),
+                hit => damage.DamageWithoutTarget(hit, played.Card.Owner.Creature, ledger)
+            );
+        }
+
+        return forecast;
 
         IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Unread(
             IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> changed

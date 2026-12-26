@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 
 using MegaCrit.Sts2.Core.Combat;
@@ -32,12 +31,12 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool lives) : I
 
         // The dead leave the combat, but a player who dies stays.
         if (method.Name == "get_Players" && arguments is [ICombatState combat])
-            return new Call(combat.Players.ToArray<object?>());
+            return new Call(at.LookAll(() => combat.Players));
 
         if (lives && method.Name is "get_IsAlive" or "get_IsDead" && arguments is [Creature asked] && asked == about)
             return new Call(method.Name == "get_IsAlive" ? 1 : 0);
 
-        return CardVocabulary.ReadAnywhere(method, arguments)
+        return CardVocabulary.ReadAnywhere(method, arguments, at)
             ?? (method.DeclaringType!.Namespace == typeof(CreatureCmd).Namespace ? Call.Unreadable : null);
     }
 

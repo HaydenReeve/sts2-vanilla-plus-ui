@@ -2,44 +2,195 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
+
+using Godot;
 
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Display;
+using VanillaPlusUI.Forecast.Fights;
 
 namespace VanillaPlusUI.Forecast;
 
 /// <summary>
 ///     Debug and play-test builds only: logs the forecast as the players' turn ends, then whether the
-///     game did what it said.
+///     game did what it said. It also logs why a card has no preview, once for each reason in a fight.
 /// </summary>
 internal static class ForecastLog
 {
+    /// <summary>
+    ///     The last method that this thread found a mod to change.
+    /// </summary>
+    [ThreadStatic]
+    private static MethodBase? changed;
+
     private static PendingForecast? pending;
+
+    /// <summary>
+    ///     Where the reading of the last card stopped, or <see langword="null"/> when it didn't.
+    /// </summary>
+    private static string? stop;
+
+    private static readonly HashSet<string> told = [];
+
+    /// <summary>
+    ///     The cards whose question mark has had its place logged in this fight.
+    /// </summary>
+    private static readonly HashSet<ModelId> placed = [];
 
     /// <summary>Starts to listen for the turns to log.</summary>
     [Conditional("DEBUG")]
     [Conditional("UAT")]
     public static void Attach()
     {
+        CombatManager.Instance.CombatSetUp += _ =>
+        {
+            told.Clear();
+            placed.Clear();
+        };
         CombatManager.Instance.PlayerEndedTurn += (player, _) => Guard(() => OnPlayerEndedTurn(player));
+        CombatManager.Instance.PlayerUnendedTurn += _ => pending = null;
         CombatManager.Instance.TurnStarted += combat => Guard(() => OnTurnStarted(combat));
         CombatManager.Instance.PlayerActionsDisabledChanged += combat => Guard(() => OnPlayerActionsChanged(combat));
         CombatManager.Instance.CombatEnded += room => Guard(() => OnCombatEnded(room));
     }
 
+    /// <summary>
+    ///     Forgets why the last card was refused, as the forecast starts to read another.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    public static void ReadsCard()
+    {
+        changed = null;
+        stop = null;
+    }
+
+    /// <summary>
+    ///     Notes that a mod changes what <paramref name="method"/> does.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    public static void FindsChange(MethodBase method)
+    {
+        changed = method;
+    }
+
+    /// <summary>
+    ///     Notes that the forecast can't read a card because of <paramref name="cause"/>, in
+    ///     <paramref name="model"/> when it is the code of one.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    public static void Stops(string cause, AbstractModel? model = null)
+    {
+        if (model is not null)
+            cause += $" of {model.Id}";
+
+        if (model is not null && !LedgerListeners.IsFromGame(model))
+            cause += $" from {GameplayMods.NameOf(model.GetType().Assembly)}";
+
+        if (changed is not null)
+        {
+            cause
+                += $", where {changed.DeclaringType?.Name}.{changed.Name} is patched by {string.Join(" and ", OtherMods.NamesOn(changed))}";
+        }
+
+        stop = cause;
+    }
+
+    /// <summary>
+    ///     Logs why <paramref name="card"/> has no preview, after <paramref name="run"/> refused it or
+    ///     when no forecast could start.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    public static void Explain(CardModel card, ForecastRun? run)
+    {
+        if (run is null)
+            Tell(card, "no ? asked for", WhyNotAsked(card));
+        else if (run.Refused == Refusal.TooMuchWork)
+            Tell(card, "? asked for", "the round has too many outcomes");
+        else if (run.Refused is not null)
+            Tell(card, "? asked for", stop ?? "what answers the card, or a death it causes");
+    }
+
+    /// <summary>
+    ///     Logs that the <c>?</c> of <paramref name="card"/> couldn't be drawn, because of
+    ///     <paramref name="cause"/>.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    public static void MissesMark(CardModel card, string cause)
+    {
+        Tell(card, "? not drawn", cause);
+    }
+
+    /// <summary>
+    ///     Logs where the question mark <paramref name="mark"/> of <paramref name="card"/> is on the
+    ///     screen, once it has had time to be drawn, or that it is gone while the card is still hovered. It
+    ///     does so once for each card in a fight.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    public static void FollowsMark(CardModel card, Control mark)
+    {
+        if (!mark.IsInsideTree() || placed.Contains(card.Id))
+            return;
+
+        mark.GetTree().CreateTimer(0.2).Timeout += () => Guard(() =>
+            {
+                if (ForecastFeed.Previewed == card && placed.Add(card.Id))
+                    Log.Info($"[VanillaPlusUI] The ? of {card.Id} is {PlaceOf(mark)}.");
+            }
+        );
+    }
+
+    private static string PlaceOf(Control mark)
+    {
+        if (!GodotObject.IsInstanceValid(mark) || !mark.IsInsideTree())
+            return "gone 0.2 s after it was added";
+
+        Transform2D place = mark.GetGlobalTransformWithCanvas();
+        return $"visible {mark.IsVisibleInTree()}, at {place.Origin} of {mark.GetViewportRect().Size}, "
+            + $"scale {place.Scale}, size {mark.Size}, colour {mark.Modulate} and {mark.SelfModulate}, z {mark.ZIndex}, "
+            + $"child {mark.GetIndex()} of {mark.GetParent().GetChildCount()} in {mark.GetParent().Name}";
+    }
+
+    private static string WhyNotAsked(CardModel card)
+    {
+        if (card.Pile?.Type != PileType.Hand)
+            return $"the card is in {card.Pile?.Type.ToString() ?? "no pile"}, not in the hand";
+
+        if (!card.CanPlay(out UnplayableReason reason, out AbstractModel? preventer))
+            return $"the game doesn't let you play it now ({reason}{(preventer is null ? "" : $", {preventer.Id}")})";
+
+        return card.CanPlayTargeting(null) ? "the players' turn isn't under way" : "it isn't aimed at a target yet";
+    }
+
+    private static void Tell(CardModel card, string mark, string cause)
+    {
+        string line = $"[VanillaPlusUI] No preview of {card.Id}, {mark}: {cause}.";
+        if (told.Add(line))
+            Log.Info(line);
+    }
+
     private static void Guard(Action handler)
     {
         // The game raises these events inside its turn loop, so nothing may escape a handler. A lost log
-        // line doesn't switch the display off.
+        // line doesn't switch the display off. No other build does this work, so it goes without a name.
         if (!ModEntry.Failsafe.Tripped)
-            ModEntry.Failsafe.Attempt(handler);
+            ModEntry.Failsafe.Attempt(handler, null);
     }
 
     private static void OnPlayerEndedTurn(Player player)
@@ -66,9 +217,12 @@ internal static class ForecastLog
             return;
         }
 
-        // In co-op, the last player to end their turn sets the forecast that counts.
+        // In co-op, the last player to end their turn sets the forecast that counts. Until then the
+        // others can still play cards, which can win the fight.
         List<Creature> creatures = combat.Creatures.ToList();
-        pending = new PendingForecast(combat, combat.RoundNumber, forecast, creatures);
+        if (CombatManager.Instance.AllPlayersReadyToEndTurn())
+            pending = new PendingForecast(combat, combat.RoundNumber, forecast, creatures);
+
         Log.Info(
             $"[VanillaPlusUI] Forecast as round {combat.RoundNumber} ends (truncated {forecast.Truncated}):\n{Lines(creatures, c => $"{State(c)} -> {Describe(forecast, c)}")}"
         );

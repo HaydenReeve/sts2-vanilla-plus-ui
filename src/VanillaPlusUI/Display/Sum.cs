@@ -28,6 +28,16 @@ internal readonly record struct Term(string? Source, int Amount)
     /// </summary>
     public bool IsAttack => Source == HpLoss.ATTACK || Of == HpLoss.ATTACK;
 
+    /// <summary>
+    ///     The chance that the creature dies, which such a term has in place of a number.
+    /// </summary>
+    public string? DeathOdds { get; init; }
+
+    /// <summary>
+    ///     Whether a card that causes it is drawn as one, and not as a sword.
+    /// </summary>
+    public bool ShowsCard { get; init; }
+
     /// <summary>Whether it may not happen.</summary>
     public bool InDoubt { get; init; }
 

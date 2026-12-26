@@ -63,6 +63,26 @@ internal sealed class PlayerTurns
     }
 
     /// <summary>
+    ///     Returns the number of the round that <paramref name="step"/> of <paramref name="combat"/> comes
+    ///     in.
+    /// </summary>
+    public int RoundAt(RoundStep step, ICombatState combat)
+    {
+        return combat.RoundNumber + (step >= RoundStep.PlayerTurnStartBefore && !Again ? 1 : 0);
+    }
+
+    /// <summary>
+    ///     Returns the number of the turn that the player with <paramref name="state"/> is in at
+    ///     <paramref name="step"/>.
+    /// </summary>
+    public int TurnAt(RoundStep step, PlayerCombatState state)
+    {
+        bool isNext = step >= RoundStep.PlayerTurnStartBefore
+            && starting.Any(c => c.Player?.PlayerCombatState == state);
+        return state.TurnNumber + (isNext ? 1 : 0);
+    }
+
+    /// <summary>
     ///     Whether <paramref name="creature"/> does anything at <paramref name="step"/>. An enemy can
     ///     always act in the players' turn.
     /// </summary>

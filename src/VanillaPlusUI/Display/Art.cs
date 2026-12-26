@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Forecast.Fights;
 
 namespace VanillaPlusUI.Display;
 
@@ -23,13 +24,41 @@ internal readonly record struct Icon(Texture2D Texture, Rect2 Ink)
     public bool Mirrored { get; init; }
 
     /// <summary>
+    ///     What draws the picture, or <see langword="null"/> when it is drawn as it is.
+    /// </summary>
+    public Material? Paint { get; init; }
+
+    /// <summary>The colour that tints the picture.</summary>
+    public Color Tint { get; init; } = Colors.White;
+
+    /// <summary>
+    ///     The size of the drawing, whose shape <see cref="DrawOn"/> keeps, or <see langword="null"/> when
+    ///     it is the picture's own.
+    /// </summary>
+    public Vector2? Size { get; init; }
+
+    /// <summary>
+    ///     How wide the drawing is for each pixel of its height.
+    /// </summary>
+    public float Shape
+    {
+        get
+        {
+            Vector2 drawn = Ink.Size * (Size ?? Texture.GetSize());
+            return drawn.X / drawn.Y;
+        }
+    }
+
+    /// <summary>
     ///     Puts the picture on <paramref name="node"/> so that the drawing in it is
     ///     <paramref name="height"/> tall. Returns where the drawing is on the node.
     /// </summary>
     public Rect2 DrawOn(TextureRect node, float height)
     {
-        Vector2 full = Texture.GetSize() * (height / (Ink.Size.Y * Texture.GetHeight()));
+        Vector2 full = new Vector2(height * Shape, height) / Ink.Size;
         node.Texture = Texture;
+        node.Material = Paint;
+        node.Modulate = Tint;
         node.FlipH = Mirrored;
         node.Size = full;
         Rect2 ink = new(Ink.Position * full, Ink.Size * full);
@@ -62,15 +91,20 @@ internal static class Art
     public static readonly Color DarkGreen = new("0F2600");
 
     /// <summary>
-    ///     The game's heart, skull, shield, and small arrow, as the tooltip draws them.
+    ///     The game's heart, shield, and small arrow, as the tooltip draws them.
     /// </summary>
     public static readonly Icon HeartIcon = new(
         Load("packed/common_ui/top_bar/top_bar_heart.png"),
         new Rect2(0.08f, 0.05f, 0.85f, 0.8625f)
     );
 
-    /// <inheritdoc cref="HeartIcon"/>
-    public static readonly Icon SkullIcon = new(Load("ui/emote/skull.png"), new Rect2(0.042f, 0.014f, 0.93f, 0.944f));
+    /// <summary>
+    ///     The game's pale skull, as red as the one at the end of a line.
+    /// </summary>
+    public static readonly Icon SkullIcon = new(Load("ui/emote/skull.png"), new Rect2(0.042f, 0.014f, 0.93f, 0.944f))
+    {
+        Tint = new Color(0.988f, 0.322f, 0.314f),
+    };
 
     /// <inheritdoc cref="HeartIcon"/>
     public static readonly Icon ShieldIcon = new(Load("ui/combat/block.png"), new Rect2(0.148f, 0.164f, 0.711f, 0.75f));
@@ -100,11 +134,15 @@ internal static class Art
 
     /// <summary>
     ///     Returns the game's own icon for <paramref name="term"/>, or <see langword="null"/> when it has
-    ///     none. An attack has the sword that the game's intent shows for that much damage, and so has a
-    ///     card.
+    ///     none. An attack has the sword that the game's intent shows for that much damage. Of the
+    ///     cards, one that hurts your side is a small card, and one that hurts an enemy has the
+    ///     sword.
     /// </summary>
     public static Icon? IconOf(Term term)
     {
+        if (term.DeathOdds is not null)
+            return SkullIcon;
+
         if (term.Source == HpLoss.ATTACK)
             return SwordFor(-term.Amount);
 
@@ -113,6 +151,7 @@ internal static class Art
             PowerModel power => new Icon(power.Icon, powerInk),
             OrbModel orb => new Icon(orb.Icon, new Rect2(0.06f, 0.06f, 0.89f, 0.9f)),
             RelicModel relic => new Icon(relic.Icon, powerInk),
+            CardModel card when term.ShowsCard => CardPicture.Of(card),
             CardModel => SwordFor(-term.Amount),
             _ => null,
         };
@@ -133,27 +172,35 @@ internal static class Art
 
     /// <summary>
     ///     Returns the icon of what <paramref name="cause"/> names in the tooltip. It is as
-    ///     <see cref="IconOf"/> gives it, but a sword points as it does in the game, and a card has its
-    ///     own picture.
+    ///     <see cref="IconOf"/> gives it, but a sword points as it does in the game, and every card is a
+    ///     small card.
     /// </summary>
     public static Icon? TipIconOf(Term cause)
     {
-        if (ModelOf(cause.Source) is CardModel card)
-            return new Icon(card.Portrait, new Rect2(0f, 0f, 1f, 1f));
-
-        return IconOf(cause) is
+        return IconOf(cause with { ShowsCard = true }) is
             { } icon
             ? icon with { Mirrored = false }
             : null;
     }
 
     /// <summary>
-    ///     Returns the game's own name for what <paramref name="source"/> names. A few of its models have
-    ///     none, and then the identifier has to do.
+    ///     Returns the name that the player sees for what <paramref name="source"/> names, or the
+    ///     identifier when it has none.
     /// </summary>
     public static string NameOf(string? source)
     {
-        LocString? name = ModelOf(source) switch
+        return TitleOf(source) ?? source?.Split('.')[^1].Capitalize() ?? "?";
+    }
+
+    /// <summary>
+    ///     Returns the name that the player sees for what <paramref name="source"/> names, or the name of
+    ///     its mod when that gives it none. Returns <see langword="null"/> when there is neither, as for
+    ///     code that a mod changes.
+    /// </summary>
+    public static string? TitleOf(string? source)
+    {
+        AbstractModel? model = ModelOf(source);
+        LocString? name = model switch
         {
             PowerModel power => power.Title,
             RelicModel relic => relic.Title,
@@ -163,9 +210,15 @@ internal static class Art
             EnchantmentModel enchantment => enchantment.Title,
             AfflictionModel affliction => affliction.Title,
             MonsterModel monster => monster.Title,
+            ModifierModel modifier => modifier.Title,
             _ => null,
         };
-        return name?.GetFormattedText() ?? source?.Split('.')[^1].Capitalize() ?? "?";
+        if (name?.Exists() == true)
+            return name.GetFormattedText();
+
+        return model is null || model.GetType().Assembly == typeof(AbstractModel).Assembly
+            ? null
+            : GameplayMods.NameOf(model.GetType().Assembly);
     }
 
     private static Texture2D Load(string path)

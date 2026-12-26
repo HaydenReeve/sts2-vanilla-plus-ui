@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Lethal;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Receipts;
 
@@ -20,16 +21,26 @@ internal enum TipColor
 
     /// <summary>HP regained.</summary>
     Gain,
+
+    /// <summary>Neither, for words.</summary>
+    None,
 }
 
 /// <summary>One icon of the tooltip and its figure.</summary>
 /// <param name="Cause">
-///     What the icon stands for, or <see langword="null"/> for block that clears, which nothing
-///     causes. An attack's amount chooses its sword.
+///     What the icon stands for, or <see langword="null"/> for block that goes: it clears, or it is
+///     another creature's and stops a part of the hit. An attack's amount chooses its sword.
 /// </param>
 /// <param name="Figure">The figure as text.</param>
 /// <param name="Color">What it is about.</param>
-internal sealed record TipPart(Term? Cause, string Figure, TipColor Color);
+internal sealed record TipPart(Term? Cause, string Figure, TipColor Color)
+{
+    /// <summary>
+    ///     How many alike the figure adds up, when the name of the cause goes before it, or 0 when it has
+    ///     no name.
+    /// </summary>
+    public int Count { get; init; }
+}
 
 /// <summary>
 ///     Some of what happens in a round, under one name.
@@ -66,6 +77,10 @@ internal sealed record TipMoment
 /// <param name="NotCounted">
 ///     The identifiers of what the forecast can't work out.
 /// </param>
+/// <param name="Next">
+///     What comes for the creature in the next round, or <see langword="null"/> when nothing is known
+///     to.
+/// </param>
 internal sealed record TipText
 (
     int Hp,
@@ -73,7 +88,8 @@ internal sealed record TipText
     string? Odds,
     (int Least, int Most)? Others,
     IReadOnlyList<TipMoment> Moments,
-    IReadOnlyList<string> NotCounted
+    IReadOnlyList<string> NotCounted,
+    TipPart? Next = null
 )
 {
     /// <summary>
@@ -82,17 +98,33 @@ internal sealed record TipText
     /// </summary>
     /// <param name="forecast">What the round does to the creature.</param>
     /// <param name="worst">
-    ///     The receipt of the worst way it can go, or <see langword="null"/> when it costs nothing and
-    ///     brings nothing.
+    ///     The receipt of the worst way it can go. It is <see langword="null"/> when that way costs
+    ///     nothing and brings nothing.
     /// </param>
     /// <param name="hp">The creature's HP now.</param>
     /// <param name="card">
-    ///     The identifier and the name of the hovered card, whose own effects go under its name.
+    ///     The identifier and the name of the hovered card. Its own effects go under its name.
     /// </param>
-    public static TipText? Of(CreatureForecast forecast, Receipt? worst, int hp, (string Id, string Name)? card)
+    /// <param name="doom">
+    ///     The identifier of Doom and how far the creature is from it, or <see langword="null"/> when it
+    ///     has none.
+    /// </param>
+    public static TipText? Of(
+        CreatureForecast forecast,
+        Receipt? worst,
+        int hp,
+        (string Id, string Name)? card,
+        (string Id, DoomAhead Ahead)? doom = null
+    )
     {
         IReadOnlyList<ReceiptLine> lines = worst?.Lines ?? [];
-        if (lines.Count == 0 && forecast.NotPreviewed.Count == 0)
+        TipPart? next = doom is ({ } id, { IsDueNext: true } ahead)
+            ? new TipPart(new Term(id, 0), $"due next round{(ahead.NextInDoubt ? "?" : "")}", TipColor.None)
+            {
+                Count = 1,
+            }
+            : null;
+        if (lines.Count == 0 && forecast.NotPreviewed.Count == 0 && next is null)
             return null;
 
         List<HpOutcome> others = forecast.Outcomes.Where(o => o.Hp != forecast.WorstHp).ToList();
@@ -101,9 +133,22 @@ internal sealed record TipText
             forecast.WorstHp,
             others.Count == 0 ? null : forecast.Outcomes.First(o => o.Hp == forecast.WorstHp).Odds,
             others.Count == 0 ? null : (others.Min(o => o.Hp), others.Max(o => o.Hp)),
-            MomentsOf(lines, card),
-            forecast.NotPreviewed
+            MomentsOf(lines, card, doom?.Ahead),
+            forecast.NotPreviewed,
+            next
         );
+    }
+
+    /// <summary>
+    ///     Returns what the tooltip tells of <paramref name="receipt"/> for a creature that doesn't
+    ///     lose HP or get block: everything when its HP changes, and otherwise only the Doom that
+    ///     spares it.
+    /// </summary>
+    public static Receipt? WithoutLoss(Receipt? receipt)
+    {
+        return receipt is null || receipt.Lines.Any(l => l.HpChange != 0)
+            ? receipt
+            : receipt with { Lines = receipt.Lines.Where(l => l.Event == ReceiptEvent.Spared).ToList() };
     }
 
     /// <summary>
@@ -114,7 +159,11 @@ internal sealed record TipText
         return amount < 0 ? $"\u2212{-amount}" : $"+{amount}";
     }
 
-    private static List<TipMoment> MomentsOf(IReadOnlyList<ReceiptLine> lines, (string Id, string Name)? card)
+    private static List<TipMoment> MomentsOf(
+        IReadOnlyList<ReceiptLine> lines,
+        (string Id, string Name)? card,
+        DoomAhead? doom
+    )
     {
         List<TipMoment> moments = [];
         List<IReadOnlyList<TipPart>> effects = [];
@@ -124,7 +173,11 @@ internal sealed record TipText
         for (int i = 0; i < lines.Count; i++)
         {
             ReceiptLine line = lines[i];
-            effects.Add(PartsOf(line));
+            effects.Add(
+                line.Event == ReceiptEvent.Spared
+                    ? [PartOf(line, doom)]
+                    : PartsOf(line, line.Source != HpLoss.ATTACK && line.Source != card?.Id)
+            );
             missing += line.Overkill;
             if (i + 1 < lines.Count && KeyOf(lines[i + 1]) == KeyOf(line))
                 continue;
@@ -137,11 +190,12 @@ internal sealed record TipText
 
         return moments;
 
-        // Block that clears has a row of its own. Something in doubt goes under its odds.
+        // Block that clears has a row of its own. Something in doubt goes under its odds, and Doom that spares the
+        // creature has its doubt beside its number.
         (ReceiptMoment, bool, string Name) KeyOf(ReceiptLine line)
         {
             string name = card?.Id == line.Source && line.Source is not null ? card!.Value.Name :
-                line.Certain ? NameOf(line.Moment) : $"{HpOutcome.OddsOf(line.Chance)} chance";
+                line.Certain || line.Event == ReceiptEvent.Spared ? NameOf(line.Moment) : $"{HpOutcome.OddsOf(line.Chance)} chance";
             return (line.Moment, line.Event == ReceiptEvent.BlockCleared, name);
         }
     }
@@ -159,15 +213,36 @@ internal sealed record TipText
     }
 
     /// <summary>
-    ///     Returns the parts of one effect. An attack has its own size and then what each modifier adds.
-    ///     Anything else has a sign for what it does to the creature, and so do its modifiers.
+    ///     Returns what Doom says as it comes due and leaves the creature alive: how much more damage it
+    ///     would have taken.
     /// </summary>
-    private static List<TipPart> PartsOf(ReceiptLine line)
+    private static TipPart PartOf(ReceiptLine line, DoomAhead? doom)
+    {
+        int damage = doom?.Damage ?? (line.HpAfter - line.Amount);
+        string mark = doom?.DamageInDoubt == true ? "?" : "";
+        return new TipPart(new Term(line.Source, 0), $"in {damage}{mark} damage", TipColor.None) { Count = 1 };
+    }
+
+    /// <summary>
+    ///     Returns the parts of one effect. An attack has its own size and then what each modifier adds.
+    ///     Anything else has a sign for what it does to the creature, and so do its modifiers. When
+    ///     <paramref name="named"/> says that the name of the cause goes with it, every figure is for all
+    ///     alike.
+    /// </summary>
+    private static List<TipPart> PartsOf(ReceiptLine line, bool named)
     {
         if (line.Event == ReceiptEvent.BlockCleared)
             return [new TipPart(null, Signed(line.BlockChange), TipColor.Block)];
         if (line.Event == ReceiptEvent.Killed)
-            return [new TipPart(new Term(line.Source, line.HpChange), Signed(line.HpChange), TipColor.Loss)];
+        {
+            return
+            [
+                new TipPart(new Term(line.Source, line.HpChange), Signed(line.HpChange), TipColor.Loss)
+                {
+                    Count = named ? 1 : 0,
+                },
+            ];
+        }
 
         bool isAttack = line.Source == HpLoss.ATTACK;
         bool isHit = line.Event == ReceiptEvent.Hit;
@@ -175,24 +250,30 @@ internal sealed record TipText
         // After a death, a loss is only part of what the creature still needed.
         TipColor color = line.HpChange > 0 ? TipColor.Gain :
             line.HpChange < line.Overkill && !isAttack ? TipColor.Loss : TipColor.Block;
-        string times = line.Times > 1 ? $"x{line.Times}" : "";
+        int each = named ? line.Times : 1;
+        string times = line.Times > each ? $"x{line.Times}" : "";
         int whole = (line.Amount + line.Modifiers.Sum(m => m.Share)) * line.Times;
+
+        TipPart[] stopped = line.OthersBlock > 0
+            ? [new TipPart(null, Signed(-sign * line.OthersBlock), TipColor.Block)]
+            : [];
 
         return
         [
             new TipPart(
                 new Term(line.Source, isHit ? -whole : whole),
-                (isAttack ? $"{line.Amount}" : Signed(sign * line.Amount)) + times,
+                (isAttack ? $"{line.Amount}" : Signed(sign * line.Amount * each)) + times,
                 color
-            ),
-            .. line.Modifiers.Select(m => Change(m, times)), .. line.HpModifiers.Select(m => Change(m, "")),
+            ) { Count = named ? line.Times : 0 },
+            .. line.Modifiers.Select(m => Change(m with { Share = m.Share * each }, times)), .. stopped,
+            .. line.HpModifiers.Select(m => Change(m, "")),
         ];
 
-        TipPart Change(Modifier modifier, string each)
+        TipPart Change(Modifier modifier, string suffix)
         {
             return new TipPart(
                 new Term(modifier.Source, 0) { Of = line.Source ?? "" },
-                Signed(sign * modifier.Share) + each,
+                Signed(sign * modifier.Share) + suffix,
                 color
             );
         }

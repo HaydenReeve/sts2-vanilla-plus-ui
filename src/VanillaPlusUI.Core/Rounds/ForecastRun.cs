@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 
+using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
@@ -57,8 +58,8 @@ public sealed class ForecastRun
 
     /// <summary>
     ///     The finished forecast, or <see langword="null"/> while the run has work left or once it has
-    ///     stopped at <see cref="ForecastRunner.MAX_STEPS"/>, <see cref="ForecastRunner.MAX_EFFECTS"/>, or
-    ///     something <see cref="NotPreviewed"/>.
+    ///     stopped at <see cref="ForecastRunner.MAX_STEPS"/>, <see cref="ForecastRunner.MAX_EFFECTS"/>,
+    ///     <see cref="ForecastRunner.MAX_DEPTH"/>, or something <see cref="NotPreviewed"/>.
     /// </summary>
     public ForecastResult? Result { get; private set; }
 
@@ -67,6 +68,12 @@ public sealed class ForecastRun
     ///     <see cref="Rounds.NotPreviewed"/>.
     /// </summary>
     public string? NotPreviewed { get; private set; }
+
+    /// <summary>
+    ///     The random hits of the card that the run plays, or <see langword="null"/> when it has none. The
+    ///     run keeps them for the display, and its <see cref="Result"/> counts them already.
+    /// </summary>
+    public RandomHits? RandomHits { get; set; }
 
     /// <summary>
     ///     Whether the run has ended, with a <see cref="Result"/> or without one.
@@ -112,9 +119,6 @@ public sealed class ForecastRun
     ///     most <see cref="PACE"/> branches it only reads, copies, trims, or summarises. Marking the dead
     ///     and picking the likeliest branches are cheap enough to run whole. Drop the run if this throws.
     /// </summary>
-    /// <exception cref="InvalidOperationException">
-    ///     A reader's effects nest deeper than <see cref="ForecastRunner.MAX_DEPTH"/>.
-    /// </exception>
     public bool Advance(TimeSpan budget)
     {
         long began = Stopwatch.GetTimestamp();
@@ -368,7 +372,8 @@ public sealed class ForecastRun
         CreatureId? actor = null
     )
     {
-        CheckDepth(depth, step);
+        if (IsTooDeep(depth))
+            yield break;
 
         if (effects.Count == 0)
             output.Add(branch);
@@ -520,7 +525,7 @@ public sealed class ForecastRun
                         target = target.WithHistories(h => h with { BlockArriving = h.BlockArriving + gain.Amount });
 
                     ledger = ledger.With(target with { Block = target.Block + gain.Amount });
-                    events.Add(new BlockGained(gain.Target, gain.Amount, gain.Shared));
+                    events.Add(new BlockGained(gain.Target, gain.Amount, gain.Shared) { Source = gain.Source });
                 }
 
                 break;
@@ -560,7 +565,9 @@ public sealed class ForecastRun
                 if (change.Delta != 0 && ledger[change.Target].IsAlive)
                 {
                     ledger = ledger.With(ledger[change.Target].WithPowerDelta(change.PowerId, change.Delta));
-                    events.Add(new PowerChanged(change.Target, change.PowerId));
+                    events.Add(
+                        new PowerChanged(change.Target, change.PowerId, change.Delta, change.Applier, change.Removes)
+                    );
                 }
 
                 break;
@@ -581,6 +588,9 @@ public sealed class ForecastRun
 
             case LeaveOut missed:
                 MarkLeftOut(missed.Target, missed.Source);
+                break;
+
+            case Spare:
                 break;
 
             case Join joined:
@@ -711,7 +721,8 @@ public sealed class ForecastRun
         int depth
     )
     {
-        CheckDepth(depth, step);
+        if (IsTooDeep(depth))
+            return branch;
 
         foreach (ForecastEffect effect in effects)
         {
@@ -783,13 +794,16 @@ public sealed class ForecastRun
         return reactors.SelectMany(r => r.React(change, step, Standing(change.Creature, branch.Ledger))).ToList();
     }
 
-    private static void CheckDepth(int depth, RoundStep step)
+    /// <summary>
+    ///     Whether effects have nested too far, which ends the run. Each may set off the next one
+    ///     for ever.
+    /// </summary>
+    private bool IsTooDeep(int depth)
     {
-        if (depth > ForecastRunner.MAX_DEPTH)
-        {
-            throw new InvalidOperationException(
-                $"Forecast effects nested deeper than {ForecastRunner.MAX_DEPTH} at {step}; a reader may be feeding itself."
-            );
-        }
+        if (depth <= ForecastRunner.MAX_DEPTH)
+            return false;
+
+        steps = ForecastRunner.MAX_STEPS;
+        return true;
     }
 }

@@ -60,6 +60,17 @@ public class CodeTracerTests
         reader.Hits.ShouldBeInRange(1, 20);
     }
 
+    /// <summary>
+    ///     A patch can call the method it is on, and following it asks about that call again.
+    /// </summary>
+    [Fact]
+    public void AReaderThatFollowsTheSameCallAgainComesToAnEnd()
+    {
+        MethodInfo method = typeof(Cards).GetMethod(nameof(Cards.Mystery))!;
+
+        new CodeTracer(new LoopingReader()).Trace(method, [CodeTracer.Unknown]).ShouldBeNull();
+    }
+
     [Fact]
     public void AnUnknownCallCannotBeRead()
     {
@@ -215,6 +226,37 @@ public class CodeTracerTests
     {
         MethodInfo played = typeof(Counter).GetMethod(nameof(Counter.Played))!;
         return new CodeTracer(new HitReader()).Trace(played, [counter], before);
+    }
+
+    /// <summary>
+    ///     Follows each method again to say whether it is changed.
+    /// </summary>
+    private sealed class LoopingReader : ICallReader
+    {
+        public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+        {
+            return null;
+        }
+
+        public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+        {
+            return at.Follow(method, arguments) is null;
+        }
+
+        public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
+        {
+            return true;
+        }
+
+        public bool CanWrite(FieldInfo field)
+        {
+            return false;
+        }
+
+        public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
+        {
+            return null;
+        }
     }
 
     /// <summary>Knows only the command that hits.</summary>

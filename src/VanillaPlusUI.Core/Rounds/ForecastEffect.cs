@@ -69,7 +69,18 @@ public sealed record ClearBlock(CreatureId Target, int Keep = 0) : ForecastEffec
 /// <summary>
 ///     The amount of one of the target's powers changes.
 /// </summary>
-public sealed record ChangePower(CreatureId Target, string PowerId, int Delta) : ForecastEffect;
+public sealed record ChangePower(CreatureId Target, string PowerId, int Delta) : ForecastEffect
+{
+    /// <summary>
+    ///     Who applies the change, or <see langword="null"/> when the game names nobody.
+    /// </summary>
+    public CreatureId? Applier { get; init; }
+
+    /// <summary>
+    ///     Whether the game takes the whole power away, which nothing answers.
+    /// </summary>
+    public bool Removes { get; init; }
+}
 
 /// <summary>
 ///     The target's maximum HP rises, and its HP with it. The breakdown counts the HP as a loss below
@@ -85,6 +96,13 @@ public sealed record GainMaxHp(CreatureId Target, int Amount, string? Source = n
 /// </summary>
 public sealed record Kill(CreatureId Target, string? Source = null, bool Forced = false, int? Above = null)
     : ForecastEffect;
+
+/// <summary>
+///     An effect that kills, such as Doom, comes due, and leaves the target alive. It would have
+///     killed it on <paramref name="Amount"/> HP or less. The target doesn't change, and the
+///     receipt has it.
+/// </summary>
+public sealed record Spare(CreatureId Target, string Source, int Amount) : ForecastEffect;
 
 /// <summary>
 ///     The target does something else in place of the move it planned, as when it is stunned.
