@@ -31,7 +31,7 @@ The forecast covers the end of your turn and the enemies' turn. It leaves out wh
 
 ## Hovering a card
 
-While you hover, hold, or aim a card, the lines and intents show the round with that card played. If a card needs a target and has several to choose from, aim it to see this.
+While you hover, hold, or aim a card, the lines show the round with that card played, and an enemy that dies before it acts has a faded intent. If a card needs a target and has several to choose from, aim it to see this.
 
 - A green number is better for you, and a red number is worse.
 - A faded part of the line is an attack that the card stops.
@@ -93,11 +93,14 @@ Each top-level folder has one purpose.
 - `src/` holds the mod and its forecast engine. The engine has no game references.
 - `tests/` holds the unit tests, fight tests, benchmarks, and test driver.
 - `docs/` holds the testing guide.
+- `assets/readme/` holds the README art.
+- `assets/workshop/` holds the Steam Workshop text, image, and gallery.
+- `scripts/` holds the Steam Workshop upload script.
 - `.claude/` holds settings and a skill for AI coding agents.
 - `.config/` holds the local .NET tool manifest.
 - `.githooks/` holds the leak guard that checks commits and pushes.
-- `.github/` holds the workflows, shared check versions, Dependabot settings, and pull request template.
-- `artifacts/` holds build output and is git-ignored.
+- `.github/` holds the workflows, shared check versions, and Dependabot settings.
+- `artifacts/` receives build output and stays out of git.
 
 ## Building
 
@@ -106,6 +109,8 @@ The build compiles against reference assemblies from NuGet, so it works without 
 Run `dotnet build`.
 
 With `Sts2GameDir` or the `STS2_GAME_DIR` environment variable set, the build copies the mod into that game.
+
+A Release build also assembles the Steam Workshop upload in `artifacts/workshop/`. It stops when an image there is 1 MB or larger, because Steam refuses those.
 
 ## Testing
 
@@ -138,8 +143,31 @@ To run the tools locally, install the .NET 9 SDK for the build and the .NET 10 S
 
 A leak guard blocks commits and pushes that contain personal or machine-specific data. Set it up once in each clone with the [hooks README](.githooks/README.md).
 
+The shared checks read every pull request. A leak, a failing unit test, or new text that breaks the prose rules blocks the merge.
+
+When you report a wrong number, add a screenshot of the turn. Before you attach the game's log, remove the player names and Steam IDs from it.
+
+## Releasing
+
+A version tag starts the release workflow, and you upload the release to the Steam Workshop from your own PC.
+
+1. Open a pull request that sets `version` in `src/VanillaPlusUI/VanillaPlusUI.json`. In the same pull request, write the Steam change note in the `changeNote` field of `assets/workshop/workshop.json`, and include `vX.Y.Z` in it. Squash-merge the pull request.
+2. Tag that commit `vX.Y.Z`.
+3. Push the tag. The workflow builds the mod and creates a draft GitHub release.
+4. Review the draft's notes.
+5. Publish the release.
+6. With Steam running and signed in, and the GitHub CLI signed in too, set `STS2_MOD_UPLOADER_DIR` to the folder that contains Mega Crit's `ModUploader.exe`. Then run the upload script from PowerShell 7.
+
+```powershell
+./scripts/Publish-Workshop.ps1 -Tag vX.Y.Z
+```
+
+Use `-FirstUpload` once to create the private Workshop item and write its ID to `assets/workshop/mod_id.txt`. Commit that file before the next release.
+
+For a dry run, start the release workflow by hand from the Actions tab. It builds both packages, and leaves tags and releases alone.
+
 ## Licence
 
 GPL-3.0. See [LICENSE](LICENSE).
 
-Vanilla+ UI is an unofficial fan mod. Mega Crit doesn't endorse or support it.
+Vanilla+ UI is an unofficial fan mod. Mega Crit doesn't endorse or support it. Mega Crit owns the game art in the images under `assets/`, and the GPL-3.0 licence doesn't cover that art.
