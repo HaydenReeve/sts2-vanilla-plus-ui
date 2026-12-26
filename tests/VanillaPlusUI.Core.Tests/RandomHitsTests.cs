@@ -42,9 +42,9 @@ public class RandomHitsTests
     }
 
     [Theory]
-    // Five hits of 5 among three enemies: 10 or 5 two times out of three.
+    // With 5 hits of 5 among three enemies, it is 10 or 5 two times out of three.
     [InlineData(new[] { 0.329, 0.329, 0.165, 0.132, 0.041, 0.004 }, 2)]
-    // One hit among three misses more often than not, and that it may land is worth telling.
+    // One hit among three misses more often than not, and that it may land should be told.
     [InlineData(new[] { 0.67, 0.33 }, 2)]
     [InlineData(new[] { 0.2, 0.2, 0.2, 0.2, 0.2 }, 3)]
     [InlineData(new[] { 1.0 }, 1)]

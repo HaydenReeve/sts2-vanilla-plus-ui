@@ -128,7 +128,7 @@ internal sealed record Blank(Type Type) : Stub(Type)
 }
 
 /// <summary>
-///     One of several objects, where the trace doesn't know which. They are all of the same type when it
+///     One of several objects, where the trace doesn't know which. They all share its type when it
 ///     has one.
 /// </summary>
 public abstract record AnyOf(Type? Type) : Stub(Type)
@@ -140,8 +140,9 @@ public abstract record AnyOf(Type? Type) : Stub(Type)
 }
 
 /// <summary>
-///     A collection that holds only such things as <paramref name="Each"/>, where the trace doesn't know
-///     how many. <paramref name="Type"/> is an interface, which says nothing of how it is made.
+///     A collection that contains only such things as <paramref name="Each"/>, where the trace
+///     doesn't know how many. <paramref name="Type"/> is an interface, which says nothing of how it
+///     is made.
 /// </summary>
 public sealed record Crowd(AnyOf Each, Type Type) : Stub(Type);
 

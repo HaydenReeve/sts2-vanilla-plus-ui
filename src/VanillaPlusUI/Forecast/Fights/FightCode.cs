@@ -143,7 +143,7 @@ internal sealed class FightCode
         bool isFollowed = UnreadEffects.MayFollow(listener.GetType());
         if (plays)
             notes = notes.SetItems(InDoubt);
-        // Nothing else says that the card may have changed what the relic goes by.
+        // Only this says that the card may have changed what the relic goes by.
         else if (isFollowed && !InDoubt.IsEmpty)
             notes = InDoubt.SetItems(notes);
 

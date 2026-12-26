@@ -35,8 +35,8 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     ];
 
     /// <summary>
-    ///     The commands that give a creature other HP without a hit or a kill, which no longer matters to
-    ///     anyone else once the enemies have acted.
+    ///     The commands that give a creature other HP by some means besides a hit or a kill. That
+    ///     no longer matters to anyone else once the enemies have acted.
     /// </summary>
     private static readonly HashSet<string> setting =
     [
@@ -84,7 +84,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
         if (method.Name == "get_Players" && arguments is [ICombatState combat])
             return new Call(PlayersOf(combat, at));
 
-        // While a card is played, all of these are as they are now.
+        // While a card is played, these are all as they are now.
         if ((card is null ? ReadTurn(method, arguments, at) : CardVocabulary.ReadKeywords(method, arguments, at)) is
             { } now)
             return now;
@@ -156,9 +156,10 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     }
 
     /// <summary>
-    ///     Whether a call is a command that only changes enemies, in a way that makes no difference to
-    ///     anyone else while they all live. <see cref="ReactionReader"/> looks out for the deaths. What
-    ///     comes after the enemies' turn can also weaken them, or strengthen their next attack.
+    ///     Whether a call is a command that only changes enemies, in a way that doesn't matter to
+    ///     anyone else while they all live. <see cref="ReactionReader"/> looks out for the deaths.
+    ///     What comes after the enemies' turn can also weaken them, or strengthen their next
+    ///     attack.
     /// </summary>
     private bool Spares(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
@@ -218,7 +219,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
             : arguments.OfType<Stub>().Select(s => s.Type).FirstOrDefault(t => t?.IsAssignableTo(typeof(PowerModel)) == true);
     }
 
-    // Apart from Read, where what the lambda holds would be made for every call.
+    // Apart from Read, where the lambda's captures would be made for every call.
     private static object?[] PlayersOf(ICombatState combat, ITracePoint at)
     {
         return at.LookAll(() => combat.Players);

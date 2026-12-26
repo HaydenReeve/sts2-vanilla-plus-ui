@@ -334,7 +334,8 @@ public sealed class RuleTests : IDisposable
     }
 
     /// <summary>
-    ///     The rule heals the enemies as the second round starts, just after the first forecast's end.
+    ///     The rule heals the enemies as the second round starts, right after the first forecast's
+    ///     end.
     /// </summary>
     [GameFact]
     public void ARuleThatActsAsTheNextRoundStartsLeavesNoMark()

@@ -12,7 +12,7 @@ using VanillaPlusUI.Forecast.Cards;
 namespace VanillaPlusUI.Forecast.Fights;
 
 /// <summary>
-///     Says which powers make no difference to the players while an enemy has them, as long as it lives.
+///     Says which powers don't matter to the players while an enemy has them, as long as it lives.
 /// </summary>
 internal static class EnemyPowers
 {
@@ -39,7 +39,7 @@ internal static class EnemyPowers
 
     /// <summary>
     ///     The questions that each of the game's own powers only answers for the creature that has it, and
-    ///     that change nothing it does to others.
+    ///     that don't change anything it does to others.
     /// </summary>
     private static readonly HashSet<string> own =
     [

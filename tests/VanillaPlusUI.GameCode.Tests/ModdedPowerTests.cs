@@ -93,7 +93,7 @@ public class ModdedPowerTests
 
     /// <summary>
     ///     The power takes HP as the enemy's turn starts and gives it back as that ends, but no more than
-    ///     it took. Nobody can say how much that is, so the enemy stays in doubt. You don't.
+    ///     it took. Nobody can say how much that is. The enemy therefore stays in doubt. You don't.
     /// </summary>
     [GameTheory]
     [InlineData(5, 70)]
@@ -210,7 +210,7 @@ public class ModdedPowerTests
         }
     }
 
-    /// <summary>Plays itself as soon as it is drawn.</summary>
+    /// <summary>Plays itself the moment it is drawn.</summary>
     internal sealed class Flicker() : CardModel(1, CardType.Attack, CardRarity.Common, TargetType.RandomEnemy)
     {
         private static readonly MethodInfo[] damage = typeof(CreatureCmd)

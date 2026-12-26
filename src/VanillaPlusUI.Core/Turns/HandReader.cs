@@ -62,7 +62,7 @@ public sealed class HandReader : IEffectReader
             : [];
     }
 
-    // Apart from Read, where what the lambda holds would be made at every step.
+    // Apart from Read, where the lambda's captures would be made at every step.
     private ForecastEffect Play(CreatureId owner, Hand hand)
     {
         return effects.While(owner, _ => Effects(owner, hand).ToList());

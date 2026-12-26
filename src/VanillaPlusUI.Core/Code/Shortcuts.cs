@@ -69,8 +69,8 @@ public sealed class Shortcuts
 
     /// <summary>
     ///     Whether the trace can pass by a call that may write to <paramref name="notes"/> and returns
-    ///     something to code that only keeps notes, which then doesn't know what. One that writes nothing
-    ///     is most often short, and what it returns is the point of it.
+    ///     something to code that only keeps notes, which then doesn't know what. One that doesn't
+    ///     write is most often short, and what it returns is the point of it.
     /// </summary>
     internal bool AllowUnknown(IReadOnlyCollection<FieldInfo> notes)
     {

@@ -46,7 +46,7 @@ public static class SystemCalls
 
     /// <summary>
     ///     Whether <paramref name="method"/> belongs to .NET. Reflection can reach anything, so it doesn't
-    ///     count. Neither does making a tuple, because its code is as easy to follow as any other.
+    ///     count. Neither does making a tuple, because its code can be followed like any other.
     /// </summary>
     public static bool Owns(MethodBase method)
     {
@@ -222,7 +222,7 @@ public static class SystemCalls
         Func<Lambda, object?[], object?> run
     )
     {
-        // Which of them a lambda picks makes no difference, but the lambda may do something itself.
+        // It doesn't matter which of them a lambda picks, but the lambda may do something itself.
         object? result = others.FirstOrDefault() is Lambda lambda ? run(lambda, [crowd.Each]) : null;
 
         return method.Name[(method.Name.LastIndexOf('.') + 1)..] switch

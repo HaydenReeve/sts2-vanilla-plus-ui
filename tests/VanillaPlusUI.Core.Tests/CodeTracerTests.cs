@@ -189,7 +189,7 @@ public class CodeTracerTests
     }
 
     /// <summary>
-    ///     Each choice only changes a note, so the ways through meet again after it.
+    ///     Each choice only changes a note. The ways through therefore meet again after it.
     /// </summary>
     [Fact]
     public void ManyChoicesBetweenNotesComeToOneEnd()

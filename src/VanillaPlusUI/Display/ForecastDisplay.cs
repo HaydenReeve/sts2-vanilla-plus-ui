@@ -671,7 +671,8 @@ internal static class ForecastDisplay
     /// <summary>
     ///     Writes what the hovered card's random hits are likely to do to <paramref name="creature"/>: the
     ///     chance that it dies, or the HP that it is likely to lose. What <paramref name="sum"/> has from
-    ///     other causes stays on the line. Returns <see langword="null"/> when chance decides nothing.
+    ///     other causes stays on the line. Returns <see langword="null"/> when chance doesn't
+    ///     decide anything.
     /// </summary>
     private static LineText? OddsOf(Creature creature, Sum sum)
     {
@@ -781,8 +782,8 @@ internal static class ForecastDisplay
 
     /// <summary>
     ///     Adds up the worst way the round of <paramref name="result"/> can go for
-    ///     <paramref name="creature"/>, or returns <see langword="null"/> when nothing in it is worth
-    ///     telling. Without a receipt, it gives the loss alone.
+    ///     <paramref name="creature"/>, or returns <see langword="null"/> when nothing in it needs
+    ///     to be told. Without a receipt, it gives the loss alone.
     /// </summary>
     private static Sum? SumOf(Creature creature, ForecastResult? result, string? cardId)
     {

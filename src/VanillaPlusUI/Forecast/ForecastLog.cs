@@ -27,8 +27,8 @@ namespace VanillaPlusUI.Forecast;
 
 /// <summary>
 ///     Logs what goes wrong inside a forecast. Debug and play-test builds also log the forecast as the
-///     players' turn ends, then whether the game did what it said, and why a card has no preview, once
-///     for each reason in a fight.
+///     players' turn ends, then whether the game did what it said. They also log why a card has no
+///     preview, once for each reason in a fight.
 /// </summary>
 internal static class ForecastLog
 {
