@@ -17,6 +17,7 @@ using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.ValueProps;
 
@@ -30,7 +31,7 @@ using Xunit;
 namespace VanillaPlusUI.GameCode.Tests;
 
 /// <summary>
-///     Plays rounds and cards with powers and cards from another mod.
+///     Plays rounds and cards with powers, cards, and orbs from another mod.
 /// </summary>
 public class ModdedPowerTests
 {
@@ -40,21 +41,46 @@ public class ModdedPowerTests
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
-        typeof(Flicker),
+        typeof(Flicker), typeof(EmberOrb), typeof(StormOrb),
     ];
 
     /// <summary>
-    ///     The card plays itself when your next hand draws it, and hits an enemy at random through
-    ///     reflection. Its owner and the enemies are in doubt, and the other player isn't.
+    ///     One orb only stores up its evoke as the turn ends, so nobody is in doubt. The other hits the
+    ///     enemies then, which leaves them and its owner in doubt, and not the other player.
     /// </summary>
     [GameTheory]
-    [InlineData(PileType.Draw, true)]
-    [InlineData(PileType.Discard, true)]
-    [InlineData(PileType.Exhaust, false)]
-    public void ACardThatPlaysItselfWhenDrawnMarksWhomItCanHit(PileType pile, bool isInDoubt)
+    [InlineData(typeof(EmberOrb), false)]
+    [InlineData(typeof(StormOrb), true)]
+    public void AModsOrbMarksWhomItCanChange(Type orb, bool isInDoubt)
+    {
+        using Fight fight = new(2, playerCount: 2);
+        fight.AddOrb(orb, 3);
+        Creature[] reached = isInDoubt ? [fight.You, .. fight.Enemies] : [];
+
+        fight
+            .Forecast()!
+            .Creatures.Where(c => c.Value.NotPreviewed.Count > 0)
+            .Select(c => c.Key)
+            .ShouldBe(reached.Select(CreatureMap.IdOf), true);
+        fight.Play().Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     The card plays itself when it is drawn, and hits an enemy at random through reflection. Its owner
+    ///     and the enemies are in doubt once Centennial Puzzle may draw it, as they are hurt, and the other
+    ///     player isn't. The next hand comes after the forecast's end.
+    /// </summary>
+    [GameTheory]
+    [InlineData(PileType.Draw, false, false)]
+    [InlineData(PileType.Draw, true, true)]
+    [InlineData(PileType.Discard, true, true)]
+    [InlineData(PileType.Exhaust, true, false)]
+    public void ACardThatPlaysItselfWhenDrawnMarksWhomItCanHit(PileType pile, bool draws, bool isInDoubt)
     {
         using Fight fight = new(2, playerCount: 2);
         fight.Add(pile, typeof(Flicker));
+        if (draws)
+            fight.GiveRelic(typeof(CentennialPuzzle));
 
         ForecastResult forecast = fight.Forecast()!;
 
@@ -137,6 +163,50 @@ public class ModdedPowerTests
         )
         {
             return target == Owner && props.IsPoweredAttack() ? Amount : 0m;
+        }
+    }
+
+    private sealed class EmberOrb : OrbModel
+    {
+        private decimal stored = 2m;
+
+        public override decimal PassiveVal => ModifyOrbValue(2m);
+        public override decimal EvokeVal => stored;
+        public override Color DarkenedColor => Colors.Black;
+
+        public override Task BeforeTurnEndOrbTrigger(PlayerChoiceContext choiceContext)
+        {
+            return TriggerPassive(choiceContext, null);
+        }
+
+        public override Task Passive(PlayerChoiceContext choiceContext, Creature? target)
+        {
+            stored += PassiveVal;
+            ActivatePassive();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class StormOrb : OrbModel
+    {
+        public override decimal PassiveVal => ModifyOrbValue(2m);
+        public override decimal EvokeVal => ModifyOrbValue(5m);
+        public override Color DarkenedColor => Colors.Black;
+
+        public override Task BeforeTurnEndOrbTrigger(PlayerChoiceContext choiceContext)
+        {
+            return TriggerPassive(choiceContext, null);
+        }
+
+        public override async Task Passive(PlayerChoiceContext choiceContext, Creature? target)
+        {
+            await CreatureCmd.Damage(
+                choiceContext,
+                CombatState.HittableEnemies,
+                PassiveVal,
+                ValueProp.Unpowered,
+                Owner.Creature
+            );
         }
     }
 

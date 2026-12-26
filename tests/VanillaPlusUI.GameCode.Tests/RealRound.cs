@@ -125,8 +125,9 @@ internal sealed class RealRound : IDisposable
 
     private void Note(int _, int __)
     {
-        // What the game gives back once it has won the fight is no part of the round.
-        if (CombatManager.Instance.IsInProgress)
+        // The forecast ends before the players' next turn, and what the game gives back once it has won the fight
+        // is no part of the round.
+        if (CombatManager.Instance.IsInProgress && !isNextTurn)
             states.Add(Now());
     }
 
@@ -135,9 +136,7 @@ internal sealed class RealRound : IDisposable
         ReceiptMoment moment = combat.CurrentSide == CombatSide.Enemy
             ?
             CombatManager.Instance.IsEnemyTurnStarted ? ReceiptMoment.EnemyTurnEnd : ReceiptMoment.EnemyTurnStart
-            : isNextTurn
-                ? ReceiptMoment.PlayerTurnStart
-                : ReceiptMoment.PlayerTurnEnd;
+            : ReceiptMoment.PlayerTurnEnd;
         return new State(moment, creature.CurrentHp, creature.Block);
     }
 

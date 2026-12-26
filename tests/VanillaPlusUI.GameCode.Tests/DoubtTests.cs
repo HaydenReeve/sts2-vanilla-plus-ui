@@ -49,12 +49,12 @@ public class DoubtTests
 
     /// <summary>
     ///     Stampede plays attacks at random as its owner's turn ends, so any enemy can be hit. Feel No
-    ///     Pain only gives its owner block, for the card that Tyranny exhausts.
+    ///     Pain gives block for the card that Tyranny exhausts, but not before the next turn starts.
     /// </summary>
     [GameTheory]
-    [InlineData(new[] { typeof(StampedePower) }, "POWER.STAMPEDE_POWER", true)]
-    [InlineData(new[] { typeof(FeelNoPainPower), typeof(TyrannyPower) }, "POWER.FEEL_NO_PAIN_POWER", false)]
-    public void AnEffectMarksEveryoneThatItMayReach(Type[] held, string source, bool reachesEnemies)
+    [InlineData(new[] { typeof(StampedePower) }, "POWER.STAMPEDE_POWER")]
+    [InlineData(new[] { typeof(FeelNoPainPower), typeof(TyrannyPower) }, null)]
+    public void AnEffectMarksEveryoneThatItMayReach(Type[] held, string? source)
     {
         using Fight fight = new(2, 10, 2);
         Creature other = fight.Others.Single();
@@ -63,13 +63,14 @@ public class DoubtTests
 
         ForecastResult result = fight.Forecast()!;
 
-        Sources(other).ShouldBe([source]);
+        string[] marks = source is null ? [] : [source];
+        Sources(other).ShouldBe(marks);
         Sources(fight.You).ShouldBeEmpty();
         foreach (Creature enemy in fight.Enemies)
         {
-            Sources(enemy).ShouldBe(reachesEnemies ? [source] : []);
-            if (reachesEnemies)
-                TipText.Of(result.For(CreatureMap.IdOf(enemy)), null, 40, null)!.NotCounted.ShouldBe([source]);
+            Sources(enemy).ShouldBe(marks);
+            if (source is not null)
+                TipText.Of(result.For(CreatureMap.IdOf(enemy)), null, 40, null)!.NotCounted.ShouldBe(marks);
         }
 
         return;

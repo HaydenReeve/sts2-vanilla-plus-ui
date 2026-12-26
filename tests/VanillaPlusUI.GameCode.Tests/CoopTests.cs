@@ -10,6 +10,8 @@ using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 
+using Shouldly;
+
 using Xunit;
 
 namespace VanillaPlusUI.GameCode.Tests;
@@ -147,22 +149,19 @@ public class CoopTests
 
     /// <summary>
     ///     Mythic Form makes a card as your next turn starts, which Pillar of Creation answers with block.
-    ///     Another player's Funerary Mask makes cards too, and yours doesn't answer those.
+    ///     Both come after the forecast's end.
     /// </summary>
-    [GameTheory]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public void ACardThatStartsSomethingElseHasNoPreview(bool pillar, bool isRefused)
+    [GameFact]
+    public void ACardThatStartsSomethingNextTurnHasAPreview()
     {
         using Fight fight = new(1, 10, 2);
-        fight.GiveRelic(typeof(FuneraryMask), fight.Others.Single());
-        if (pillar)
-            fight.Give<PillarOfCreationPower>(fight.You, 3);
+        fight.Give<PillarOfCreationPower>(fight.You, 3);
 
         Comparison comparison = fight.Play(fight.Add(PileType.Hand, typeof(MythicForm)));
 
-        Assert.Equal(isRefused, comparison.Refused is not null);
-        Assert.Empty(comparison.Differences);
+        comparison.Refused.ShouldBeNull();
+        comparison.Unread.ShouldBeEmpty();
+        comparison.Differences.ShouldBeEmpty();
     }
 
     /// <summary>

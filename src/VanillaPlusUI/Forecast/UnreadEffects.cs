@@ -44,9 +44,9 @@ internal static class UnreadEffects
         "AfterAutoPostPlayPhaseEntered", "BeforeSideTurnEndVeryEarly", "BeforeSideTurnEndEarly",
         "BeforeSideTurnEnd", "BeforeFlush", "BeforeFlushLate", "AfterFlush", "AfterSideTurnEnd",
         "AfterSideTurnEndLate", "BeforeSideTurnStart", "AfterBlockCleared", "AfterSideTurnStart",
-        "AfterSideTurnStartLate", .. ModelCode.NextTurn, "BeforeDamageReceived", "AfterDamageReceivedLate",
-        "AfterCurrentHpChanged", "BeforeBlockGained", "AfterBlockGained", "AfterCardDrawnEarly", "AfterCardDrawn",
-        "AfterShuffle", "AfterDiedToDoom", "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
+        "AfterSideTurnStartLate", "BeforeDamageReceived", "AfterDamageReceivedLate", "AfterCurrentHpChanged",
+        "BeforeBlockGained", "AfterBlockGained", "AfterCardDrawnEarly", "AfterCardDrawn", "AfterShuffle",
+        "AfterDiedToDoom", "BeforeTurnEndOrbTrigger", "OnTurnEndInHand",
     ];
 
     /// <summary>
@@ -155,8 +155,7 @@ internal static class UnreadEffects
     );
 
     /// <summary>
-    ///     What draws cards apart from the next hand, some of it when its holder is hurt or something
-    ///     dies. Corrosive Wave answers with poison.
+    ///     What draws cards, some of it when its holder is hurt or something dies. Corrosive Wave answers with poison.
     /// </summary>
     private static readonly (OverrideFinder Starts, OverrideFinder Answers) draws = (
         new OverrideFinder(
@@ -178,8 +177,6 @@ internal static class UnreadEffects
         Chain(typeof(CardCmd), nameof(CardCmd.Exhaust), nameof(AbstractModel.AfterCardExhausted)), discards, creates,
         Chain(typeof(CardCmd), nameof(CardCmd.Transform), nameof(AbstractModel.AfterCardGeneratedForCombat)),
         Chain(typeof(Shiv), nameof(Shiv.CreateInHand), nameof(AbstractModel.AfterCardGeneratedForCombat)),
-        // One card plays itself from the exhaust pile right after what a turn's start exhausts.
-        Chain(typeof(CardCmd), nameof(CardCmd.Exhaust), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredEarly)),
         forges, draws,
         // ReactionReader follows the powers that the other hooks give.
         Chain(
@@ -239,10 +236,8 @@ internal static class UnreadEffects
                 { } player)
                 held = held.Concat(HeldBy(player));
 
-            held = held
-                .Where(m => !Draws.WaitsForDraws(m.GetType()) || Draws.MaySetOff(m, creature, combat, played))
-                .ToList();
-            List<CardModel> cards = creature.Player?.PlayerCombatState?.AllCards.ToList() ?? [];
+            held = held.Where(MayAct).ToList();
+            List<CardModel> cards = creature.Player?.PlayerCombatState?.AllCards.Where(MayAct).ToList() ?? [];
             IReadOnlySet<Type> answers = Chained(
                 held.Select(m => m.GetType()),
                 () => HasSly(creature.Player),
@@ -264,11 +259,20 @@ internal static class UnreadEffects
 
             foreach (AbstractModel model in unread)
             {
-                (bool foes, bool friends) = EffectReach.Of(model.GetType(), Acting);
+                Reach reach = EffectReach.Of(model.GetType(), Acting);
+                // An orb that a mod adds may only write something down for when it is evoked.
+                bool isIdle = model is OrbModel && reach == default(Reach);
                 foreach (Creature reached in living.Where(c =>
-                             c == creature || (c.Side == creature.Side ? friends : foes)
+                             c == creature ? !isIdle : c.Side == creature.Side ? reach.Friends : reach.Foes
                          ))
                     found[reached].Add(model.Id.ToString());
+            }
+
+            continue;
+
+            bool MayAct(AbstractModel model)
+            {
+                return !Draws.WaitsForDraws(model.GetType()) || Draws.MaySetOff(model, creature, combat, played);
             }
         }
 
@@ -451,10 +455,7 @@ internal static class UnreadEffects
             .Draw.GetPile(player)
             .Cards.Concat(PileType.Discard.GetPile(player).Cards)
             .Where(c => !LedgerListeners.IsFromGame(c) && Draws.WaitsForDraws(c.GetType()) && Draws.MayBeDrawn(c));
-        IEnumerable<RelicModel> relics = LedgerListeners
-            .RelicsOf(player)
-            .Where(r => r is not TheAbacus || Draws.MayShuffle(player));
-        return [.. relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. piled, .. drawn];
+        return [.. LedgerListeners.RelicsOf(player), .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. piled, .. drawn];
     }
 
     /// <summary>

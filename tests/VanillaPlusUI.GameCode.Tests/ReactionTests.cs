@@ -150,7 +150,7 @@ public class ReactionTests
         ) { FollowUpStateId = enemy.Monster!.NextMove.Id };
         enemy.Monster.SetMoveImmediate(move);
         if (isHit)
-            fight.GiveRelic(typeof(MercuryHourglass));
+            fight.Give<ConstrictPower>(enemy, 3);
 
         Assert.Equal(isHit ? ["MONSTER.MOCK_ATTACK_MONSTER"] : [], fight.Play().Unread);
     }

@@ -30,7 +30,8 @@ internal enum Change
 ///     What the loss is made of, each with what the hovered card does to it.
 /// </param>
 /// <param name="Loss">
-///     The HP lost, or 0 when the line ends in <see cref="BlockLeft"/> or has only its terms.
+///     The HP lost. It is below zero for a creature that ends with more. It is 0 when the line has
+///     only its terms.
 /// </param>
 /// <param name="ResultChange">
 ///     What the hovered card does. This applies to the number that the line ends in.
@@ -49,7 +50,12 @@ internal sealed record LineText
     /// <summary>
     ///     Whether the line ends in a number, and not in its terms.
     /// </summary>
-    public bool HasResult => Loss > 0 || BlockLeft is not null;
+    public bool HasResult => HasHeart || BlockLeft is not null;
+
+    /// <summary>
+    ///     Whether the line ends in the heart or the skull. The shield never shares their place.
+    /// </summary>
+    public bool HasHeart => Loss > 0 && BlockLeft is null;
 
     /// <summary>
     ///     The HP that chance is likely to take, as in <c>5–10</c>, which the heart then has in place of
@@ -197,13 +203,13 @@ internal sealed class Line
             Fill(next);
 
         Arrange(next, hasShield, room);
-        if (next.Loss == 0)
+        if (!next.HasHeart)
             heart.Clear();
 
         if (!next.HasResult || next == last)
             return;
 
-        bool changes = next.Loss == 0 || heart.Show(next.Heart);
+        bool changes = !next.HasHeart || heart.Show(next.Heart);
         if (changes && (last?.Loss, last?.BlockLeft) != (next.Loss, next.BlockLeft))
         {
             Vector2 middle = new(

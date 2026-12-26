@@ -827,8 +827,8 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             || FightCode.HolderOf(listener) is not
                 { } holder
             || holder == creature
-            || (EffectReach.Of(listener.GetType(), UnreadEffects.Acting) is var (foes, friends)
-                && (holder.Side == creature.Side ? friends : foes));
+            || (EffectReach.Of(listener.GetType(), UnreadEffects.Acting) is var reach
+                && (holder.Side == creature.Side ? reach.Friends : reach.Foes));
     }
 
     private IReadOnlyList<ForecastEffect> Unknown(AbstractModel listener, string hook, RoundStep step, Ledger ledger)

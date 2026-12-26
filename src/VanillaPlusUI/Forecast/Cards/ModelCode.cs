@@ -116,7 +116,7 @@ internal static class ModelCode
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<FieldInfo>> written = new();
 
     /// <summary>
-    ///     The hooks the game runs only as a player's next turn starts, where the forecast ends.
+    ///     The hooks the game runs only as a player's next turn starts, which the forecast ends before.
     /// </summary>
     public static IReadOnlyList<string> NextTurn { get; } =
     [
@@ -381,6 +381,7 @@ internal static class ModelCode
         CodeTracer anyTime = new(new AnyMoment(about, null, null), reads) { Shortcuts = shortcuts };
         List<MethodInfo> round = Hooks(listener.GetType())
             .Where(h => !stages.Contains(h.Name)
+                && !NextTurn.Contains(h.Name)
                 && !(besideFollowed && ReactionReader.Follows(h.Name))
                 // The game runs these of a power only as it gives that to a creature.
                 && !(listener is PowerModel
@@ -403,8 +404,10 @@ internal static class ModelCode
 
             foreach (MethodInfo hook in round)
             {
-                // Most hooks don't say whose turn it is.
-                CombatSide[] sides = SaysSide(hook) ? [CombatSide.Player, CombatSide.Enemy] : [CombatSide.Player];
+                // Most hooks don't say whose turn it is, and the forecast ends before the players' next one.
+                CombatSide[] sides = !SaysSide(hook) ? [CombatSide.Player] :
+                    TurnOf(hook, CombatSide.Player) is { IsNext: true } ? [CombatSide.Enemy] :
+                    [CombatSide.Player, CombatSide.Enemy];
                 object?[] creatures = hook.Name == nameof(AbstractModel.AfterOstyRevived) ? fallen : anyone;
 
                 foreach ((CombatSide side, object? creature) in sides.SelectMany(s => creatures.Select(c => (s, c))))

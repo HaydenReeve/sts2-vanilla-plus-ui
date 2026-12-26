@@ -51,7 +51,7 @@ public sealed class OverrideFinder
 
     private bool Read(Type type)
     {
-        return Overrides(type)
+        return OverridesIn(type, overrides, home)
             .Any(m => CodeSearch.Reaches(
                     m,
                     MAX_METHODS,
@@ -61,11 +61,15 @@ public sealed class OverrideFinder
             );
     }
 
-    private IEnumerable<MethodInfo> Overrides(Type type)
+    /// <summary>
+    ///     Returns the code that <paramref name="type"/> has for any of the methods named in
+    ///     <paramref name="names"/>, which <paramref name="home"/> declares.
+    /// </summary>
+    public static IEnumerable<MethodInfo> OverridesIn(Type type, IReadOnlyCollection<string> names, Assembly home)
     {
         return type
             .GetMethods(INSTANCE)
-            .Where(m => overrides.Contains(m.Name)
+            .Where(m => names.Contains(m.Name)
                 && m.GetBaseDefinition() is var declared
                 && declared.DeclaringType != m.DeclaringType
                 && declared.DeclaringType?.Assembly == home

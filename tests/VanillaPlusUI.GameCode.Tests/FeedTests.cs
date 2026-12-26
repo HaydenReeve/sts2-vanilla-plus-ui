@@ -388,7 +388,7 @@ public class FeedTests
         {
             fight.EndTurn();
             AccessTools.Method(typeof(ForecastLog), "OnPlayerActionsChanged").Invoke(null, [combat]);
-            AccessTools.Method(typeof(ForecastLog), "OnTurnStarted").Invoke(null, [combat]);
+            AccessTools.Method(typeof(ForecastLog), "OnTurnEnded").Invoke(null, [combat]);
         }
         finally
         {

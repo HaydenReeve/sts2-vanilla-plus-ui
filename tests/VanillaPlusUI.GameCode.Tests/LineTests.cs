@@ -270,6 +270,37 @@ public class LineTests
     }
 
     /// <summary>
+    ///     A line ends in the heart or in the shield, and never in both. Healing after block has stopped
+    ///     every hit leaves you with more HP than before, which isn't a loss for the heart to show.
+    /// </summary>
+    [Theory]
+    [InlineData(36, 0, 4, 11, false)]
+    [InlineData(36, 0, 0, 11, false)]
+    [InlineData(47, 8, 4, null, true)]
+    [InlineData(47, 2, 4, null, false)]
+    public void ALineEndsInTheHeartOrTheShield(int blocked, int lost, int healed, int? blockLeft, bool hasHeart)
+    {
+        Sum sum = Of(
+            47,
+            [
+                Hit(HpLoss.ATTACK, blocked + lost, blocked, lost),
+                new ReceiptLine(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.Healed, "POWER.REGEN_POWER", healed)
+                {
+                    HpChange = healed,
+                },
+            ]
+        );
+
+        LineText line = new([], sum.Loss, Change.None, false, default(HeartState))
+        {
+            BlockLeft = sum.EndsInBlock ? sum.Left : null,
+        };
+
+        (line.BlockLeft, line.HasHeart).ShouldBe((blockLeft, hasHeart));
+        line.HasResult.ShouldBe(hasHeart || blockLeft is not null);
+    }
+
+    /// <summary>
     ///     A heart with no sum before it starts close to the bar, and past the shield when there is one.
     /// </summary>
     [Theory]
