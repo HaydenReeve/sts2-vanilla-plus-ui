@@ -59,9 +59,14 @@ public sealed class TurnEffects
     {
         return While(
             owner,
-            ledger => Opponents(owner, ledger)
-                .Select(t => new Hit(new DamageRequest(t, amount, owner, flags, source)))
-                .ToList()
+            ledger =>
+            [
+                new Hit(
+                    Opponents(owner, ledger)
+                        .Select(t => new DamageRequest(t, amount, owner, flags, source))
+                        .ToList()
+                ),
+            ]
         );
     }
 
@@ -83,11 +88,21 @@ public sealed class TurnEffects
     }
 
     /// <summary>
+    ///     <paramref name="owner"/> gains stars, for which <paramref name="blackHole"/> hits every
+    ///     opponent for its amount.
+    /// </summary>
+    public IReadOnlyList<ForecastEffect> HitsForStars(CreatureState owner, string blackHole)
+    {
+        return owner.PowerAmount(blackHole) is var amount and > 0 ? [HitAll(owner.Id, amount, blackHole)] : [];
+    }
+
+    /// <summary>
     ///     <paramref name="owner"/> hits back at <paramref name="dealer"/>, even with its last breath.
     /// </summary>
     public ForecastEffect HitBack(CreatureId owner, CreatureId dealer, decimal amount, string source)
     {
-        return While(dealer, _ => [new Hit(new DamageRequest(dealer, amount, owner, DamageFlags.Unpowered, source))]);
+        Hit hit = new(new DamageRequest(dealer, amount, owner, DamageFlags.Unpowered, source));
+        return new Deferred(ledger => ledger[dealer].IsAlive ? [hit] : []);
     }
 
     /// <summary>

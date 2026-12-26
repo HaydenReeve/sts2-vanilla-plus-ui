@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 
+using HarmonyLib;
+
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
@@ -45,12 +47,17 @@ internal sealed class BufferReader : IReactiveReader
 
 /// <summary>
 ///     Weak, Vulnerable, Frail, and Intangible each lose a stack after the enemies' turn ends, on
-///     every creature. Weak, Vulnerable, and Frail skip that tick when the game has marked them to,
-///     which it does for a debuff an enemy applies to a player during the enemies' turn.
+///     every creature. Nemesis gives its owner an Intangible then, and takes it away a round later.
+///     Weak, Vulnerable, and Frail skip that tick when the game has marked them to, which it does for
+///     a debuff an enemy applies to a player during the enemies' turn.
 /// </summary>
 internal sealed class DurationReader : IEffectReader
 {
     private static readonly string intangible = PowerKeys.Of<IntangiblePower>();
+    private static readonly string nemesis = PowerKeys.Of<NemesisPower>();
+
+    private static readonly AccessTools.FieldRef<NemesisPower, bool> gaveLastRound
+        = AccessTools.FieldRefAccess<NemesisPower, bool>("_shouldApplyIntangible");
 
     private readonly CreatureMap map;
 
@@ -68,22 +75,25 @@ internal sealed class DurationReader : IEffectReader
     private IEnumerable<ForecastEffect> Ticks(CreatureId actor, CreatureState state)
     {
         Creature creature = map[actor];
+        (string Key, PowerModel? Live)[] skippable =
+        [
+            (PowerKeys.Of<WeakPower>(), creature.GetPower<WeakPower>()),
+            (PowerKeys.Of<VulnerablePower>(), creature.GetPower<VulnerablePower>()),
+            (PowerKeys.Of<FrailPower>(), creature.GetPower<FrailPower>()),
+        ];
 
-        foreach (PowerModel? power in new PowerModel?[]
-                 {
-                     creature.GetPower<WeakPower>(), creature.GetPower<VulnerablePower>(),
-                     creature.GetPower<FrailPower>(),
-                 })
+        // A debuff the forecast has added has no live power, and nothing marks it to skip.
+        foreach ((string key, PowerModel? live) in skippable)
         {
-            if (power is
-                {
-                    SkipNextDurationTick: false,
-                }
-                && state.PowerAmount(PowerKeys.Of(power)) > 0)
-                yield return new ChangePower(actor, PowerKeys.Of(power), -1);
+            if (state.PowerAmount(key) > 0 && live?.SkipNextDurationTick != true)
+                yield return new ChangePower(actor, key, -1);
         }
 
-        if (state.PowerAmount(intangible) > 0)
-            yield return new ChangePower(actor, intangible, -1);
+        int held = state.PowerAmount(intangible);
+        bool gives = state.PowerAmount(nemesis) > 0
+            && (creature.GetPower<NemesisPower>() is not
+                    { } power
+                || !gaveLastRound(power));
+        yield return new ChangePower(actor, intangible, (gives ? 1 : 0) - (held > 0 ? 1 : 0));
     }
 }

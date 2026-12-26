@@ -1,3 +1,5 @@
+using System;
+
 using MegaCrit.Sts2.Core.Models;
 
 namespace VanillaPlusUI.Forecast;
@@ -16,5 +18,36 @@ internal static class PowerKeys
     public static string Of<T>() where T : PowerModel
     {
         return ModelDb.GetId<T>().ToString();
+    }
+
+    /// <summary>
+    ///     Returns the key for a number that <paramref name="model"/> keeps to itself, which the ledger
+    ///     holds beside its owner's powers.
+    /// </summary>
+    public static string Note(AbstractModel model, string name)
+    {
+        return $"{model.Id} {name}";
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="key"/> names a <see cref="Note"/> rather than a power.
+    /// </summary>
+    public static bool IsNote(string key)
+    {
+        return key.Contains(' ', StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Returns the game's own unchanging model of the power with <paramref name="key"/>.
+    /// </summary>
+    public static PowerModel ModelOf(string key)
+    {
+        return ModelDb.GetById<PowerModel>(ModelId.Deserialize(key));
+    }
+
+    /// <inheritdoc cref="ModelOf(string)"/>
+    public static PowerModel ModelOf(Type power)
+    {
+        return ModelDb.GetById<PowerModel>(ModelDb.GetId(power));
     }
 }

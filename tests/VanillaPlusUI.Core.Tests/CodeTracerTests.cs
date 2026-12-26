@@ -55,9 +55,63 @@ public class CodeTracerTests
     }
 
     [Fact]
-    public void ALambdaThatTakesAStepCannotBeRead()
+    public void ALambdaTheCodeRunsItselfIsFollowed()
     {
-        Assert.Null(Trace(nameof(Cards.HitsLater)));
+        Assert.Equal(["Hit 6", "Hit 3"], Trace(nameof(Cards.HitsLater)));
+    }
+
+    [Fact]
+    public void ALambdaHandedToSomethingElseCannotTakeAStep()
+    {
+        Assert.Null(Trace(nameof(Cards.HitsAnyTime)));
+    }
+
+    [Fact]
+    public void ALoopOverLiveObjectsTakesAStepForEach()
+    {
+        Assert.Equal(["Hit 4", "Hit 7"], Trace(nameof(Cards.HitsEach), new List<int> { 4, 7 }));
+    }
+
+    [Fact]
+    public void ALoopOverAnInterfaceReadsWhatEachPairHolds()
+    {
+        Dictionary<string, int?> damages = new() { ["a"] = 4, ["b"] = null };
+        Assert.Equal(["Hit 4", "Hit 9"], Trace(nameof(Cards.HitsEachValue), damages));
+    }
+
+    [Fact]
+    public void AQueryOverLiveObjectsIsWorkedOut()
+    {
+        // 4 and 7 are over 3.
+        Assert.Equal(["Hit 2"], Trace(nameof(Cards.HitsForLarge), new List<int> { 2, 4, 7 }));
+    }
+
+    [Fact]
+    public void AChoiceOnALiveValueGoesOneWay()
+    {
+        Assert.Equal(["Hit 5"], Play(new Counter { Before = 2 })!.Steps);
+        Assert.Empty(Play(new Counter { Before = 1 })!.Steps);
+    }
+
+    [Fact]
+    public void AWriteIsKeptAsideForTheNextTrace()
+    {
+        Counter counter = new() { Before = 1 };
+
+        Trace once = Play(counter)!;
+
+        Assert.Empty(once.Steps);
+        Assert.Equal(["Hit 5"], Play(counter, once)!.Steps);
+        Assert.Equal(0, counter.Now);
+    }
+
+    [Fact]
+    public void AWriteThatMayNotHaveHappenedLeavesAValueUnknown()
+    {
+        // The next play is the second or the third.
+        Counter counter = new() { Before = 1 };
+
+        Assert.Null(Play(counter, Code.Trace.Empty.Or(Play(counter)!)));
     }
 
     [Fact]
@@ -80,19 +134,45 @@ public class CodeTracerTests
         Assert.Equal(0, Cards.Dealt);
     }
 
-    private static IEnumerable<object>? Trace(string card)
+    /// <summary>
+    ///     Traces a card with <paramref name="values"/>, or with nothing known about what it is given.
+    /// </summary>
+    private static IEnumerable<object>? Trace(string card, params object?[] values)
     {
         MethodInfo method = typeof(Cards).GetMethod(card, BindingFlags.Static | BindingFlags.Public)!;
-        object?[] values = method.GetParameters().Select(_ => CodeTracer.Unknown).ToArray();
-        return new CodeTracer(new HitReader()).Trace(method, values);
+        if (values.Length == 0)
+            values = method.GetParameters().Select(_ => CodeTracer.Unknown).ToArray();
+
+        return new CodeTracer(new HitReader()).Trace(method, values)?.Steps;
+    }
+
+    private static Trace? Play(Counter counter, Trace? before = null)
+    {
+        MethodInfo played = typeof(Counter).GetMethod(nameof(Counter.Played))!;
+        return new CodeTracer(new HitReader()).Trace(played, [counter], before);
     }
 
     /// <summary>Knows only the command that hits.</summary>
     private sealed class HitReader : ICallReader
     {
-        public Call? Read(MethodBase method, IReadOnlyList<object?> arguments)
+        public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
         {
-            return method.Name == nameof(Cards.Hit) ? new Call(null, $"Hit {arguments[0]}") : null;
+            return method.Name == nameof(Cards.Hit) ? new Call(null, [$"Hit {arguments[0]}"]) : null;
+        }
+
+        public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+        {
+            return false;
+        }
+
+        public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
+        {
+            return true;
+        }
+
+        public bool CanWrite(FieldInfo field)
+        {
+            return !field.IsStatic;
         }
     }
 
@@ -161,6 +241,28 @@ public class CodeTracerTests
             later();
         }
 
+        public static async Task HitsAnyTime()
+        {
+            await Task.Run(() => Hit(3));
+        }
+
+        public static async Task HitsEach(List<int> damages)
+        {
+            foreach (int damage in damages)
+                await Hit(damage);
+        }
+
+        public static async Task HitsEachValue(IReadOnlyDictionary<string, int?> damages)
+        {
+            foreach (KeyValuePair<string, int?> damage in damages)
+                await Hit(damage.Value ?? 9);
+        }
+
+        public static async Task HitsForLarge(List<int> damages)
+        {
+            await Hit(damages.Count(d => d > 3));
+        }
+
         public static async Task Guarded(object? target)
         {
             if (target is null)
@@ -190,6 +292,22 @@ public class CodeTracerTests
         private static void Unread()
         {
             Dealt++;
+        }
+    }
+
+    /// <summary>
+    ///     A relic that hits for 5 on every third card.
+    /// </summary>
+    private sealed class Counter
+    {
+        public int Before { get; init; }
+        public int Now { get; private set; }
+
+        public async Task Played()
+        {
+            Now++;
+            if ((Before + Now) % 3 == 0)
+                await Cards.Hit(5);
         }
     }
 }

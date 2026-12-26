@@ -1,12 +1,17 @@
 namespace VanillaPlusUI.Core.Rounds;
 
 /// <summary>
-///     The points in one round, from the players ending their turn to the start of their next turn, in
-///     the order the game runs them. At each step the runner visits every creature in combat order,
-///     allies first, and asks each reader what that creature does.
+///     The points in one round, from a card the players may still play to the start of their next
+///     turn, in the order the game runs them. At each step the runner visits every creature in combat
+///     order, allies first, and asks each reader what that creature does.
 /// </summary>
 public enum RoundStep
 {
+    /// <summary>
+    ///     A player plays the card being previewed. Nothing happens here in a forecast without one.
+    /// </summary>
+    CardPlay,
+
     /// <summary>
     ///     The players' turn-end hook, very early pass.
     /// </summary>
@@ -81,6 +86,12 @@ public enum RoundStep
     ///     The players' block clears, unless something retains it.
     /// </summary>
     PlayerBlockClear,
+
+    /// <summary>
+    ///     The players' after-block-cleared hook, once every player's block has. What an enemy gains then
+    ///     reaches no other enemy, so that comes with <see cref="EnemyBlockClear"/>.
+    /// </summary>
+    PlayerBlockCleared,
 
     /// <summary>
     ///     Each player's own turn-start hook, as they draw their hand, such as Inferno.

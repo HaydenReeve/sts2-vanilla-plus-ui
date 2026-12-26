@@ -40,10 +40,15 @@ public sealed record MonsterAttack(decimal Damage, int Repeats)
     private Deferred Hit(CreatureId attacker, Func<CreatureState, bool> canBeHit)
     {
         return new Deferred(state => state[attacker].IsAlive
-            ? state
-                .Creatures.Where(canBeHit)
-                .Select(p => new Hit(new DamageRequest(p.Id, Damage, attacker, DamageFlags.Move, HpLoss.ATTACK)))
-                .ToList()
+            ?
+            [
+                new Hit(
+                    state
+                        .Creatures.Where(canBeHit)
+                        .Select(p => new DamageRequest(p.Id, Damage, attacker, DamageFlags.Move, HpLoss.ATTACK))
+                        .ToList()
+                ),
+            ]
             : []
         );
     }

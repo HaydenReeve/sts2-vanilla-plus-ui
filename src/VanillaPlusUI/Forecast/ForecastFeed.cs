@@ -6,8 +6,11 @@ using Godot;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Actions;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -20,10 +23,11 @@ namespace VanillaPlusUI.Forecast;
 
 /// <summary>
 ///     Decides when to forecast. The game raises one event a frame at most when the combat state
-///     changes, which starts a new forecast and drops the one in progress. The forecast then takes a
-///     slice of each frame until it is done, and the display keeps the last finished one until then.
-///     It waits while the game runs cards and other effects, and forecasts what they left behind.
-///     Between forecasts this listens to nothing that runs every frame.
+///     changes, which starts a new forecast and drops the one in progress. A hovered card starts one
+///     more, of the round after that card. The forecast then takes a slice of each frame until it is
+///     done, and the display keeps the last finished one until then. It waits while the game runs
+///     cards and other effects, and forecasts what they left behind. Between forecasts this listens to
+///     nothing that runs every frame.
 /// </summary>
 internal static class ForecastFeed
 {
@@ -35,10 +39,12 @@ internal static class ForecastFeed
     private static readonly TimeSpan warmUp = TimeSpan.FromMilliseconds(250);
 
     private static bool listening;
+    private static (CardModel Card, Creature? Target)? preview;
     private static ForecastRun? run;
 
     /// <summary>
-    ///     The last finished forecast, or <see langword="null"/> once the combat has changed since.
+    ///     The last finished forecast of the round as it stands, without a card, or <see langword="null"/>
+    ///     once the combat has changed since.
     /// </summary>
     public static ForecastResult? Last { get; private set; }
 
@@ -58,11 +64,40 @@ internal static class ForecastFeed
     }
 
     /// <summary>
-    ///     Drops any forecast in progress and starts another on the next frame.
+    ///     Shows the round as if <paramref name="card"/> had been played on <paramref name="target"/>,
+    ///     until <see cref="EndPreview"/> or until the card leaves the hand. A new card or target drops
+    ///     the preview in progress.
+    /// </summary>
+    public static void Preview(CardModel card, Creature? target)
+    {
+        if (preview == (card, target))
+            return;
+
+        preview = (card, target);
+        Work();
+    }
+
+    /// <summary>Goes back to the round without a card.</summary>
+    public static void EndPreview()
+    {
+        if (preview is null)
+            return;
+
+        preview = null;
+        Work();
+    }
+
+    /// <summary>
+    ///     Drops every forecast and starts another on the next frame.
     /// </summary>
     public static void Restart()
     {
         Last = null;
+        Work();
+    }
+
+    private static void Work()
+    {
         run = null;
         if (listening)
             return;
@@ -84,6 +119,7 @@ internal static class ForecastFeed
 
     private static void OnEnded(CombatRoom room)
     {
+        preview = null;
         ModEntry.Failsafe.Run(Restart);
     }
 
@@ -108,19 +144,54 @@ internal static class ForecastFeed
     private static void OnFrame()
     {
         if (ForecastDisplay.Layout is null || !PlayersCanAct())
-            run = null;
-        else
         {
-            if (EffectsAreRunning())
+            Last = null;
+            Finish(null);
+            return;
+        }
+
+        if (EffectsAreRunning())
+            return;
+
+        if (Last is null)
+        {
+            run ??= ForecastService.Start();
+            if (run is not null && !ForecastService.Advance(run, slice))
                 return;
 
-            run ??= ForecastService.Start();
+            Last = run?.Result;
+            run = null;
+            // A preview takes its first slice on the next frame, and the display waits for it.
+            if (Last is not null && preview is not null)
+                return;
+        }
+
+        if (preview is
+            {
+                // Once the card is played, the fight already holds what it did.
+                Card.Pile.Type: PileType.Hand,
+            } hovered)
+        {
+            run ??= ForecastService.StartPreview(hovered.Card, hovered.Target);
             if (run is not null && !ForecastService.Advance(run, slice))
                 return;
         }
 
-        Last = run?.Result;
-        ForecastDisplay.Show(Last?.Creatures);
+        Finish(run);
+    }
+
+    /// <summary>
+    ///     Shows the round after a card, or the round as it stands when <paramref name="card"/> is
+    ///     <see langword="null"/> or was refused, which is the closest thing that is still right.
+    /// </summary>
+    private static void Finish(ForecastRun? card)
+    {
+        if (card?.Result is
+            { } afterCard)
+            ForecastDisplay.Show(afterCard.Creatures, Last?.Creatures);
+        else
+            ForecastDisplay.Show(Last?.Creatures, refused: card?.Refused);
+
         StopWork();
     }
 

@@ -9,10 +9,15 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 
+using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Forecast.Cards;
+using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
 
 namespace VanillaPlusUI.Forecast;
@@ -25,7 +30,8 @@ namespace VanillaPlusUI.Forecast;
 /// <remarks>
 ///     It reads what each type's hooks call, without running them, so it can't tell an effect that
 ///     waits for a condition from one that is about to act. It leaves out powers given to creatures
-///     and summoned pets.
+///     and summoned pets, and what answers a hit or a death, which <see cref="ReactionReader"/> marks
+///     as it happens.
 /// </remarks>
 internal static class UnreadEffects
 {
@@ -41,8 +47,8 @@ internal static class UnreadEffects
         "AfterSideTurnStartLate", "AfterEnergyReset", "AfterEnergyResetLate", "BeforeHandDraw",
         "BeforeHandDrawLate", "AfterPlayerTurnStartEarly", "AfterPlayerTurnStart", "AfterPlayerTurnStartLate",
         "AfterAutoPrePlayPhaseEnteredEarly", "AfterAutoPrePlayPhaseEntered", "AfterAutoPrePlayPhaseEnteredLate",
-        "BeforeDamageReceived", "AfterDamageReceived", "AfterDamageReceivedLate", "AfterDamageGiven",
-        "AfterCurrentHpChanged", "BeforeBlockGained", "AfterBlockGained", "AfterBlockBroken",
+        "BeforeDamageReceived", "AfterDamageReceivedLate", "AfterCurrentHpChanged", "BeforeBlockGained",
+        "AfterBlockGained", "AfterCardDrawnEarly", "AfterCardDrawn", "AfterShuffle", "AfterDiedToDoom",
         "BeforeTurnEndOrbTrigger", "AfterTurnStartOrbTrigger", "OnTurnEndInHand",
     ];
 
@@ -54,25 +60,96 @@ internal static class UnreadEffects
         nameof(CreatureCmd.LoseMaxHp),
     ];
 
-    private static readonly OverrideFinder finder = new(typeof(AbstractModel).Assembly, hooks, ChangesHpOrBlock);
+    private static readonly OverrideFinder finder = new(
+        typeof(AbstractModel).Assembly,
+        hooks,
+        ChangesHpOrBlock,
+        OtherMods.MayChange
+    );
+
+    private static readonly (OverrideFinder Starts, OverrideFinder Answers) discards = Chain(
+        typeof(CardCmd),
+        nameof(CardCmd.Discard),
+        nameof(AbstractModel.AfterCardDiscarded)
+    );
+
+    private static readonly (OverrideFinder Starts, OverrideFinder Answers) creates = Chain(
+        typeof(CardPileCmd),
+        "AddGenerated",
+        nameof(AbstractModel.AfterCardGeneratedForCombat)
+    );
+
+    private static readonly (OverrideFinder Starts, OverrideFinder Answers) forges = Chain(
+        typeof(ForgeCmd),
+        nameof(ForgeCmd.Forge),
+        nameof(AbstractModel.AfterCardGeneratedForCombat)
+    );
 
     /// <summary>
-    ///     Returns the model identifiers of what each creature holds that the forecast can't work out.
+    ///     What draws cards apart from the next hand, some of it when its holder is hurt or something
+    ///     dies. Corrosive Wave answers with poison.
     /// </summary>
-    public static IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Find(ICombatState combat)
+    private static readonly (OverrideFinder Starts, OverrideFinder Answers) draws = (
+        new OverrideFinder(
+            typeof(AbstractModel).Assembly,
+            [.. hooks, nameof(AbstractModel.AfterDamageReceived), nameof(AbstractModel.AfterDeath)],
+            m => m.DeclaringType == typeof(CardPileCmd) && m.Name == nameof(CardPileCmd.Draw),
+            OtherMods.MayChange
+        ),
+        new OverrideFinder(
+            typeof(AbstractModel).Assembly,
+            [nameof(AbstractModel.AfterCardDrawn)],
+            m => ChangesHpOrBlock(m) || (m.DeclaringType == typeof(PowerCmd) && m.Name == nameof(PowerCmd.Apply)),
+            OtherMods.MayChange
+        ));
+
+    /// <summary>
+    ///     What moves cards, or gives powers, stars, or orbs at a turn boundary, each with what may answer
+    ///     it.
+    /// </summary>
+    private static readonly IReadOnlyList<(OverrideFinder Starts, OverrideFinder Answers)> chains =
+    [
+        Chain(typeof(CardCmd), nameof(CardCmd.Exhaust), nameof(AbstractModel.AfterCardExhausted)), discards, creates,
+        Chain(typeof(CardCmd), nameof(CardCmd.Transform), nameof(AbstractModel.AfterCardGeneratedForCombat)),
+        Chain(typeof(Shiv), nameof(Shiv.CreateInHand), nameof(AbstractModel.AfterCardGeneratedForCombat)),
+        // One card plays itself from the exhaust pile right after what a turn's start exhausts.
+        Chain(typeof(CardCmd), nameof(CardCmd.Exhaust), nameof(AbstractModel.AfterAutoPrePlayPhaseEnteredEarly)),
+        forges, draws, Chain(typeof(PowerCmd), nameof(PowerCmd.Apply), nameof(AbstractModel.AfterPowerAmountChanged)),
+        Chain(typeof(PlayerCmd), nameof(PlayerCmd.GainStars), nameof(AbstractModel.AfterStarsGained)),
+        Chain(typeof(OrbCmd), nameof(OrbCmd.Channel), nameof(AbstractModel.AfterOrbChanneled)),
+    ];
+
+    /// <summary>
+    ///     Returns the model identifiers of what each creature holds that the forecast can't work out,
+    ///     once <paramref name="played"/> has been.
+    /// </summary>
+    public static IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Find(
+        ICombatState combat,
+        PlayedCard? played = null
+    )
     {
         Dictionary<CreatureId, IReadOnlyList<string>> found = new();
 
         foreach (Creature creature in combat.Creatures.Where(c => c.IsAlive))
         {
-            IEnumerable<AbstractModel> held = creature.Powers;
+            IEnumerable<AbstractModel> held = creature.Powers.Where(p => MayAct(p, played));
             if (creature.Player is
                 { } player)
                 held = held.Concat(HeldBy(player));
 
+            held = held.ToList();
+            List<CardModel> cards = creature.Player?.PlayerCombatState?.AllCards.ToList() ?? [];
+            IReadOnlySet<Type> answers = Chained(
+                held.Select(m => m.GetType()),
+                HasSly(creature.Player),
+                cards.Select(c => c.GetType()),
+                ForgesWithAnother(creature)
+            );
             List<string> unread = held
-                .Where(m => !TurnReaders.Reads(m) && finder.Matches(m.GetType()))
-                .Concat(HealingMove(creature))
+                .Concat(cards.Where(c => answers.Contains(c.GetType())))
+                .Where(m => answers.Contains(m.GetType())
+                    || (!TurnReaders.Reads(m) && m is not SpeedsterPower && finder.Matches(m.GetType()))
+                )
                 .Select(m => m.Id.ToString())
                 .Distinct()
                 .ToList();
@@ -84,28 +161,138 @@ internal static class UnreadEffects
         return found;
     }
 
+    /// <summary>
+    ///     Whether <paramref name="power"/> may do something before the forecast ends, where its state
+    ///     says more than its code.
+    /// </summary>
+    private static bool MayAct(PowerModel power, PlayedCard? played)
+    {
+        return power switch
+        {
+            SpinnerPower => SpinsForHp(power, played),
+            // It hits once this many more cards are drawn, and no hand holds more than the most.
+            CacophonyPower => power.DynamicVars.Cards.IntValue <= CardPile.MaxCardsInHand,
+            _ => true,
+        };
+    }
+
+    /// <summary>
+    ///     Whether the Glass that <paramref name="spinner"/> channels as the next turn starts does
+    ///     anything by then. It needs a full queue, which evokes an orb to make room, or an empty one,
+    ///     where Loop triggers the new orb.
+    /// </summary>
+    private static bool SpinsForHp(PowerModel spinner, PlayedCard? played)
+    {
+        if (spinner.Owner.Player?.PlayerCombatState?.OrbQueue is not
+            { } queue)
+            return false;
+
+        CreatureId owner = CreatureMap.IdOf(spinner.Owner);
+        int orbs = queue.Orbs.Count + (played?.Play.Owner == owner ? played.Channelled.Count : 0);
+        bool loops = spinner.Owner.HasPower<LoopPower>()
+            || played?.Play.Steps?.OfType<CardPower>().Any(p => p.PowerId == PowerKeys.Of<LoopPower>()) == true;
+        // The game adds the first slot for a player who has none.
+        return orbs + spinner.Amount > Math.Max(1, queue.Capacity) || (orbs == 0 && loops);
+    }
+
+    /// <summary>
+    ///     Whether a model of <paramref name="type"/> has code that can change HP or block between the end
+    ///     of the players' turn and the start of their next. Cacophony has 33 cards to go when it is
+    ///     given, and Speedster leaves out the hand that is drawn then.
+    /// </summary>
+    public static bool MayChangeHpOrBlock(Type type)
+    {
+        return !type.IsAssignableTo(typeof(CacophonyPower))
+            && !type.IsAssignableTo(typeof(SpeedsterPower))
+            && finder.Matches(type);
+    }
+
+    /// <summary>
+    ///     Returns those of the <paramref name="held"/> types that change HP or block when another of them
+    ///     moves a card or gives a power at a turn boundary, as Feel No Pain does with Toasty Mittens.
+    ///     Those that discard a card count too when it may have Sly, which plays it: when
+    ///     <paramref name="sly"/> says so, or when another of them creates cards. The holder's
+    ///     <paramref name="cards"/> can answer, but start nothing. <paramref name="forge"/> says that
+    ///     something else forges for the holder.
+    /// </summary>
+    public static IReadOnlySet<Type> Chained(
+        IEnumerable<Type> held,
+        bool sly,
+        IEnumerable<Type> cards,
+        bool forge = false
+    )
+    {
+        List<Type> types = held.Distinct().ToList();
+        List<Type> all = types.Union(cards).ToList();
+        return chains
+            .Where(c => (forge && c == forges) || types.Any(t => c.Starts.Matches(t) && !TurnReaders.Reads(t)))
+            .SelectMany(c => all.Where(c.Answers.Matches))
+            .Concat(sly || types.Any(creates.Starts.Matches) ? types.Where(discards.Starts.Matches) : [])
+            .ToHashSet();
+    }
+
+    /// <summary>
+    ///     Whether another player forges at a turn boundary and has Hammer Time, which then forges for
+    ///     <paramref name="creature"/> too.
+    /// </summary>
+    private static bool ForgesWithAnother(Creature creature)
+    {
+        return creature is
+            {
+                IsPlayer: true,
+                CombatState:
+                { } combat,
+            }
+            && combat.Players.Any(p => p.Creature != creature
+                && p.Creature.IsAlive
+                && p.Creature.HasPower<HammerTimePower>()
+                && p.Creature.Powers.Concat(HeldBy(p)).Any(m => forges.Starts.Matches(m.GetType()))
+            );
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="player"/> has a card with Sly anywhere in this fight.
+    /// </summary>
+    public static bool HasSly(Player? player)
+    {
+        return player?.PlayerCombatState?.AllCards.Any(c => c.IsSlyThisTurn) == true;
+    }
+
+    private static (OverrideFinder Starts, OverrideFinder Answers) Chain(Type commands, string start, string answer)
+    {
+        Assembly game = typeof(AbstractModel).Assembly;
+        return (
+            new OverrideFinder(
+                game,
+                hooks,
+                m => m.DeclaringType == commands && m.Name.StartsWith(start, StringComparison.Ordinal),
+                OtherMods.MayChange
+            ), new OverrideFinder(game, [answer], ChangesHpOrBlock, OtherMods.MayChange));
+    }
+
     private static IEnumerable<AbstractModel> HeldBy(Player player)
     {
         // The hand reader knows every card of the game's own.
         IEnumerable<CardModel> cards = PileType
             .Hand.GetPile(player)
             .Cards.Where(c => c.HasTurnEndInHandEffect && !LedgerListeners.IsFromGame(c));
-        return [.. player.Relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards];
+        // Some cards play themselves from the exhaust pile, and one from the top of the draw pile, whose
+        // order is hidden.
+        IEnumerable<CardModel> piled = PileType
+            .Exhaust.GetPile(player)
+            .Cards.Where(c => !c.HasTurnEndInHandEffect && c is not IAmInvincible)
+            .Concat(PileType.Draw.GetPile(player).Cards.OfType<IAmInvincible>());
+        // No hand is large enough to run a draw pile of ten cards out, so nothing shuffles.
+        IEnumerable<RelicModel> relics = LedgerListeners
+            .RelicsOf(player)
+            .Where(r => r is not TheAbacus || PileType.Draw.GetPile(player).Cards.Count < CardPile.MaxCardsInHand);
+        return [.. relics, .. player.PlayerCombatState?.OrbQueue.Orbs ?? [], .. cards, .. piled];
     }
 
     /// <summary>
-    ///     Returns the monster itself when its next move heals, because the move declares no amount.
+    ///     Whether a call to <paramref name="method"/> can change HP or block.
     /// </summary>
-    private static IEnumerable<AbstractModel> HealingMove(Creature creature)
-    {
-        return creature.Monster is
-                { } monster
-            && IntentReader.Has<HealIntent>(creature)
-                ? [monster]
-                : [];
-    }
-
-    private static bool ChangesHpOrBlock(MethodBase method)
+    public static bool ChangesHpOrBlock(MethodBase method)
     {
         Type? type = method.DeclaringType;
         return (type == typeof(CreatureCmd) && creatureChanges.Contains(method.Name))
@@ -113,6 +300,7 @@ internal static class UnreadEffects
             || (type == typeof(CardCmd) && method.Name == nameof(CardCmd.AutoPlay))
             || (type == typeof(CardPileCmd) && method.Name == nameof(CardPileCmd.AutoPlayFromDrawPile))
             || (type == typeof(OrbCmd)
-                && method.Name is nameof(OrbCmd.EvokeNext) or nameof(OrbCmd.EvokeLast) or nameof(OrbCmd.Passive));
+                && method.Name is nameof(OrbCmd.Channel) or nameof(OrbCmd.EvokeNext) or nameof(OrbCmd.EvokeLast)
+                    or nameof(OrbCmd.Passive));
     }
 }

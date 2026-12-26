@@ -19,6 +19,7 @@
   <ItemGroup>
     <!-- The test driver measures the forecast from inside the game. -->
     <InternalsVisibleTo Include="VanillaPlusUI.Driver" />
+    <InternalsVisibleTo Include="VanillaPlusUI.GameCode.Tests" />
   </ItemGroup>
 
   <Target Name="DeployToGame" AfterTargets="Build" Condition="'$(Sts2GameDir)' != '' And Exists('$(Sts2GameDir)')">

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
@@ -17,9 +18,26 @@ public abstract record ForecastEffect
 }
 
 /// <summary>
-///     One hit of damage, resolved through the game's damage stages.
+///     One hit of damage, resolved through the game's damage stages. A hit can land on several
+///     creatures at once, and nothing answers it before it has landed on them all.
 /// </summary>
-public sealed record Hit(DamageRequest Request) : ForecastEffect;
+public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
+{
+    /// <summary>Creates a hit on one creature.</summary>
+    public Hit(DamageRequest request) : this([request]) { }
+
+    /// <inheritdoc/>
+    public bool Equals(Hit? other)
+    {
+        return other is not null && Requests.SequenceEqual(other.Requests);
+    }
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        return Requests.Count;
+    }
+}
 
 /// <summary>
 ///     The target gains block. The reader has already applied the game's block modifiers.
@@ -30,9 +48,9 @@ public sealed record GainBlock(CreatureId Target, int Amount, bool Shared = fals
 
 /// <summary>
 ///     The target regains HP, up to its maximum. The breakdown counts it as a loss below zero, so the
-///     amounts still sum to the HP lost.
+///     amounts still sum to the HP lost. <paramref name="Revives"/> says whether it reaches the dead.
 /// </summary>
-public sealed record Heal(CreatureId Target, int Amount, string? Source = null) : ForecastEffect;
+public sealed record Heal(CreatureId Target, int Amount, string? Source = null, bool Revives = false) : ForecastEffect;
 
 /// <summary>
 ///     The target's block clears, down to <paramref name="Keep"/>.
@@ -45,10 +63,50 @@ public sealed record ClearBlock(CreatureId Target, int Keep = 0) : ForecastEffec
 public sealed record ChangePower(CreatureId Target, string PowerId, int Delta) : ForecastEffect;
 
 /// <summary>
-///     The target dies outright, as with Doom, and loses all its HP to <see cref="Source"/>. See
-///     <see cref="HpLoss.Source"/>.
+///     The target's maximum HP rises, and its HP with it. The breakdown counts the HP as a loss below
+///     zero to <see cref="Source"/>, so the amounts still sum to the HP lost.
 /// </summary>
-public sealed record Kill(CreatureId Target, string? Source = null) : ForecastEffect;
+public sealed record GainMaxHp(CreatureId Target, int Amount, string? Source = null) : ForecastEffect;
+
+/// <summary>
+///     The target dies outright, as with Doom, and loses all its HP to <see cref="Source"/>. See
+///     <see cref="HpLoss.Source"/>. Nothing can prevent a <paramref name="Forced"/> death.
+/// </summary>
+public sealed record Kill(CreatureId Target, string? Source = null, bool Forced = false) : ForecastEffect;
+
+/// <summary>
+///     The target does something else in place of the move it planned, as when it is stunned.
+/// </summary>
+/// <param name="Target">The enemy.</param>
+/// <param name="Move">
+///     What it does instead, in the adapter's terms. Two equal ones do the same.
+/// </param>
+public sealed record ReplaceMove(CreatureId Target, object Move) : ForecastEffect;
+
+/// <summary>
+///     Another enemy joins the fight. It takes no turn before the forecast ends, but it can draw a
+///     random hit away from the others, so the forecast leaves out <see cref="Source"/> for whoever
+///     could take one.
+/// </summary>
+public sealed record Join(string Source) : ForecastEffect;
+
+/// <summary>
+///     The target leaves the fight with the HP it has, and nothing reaches it any more.
+/// </summary>
+public sealed record Leave(CreatureId Target) : ForecastEffect;
+
+/// <summary>
+///     The target's maximum HP becomes <paramref name="Amount"/>, dead or not, and its HP goes no
+///     higher than that.
+/// </summary>
+public sealed record SetMaxHp(CreatureId Target, int Amount) : ForecastEffect;
+
+/// <summary>
+///     Something happens here that the forecast leaves out, and the target's number may be wrong for
+///     it. The run goes on, and names <see cref="Source"/> in
+///     <see cref="Odds.CreatureForecast.NotPreviewed"/>.
+/// </summary>
+public sealed record LeaveOut(CreatureId Target, string Source) : ForecastEffect;
 
 /// <summary>
 ///     An effect that reads the branch's state when it applies, such as the second hit of an attack
@@ -64,3 +122,11 @@ public sealed record Deferred(Func<Ledger, IReadOnlyList<ForecastEffect>> Resolv
 public sealed record RandomChoice
     (Func<Ledger, IReadOnlyList<CreatureId>> Candidates, Func<CreatureId, IReadOnlyList<ForecastEffect>> Then)
     : ForecastEffect;
+
+/// <summary>
+///     Something happens here that the forecast can't work out, so the run ends with no result.
+/// </summary>
+/// <param name="Source">
+///     The adapter's identifier for the card or the power behind it, which the display can name.
+/// </param>
+public sealed record NotPreviewed(string Source) : ForecastEffect;

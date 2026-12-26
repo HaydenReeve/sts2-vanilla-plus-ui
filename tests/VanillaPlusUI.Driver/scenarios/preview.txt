@@ -1,0 +1,16 @@
+# Every card of the first hand as if it were played on the enemy, then the round without any of them.
+fight NIBBITS_WEAK 7
+wait combat-started
+preview 0 1
+wait 0.5
+preview 1 1
+wait 0.5
+preview 2 1
+wait 0.5
+preview 3 1
+wait 0.5
+preview 4 1
+wait 0.5
+preview end
+endturn
+wait turn-started

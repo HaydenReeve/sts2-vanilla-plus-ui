@@ -111,6 +111,26 @@ public class BreakdownTests
         Assert.Single(result.Outcomes);
     }
 
+    /// <summary>
+    ///     The first hit goes 11 past zero, you come back with 20 HP, and the second goes 1 past.
+    /// </summary>
+    [Fact]
+    public void OnlyTheHitsAfterARevivalCountAsOverkill()
+    {
+        Ledger start = new(
+            [new CreatureState(you, Side.Player, 10, 80), new CreatureState(enemyA, Side.Enemy, 44, 44)]
+        );
+        LambdaReactor revival = new((change, ledger) => change is Died && ledger[you].PowerAmount("Spent") == 0
+            ? [new Heal(you, 20, "Tail", true), new ChangePower(you, "Spent", 1)]
+            : []
+        );
+
+        HpOutcome yours = Run(start, [Attack(enemyA, 21, 2)], [revival]).For(you).Likeliest;
+
+        Assert.Equal(1, yours.Overkill);
+        Assert.Equal([new HpLoss(HpLoss.ATTACK, 30), new HpLoss("Tail", -20)], yours.HpLosses);
+    }
+
     [Fact]
     public void AHitOnADeadOwnerLeavesItsSummonAlone()
     {

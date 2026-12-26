@@ -14,6 +14,12 @@ public sealed class Ledger : IEquatable<Ledger>
     public ImmutableArray<CreatureState> Creatures { get; }
 
     /// <summary>
+    ///     What brought another enemy into the fight since the forecast began, if anything has. The ledger
+    ///     doesn't hold that enemy, which a random effect can still pick.
+    /// </summary>
+    public string? JoinedBy { get; }
+
+    /// <summary>
     ///     Returns the creature with <paramref name="id"/>.
     /// </summary>
     public CreatureState this[CreatureId id] => Creatures[PositionOf(id)];
@@ -23,15 +29,16 @@ public sealed class Ledger : IEquatable<Ledger>
     /// </summary>
     public Ledger(IEnumerable<CreatureState> creatures) : this(creatures.ToImmutableArray()) { }
 
-    private Ledger(ImmutableArray<CreatureState> creatures)
+    private Ledger(ImmutableArray<CreatureState> creatures, string? joinedBy = null)
     {
         Creatures = creatures;
+        JoinedBy = joinedBy;
     }
 
     /// <inheritdoc/>
     public bool Equals(Ledger? other)
     {
-        return other is not null && Creatures.SequenceEqual(other.Creatures);
+        return other is not null && JoinedBy == other.JoinedBy && Creatures.SequenceEqual(other.Creatures);
     }
 
     /// <summary>
@@ -55,7 +62,15 @@ public sealed class Ledger : IEquatable<Ledger>
     /// </summary>
     public Ledger With(CreatureState state)
     {
-        return new Ledger(Creatures.SetItem(PositionOf(state.Id), state));
+        return new Ledger(Creatures.SetItem(PositionOf(state.Id), state), JoinedBy);
+    }
+
+    /// <summary>
+    ///     Returns this ledger with <see cref="JoinedBy"/> set to <paramref name="source"/>.
+    /// </summary>
+    internal Ledger WithJoined(string source)
+    {
+        return new Ledger(Creatures, source);
     }
 
     /// <summary>
@@ -74,7 +89,7 @@ public sealed class Ledger : IEquatable<Ledger>
                 merged = merged.SetItem(i, creature);
         }
 
-        return merged == Creatures ? this : new Ledger(merged);
+        return merged == Creatures ? this : new Ledger(merged, JoinedBy);
     }
 
     /// <summary>

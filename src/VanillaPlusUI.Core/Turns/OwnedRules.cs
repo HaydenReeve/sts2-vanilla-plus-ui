@@ -29,16 +29,32 @@ public sealed class OwnedRules
     }
 
     /// <summary>
-    ///     Orichalcum gives block when its owner has none before anything else acts at the end of their
-    ///     turn. The game gives it after Plating, and it is forecast ahead of Plating, which comes to the
-    ///     same block.
+    ///     A summon grows by <paramref name="amount"/> while it lives. The game brings a dead one back,
+    ///     and the forecast leaves it dead, so its death still shows.
     /// </summary>
-    public OwnedEffect Orichalcum(CreatureId owner, decimal amount)
+    public OwnedEffect Summon(RoundStep step, CreatureId owner, CreatureId summon, int amount, string source)
     {
-        return new OwnedEffect(
+        return new OwnedEffect(step, owner, _ => [new GainMaxHp(summon, amount, source)]);
+    }
+
+    /// <summary>
+    ///     Orichalcum gives block when its owner has none before anything else acts at the end of their
+    ///     turn. The block comes after Plating's, so <paramref name="ready"/> names a note that the ledger
+    ///     keeps until then.
+    /// </summary>
+    public IEnumerable<OwnedEffect> Orichalcum(CreatureId owner, decimal amount, string ready)
+    {
+        yield return new OwnedEffect(
             RoundStep.PlayerTurnEndVeryEarly,
             owner,
-            ledger => ledger[owner].Block == 0 ? [effects.Block(owner, amount)] : []
+            ledger => ledger[owner].Block == 0 ? [new ChangePower(owner, ready, 1)] : []
+        );
+        yield return new OwnedEffect(
+            RoundStep.PlayerTurnEnd,
+            owner,
+            ledger => ledger[owner].PowerAmount(ready) > 0
+                ? [new ChangePower(owner, ready, -1), effects.Block(owner, amount)]
+                : []
         );
     }
 
@@ -52,6 +68,14 @@ public sealed class OwnedRules
     public OwnedEffect HitRandom(RoundStep step, CreatureId owner, decimal damage, string source)
     {
         return new OwnedEffect(step, owner, _ => [effects.HitRandom(owner, damage, source)]);
+    }
+
+    /// <summary>
+    ///     The owner gains stars, which sets off <paramref name="blackHole"/>.
+    /// </summary>
+    public OwnedEffect GivesStars(RoundStep step, CreatureId owner, string blackHole)
+    {
+        return new OwnedEffect(step, owner, ledger => effects.HitsForStars(ledger[owner], blackHole));
     }
 
     /// <summary>
@@ -98,14 +122,29 @@ public sealed class OwnedRules
 
     /// <summary>
     ///     Sandpit kills each of <paramref name="victims"/> as its owner's turn starts, once it has
-    ///     counted down from one.
+    ///     counted down from one. Nothing brings them back.
     /// </summary>
     public OwnedEffect Sandpit(CreatureId owner, int turnsLeft, IReadOnlyList<CreatureId> victims, string source)
     {
         return new OwnedEffect(
             RoundStep.EnemyTurnStart,
             owner,
-            _ => turnsLeft > 1 ? [] : [effects.While(owner, _ => victims.Select(v => new Kill(v, source)).ToList())]
+            _ => turnsLeft > 1
+                ? []
+                : [effects.While(owner, _ => victims.Select(v => new Kill(v, source, true)).ToList())]
+        );
+    }
+
+    /// <summary>
+    ///     A time limit takes its owner out of the fight as its turn ends, once it has counted down from
+    ///     one.
+    /// </summary>
+    public OwnedEffect TimeLimit(CreatureId owner, int turnsLeft)
+    {
+        return new OwnedEffect(
+            RoundStep.EnemyAfterTurnEnd,
+            owner,
+            _ => turnsLeft > 1 ? [] : [effects.While(owner, _ => [new Leave(owner)])]
         );
     }
 
@@ -119,13 +158,5 @@ public sealed class OwnedRules
             owner,
             _ => allies.Select(a => effects.Block(a, amount)).ToList()
         );
-    }
-
-    /// <summary>
-    ///     The owner kills itself once it has attacked.
-    /// </summary>
-    public OwnedEffect DeathBlow(CreatureId owner)
-    {
-        return new OwnedEffect(RoundStep.EnemyActions, owner, _ => [effects.While(owner, _ => [new Kill(owner)])]);
     }
 }

@@ -23,10 +23,19 @@ public sealed class ForecastRun
     public const int PACE = 32;
 
     private readonly List<LedgerEvent> events = new();
+
+    /// <summary>
+    ///     What each creature's forecast leaves out: what was known from the start, and what the round has
+    ///     met since.
+    /// </summary>
+    private readonly Dictionary<CreatureId, IReadOnlyList<string>> leftOut;
+
     private readonly int maxBranches;
     private readonly IReactiveReader[] reactors;
     private readonly IEffectReader[] readers;
     private readonly DamageResolver resolver;
+
+    private readonly Func<RoundStep, CreatureId, bool>? takesPart;
 
     /// <summary>
     ///     The work in progress, innermost last. Each item pauses after every step, and an item that
@@ -39,9 +48,23 @@ public sealed class ForecastRun
 
     /// <summary>
     ///     The finished forecast, or <see langword="null"/> while the run has work left or once it has
-    ///     stopped at <see cref="ForecastRunner.MAX_STEPS"/> or <see cref="ForecastRunner.MAX_EFFECTS"/>.
+    ///     stopped at <see cref="ForecastRunner.MAX_STEPS"/>, <see cref="ForecastRunner.MAX_EFFECTS"/>, or
+    ///     something <see cref="NotPreviewed"/>.
     /// </summary>
     public ForecastResult? Result { get; private set; }
+
+    /// <summary>
+    ///     What the run couldn't work out, or <see langword="null"/>. See
+    ///     <see cref="Rounds.NotPreviewed"/>.
+    /// </summary>
+    public string? NotPreviewed { get; private set; }
+
+    /// <summary>
+    ///     Why the run ended without a <see cref="Result"/>, or <see langword="null"/> when it has one or
+    ///     still has work left.
+    /// </summary>
+    public Refusal? Refused => work.Count > 0 || Result is not null ? null :
+        NotPreviewed is null ? Refusal.TooMuchWork : Refusal.Unreadable;
 
     internal ForecastRun(
         DamageResolver resolver,
@@ -50,14 +73,20 @@ public sealed class ForecastRun
         int maxBranches,
         Ledger start,
         IEnumerable<RoundStep> steps,
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed,
+        bool canWin,
+        Func<RoundStep, CreatureId, bool>? takesPart
     )
     {
+        this.takesPart = takesPart;
         this.resolver = resolver;
         this.readers = readers;
         this.reactors = reactors;
         this.maxBranches = maxBranches;
-        work.Push(Replay(start, steps, notPreviewed));
+        leftOut = new Dictionary<CreatureId, IReadOnlyList<string>>(
+            notPreviewed ?? new Dictionary<CreatureId, IReadOnlyList<string>>()
+        );
+        work.Push(Replay(start, steps, canWin && start.Alive(Side.Enemy).Any()));
     }
 
     /// <summary>
@@ -91,11 +120,7 @@ public sealed class ForecastRun
         return work.Count == 0;
     }
 
-    private IEnumerator Replay(
-        Ledger start,
-        IEnumerable<RoundStep> steps,
-        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed
-    )
+    private IEnumerator Replay(Ledger start, IEnumerable<RoundStep> steps, bool canWin)
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
         List<Branch> branches = [new(new Ledger(start.Creatures.Select(c => c.WithoutPast())), 1d)];
@@ -105,6 +130,9 @@ public sealed class ForecastRun
             // The game visits creatures in combat order, and each reader reads the state the ones before it left.
             foreach (CreatureId actor in start.Creatures.Select(c => c.Id))
             {
+                if (takesPart?.Invoke(step, actor) == false)
+                    continue;
+
                 if (step == RoundStep.EnemyActions)
                     MarkDead(branches, actor);
 
@@ -118,9 +146,11 @@ public sealed class ForecastRun
                         if (PauseAt(i))
                             yield return null;
 
-                        IReadOnlyList<ForecastEffect> effects = Listed(reader.Read(step, actor, branches[i].Ledger));
+                        Ledger ledger = branches[i].Ledger;
+                        IReadOnlyList<ForecastEffect> effects = Listed(reader.Read(step, actor, ledger));
 
-                        if (effects.Count == 0)
+                        // The fight ends with the last enemy, and the rest of the round never comes.
+                        if (effects.Count == 0 || (canWin && !ledger.Alive(Side.Enemy).Any()))
                         {
                             next?.Add(branches[i]);
                             continue;
@@ -161,7 +191,7 @@ public sealed class ForecastRun
 
         foreach (CreatureId id in start.Creatures.Select(c => c.Id))
         {
-            work.Push(Summarise(id, branches, notPreviewed?.GetValueOrDefault(id) ?? [], creatures));
+            work.Push(Summarise(id, branches, leftOut.GetValueOrDefault(id) ?? [], creatures));
             yield return null;
         }
 
@@ -217,6 +247,11 @@ public sealed class ForecastRun
             else if (PauseAt(i))
                 yield return null;
         }
+    }
+
+    private void MarkLeftOut(CreatureId creature, string source)
+    {
+        leftOut[creature] = (leftOut.GetValueOrDefault(creature) ?? []).Append(source).Distinct().ToList();
     }
 
     /// <summary>
@@ -342,6 +377,13 @@ public sealed class ForecastRun
                     return;
                 }
 
+                if (ledger.JoinedBy is
+                    { } newcomer)
+                {
+                    foreach (CreatureId candidate in candidates)
+                        MarkLeftOut(candidate, newcomer);
+                }
+
                 Branch share = branch with { Probability = branch.Probability / candidates.Count };
                 List<IReadOnlyList<ForecastEffect>> results = candidates.Select(c => Listed(choice.Then(c))).ToList();
 
@@ -355,8 +397,24 @@ public sealed class ForecastRun
                 work.Push(ApplyAll(branch, Listed(deferred.Resolve(ledger)), step, depth + 1, output));
                 return;
 
+            case NotPreviewed unknown:
+                NotPreviewed = unknown.Source;
+                work.Clear();
+                return;
+
             case Hit hit:
-                ledger = resolver.Resolve(ledger, hit.Request, events);
+                foreach (DamageRequest request in hit.Requests)
+                    ledger = resolver.Resolve(ledger, request, events);
+
+                // The game takes the dead away last, once everything has answered the hit itself.
+                List<LedgerEvent> deaths = events.FindAll(e => e is Died);
+
+                if (deaths.Count > 0)
+                {
+                    events.RemoveAll(e => e is Died);
+                    events.AddRange(deaths);
+                }
+
                 break;
 
             case GainBlock gain:
@@ -375,8 +433,15 @@ public sealed class ForecastRun
             case Heal heal:
                 CreatureState healed = ledger[heal.Target];
                 int regained = Math.Min(heal.Amount, healed.MaxHp - healed.Hp);
-                if (healed.IsAlive && regained > 0)
+
+                if ((healed.IsAlive || heal.Revives) && regained > 0)
+                {
+                    // What it took to kill the creature no longer matters once it is back.
+                    if (!healed.IsAlive)
+                        healed = healed.WithHistories(h => h with { Overkill = 0 });
+
                     ledger = ledger.With(healed.WithHpLost(-regained, heal.Source));
+                }
 
                 break;
 
@@ -403,6 +468,40 @@ public sealed class ForecastRun
 
                 break;
 
+            case ReplaceMove replaced:
+                ledger = ledger.With(ledger[replaced.Target] with { NewMove = replaced.Move });
+                break;
+
+            case Leave gone:
+                ledger = ledger.With(ledger[gone.Target] with { HasLeft = true });
+                break;
+
+            case SetMaxHp set:
+                CreatureState resized = ledger[set.Target];
+                resized = resized.WithHpLost(Math.Max(0, resized.Hp - set.Amount), null);
+                ledger = ledger.With(resized with { MaxHp = set.Amount });
+                break;
+
+            case LeaveOut missed:
+                MarkLeftOut(missed.Target, missed.Source);
+                break;
+
+            case Join joined:
+                ledger = ledger.WithJoined(joined.Source);
+                break;
+
+            case GainMaxHp more:
+                if (ledger[more.Target] is
+                    {
+                        IsAlive: true,
+                    } raised)
+                {
+                    raised = raised.WithHpLost(-more.Amount, more.Source);
+                    ledger = ledger.With(raised with { MaxHp = raised.MaxHp + more.Amount });
+                }
+
+                break;
+
             case Kill kill:
                 if (ledger[kill.Target].IsAlive)
                 {
@@ -412,7 +511,8 @@ public sealed class ForecastRun
                         ledger[kill.Target].Hp,
                         null,
                         kill.Source,
-                        events
+                        events,
+                        kill.Forced
                     );
                 }
 

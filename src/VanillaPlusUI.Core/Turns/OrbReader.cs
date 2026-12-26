@@ -53,22 +53,27 @@ public sealed class OrbReader : IEffectReader
 {
     private readonly TurnEffects effects;
     private readonly string hibernate;
+    private readonly Func<CreatureId, bool> isHibernateFirst;
     private readonly string loop;
     private readonly IReadOnlyDictionary<CreatureId, IReadOnlyList<Orb>> orbs;
 
     /// <summary>
-    ///     Creates a reader for the orbs each player holds.
+    ///     Creates a reader for the orbs each player holds. <paramref name="isHibernateFirst"/> says
+    ///     whether a player's Hibernate counts down before their Loop acts, which follows the order they
+    ///     got the two in.
     /// </summary>
     public OrbReader(
         IReadOnlyDictionary<CreatureId, IReadOnlyList<Orb>> orbs,
         string hibernate,
         string loop,
+        Func<CreatureId, bool> isHibernateFirst,
         TurnEffects effects
     )
     {
         this.orbs = orbs;
         this.hibernate = hibernate;
         this.loop = loop;
+        this.isHibernateFirst = isHibernateFirst;
         this.effects = effects;
     }
 
@@ -81,14 +86,18 @@ public sealed class OrbReader : IEffectReader
             return [];
 
         if (step == RoundStep.PlayerTurnEndActions)
-            return held.SelectMany(orb => Enumerable.Range(0, orb.Triggers).Select(past => Trigger(actor, orb, past)));
+        {
+            return held.SelectMany(orb => Enumerable.Range(0, orb.Triggers).Select(past => Trigger(actor, orb, past, 0))
+            );
+        }
 
         Orb first = held[0];
         int loops = ledger[actor].PowerAmount(loop);
-        return Enumerable.Range(first.Triggers, Math.Max(0, loops)).Select(past => Trigger(actor, first, past));
+        int spent = isHibernateFirst(actor) ? 1 : 0;
+        return Enumerable.Range(first.Triggers, Math.Max(0, loops)).Select(past => Trigger(actor, first, past, spent));
     }
 
-    private ForecastEffect Trigger(CreatureId owner, Orb orb, int past)
+    private ForecastEffect Trigger(CreatureId owner, Orb orb, int past, int spent)
     {
         return effects.While(
             owner,
@@ -101,15 +110,17 @@ public sealed class OrbReader : IEffectReader
                     {
                         OrbPassive.HitRandom => [effects.HitRandom(owner, amount, orb.Source)],
                         OrbPassive.HitAll => [effects.HitAll(owner, amount, orb.Source)],
-                        OrbPassive.Block => Sharers(owner, ledger).Select(p => effects.Block(p, amount)).ToList(),
+                        OrbPassive.Block => Sharers(owner, spent, ledger)
+                            .Select(p => effects.Block(p, amount))
+                            .ToList(),
                         _ => [],
                     };
             }
         );
     }
 
-    private IEnumerable<CreatureId> Sharers(CreatureId owner, Ledger ledger)
+    private IEnumerable<CreatureId> Sharers(CreatureId owner, int spent, Ledger ledger)
     {
-        return ledger[owner].PowerAmount(hibernate) > 0 ? orbs.Keys.OrderByDescending(p => p == owner) : [owner];
+        return ledger[owner].PowerAmount(hibernate) > spent ? orbs.Keys.OrderByDescending(p => p == owner) : [owner];
     }
 }

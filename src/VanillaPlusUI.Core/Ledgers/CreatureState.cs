@@ -33,6 +33,12 @@ public sealed record CreatureState
         = ImmutableSortedDictionary<string, int>.Empty.WithComparers(StringComparer.Ordinal);
 
     /// <summary>
+    ///     What the creature does in place of the move it planned, in the adapter's terms, or
+    ///     <see langword="null"/> while it still means to do that.
+    /// </summary>
+    public object? NewMove { get; internal init; }
+
+    /// <summary>
     ///     The likeliest ways the creature can have come to this state.
     /// </summary>
     internal ImmutableArray<History> Histories { get; init; } = untouched;
@@ -43,8 +49,15 @@ public sealed record CreatureState
     /// </summary>
     internal double DeathBeforeActingChance { get; init; }
 
-    /// <summary>Whether the creature has HP left.</summary>
-    public bool IsAlive => Hp > 0;
+    /// <summary>
+    ///     Whether the creature has left the fight without dying.
+    /// </summary>
+    public bool HasLeft { get; internal init; }
+
+    /// <summary>
+    ///     Whether the creature has HP left and is still in the fight.
+    /// </summary>
+    public bool IsAlive => Hp > 0 && !HasLeft;
 
     /// <inheritdoc/>
     public bool Equals(CreatureState? other)
@@ -59,6 +72,8 @@ public sealed record CreatureState
             && MaxHp == other.MaxHp
             && Block == other.Block
             && OwnerId == other.OwnerId
+            && HasLeft == other.HasLeft
+            && Equals(NewMove, other.NewMove)
             && HasPowersOf(other);
     }
 

@@ -8,42 +8,125 @@ using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
+using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Turns;
+using VanillaPlusUI.Forecast.Fights;
 
 namespace VanillaPlusUI.Forecast.Readers;
 
 /// <summary>
-///     Forecasts each monster's attack intents, as the game shows them. A monster attack hits every
-///     living player, never a summon, once per repeat. A player who dies in the forecast still takes
-///     the attacks that follow, so their overkill counts every attack they had to survive. A monster
-///     that died earlier in the round takes no move, and one that dies partway through its attack
-///     lands no further hits. The minions of a leader that died earlier take none either, because the
-///     fight ends with it.
+///     Forecasts each monster's move: its attack intents, as the game shows them, and the block, HP,
+///     and powers that the move's own code gives, which no intent puts a number to. A monster attack
+///     hits every living player, never a summon, once per repeat. A player who dies in the forecast
+///     still takes the attacks that follow, so their overkill counts every attack they had to survive.
+///     A monster that died earlier in the round takes no move, and one that dies partway through its
+///     attack lands no further hits. The minions of a leader that died earlier take none either,
+///     because the fight ends with it.
 /// </summary>
 internal sealed class IntentReader : IEffectReader
 {
     private static readonly AccessTools.FieldRef<NIntent, AbstractIntent?> intentRef
         = AccessTools.FieldRefAccess<NIntent, AbstractIntent?>("_intent");
 
+    private readonly FightCode code;
     private readonly CreatureMap map;
     private readonly ITurnStages stages;
 
-    public IntentReader(CreatureMap map, ITurnStages stages)
+    public IntentReader(CreatureMap map, ITurnStages stages, FightCode code)
     {
+        this.code = code;
         this.map = map;
         this.stages = stages;
     }
 
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
-        return step == RoundStep.EnemyActions
-            && ledger[actor].Side == Side.Enemy
-            && ledger[actor].IsAlive
-            && stages.FightContinues(ledger)
-                ? MonsterAttack.Hits(actor, Attacks(Shown(map[actor])), Attacks(Planned(map[actor])), CanBeHit)
-                : [];
+        if (step != RoundStep.EnemyActions || ledger[actor].Side != Side.Enemy || !stages.FightContinues(ledger))
+            return [];
+
+        Creature monster = map[actor];
+
+        if (ledger[actor].NewMove is Lambda replaced)
+        {
+            return code.Perform(
+                    monster,
+                    replaced,
+                    a => a is
+                    {
+                        Damage:
+                        { } damage,
+                        Hits:
+                        { } hits,
+                    }
+                        ? MonsterAttack.Hits(actor, [new MonsterAttack(damage, hits)], [], CanBeHit)
+                        : ledger.Alive(Side.Player).Select(p => new LeaveOut(p.Id, SourceOf(monster))),
+                    ledger
+                )
+                ?? (IEnumerable<ForecastEffect>)ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)));
+        }
+
+        // One that was dead before the round is waiting to come back.
+        return ledger[actor].IsAlive || monster.IsDead ? Planned(monster, actor, ledger) : [];
+    }
+
+    private IEnumerable<ForecastEffect> Planned(Creature monster, CreatureId actor, Ledger ledger)
+    {
+        List<ForecastEffect> hits = MonsterAttack
+            .Hits(actor, Attacks(Shown(monster)), Attacks(Planned(monster)), CanBeHit)
+            .ToList();
+
+        Lambda? next = monster.Monster?.NextMove is
+            { } planned
+            ? FightCode.Of(planned)
+            : null;
+        // Another mod's patch on the move can do anything, and no intent says so.
+        if (next is not null && OtherMods.MayChange(next.Method))
+            return [.. hits, .. ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)))];
+
+        // A move that does more than attack shows an intent for that too, so its code has nothing to add.
+        if (Planned(monster).All(i => i is AttackIntent and not DeathBlowIntent))
+            return hits;
+
+        bool attacked = false;
+        IReadOnlyList<ForecastEffect>? move = next is null ? null : code.Perform(monster, next, _ => Attack(), ledger);
+
+        return move is null ? [.. hits, .. Unread(monster, actor)] : attacked ? move : [.. hits, .. move];
+
+        // The intents hold every hit of the move, which all land where its code attacks first.
+        IEnumerable<ForecastEffect> Attack()
+        {
+            if (attacked)
+                return [];
+
+            attacked = true;
+            return hits;
+        }
+    }
+
+    /// <summary>
+    ///     Returns what the intents of <paramref name="monster"/> still say when the code of its move
+    ///     can't be read.
+    /// </summary>
+    private static IEnumerable<ForecastEffect> Unread(Creature monster, CreatureId actor)
+    {
+        if (Has<HealIntent>(monster))
+            yield return new LeaveOut(actor, SourceOf(monster));
+
+        if (Has<DefendIntent>(monster))
+            yield return new ChangePower(actor, FightVocabulary.UNKNOWN_BLOCK, 1);
+
+        if (Has<SummonIntent>(monster))
+            yield return new Join(SourceOf(monster));
+
+        if (Has<DeathBlowIntent>(monster))
+            yield return new Kill(actor);
+    }
+
+    private static string SourceOf(Creature monster)
+    {
+        return monster.Monster!.Id.ToString();
     }
 
     /// <summary>
@@ -51,7 +134,7 @@ internal sealed class IntentReader : IEffectReader
     ///     <typeparamref name="T"/> names. Another mod can show one kind of attack as another while the
     ///     planned move still runs, or show a second move beside it.
     /// </summary>
-    public static bool Has<T>(Creature monster) where T : AbstractIntent
+    private static bool Has<T>(Creature monster) where T : AbstractIntent
     {
         return Shown(monster).Concat(Planned(monster)).OfType<T>().Any();
     }

@@ -1,0 +1,569 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Combat.History;
+using MegaCrit.Sts2.Core.Combat.History.Entries;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Commands.Builders;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Orbs;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Factories;
+using MegaCrit.Sts2.Core.Localization.DynamicVars;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.ValueProps;
+
+using VanillaPlusUI.Core.Cards;
+using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Core.Damage;
+using VanillaPlusUI.Forecast.Fights;
+
+using CardPlay = MegaCrit.Sts2.Core.Entities.Cards.CardPlay;
+
+namespace VanillaPlusUI.Forecast.Cards;
+
+/// <summary>
+///     Knows the game's commands, the calls that only show or play something, and which of the fight's
+///     numbers still hold once the card has done something. The code of a command is never followed,
+///     so one it doesn't know makes the card unreadable.
+/// </summary>
+/// <param name="card">
+///     The card being played, or <see langword="null"/> to read code without looking at the fight.
+/// </param>
+internal sealed class CardVocabulary(CardModel? card) : ICallReader
+{
+    private static readonly HashSet<Type> showing =
+    [
+        typeof(VfxCmd), typeof(SfxCmd), typeof(Cmd), typeof(TalkCmd), typeof(ThinkCmd),
+    ];
+
+    private static readonly string[] showingSpaces =
+    [
+        "Godot", "MegaCrit.Sts2.Core.Audio", "MegaCrit.Sts2.Core.Context", "MegaCrit.Sts2.Core.Helpers",
+        "MegaCrit.Sts2.Core.Localization", "MegaCrit.Sts2.Core.Logging", "MegaCrit.Sts2.Core.Nodes",
+        "MegaCrit.Sts2.Core.Saves", "MegaCrit.Sts2.Core.Settings",
+    ];
+
+    /// <summary>
+    ///     What a model calls to move its icon or draw its number again.
+    /// </summary>
+    private static readonly HashSet<string> showingCalls =
+    [
+        "Flash", "InvokeDisplayAmountChanged", nameof(MelodyCmd.PlayMelodyVfx), "StartPulsing", "StopPulsing",
+        "set_Status", nameof(CreatureCmd.TriggerAnim), nameof(CardCmd.Preview), nameof(CardCmd.PreviewCardPileAdd),
+        nameof(AbstractModel.InvokeExecutionFinished),
+    ];
+
+    private readonly Lazy<object?[]> listeners
+        = new(() => card!.Owner.RunState.IterateHookListeners(card.CombatState).ToArray<object?>());
+
+    /// <summary>
+    ///     What the code did to cards, and every hook it raises that its steps don't show.
+    /// </summary>
+    public CardMoves Moves { get; } = new(card);
+
+    /// <summary>
+    ///     Whether the card has been played in full, and only what answers it is left.
+    /// </summary>
+    public bool Played { get; set; }
+
+    public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        Type type = method.DeclaringType!;
+
+        if (type == typeof(AttackCommand))
+            return ReadAttack(method, arguments, at);
+
+        if (type == typeof(DamageCmd))
+            return new Call(new Attack(arguments[0]));
+
+        // The game swaps the card for the one it is given, once the card is done.
+        if (type == typeof(CardModel) && method.Name == "set_TransformIntoAfterPlay")
+            Moves.Create();
+
+        if (ReadAnywhere(method, arguments) is
+            { } shared)
+            return shared;
+
+        if (ChangesCost(method) || type == typeof(CardFactory) || type == typeof(CardSelectCmd))
+            return new Call(CodeTracer.Unknown);
+
+        // The pools depend on what the player has unlocked, and only ever offer cards or potions to pick from.
+        if (type.IsAssignableTo(typeof(CardPoolModel)) || type.IsAssignableTo(typeof(PotionPoolModel)))
+            return new Call(CodeTracer.Unknown);
+
+        switch (method.Name)
+        {
+            case nameof(CardModel.CreateClone) or "CloneCard" when arguments[^1] is CardModel copied:
+                return new Call(new Stub(copied.GetType()));
+
+            // The card's pile is the only thing that decides this, and it is one of the fight's throughout.
+            case "get_CombatState" when arguments[0] is CardModel owned && card is not null:
+                return new Call(owned.Owner.Creature.CombatState);
+
+            case nameof(CombatHistoryEntry.HappenedThisTurn):
+                return new Call(
+                    arguments[0] is not CombatHistoryEntry entry || arguments[1] is not ICombatState now
+                        ?
+                        CodeTracer.Unknown
+                        : entry.HappenedThisTurn(now)
+                            ? 1
+                            : 0
+                );
+
+            // The game keeps what it spent on X, which in the live fight is still to be spent.
+            case "get_CapturedXValue" when arguments[0] is CardEnergyCost cost && cost == card?.EnergyCost:
+                return new Call(cost.GetAmountToSpend());
+
+            // Something can pay for the energy a card is short of with more stars.
+            case "get_LastStarsSpent" when card is not null && arguments[0] == card:
+                return new Call(
+                    card.EnergyCost.GetAmountToSpend() > card.Owner.PlayerCombatState!.Energy
+                        ? CodeTracer.Unknown
+                        : Math.Max(0, card.GetStarCostWithModifiers())
+                );
+
+            case nameof(ICombatState.IterateHookListeners) or "IterateCombatHookListeners":
+                return new Call(at.Steps.Count > 0 || card is null ? CodeTracer.Unknown : listeners.Value);
+        }
+
+        // By now the game has written these down for this card, and the live fight hasn't.
+        if (method.Name is "get_CardPlaysStarted" or "get_Resources" or "get_ResultPile"
+            || (method is
+                {
+                    Name: "OfType", IsGenericMethod: true,
+                }
+                && IsWrittenFirst(method.GetGenericArguments()[0])))
+            return new Call(CodeTracer.Unknown);
+
+        if (method.Name == "get_HittableEnemies" && card is not null)
+        {
+            return new Call(
+                at.Steps.Any(s => s is CardDamage)
+                    ? CardTarget.EveryEnemy
+                    : card.CombatState!.HittableEnemies.ToArray<object?>()
+            );
+        }
+
+        if (type == typeof(CardPile) && method.Name == "get_Cards")
+            return new Call(ReadPile(arguments[0] as CardPile));
+
+        return type.Namespace == typeof(CreatureCmd).Namespace ? ReadCommand(method, arguments, at) : null;
+    }
+
+    public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        return IsChanged(method, arguments, card, at);
+    }
+
+    public bool IsCurrent(FieldInfo field, object? holder, ITracePoint at)
+    {
+        // Without a card this never looks at the fight, but a creature stays on its side for good.
+        if (card is null)
+            return field.Name == "<Side>k__BackingField";
+
+        // The forecast runs the stages apart from the trace, so it never sees what they write.
+        if (at.Steps.Count > 0 && ModelCode.IsWrittenByStage(field))
+            return false;
+
+        bool damaged = at.Steps.Any(s => s is CardDamage or CardMaxHp);
+        bool empowered = at.Steps.Any(s => s is CardPower);
+
+        return holder switch
+        {
+            Creature => field.Name switch
+            {
+                "_currentHp" or "_maxHp" => !damaged,
+                "_block" => !damaged && !at.Steps.Any(s => s is CardBlock),
+                "_powers" => !empowered && !at.Steps.Any(s => MayHit(s, (Creature)holder)),
+                _ => true,
+            },
+            PowerModel power => (!empowered && !at.Steps.Any(s => MayHit(s, power.Owner)))
+                || field.Name is "_owner" or "_applier" or "_target" or "_dynamicVars",
+            CombatHistory => at.Steps.Count == 0 && !Played,
+            CardPile => field.Name != "_cards",
+            // The card's cost is still to pay in the live fight.
+            PlayerCombatState => field.Name is not ("_energy" or "_stars"),
+            OrbQueue => !at.Steps.Any(s => s is OrbModel),
+            CombatState => !damaged || field.Name is not ("_enemies" or "_allies"),
+            _ => true,
+        };
+    }
+
+    public bool CanWrite(FieldInfo field)
+    {
+        return CanKeep(field) && !field.DeclaringType!.IsAssignableTo(typeof(MonsterModel));
+    }
+
+    /// <summary>
+    ///     Whether another mod changes what a call does, where the game doesn't answer it itself.
+    ///     <paramref name="card"/> is the card being played, if there is one.
+    /// </summary>
+    public static bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, CardModel? card, ITracePoint at)
+    {
+        return !IsAsked(method, arguments) && OtherMods.Change(method, arguments, card, at);
+    }
+
+    /// <summary>
+    ///     Reads a call that only shows something, or whose answer is the same throughout a fight,
+    ///     whatever code makes it.
+    /// </summary>
+    public static Call? ReadAnywhere(MethodBase method, IReadOnlyList<object?> arguments)
+    {
+        Type type = method.DeclaringType!;
+        if (OnlyShows(method) || type == typeof(Rng))
+            return new Call(CodeTracer.Unknown);
+
+        if (type == typeof(CombatManager) && method.IsSpecialName)
+        {
+            return method.Name switch
+            {
+                "get_IsInProgress" => new Call(1),
+                "get_IsOverOrEnding" or "get_IsEnding" or "get_IsPaused" => new Call(0),
+                _ => null,
+            };
+        }
+
+        if (IsAsked(method, arguments))
+        {
+            return new Call(
+                arguments is [int pile, Player player] ? CardPile.Get((PileType)pile, player) :
+                method.Invoke(arguments[0], null) is var answer && answer is Enum ? Convert.ToInt32(answer) : answer
+            );
+        }
+
+        if (method.Name == "CreateCard" && method.IsGenericMethod)
+            return new Call(new Stub(method.GetGenericArguments()[0]));
+
+        // A model's vars stay the same objects for as long as the model does.
+        return type == typeof(DynamicVarSet) && method.IsSpecialName && arguments.All(a => a is DynamicVarSet or string)
+            ? new Call(method.Invoke(arguments[0], arguments.Skip(1).ToArray()))
+            : null;
+    }
+
+    /// <summary>
+    ///     Whether the game itself can say which piles a player has, or what kind of card a live one is. A
+    ///     round changes neither, and the answer holds whatever another mod changes in the method.
+    /// </summary>
+    private static bool IsAsked(MethodBase method, IReadOnlyList<object?> arguments)
+    {
+        return method.Name switch
+        {
+            nameof(CardPile.Get) => method.DeclaringType == typeof(CardPile) && arguments is [int, Player],
+            "get_AllPiles" => arguments is [PlayerCombatState],
+            "get_Type" or "get_Tags" or "get_Rarity" or "get_TargetType" => arguments is [CardModel],
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="field"/> is something a model writes down for itself, and not part of
+    ///     the fight that only a command may change.
+    /// </summary>
+    public static bool CanKeep(FieldInfo field)
+    {
+        Type type = field.DeclaringType!;
+        return field.IsStatic
+            ? type.Assembly != typeof(CardModel).Assembly
+            : field.Name != "_amount"
+            && !type.IsAssignableTo(typeof(Creature))
+            && !type.IsAssignableTo(typeof(OrbModel))
+            && type != typeof(CombatState)
+            && type != typeof(PlayerCombatState)
+            && type != typeof(CardPile);
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="step"/> may damage <paramref name="creature"/>, which can use up its
+    ///     stacks or take all its powers with it when it dies.
+    /// </summary>
+    private static bool MayHit(object step, Creature creature)
+    {
+        return step is CardDamage
+            {
+                Target: var target,
+            }
+            && (target is CardTarget.One one ? one.Id == CreatureMap.TryIdOf(creature) : creature.IsEnemy);
+    }
+
+    /// <summary>
+    ///     Reads a pile as it is while the card is in play, before any card has moved.
+    /// </summary>
+    private object ReadPile(CardPile? pile)
+    {
+        return pile is null || card is null || Moves.Raised.Count > 0 || Played ? CodeTracer.Unknown :
+            pile.Type == PileType.Play ? pile.Cards.Append(card).ToArray<object?>() :
+            pile.Cards.Where(c => c != card).ToArray<object?>();
+    }
+
+    private Call? ReadAttack(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        if (arguments[0] is not Attack attack)
+        {
+            return method.Name switch
+            {
+                "get_ModelSource" => new Call(card ?? CodeTracer.Unknown),
+                // One the code didn't make is asked only what it was made with.
+                _ => method.IsSpecialName ? null : Call.Unreadable,
+            };
+        }
+
+        // Another mod's patch can ask before the attack lands.
+        if (method.IsSpecialName && method.Name.StartsWith("get_", StringComparison.Ordinal))
+            return new Call(method.Name == "get_ModelSource" ? card : CodeTracer.Unknown);
+
+        Attack? next = method.Name switch
+        {
+            nameof(AttackCommand.FromCard) when arguments[1] == card => attack with { FromCard = true },
+            nameof(AttackCommand.FromOsty) when arguments[1] is Creature osty && arguments[2] == card => attack with
+            {
+                FromCard = true, Dealer = osty,
+            },
+            nameof(AttackCommand.Targeting) when arguments[1] is Creature target => attack with { Target = target },
+            nameof(AttackCommand.TargetingAllOpponents) => attack with { Target = CardTarget.EveryEnemy },
+            nameof(AttackCommand.TargetingRandomOpponents) when arguments[2] is 1 => attack with
+            {
+                Target = CardTarget.RandomEnemy,
+            },
+            nameof(AttackCommand.WithHitCount) => attack with { Hits = arguments[1] },
+            nameof(AttackCommand.Unpowered) => attack with { Props = attack.Props | ValueProp.Unpowered },
+            // The tracer has already shown that the code these are given does nothing to the fight.
+            nameof(AttackCommand.BeforeDamage) or nameof(AttackCommand.AfterAttackerAnim)
+                or nameof(AttackCommand.OnlyPlayAnimOnce) or nameof(AttackCommand.SpawningHitVfxOnEachCreature)
+                or nameof(AttackCommand.WithAttackerAnim) or nameof(AttackCommand.WithNoAttackerAnim)
+                or nameof(AttackCommand.WithAttackerFx) or nameof(AttackCommand.WithWaitBeforeHit)
+                or nameof(AttackCommand.WithHitFx) or nameof(AttackCommand.WithHitVfxSpawnedAtBase)
+                or nameof(AttackCommand.WithHitVfxNode) => attack,
+            _ => null,
+        };
+
+        if (next is not null)
+            return new Call(next, null, true);
+
+        return method.Name == nameof(AttackCommand.Execute)
+            && attack is
+            {
+                FromCard: true, Target: not null,
+            }
+            && Hit(attack, at) is
+                { } hit
+                ? new Call(CodeTracer.Unknown, [hit])
+                : Call.Unreadable;
+    }
+
+    private CardDamage? Hit(Attack attack, ITracePoint at)
+    {
+        object? amount = attack.Amount;
+
+        // The game works out a calculated var at every hit, from what the hits before it left.
+        if (amount is CalculatedVar calculated && attack.Hits is 1 && !Equals(attack.Target, CardTarget.RandomEnemy))
+        {
+            List<Creature> enemies = card!.CombatState!.Enemies.Where(e => e.IsAlive).ToList();
+            Creature? single = attack.Target as Creature ?? (enemies.Count == 1 ? enemies[0] : null);
+            MethodInfo calculate = typeof(CalculatedVar).GetMethod(nameof(CalculatedVar.Calculate))!;
+            amount = at.Follow(calculate, [calculated, single])?.Result;
+        }
+
+        return Command.Whole(amount) is
+                { } damage
+            && attack.Hits is int hits
+            && Command.FlagsOf((int)attack.Props) is
+                { } flags
+                ? new CardDamage(Command.TargetOf(attack.Target!), damage, hits, flags)
+                {
+                    Dealer = CreatureMap.TryIdOf(attack.Dealer),
+                }
+                : null;
+    }
+
+    private Call ReadCommand(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    {
+        Command command = new(method, arguments, at);
+
+        switch (method.DeclaringType!.Name, method.Name)
+        {
+            // Energy and stars change nothing in the round by themselves.
+            case (nameof(PlayerCmd), nameof(PlayerCmd.GainEnergy) or nameof(PlayerCmd.LoseEnergy)
+                or nameof(PlayerCmd.SetEnergy) or nameof(PlayerCmd.GainStars) or nameof(PlayerCmd.LoseStars)
+                or nameof(PlayerCmd.SetStars)):
+            case (nameof(OrbCmd), nameof(OrbCmd.AddSlots)):
+                return new Call(CodeTracer.Unknown);
+
+            case (nameof(PlayerCmd), nameof(PlayerCmd.GainGold) or nameof(PlayerCmd.LoseGold)):
+                Moves.Raised.Add(nameof(AbstractModel.AfterGoldGained));
+                return new Call(CodeTracer.Unknown);
+
+            // A full queue evokes its first orb to make room.
+            case (nameof(OrbCmd), nameof(OrbCmd.Channel)) when method.IsGenericMethod
+                && card is not null
+                && command["player"] == card.Owner
+                && card.Owner.PlayerCombatState!.OrbQueue is var queue
+                && queue.Orbs.Count + at.Steps.Count(s => s is OrbModel) < queue.Capacity:
+                Moves.Raised.Add(nameof(AbstractModel.AfterOrbChanneled));
+                return new Call(
+                    CodeTracer.Unknown,
+                    [ModelDb.GetById<OrbModel>(ModelDb.GetId(method.GetGenericArguments()[0]))]
+                );
+
+            case (nameof(ForgeCmd), nameof(ForgeCmd.Forge)):
+                Moves.Create();
+                Moves.Raised.Add(nameof(AbstractModel.AfterForge));
+                return new Call(CodeTracer.Unknown);
+
+            // A power that takes itself away matters only when the forecast would keep asking it something.
+            case (nameof(PowerCmd), nameof(PowerCmd.Remove)) when command["power"] is
+                    { } gone
+                && (gone is Stub made ? made.Type : (gone as PowerModel)?.GetType()) is
+                { } power
+                && !ModelCode.HasStages(power)
+                && !ModelCode.Answers(power, nameof(PowerModel.AfterRemoved)):
+                return new Call(CodeTracer.Unknown);
+
+            case (nameof(CardPileCmd) or nameof(CardCmd), _):
+                return Moves.Read(command) ? new Call(CodeTracer.Unknown) : Call.Unreadable;
+
+            default:
+                return card is not null
+                    && ReadChange(method, command) is
+                        { } steps
+                        ? new Call(CodeTracer.Unknown, steps)
+                        : Call.Unreadable;
+        }
+    }
+
+    /// <summary>
+    ///     Reads a command that changes HP, block, or powers into steps, one for each creature it names.
+    /// </summary>
+    private IReadOnlyList<CardStep>? ReadChange(MethodBase method, Command command)
+    {
+        Creature owner = card!.Owner.Creature;
+        object? source = command["cardSource"];
+        bool isKnown = source is null || source == card;
+        decimal? amount = command.Amount;
+        DamageFlags? flags = command.Flags;
+
+        switch (method.Name)
+        {
+            case nameof(CreatureCmd.GainBlock) when amount is not null
+                && flags is not null
+                && command["cardPlay"] is null or CardPlay:
+                bool played = command["cardPlay"] is not null;
+                return Each(t => new CardBlock(t, amount.Value, flags.Value) { FromCard = played });
+
+            // Without a dealer of its own, the damage comes from the card's owner.
+            case nameof(CreatureCmd.Damage) when amount is not null
+                && flags is not null
+                && isKnown
+                && (command.Has("dealer") ? command["dealer"] == owner : source is not null):
+                return Each(t => new CardDamage(t, amount.Value, 1, flags.Value) { FromCard = source is not null });
+
+            case nameof(CreatureCmd.GainMaxHp) when amount is not null:
+                return Each(t => new CardMaxHp(t, (int)amount));
+
+            case nameof(PowerCmd.Apply) when method.IsGenericMethod
+                && amount is not null
+                && isKnown
+                && command["applier"] == owner
+                && PowerKeys.ModelOf(method.GetGenericArguments()[0]) is
+                    { } power
+                && ModelCode.CanForecast(power, Holder(command["target"] ?? command["targets"])):
+                return Each(t => new CardPower(t, PowerKeys.Of(power), (int)amount) { FromCard = source is not null });
+
+            case nameof(OstyCmd.Summon) when amount is not null
+                && command["summoner"] == card.Owner
+                && card.Owner is
+                {
+                    IsOstyAlive: true,
+                    Osty:
+                    { } osty,
+                }:
+                Moves.Raised.Add(nameof(AbstractModel.ModifySummonAmount));
+                Moves.Raised.Add(nameof(AbstractModel.AfterSummon));
+                return [new CardMaxHp(CreatureMap.IdOf(osty), (int)amount)];
+
+            default:
+                return null;
+        }
+
+        IReadOnlyList<CardStep>? Each(Func<CardTarget, CardStep> step)
+        {
+            return command.Targets.Count == 0 ? null : command.Targets.Select(step).ToList();
+        }
+    }
+
+    /// <summary>
+    ///     Returns a creature on the side of those a command names.
+    /// </summary>
+    private Creature Holder(object? targets)
+    {
+        return targets as Creature
+            ?? (targets as IEnumerable<object?>)?.OfType<Creature>().FirstOrDefault() ?? card!.CombatState!.Enemies[0];
+    }
+
+    /// <summary>
+    ///     Whether the history holds an entry of this kind for the card before its code runs.
+    /// </summary>
+    private static bool IsWrittenFirst(Type entry)
+    {
+        return entry.IsAssignableFrom(typeof(CardPlayStartedEntry))
+            || entry == typeof(EnergySpentEntry)
+            || entry == typeof(StarsModifiedEntry);
+    }
+
+    /// <summary>
+    ///     Whether the call changes only what a card costs, which nothing in the round reads.
+    /// </summary>
+    private static bool ChangesCost(MethodBase method)
+    {
+        return (method.DeclaringType == typeof(CardEnergyCost)
+                && (method.Name.StartsWith("Set", StringComparison.Ordinal)
+                    || method.Name.StartsWith("Add", StringComparison.Ordinal)))
+            || (method.DeclaringType == typeof(CardModel)
+                && method.Name.StartsWith("SetStarCost", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Whether a call to <paramref name="method"/> only shows or plays something.
+    /// </summary>
+    public static bool OnlyShows(MethodBase method)
+    {
+        Type type = method.DeclaringType!;
+        return OnlyShows(type)
+            || (showingCalls.Contains(method.Name)
+                && (type.IsAssignableTo(typeof(AbstractModel))
+                    || type == typeof(CardCmd)
+                    || type == typeof(MelodyCmd)
+                    || type == typeof(CreatureCmd)));
+    }
+
+    /// <inheritdoc cref="OnlyShows(MethodBase)"/>
+    public static bool OnlyShows(Type type)
+    {
+        string space = type.Namespace ?? "";
+        return showing.Contains(type)
+            || (space != typeof(DynamicVar).Namespace
+                && showingSpaces.Any(s => space == s || space.StartsWith(s + ".", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    ///     An attack command as the card's code builds it up.
+    /// </summary>
+    private sealed record Attack(object? Amount)
+    {
+        public object? Hits { get; init; } = 1;
+        public ValueProp Props { get; init; } = ValueProp.Move;
+
+        /// <summary>
+        ///     A creature, or one of the groups in <see cref="CardTarget"/>.
+        /// </summary>
+        public object? Target { get; init; }
+
+        public Creature? Dealer { get; init; }
+        public bool FromCard { get; init; }
+    }
+}

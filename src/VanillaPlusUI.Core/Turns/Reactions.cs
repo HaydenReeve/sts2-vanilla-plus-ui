@@ -41,7 +41,8 @@ public sealed class BeaconReader : IReactiveReader
             {
                 Shared: false,
             } gained
-            || !step.IsTurnOf(ledger[gained.Creature].Side)
+            || ledger[gained.Creature].Side != Side.Player
+            || !step.IsTurnOf(Side.Player)
             || ledger[gained.Creature].PowerAmount(beacon) <= 0)
             return [];
 
@@ -170,7 +171,8 @@ public sealed class NecroMasteryReader : IReactiveReader
 }
 
 /// <summary>
-///     Forecasts The Gambit, which kills its owner when an attack costs them any HP.
+///     Forecasts The Gambit, which kills its owner when an attack costs them any HP. It is gone by
+///     then, so one who comes back is rid of it.
 /// </summary>
 public sealed class GambitReader : IReactiveReader
 {
@@ -191,9 +193,37 @@ public sealed class GambitReader : IReactiveReader
             {
                 IsPoweredAttack: true, HpLost: > 0,
             } hit
-            && ledger[hit.Creature].PowerAmount(gambit) > 0
-                ? [new Kill(hit.Creature, gambit)]
+            && ledger[hit.Creature].PowerAmount(gambit) is var amount and > 0
+                ? [new ChangePower(hit.Creature, gambit, -amount), new Kill(hit.Creature, gambit)]
                 : [];
+    }
+}
+
+/// <summary>
+///     Forecasts Self-Forming Clay, which gives its owner a power that keeps block for the next turn
+///     each time they lose HP.
+/// </summary>
+public sealed class ClayReader : IReactiveReader
+{
+    private readonly Func<CreatureId, int> block;
+    private readonly string clay;
+
+    /// <summary>
+    ///     Creates a reader for the power <paramref name="clay"/> names. <paramref name="block"/> returns
+    ///     how much of it a creature gains, or 0 without the relic.
+    /// </summary>
+    public ClayReader(string clay, Func<CreatureId, int> block)
+    {
+        this.clay = clay;
+        this.block = block;
+    }
+
+    /// <inheritdoc/>
+    public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
+    {
+        return change is HpLost && ledger[change.Creature].IsAlive && block(change.Creature) is var amount and > 0
+            ? [new ChangePower(change.Creature, clay, amount)]
+            : [];
     }
 }
 

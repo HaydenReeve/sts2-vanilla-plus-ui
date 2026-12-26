@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <Sts2GameCodeDir Condition="'$(Sts2GameCodeDir)' == ''">$(Sts2GameDir)</Sts2GameCodeDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The tests load the real sts2 and 0Harmony from the game's folder. -->
+    <PackageReference Include="lamali.StS2.RefLib" Version="[0.115.0]" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\VanillaPlusUI\VanillaPlusUI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="Sts2GameCodeDir" Value="$(Sts2GameCodeDir)" />
+  </ItemGroup>
+
+</Project>

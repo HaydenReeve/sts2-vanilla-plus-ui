@@ -4,23 +4,76 @@ using System.Reflection;
 namespace VanillaPlusUI.Core.Code;
 
 /// <summary>
-///     Knows what the calls in a traced method do.
+///     Knows the game, for a <see cref="CodeTracer"/> that doesn't.
 /// </summary>
 public interface ICallReader
 {
     /// <summary>
-    ///     Reads one call, or returns <see langword="null"/> when what it does isn't known for certain.
-    ///     <paramref name="arguments"/> starts with the object the method is called on, if it has one, and
-    ///     holds <see cref="CodeTracer.Unknown"/> for each value the trace can't follow.
+    ///     Reads one call, or returns <see langword="null"/> to have the tracer follow the method's own
+    ///     code. <paramref name="arguments"/> starts with the object the method is called on, if it has
+    ///     one, and holds <see cref="CodeTracer.Unknown"/> for each value the trace can't follow.
     /// </summary>
-    Call? Read(MethodBase method, IReadOnlyList<object?> arguments);
+    Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at);
+
+    /// <summary>
+    ///     Whether more than the code of <paramref name="method"/> runs when it is called with these
+    ///     <paramref name="arguments"/>, so that nobody can say what the call does.
+    /// </summary>
+    bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at);
+
+    /// <summary>
+    ///     Whether <paramref name="field"/> of <paramref name="holder"/> holds now what the code would
+    ///     find in it, after the steps already taken. The holder of a static field is
+    ///     <see langword="null"/>.
+    /// </summary>
+    bool IsCurrent(FieldInfo field, object? holder, ITracePoint at);
+
+    /// <summary>
+    ///     Whether a write to <paramref name="field"/> of a live object can be kept aside. One that only a
+    ///     step may change makes the code unreadable.
+    /// </summary>
+    bool CanWrite(FieldInfo field);
+}
+
+/// <summary>Where a trace is when it meets a call.</summary>
+public interface ITracePoint
+{
+    /// <summary>
+    ///     What the code has written so far. See <see cref="Trace.Memory"/>.
+    /// </summary>
+    IReadOnlyDictionary<(object Holder, object Name), object?> Memory { get; }
+
+    /// <summary>The steps taken so far, in order.</summary>
+    IReadOnlyList<object> Steps { get; }
+
+    /// <summary>
+    ///     Traces another method from here, as if the code had called it, and leaves this trace as it is.
+    ///     It returns <see langword="null"/> when the method can't be read.
+    /// </summary>
+    Trace? Follow(MethodBase method, IReadOnlyList<object?> values);
 }
 
 /// <summary>What one call does.</summary>
 /// <param name="Result">
 ///     What the call returns, once awaited if it is a task. Two equal values must mean the same thing.
 /// </param>
-/// <param name="Step">
-///     What the call does to the fight, or <see langword="null"/> for nothing.
+/// <param name="Steps">
+///     What the call does to the fight, in order, or <see langword="null"/> for nothing.
 /// </param>
-public readonly record struct Call(object? Result, object? Step = null);
+/// <param name="Changes">
+///     Whether the result takes the place of the object the method was called on, as with a builder
+///     that returns itself.
+/// </param>
+public sealed record Call(object? Result, IReadOnlyList<object>? Steps = null, bool Changes = false)
+{
+    /// <summary>
+    ///     Whether the reader answers for the methods the call was given. They must do nothing otherwise,
+    ///     because the call may run them.
+    /// </summary>
+    public bool KeepsMethods { get; init; }
+
+    /// <summary>
+    ///     A call that does something nobody can read for certain.
+    /// </summary>
+    public static Call Unreadable { get; } = new((object?)null);
+}

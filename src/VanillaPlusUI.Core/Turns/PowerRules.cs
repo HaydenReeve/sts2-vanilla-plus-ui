@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Lethal;
 using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Core.Turns;
@@ -90,11 +92,58 @@ public sealed class PowerRules
     }
 
     /// <summary>
+    ///     Doom kills every creature on its side whose HP is at or below its own Doom, as the enemies'
+    ///     turn ends, and after the players' has. It triggers once, for the first of them, and a summon
+    ///     can't trigger it. <paramref name="answer"/> returns what each kill sets off.
+    /// </summary>
+    public IEnumerable<PowerEffect> Doom(string doom, Func<CreatureId, IEnumerable<ForecastEffect>> answer)
+    {
+        yield return new PowerEffect(TurnPoint.End, doom, (owner, _) => On(Side.Enemy, owner));
+        yield return new PowerEffect(TurnPoint.AfterEnd, doom, (owner, _) => On(Side.Player, owner));
+
+        IReadOnlyList<ForecastEffect> On(Side side, CreatureState owner)
+        {
+            return owner.Side == side && owner.OwnerId is null
+                ? [effects.While(owner.Id, ledger => Kills(owner.Id, Doomed(side, ledger)))]
+                : [];
+        }
+
+        List<CreatureId> Doomed(Side side, Ledger ledger)
+        {
+            return ledger
+                .Alive(side)
+                .Where(c => LethalCountdown.DoomKills(c.Hp, c.PowerAmount(doom)))
+                .Select(c => c.Id)
+                .ToList();
+        }
+
+        IReadOnlyList<ForecastEffect> Kills(CreatureId owner, List<CreatureId> doomed)
+        {
+            return doomed.FirstOrDefault() == owner
+                ? [.. doomed.Select(d => new Kill(d, doom)), .. doomed.SelectMany(answer)]
+                : [];
+        }
+    }
+
+    /// <summary>
     ///     A power that its owner loses after their turn ends, such as Shadowmeld.
     /// </summary>
     public static PowerEffect EndsWithTurn(string power)
     {
         return new PowerEffect(TurnPoint.AfterEnd, power, (owner, _) => [Remove(owner, power)]);
+    }
+
+    /// <summary>
+    ///     A power that gives or takes its amount of <paramref name="other"/> until its owner's turn ends,
+    ///     such as Hotfix.
+    /// </summary>
+    public static PowerEffect LendsUntilTurnEnds(string power, string other, bool adds)
+    {
+        return new PowerEffect(
+            TurnPoint.AfterEnd,
+            power,
+            (owner, amount) => [Remove(owner, power), new ChangePower(owner.Id, other, adds ? -amount : amount)]
+        );
     }
 
     /// <summary>
@@ -112,12 +161,12 @@ public sealed class PowerRules
     /// <summary>
     ///     Coolant gives its amount in block for each kind of orb its owner holds.
     /// </summary>
-    public PowerEffect Coolant(string coolant, Func<CreatureId, int> orbKinds)
+    public PowerEffect Coolant(string coolant, Func<CreatureState, int> orbKinds)
     {
         return new PowerEffect(
             TurnPoint.Start,
             coolant,
-            (owner, amount) => [effects.Block(owner.Id, amount * orbKinds(owner.Id))]
+            (owner, amount) => [effects.Block(owner.Id, amount * orbKinds(owner))]
         );
     }
 
@@ -173,6 +222,23 @@ public sealed class PowerRules
             TurnPoint.SetUp,
             power,
             (owner, amount) => [effects.HitAll(owner.Id, amount, power), Remove(owner, power)]
+        );
+    }
+
+    /// <summary>
+    ///     A power that gives its owner stars as they draw their hand, <paramref name="once"/> or every
+    ///     turn. The stars change no HP, but <paramref name="blackHole"/> hits every enemy for them.
+    /// </summary>
+    public PowerEffect GivesStars(string power, string blackHole, bool once)
+    {
+        return new PowerEffect(
+            TurnPoint.SetUp,
+            power,
+            (owner, _) =>
+            [
+                .. effects.HitsForStars(owner, blackHole),
+                .. once ? [Remove(owner, power)] : Array.Empty<ForecastEffect>(),
+            ]
         );
     }
 

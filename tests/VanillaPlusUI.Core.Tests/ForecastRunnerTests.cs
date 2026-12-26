@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
@@ -310,6 +311,94 @@ public class ForecastRunnerTests
         StepReader sharedFrost = new(RoundStep.PlayerTurnEndActions, ally, _ => [new GainBlock(you, 2)]);
 
         Assert.Equal(48, Run(start, [sharedFrost, burn]).For(you).Likeliest.Hp);
+    }
+
+    [Fact]
+    public void NothingAnswersAHitBeforeItHasLandedOnEveryone()
+    {
+        Ledger start = new([Player(), new CreatureState(ally, Side.Player, 10, 10)]);
+        StepReader hit = new(
+            RoundStep.EnemyActions,
+            you,
+            _ => [new Hit([new DamageRequest(you, 70), new DamageRequest(ally, 3)])]
+        );
+        List<string> seen = [];
+        LambdaReactor watch = new((change, ledger) =>
+            {
+                seen.Add($"{change.GetType().Name} {change.Creature.Value}, ally on {ledger[ally].Hp}");
+                return [];
+            }
+        );
+
+        Run(start, [hit], [watch]);
+
+        Assert.Equal(
+            [
+                "HpLost 1, ally on 7", "HitLanded 1, ally on 7", "HpLost 2, ally on 7", "HitLanded 2, ally on 7",
+                "Died 1, ally on 7",
+            ],
+            seen
+        );
+    }
+
+    [Fact]
+    public void ACreatureThatLeavesTakesNothingMore()
+    {
+        Ledger start = new([Player(), new CreatureState(enemyA, Side.Enemy, 20, 30)]);
+        StepReader escape = new(RoundStep.EnemyActions, enemyA, _ => [new Leave(enemyA)]);
+        StepReader hit = new(RoundStep.PlayerTurnStart, you, _ => [new Hit(new DamageRequest(enemyA, 3))]);
+
+        CreatureForecast forecast = Run(start, [escape, hit]).For(enemyA);
+
+        Assert.Equal(20, forecast.Likeliest.Hp);
+        Assert.Null(forecast.Death);
+    }
+
+    [Fact]
+    public void ARevivalReachesTheDead()
+    {
+        Ledger start = new(
+            [Player(), new CreatureState(enemyA, Side.Enemy, 20, 30), new CreatureState(enemyB, Side.Enemy, 20, 30)]
+        );
+        StepReader dies = new(RoundStep.EnemyTurnStart, enemyA, _ => [new Kill(enemyA)]);
+        StepReader revives = new(
+            RoundStep.EnemyActions,
+            enemyA,
+            _ => [new SetMaxHp(enemyA, 50), new Heal(enemyA, 5), new Heal(enemyA, 50, Revives: true)]
+        );
+
+        CreatureState end = Run(start, [dies, revives]).Outcomes.Single().Ledger[enemyA];
+
+        Assert.Equal((50, 50), (end.Hp, end.MaxHp));
+    }
+
+    [Fact]
+    public void WhatTheRoundLeavesOutIsNamedOnceForWhomItReaches()
+    {
+        Ledger start = new([Player(), new CreatureState(enemyA, Side.Enemy, 20, 30)]);
+        StepReader unknown = new(
+            RoundStep.EnemyActions,
+            enemyA,
+            _ => [new LeaveOut(enemyA, "A"), new LeaveOut(enemyA, "A"), new Hit(new DamageRequest(you, 3))]
+        );
+
+        ForecastResult result = Run(start, [unknown]);
+
+        Assert.Equal(["A"], result.For(enemyA).NotPreviewed);
+        Assert.Empty(result.For(you).NotPreviewed);
+        Assert.Equal(67, result.For(you).Likeliest.Hp);
+    }
+
+    [Fact]
+    public void ANewEnemyLeavesARandomHitInDoubt()
+    {
+        Ledger start = new([Player(), new CreatureState(enemyA, Side.Enemy, 20, 30)]);
+        StepReader summon = new(RoundStep.PlayerTurnEnd, you, _ => [new Join("A")]);
+        RandomChoice hit = new(_ => [enemyA], t => [new Hit(new DamageRequest(t, 1))]);
+
+        Assert.Equal(["A"], Run(start, [summon, Orbs(hit)]).For(enemyA).NotPreviewed);
+        Assert.Empty(Run(start, [summon]).For(enemyA).NotPreviewed);
+        Assert.Empty(Run(start, [Orbs(hit)]).For(enemyA).NotPreviewed);
     }
 
     private static CreatureState Player()

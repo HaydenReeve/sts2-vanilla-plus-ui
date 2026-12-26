@@ -14,6 +14,7 @@ Press F9 to switch the forecast off or on during play. If the mod runs into an e
 - `src/VanillaPlusUI/` holds the mod's entry point, project file, manifest, adapter to the game, and display.
 - `src/VanillaPlusUI.Core/` holds the forecast engine, which has no game references.
 - `tests/VanillaPlusUI.Core.Tests/` holds the engine's unit tests.
+- `tests/VanillaPlusUI.GameCode.Tests/` holds tests that play each round in the game's own code, with no window, and compare it with the forecast.
 - `tests/VanillaPlusUI.Core.Benchmarks/` holds the engine's speed and allocation benchmarks.
 - `tests/VanillaPlusUI.Driver/` holds a second mod that plays scripted fights, for testing in the game.
 - `artifacts/` holds build output and is git-ignored.
@@ -23,6 +24,10 @@ Press F9 to switch the forecast off or on during play. If the mod runs into an e
 ## Building
 
 Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder. For a play test, `dotnet build src/VanillaPlusUI -c Release -p:Uat=true` keeps the log of each forecast against its result. Run the engine's tests with `dotnet test`, and its benchmarks with `dotnet run -c Release --project tests/VanillaPlusUI.Core.Benchmarks -- --filter '*' --artifacts artifacts/benchmarks`.
+
+## Testing against the game's code
+
+The comparison tests load the game's assemblies into the test process, play each card, power, relic, and orb for real, and fail when the forecast said otherwise. They open no window, write nothing to the game's folder, and touch no save. `dotnet test` runs them when `Sts2GameCodeDir`, or `Sts2GameDir` without it, names a folder with the game in it, and skips them otherwise. To add a comparison, set up a `Fight` and assert that `Play` finds no differences, as `RoundTests` does.
 
 ## Testing in the game
 
@@ -39,6 +44,7 @@ A debug build logs the forecast when the turn ends, then the result once the gam
 - `hover <block|cost|hit|off> [amount]` shows a board as if a card were hovered, and `pace <normal|fast|instant> [percent]` sets the game's fast mode and speed. `motion` and `motion-fight` use both to catch the animations partway.
 - `frames <count>` logs frame times, and `forecast <count>` logs what a forecast costs.
 - `cost <label>` logs what the display cost the main thread each frame since the last call, and what the whole screen cost to draw.
+- `preview <card> [creature]` shows the round as if you had played a card, and logs the forecast. It takes the card's place in your hand and the creature's place in the fight, both from 0. `preview end` goes back.
 - `diverge <net-id>` breaks a co-op run on purpose.
 
 A scenario that starts with `players <CHARACTER> <CHARACTER>` is co-op, with two to four players. `run.ps1` starts one copy of the game per player and connects them on this machine, with Vanilla+ UI on in the host only. Every other line then starts with `host:`, `client1:`, `client2:`, `client3:`, or `all:`, and `expect in-sync` compares the state of every copy. Send console commands from one player only, and play cards with `play <card> [target]`. A run fails if any copy's state diverges, which `coop-diverge` does on purpose.

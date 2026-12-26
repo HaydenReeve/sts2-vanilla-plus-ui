@@ -1,0 +1,146 @@
+using System.Linq;
+
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Encounters;
+using MegaCrit.Sts2.Core.Models.Potions;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
+
+using Xunit;
+
+namespace VanillaPlusUI.GameCode.Tests;
+
+/// <summary>
+///     Rounds where something answers a death or stops it.
+/// </summary>
+public class DeathTests
+{
+    /// <summary>
+    ///     The Gambit is gone once it has killed you, so the second hit doesn't kill you again.
+    /// </summary>
+    [GameFact]
+    public void TheGambitKillsYouOnce()
+    {
+        using Fight fight = new(2, 6);
+        fight.Give<TheGambitPower>(fight.You, 1).GivePotion(typeof(FairyInABottle));
+
+        Comparison comparison = fight.Play();
+
+        Assert.Empty(comparison.Differences);
+        Assert.Equal(18, fight.You.CurrentHp);
+    }
+
+    /// <summary>
+    ///     Lizard Tail brings you back with half your HP, and Fairy in a Bottle with 30%, rounded down.
+    /// </summary>
+    [GameTheory]
+    [InlineData(true, false, 80, 40)]
+    [InlineData(false, true, 80, 24)]
+    [InlineData(true, false, 75, 37)]
+    [InlineData(false, true, 75, 22)]
+    [InlineData(true, true, 80, 24)]
+    public void SomethingBringsYouBack(bool tail, bool fairy, int maxHp, int hp)
+    {
+        using Fight fight = new(damage: 15);
+        Fight.SetHp(fight.You, 10, maxHp);
+        if (tail)
+            fight.GiveRelic(typeof(LizardTail));
+
+        if (fairy)
+            fight.GivePotion(typeof(FairyInABottle));
+
+        AssertRight(fight, hp);
+    }
+
+    /// <summary>
+    ///     Each enemy attacks for 45, so each brings you back from one of them.
+    /// </summary>
+    [GameTheory]
+    [InlineData(1, 1, true, 24)]
+    [InlineData(2, 1, true, 40)]
+    [InlineData(2, 2, false, 24)]
+    [InlineData(3, 2, true, 40)]
+    [InlineData(2, 1, false, 0)]
+    [InlineData(3, 1, true, 0)]
+    public void EachBringsYouBackOnce(int enemies, int fairies, bool tail, int hp)
+    {
+        using Fight fight = new(enemies, 45);
+        Fight.SetHp(fight.You, 10, 80);
+        for (int i = 0; i < fairies; i++)
+            fight.GivePotion(typeof(FairyInABottle));
+
+        if (tail)
+            fight.GiveRelic(typeof(LizardTail));
+
+        AssertRight(fight, hp);
+    }
+
+    [GameFact]
+    public void ACardThatKillsIsPreviewedWithALizardTail()
+    {
+        using Fight fight = new(2);
+        fight.GiveRelic(typeof(LizardTail));
+        Fight.SetHp(fight.Enemies[0], 3, 40);
+
+        Comparison comparison = fight.TryPlay(fight.Add(PileType.Hand, typeof(StrikeIronclad)))!;
+
+        Assert.Null(comparison.Refused);
+        Assert.Empty(comparison.Differences);
+    }
+
+    /// <summary>
+    ///     The Parafright dies to Poison before it acts, and comes back in place of its attack.
+    /// </summary>
+    [GameFact]
+    public void AnIllusionThatDiesComesBackInItsOwnTurn()
+    {
+        using Fight fight = new(typeof(TheObscuraNormal));
+        fight.EndTurn();
+        Creature illusion = fight.Enemies.Single(e => e.HasPower<IllusionPower>());
+        Fight.SetHp(illusion, 3, illusion.MaxHp);
+        fight.Give<PoisonPower>(illusion, 5);
+
+        // The Obscura beside it still attacks.
+        AssertRight(fight, 70);
+        Assert.Equal(illusion.MaxHp, illusion.CurrentHp);
+    }
+
+    [GameFact]
+    public void NothingBringsYouBackFromTheSandpit()
+    {
+        using Fight fight = new(typeof(TheInsatiableBoss));
+        fight.GiveRelic(typeof(LizardTail));
+
+        while (fight.Enemies[0].GetPowerAmount<SandpitPower>() != 1)
+        {
+            Fight.SetHp(fight.You, 80, 80);
+            fight.EndTurn();
+        }
+
+        Fight.SetHp(fight.You, 80, 80);
+        AssertRight(fight, 0);
+    }
+
+    /// <summary>
+    ///     The first enemy dies to Poison before it acts, and Explosive hits you as it does.
+    /// </summary>
+    [GameFact]
+    public void AnExplosiveEnemyHurtsYouAsItDies()
+    {
+        using Fight fight = new(2);
+        Fight.SetHp(fight.Enemies[0], 3, 40);
+        fight.Give<PoisonPower>(fight.Enemies[0], 5).Give<ExplosivePower>(fight.Enemies[0], 6);
+
+        AssertRight(fight, 64);
+    }
+
+    private static void AssertRight(Fight fight, int hp)
+    {
+        Comparison comparison = fight.Play();
+        Assert.Empty(comparison.Differences);
+        Assert.Empty(comparison.Unread);
+        Assert.Equal(hp, fight.You.CurrentHp);
+    }
+}

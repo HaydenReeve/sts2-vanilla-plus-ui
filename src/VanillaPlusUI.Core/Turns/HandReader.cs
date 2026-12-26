@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
@@ -57,10 +58,14 @@ public sealed class HandReader : IEffectReader
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         return step == RoundStep.PlayerTurnEndActions && hands.TryGetValue(actor, out Hand? hand)
-            ? Effects(actor, hand)
+            ? [effects.While(actor, _ => Effects(actor, hand).ToList())]
             : [];
     }
 
+    /// <summary>
+    ///     Returns what the hand does, once the fight has reached it. Its cards go on hitting their owner
+    ///     when something that answers them kills the last enemy partway through.
+    /// </summary>
     private IEnumerable<ForecastEffect> Effects(CreatureId owner, Hand hand)
     {
         for (int i = 0; i < hand.Exhausted; i++)
@@ -68,7 +73,8 @@ public sealed class HandReader : IEffectReader
 
         foreach (HandCard card in hand.Cards)
         {
-            yield return effects.HitSelf(owner, card.Damage, card.Source, card.Flags);
+            Hit hit = new(new DamageRequest(owner, card.Damage, owner, card.Flags, card.Source));
+            yield return new Deferred(ledger => ledger[owner].IsAlive ? [hit] : []);
 
             if (card.Exhausts)
                 yield return Exhaust(owner);

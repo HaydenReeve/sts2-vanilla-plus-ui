@@ -27,11 +27,17 @@ namespace VanillaPlusUI.Forecast;
 /// </remarks>
 internal sealed class GameDamageStages : IDamageStages
 {
+    private readonly CardModel? card;
     private readonly LedgerListeners ledgerListeners;
     private readonly CreatureMap map;
 
-    public GameDamageStages(CreatureMap map, LedgerListeners listeners)
+    /// <summary>
+    ///     Creates the stages. <paramref name="card"/> is the card being previewed, which modifiers see on
+    ///     the hits it deals.
+    /// </summary>
+    public GameDamageStages(CreatureMap map, LedgerListeners listeners, CardModel? card = null)
     {
+        this.card = card;
         this.map = map;
         ledgerListeners = listeners;
     }
@@ -46,7 +52,7 @@ internal sealed class GameDamageStages : IDamageStages
             Dealer(request),
             request.Amount,
             Props(request.Flags),
-            null,
+            Card(request),
             null,
             ModifyDamageHookType.All,
             CardPreviewMode.None,
@@ -95,7 +101,7 @@ internal sealed class GameDamageStages : IDamageStages
             amount,
             Props(request.Flags),
             Dealer(request),
-            null,
+            Card(request),
             DamagePreviewTiming.Immediate,
             Phase(phase),
             out IEnumerable<AbstractModel> changed
@@ -135,7 +141,15 @@ internal sealed class GameDamageStages : IDamageStages
             : null;
     }
 
-    private static ValueProp Props(DamageFlags flags)
+    private CardModel? Card(DamageRequest request)
+    {
+        return request.Flags.HasFlag(DamageFlags.Card) ? card : null;
+    }
+
+    /// <summary>
+    ///     Returns the game's own form of <paramref name="flags"/>.
+    /// </summary>
+    internal static ValueProp Props(DamageFlags flags)
     {
         ValueProp props = default;
         if (flags.HasFlag(DamageFlags.Unblockable))

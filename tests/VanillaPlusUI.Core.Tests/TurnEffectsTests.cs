@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 
 using VanillaPlusUI.Core.Damage;
@@ -27,6 +28,7 @@ public class TurnEffectsTests
     private const string FROST = "Frost";
     private const string GLASS = "Glass";
     private const string BURN = "Burn";
+    private const string DOOM = "Doom";
     private const string SHADOWMELD = "Shadowmeld";
     private const string HIDDEN = "Hidden";
     private const string POWER = "Power";
@@ -36,6 +38,9 @@ public class TurnEffectsTests
     private static readonly CreatureId pet = new(3);
     private static readonly CreatureId enemyA = new(10);
     private static readonly CreatureId enemyB = new(11);
+
+    private static readonly IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> none
+        = ImmutableDictionary<CreatureId, IReadOnlyList<string>>.Empty;
 
     private static readonly FakeTurnStages stages = new();
     private static readonly TurnEffects effects = new(stages);
@@ -76,7 +81,7 @@ public class TurnEffectsTests
     [Fact]
     public void AsleepTakesPlatingAwayOnItsLastTurn()
     {
-        TurnReader reader = new([PowerRules.Asleep(ASLEEP, PLATING), .. powers.Plating(PLATING, _ => 1)], []);
+        TurnReader reader = new([PowerRules.Asleep(ASLEEP, PLATING), .. powers.Plating(PLATING, _ => 1)], [], none);
 
         Assert.Equal(0, End(Sleeper(1), [reader])[enemyA].Block);
         Assert.Equal(7, End(Sleeper(2), [reader])[enemyA].Block);
@@ -183,11 +188,36 @@ public class TurnEffectsTests
         // One Shadowmeld doubles 4 Plating to 8, and is gone when the 5 block of next turn arrives: 8 + 5 = 13.
         TurnReader reader = new(
             [.. powers.Plating(PLATING, _ => 1), PowerRules.EndsWithTurn(SHADOWMELD), powers.BlockNextTurn(POWER)],
-            []
+            [],
+            none
         );
         Ledger start = new([Player(you, 50, 0, (PLATING, 4), (SHADOWMELD, 1), (POWER, 5)), Enemy(enemyA, 30)]);
 
         Assert.Equal(13, End(start, [reader])[you].Block);
+    }
+
+    [Theory]
+    [InlineData(true, 3)]
+    [InlineData(false, 7)]
+    public void ALentPowerGoesBackAsTheTurnEnds(bool adds, int left)
+    {
+        Ledger start = new([Player(you, 50, 0, (POWER, 2), (HIBERNATE, 5)), Enemy(enemyA, 30)]);
+
+        Ledger end = End(start, [Reader(PowerRules.LendsUntilTurnEnds(POWER, HIBERNATE, adds))]);
+
+        Assert.Equal((0, left), (end[you].PowerAmount(POWER), end[you].PowerAmount(HIBERNATE)));
+    }
+
+    [Theory]
+    [InlineData(5, 6)]
+    [InlineData(0, 0)]
+    public void ASummonGrowsOnlyWhileItLives(int hp, int grown)
+    {
+        Ledger start = new([Player(you, 50), Summon(hp), Enemy(enemyA, 30)]);
+
+        Ledger end = End(start, [Reader(owned.Summon(RoundStep.PlayerBlockCleared, you, pet, 1, POWER))]);
+
+        Assert.Equal(grown, end[pet].Hp);
     }
 
     [Fact]
@@ -240,7 +270,7 @@ public class TurnEffectsTests
     public void OrichalcumLooksForBlockBeforePlating()
     {
         // With no block, Orichalcum's 6 and Plating's 4 both arrive. With 1 block, only the Plating does.
-        TurnReader reader = new(powers.Plating(PLATING, _ => 1), [owned.Orichalcum(you, 6m)]);
+        TurnReader reader = new(powers.Plating(PLATING, _ => 1), owned.Orichalcum(you, 6m, "Ready"), none);
 
         Assert.Equal(10, End(WithBlock(0), [reader])[you].Block);
         Assert.Equal(5, End(WithBlock(1), [reader])[you].Block);
@@ -249,6 +279,41 @@ public class TurnEffectsTests
         {
             return new Ledger([Player(you, 50, block, (PLATING, 4)), Enemy(enemyA, 30)]);
         }
+    }
+
+    /// <summary>
+    ///     Doom 10 leaves a player on 12 HP alone, and kills one that Constrict has taken to 9.
+    /// </summary>
+    [Theory]
+    [InlineData(DOOM, POWER, 9)]
+    [InlineData(POWER, DOOM, 0)]
+    public void PowersActInTheOrderTheyWereGained(string first, string second, int hp)
+    {
+        TurnReader reader = new(
+            [.. powers.Doom(DOOM, _ => []), powers.HurtsAfterTurn(POWER, TurnPoint.AfterEnd)],
+            [],
+            new Dictionary<CreatureId, IReadOnlyList<string>> { [you] = [first, second] }
+        );
+        Ledger start = new([Player(you, 12, 0, (DOOM, 10), (POWER, 3)), Enemy(enemyA, 30)]);
+
+        Assert.Equal(hp, End(start, [reader])[you].Hp);
+    }
+
+    /// <summary>
+    ///     The ally's summon is doomed too, and falls with the first doomed player.
+    /// </summary>
+    [Fact]
+    public void DoomTakesTheWholeSideAtOnceButNotForASummonAlone()
+    {
+        TurnReader reader = new(powers.Doom(DOOM, d => [new Heal(enemyA, d.Value)]), [], none);
+        CreatureState summon = Summon(6).WithPowerDelta(DOOM, 9);
+        CreatureState foe = Enemy(enemyA, 30) with { MaxHp = 50 };
+
+        Ledger both = End(new Ledger([Player(you, 5, 0, (DOOM, 5)), summon, foe]), [reader]);
+        Ledger alone = End(new Ledger([Player(you, 6, 0, (DOOM, 5)), summon, foe]), [reader]);
+
+        Assert.Equal((0, 0, 34), (both[you].Hp, both[pet].Hp, both[enemyA].Hp));
+        Assert.Equal((6, 6, 30), (alone[you].Hp, alone[pet].Hp, alone[enemyA].Hp));
     }
 
     [Fact]
@@ -286,7 +351,7 @@ public class TurnEffectsTests
     public void ParryingShieldCountsTheBlockLeftAfterTheTurn()
     {
         // 7 block and 4 Plating make 11, which is at least the 10 it needs. Without the Plating it does nothing.
-        TurnReader reader = new(powers.Plating(PLATING, _ => 1), [owned.ParryingShield(you, 10m, 6m, POWER)]);
+        TurnReader reader = new(powers.Plating(PLATING, _ => 1), [owned.ParryingShield(you, 10m, 6m, POWER)], none);
         Ledger plated = new([Player(you, 50, 7, (PLATING, 4)), Enemy(enemyA, 30)]);
         Ledger bare = new([Player(you, 50, 7), Enemy(enemyA, 30)]);
 
@@ -326,16 +391,6 @@ public class TurnEffectsTests
         Ledger start = new([Player(you, 50), Enemy(enemyA, 30), Enemy(enemyB, 20)]);
 
         Assert.Equal(25, End(start, [clear, Reader(owned.Rampart(enemyA, 25m, [enemyB]))])[enemyB].Block);
-    }
-
-    [Fact]
-    public void ADeathBlowKillsItsOwnerAfterItsAttack()
-    {
-        Ledger start = new([Player(you, 50), Enemy(enemyA, 7), Enemy(enemyB, 20)]);
-
-        Ledger end = End(start, [Attack(enemyA, 8), Reader(owned.DeathBlow(enemyA))]);
-
-        Assert.Equal((42, 0), (end[you].Hp, end[enemyA].Hp));
     }
 
     [Fact]
@@ -541,6 +596,21 @@ public class TurnEffectsTests
     }
 
     [Fact]
+    public void ThornsAnswerTheHitThatEndsTheFight()
+    {
+        Ledger start = new([Player(you, 50), Enemy(enemyA, 4, (POWER, 3))]);
+        Hit blow = new(new DamageRequest(enemyA, 4, you, DamageFlags.Move, HpLoss.ATTACK));
+
+        Ledger end = End(
+            start,
+            [new StepReader(RoundStep.PlayerTurnEnd, you, _ => [blow])],
+            [Retaliation(POWER, "", "")]
+        );
+
+        Assert.Equal((47, 0), (end[you].Hp, end[enemyA].Hp));
+    }
+
+    [Fact]
     public void ReflectReturnsWhatWasBlocked()
     {
         // 6 block takes the first 4 and then 2 of the second, so 6 goes back and 2 HP is lost.
@@ -567,6 +637,17 @@ public class TurnEffectsTests
 
         Assert.Equal(0, End(bare, [Attacks(4, 1)], [new GambitReader(POWER)])[you].Hp);
         Assert.Equal(50, End(covered, [Attacks(4, 1)], [new GambitReader(POWER)])[you].Hp);
+    }
+
+    [Fact]
+    public void ClayAnswersEachHitThatCostsHp()
+    {
+        // 3 block takes the first 3 of 4, then two hits land in full: three losses, 3 block kept for each.
+        Ledger start = new([Player(you, 50, 3), Enemy(enemyA, 30)]);
+
+        Ledger end = End(start, [Attacks(4, 3)], [new ClayReader(POWER, id => id == you ? 3 : 0)]);
+
+        Assert.Equal((41, 9), (end[you].Hp, end[you].PowerAmount(POWER)));
     }
 
     [Fact]
@@ -615,17 +696,17 @@ public class TurnEffectsTests
 
     private static TurnReader Plating(int enemyDrop = 1)
     {
-        return new TurnReader(powers.Plating(PLATING, id => id == you ? 1 : enemyDrop), []);
+        return new TurnReader(powers.Plating(PLATING, id => id == you ? 1 : enemyDrop), [], none);
     }
 
     private static TurnReader Reader(PowerEffect effect)
     {
-        return new TurnReader([effect], []);
+        return new TurnReader([effect], [], none);
     }
 
     private static TurnReader Reader(OwnedEffect effect)
     {
-        return new TurnReader([], [effect]);
+        return new TurnReader([], [effect], none);
     }
 
     private static Orb Frost(int block, int triggers = 1)
@@ -641,7 +722,7 @@ public class TurnEffectsTests
     private static OrbReader Orbs(params Orb[] orbs)
     {
         Dictionary<CreatureId, IReadOnlyList<Orb>> held = new() { [you] = orbs, [ally] = [] };
-        return new OrbReader(held, HIBERNATE, LOOP, effects);
+        return new OrbReader(held, HIBERNATE, LOOP, _ => false, effects);
     }
 
     private static HandCard Burn()
