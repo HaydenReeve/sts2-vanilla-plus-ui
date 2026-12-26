@@ -280,6 +280,21 @@ public class CodeTracerTests
         Assert.Equal(["Hit 0", "Hit 5"], Trace(nameof(Cards.HitsFromAnEmptyStruct)));
     }
 
+    /// <summary>
+    ///     Nobody knows how many piles there are, only whether the one that the code looks for can be there.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALoopThroughACrowdOnlyFindsWhatMayBeInIt(bool mayBe)
+    {
+        MethodInfo finds = typeof(Cards).GetMethod(nameof(Cards.Finds))!;
+
+        new CodeTracer(new HitReader())
+            .Trace(finds, [new Crowd(new AnyPile(mayBe), typeof(IReadOnlyList<Pile>)), new Pile()])!
+            .Result.ShouldBe(mayBe ? CodeTracer.Unknown : 0);
+    }
+
     [Fact]
     public void ACopyOfAStructIsAStructOfItsOwn()
     {
@@ -711,6 +726,17 @@ public class CodeTracerTests
                 await Hit(damage);
         }
 
+        public static bool Finds(IReadOnlyList<Pile> piles, Pile known)
+        {
+            foreach (Pile pile in piles.Where(p => p.Damages.Count > 0).ToList())
+            {
+                if (pile == known)
+                    return true;
+            }
+
+            return false;
+        }
+
         public static async Task HitsFromAnEmptyStruct()
         {
             Mark mark = default;
@@ -874,6 +900,14 @@ public class CodeTracerTests
 
     /// <summary>A row of numbers to go along.</summary>
     private record struct Mark(string? Name, int Damage, bool IsSet);
+
+    private sealed record AnyPile(bool IsAny) : AnyOf(typeof(Pile))
+    {
+        public override bool MayBe(object other)
+        {
+            return IsAny;
+        }
+    }
 
     private struct Row(int[] numbers)
     {

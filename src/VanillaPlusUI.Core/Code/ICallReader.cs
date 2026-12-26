@@ -72,6 +72,11 @@ public interface ITracePoint
     ///     can't be read.
     /// </summary>
     Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Trace? after = null);
+
+    /// <summary>
+    ///     Traces another method like <see cref="Follow"/>, and returns every way through it apart.
+    /// </summary>
+    IReadOnlyList<Trace>? FollowEach(MethodBase method, IReadOnlyList<object?> values, Trace? after = null);
 }
 
 /// <summary>What one call does.</summary>

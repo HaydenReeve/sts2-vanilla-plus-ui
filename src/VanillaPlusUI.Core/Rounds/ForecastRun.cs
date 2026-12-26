@@ -375,6 +375,23 @@ public sealed class ForecastRun
     }
 
     /// <summary>
+    ///     Marks whoever would feel it if <paramref name="dead"/> lived on, when something is left out about
+    ///     it: everyone for an enemy, and their pet for a player. In the players' turn, a card that can't be
+    ///     read isn't forecast at all.
+    /// </summary>
+    private void DoubtDeath(CreatureState dead, Ledger ledger)
+    {
+        if (!leftOut.TryGetValue(dead.Id, out IReadOnlyList<string>? sources))
+            return;
+
+        foreach (CreatureState other in ledger.Creatures.Where(c => dead.Side == Side.Enemy || c.OwnerId == dead.Id))
+        {
+            foreach (string source in sources.Except(leftOut.GetValueOrDefault(other.Id) ?? []))
+                MarkLeftOut(other.Id, source);
+        }
+    }
+
+    /// <summary>
     ///     Records in each branch where <paramref name="actor"/> is dead that it died before it could act.
     /// </summary>
     private static void MarkDead(List<Branch> branches, CreatureId actor)
@@ -673,6 +690,9 @@ public sealed class ForecastRun
 
             case LeaveOut missed:
                 MarkLeftOut(missed.Target, missed.Source);
+                if (step != RoundStep.CardPlay && ledger[missed.Target] is { IsAlive: false } dead)
+                    DoubtDeath(dead, ledger);
+
                 break;
 
             case Spare:
@@ -732,6 +752,9 @@ public sealed class ForecastRun
 
         foreach (LedgerEvent change in events)
         {
+            if (change is Died died && step != RoundStep.CardPlay)
+                DoubtDeath(ledger[died.Creature], ledger);
+
             foreach (IReactiveReader reactor in reactors)
             {
                 IReadOnlyList<ForecastEffect> listed = Listed(reactor.React(change, step, ledger));

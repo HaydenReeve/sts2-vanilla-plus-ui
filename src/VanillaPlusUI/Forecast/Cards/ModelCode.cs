@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
@@ -178,7 +179,17 @@ internal static class ModelCode
     /// </summary>
     public static bool Acts(AbstractModel listener, ICombatState combat, bool again, PlayedCard? played = null)
     {
-        return Acts(listener, combat, again, played, false);
+        return Acts(listener, combat, again, played, default(Terms));
+    }
+
+    /// <summary>
+    ///     Whether a <paramref name="rule"/> of the run that <see cref="Acts(AbstractModel, ICombatState, bool, PlayedCard?)"/>
+    ///     may do something to a player or a pet, or to an enemy in a way that they can feel. The death of
+    ///     an enemy that it helps to live on isn't covered here.
+    /// </summary>
+    public static bool ReachesPlayers(AbstractModel rule, ICombatState combat, bool again, PlayedCard? played)
+    {
+        return Acts(rule, combat, again, played, new Terms { PassesEnemies = true });
     }
 
     /// <summary>
@@ -262,53 +273,70 @@ internal static class ModelCode
     }
 
     /// <summary>
+    ///     Whether <paramref name="listener"/> may do something before the round is over by itself, and not
+    ///     only to answer a card that is drawn.
+    /// </summary>
+    public static bool ActsWithoutDraws(AbstractModel listener, ICombatState combat, PlayedCard? played)
+    {
+        // Any turn will do, because this only asks whether it may.
+        return Follow(listener, combat, true, played, new Terms { LeavesDraws = true });
+    }
+
+    /// <summary>
     ///     Whether <see cref="ReactionReader"/> follows all that <paramref name="listener"/> may do before
     ///     the round is over. Its other hooks then do nothing, and write down nothing that the ones it
     ///     follows could look up.
     /// </summary>
     public static bool IsFollowed(AbstractModel listener, ICombatState combat, bool again, PlayedCard? played)
     {
-        return !Acts(listener, combat, again, played, true);
+        return !Acts(listener, combat, again, played, new Terms { BesideFollowed = true });
     }
 
+    /// <summary>
+    ///     Whether <paramref name="listener"/> acts, as <paramref name="terms"/> has it, with what is known
+    ///     of the cards that move in the round.
+    /// </summary>
     private static bool Acts(
         AbstractModel listener,
         ICombatState combat,
         bool again,
         PlayedCard? played,
-        bool besideFollowed
+        Terms terms
     )
     {
-        return Acts(
+        MethodInfo[] all = Hooks(listener.GetType());
+        return Follow(
             listener,
             combat,
             again,
             played,
-            besideFollowed,
-            Hooks(listener.GetType()).Any(SaysPile) && !MayTakeFromOwnPile(combat, again, played)
+            terms with
+            {
+                KnowsPiles = all.Any(SaysPile) && !MayTakeFromOwnPile(combat, again, played),
+                LeavesDraws = all.Any(h => Draws.Answering.Contains(h.Name)) && !Draws.MayCome(combat, played),
+            }
         );
     }
 
-    private static bool Acts(
+    private static bool Follow(
         AbstractModel listener,
         ICombatState combat,
         bool again,
         PlayedCard? played,
-        bool besideFollowed,
-        bool knowsPiles
+        Terms terms
     )
     {
         Trace before = played?.InDoubt ?? Trace.Empty;
         return KnownAnswers.GetAfter(
             combat,
             before,
-            (nameof(Acts), listener, again, besideFollowed, knowsPiles),
-            besideFollowed,
+            (nameof(Acts), listener, again, terms),
+            terms.BesideFollowed,
             reads =>
             {
                 Shortcuts shortcuts = new();
                 bool acts;
-                do acts = Acts(listener, combat, again, before, reads, shortcuts, besideFollowed, knowsPiles);
+                do acts = Acts(listener, combat, again, before, reads, shortcuts, terms);
                 while (acts && shortcuts.CanLookCloser());
 
                 return acts;
@@ -322,12 +350,13 @@ internal static class ModelCode
     /// </summary>
     private static bool MayTakeFromOwnPile(ICombatState combat, bool again, PlayedCard? played)
     {
+        Terms terms = new() { LeavesDraws = !Draws.MayCome(combat, played) };
         return combat
             .IterateHookListeners()
             .Any(l => !LedgerListeners.IsFromGame(l)
                 && l is not BadgeModel
                 && UnreadEffects.MayMoveCards(l.GetType())
-                && Acts(l, combat, again, played, false, false)
+                && Follow(l, combat, again, played, terms)
             );
     }
 
@@ -372,17 +401,16 @@ internal static class ModelCode
         Trace before,
         Reads reads,
         Shortcuts shortcuts,
-        bool besideFollowed,
-        bool knowsPiles
+        Terms terms
     )
     {
         Creature about = FightCode.HolderOf(listener) ?? FirstPlayer(combat, reads);
-        Dictionary<(CombatSide, bool), CodeTracer> tracers = new();
-        CodeTracer anyTime = new(new AnyMoment(about, null, null), reads) { Shortcuts = shortcuts };
+        Dictionary<((CombatSide, bool)?, bool), CodeTracer> tracers = new();
         List<MethodInfo> round = Hooks(listener.GetType())
             .Where(h => !stages.Contains(h.Name)
                 && !NextTurn.Contains(h.Name)
-                && !(besideFollowed && ReactionReader.Follows(h.Name))
+                && !(terms.BesideFollowed && ReactionReader.Follows(h.Name))
+                && !(terms.LeavesDraws && Draws.Answering.Contains(h.Name))
                 // The game runs these of a power only as it gives that to a creature.
                 && !(listener is PowerModel
                     && h.Name is nameof(PowerModel.BeforeApplied) or nameof(PowerModel.AfterApplied))
@@ -410,11 +438,13 @@ internal static class ModelCode
                     [CombatSide.Player, CombatSide.Enemy];
                 object?[] creatures = hook.Name == nameof(AbstractModel.AfterOstyRevived) ? fallen : anyone;
 
-                foreach ((CombatSide side, object? creature) in sides.SelectMany(s => creatures.Select(c => (s, c))))
+                foreach (object?[] values in sides
+                    .SelectMany(s => creatures.Select(c => ArgumentsOf(hook, listener, combat, s, reads, c)))
+                    .SelectMany(v => terms.PassesEnemies ? BySide(hook, v) : [v]))
                 {
-                    if ((knowsPiles && SaysPile(hook)
-                            ? InEachPile(p => Pass(hook, side, creature, p))
-                            : Pass(hook, side, creature, CodeTracer.Unknown)) is not
+                    if ((terms.KnowsPiles && SaysPile(hook)
+                            ? InEachPile(p => Pass(hook, LeftFrom(p, hook, values)))
+                            : Pass(hook, values)) is not
                         { } trace)
                         return true;
 
@@ -423,12 +453,14 @@ internal static class ModelCode
             }
         } while (noted.Memory.Count > known);
 
-        return besideFollowed && noted.Memory.Count > before.Memory.Count;
+        return terms.BesideFollowed && noted.Memory.Count > before.Memory.Count;
 
-        Trace? Pass(MethodInfo hook, CombatSide side, object? creature, object? pile)
+        Trace? Pass(MethodInfo hook, object?[] values)
         {
-            object?[] values = ArgumentsOf(hook, listener, combat, side, reads, creature, pile);
-            CodeTracer tracer = TracerFor(TurnOf(hook, side));
+            int turn = Array.FindIndex(hook.GetParameters(), p => p.ParameterType == typeof(CombatSide));
+            CombatSide side = turn < 0 ? CombatSide.Player : (CombatSide)(int)values[turn + 1]!;
+            // An enemy that comes back is no longer the one the forecast saw die.
+            CodeTracer tracer = TracerFor(TurnOf(hook, side), terms.PassesEnemies && !IsAboutDeath(hook));
             bool isTask = hook.ReturnType == typeof(Task);
             // The shortcuts go by the last trace, so that has to be the one that may stop.
             object? usual = isTask ? null : Follow(tracer, hook.GetBaseDefinition(), values)?.Result;
@@ -441,23 +473,63 @@ internal static class ModelCode
         }
 
         // The number of the round doesn't change for a turn that a player takes again.
-        CodeTracer TracerFor((CombatSide Side, bool IsNext)? turn)
+        CodeTracer TracerFor((CombatSide Side, bool IsNext)? turn, bool passes)
         {
-            if (turn is not
-                    { } known
-                || (again && known.IsNext))
-                return anyTime;
+            if (again && turn?.IsNext == true)
+                turn = null;
 
-            if (!tracers.TryGetValue(known, out CodeTracer? tracer))
+            if (!tracers.TryGetValue((turn, passes), out CodeTracer? tracer))
             {
-                tracers[known] = tracer = new CodeTracer(new AnyMoment(about, null, null) { Turn = known }, reads)
-                {
-                    Shortcuts = shortcuts,
-                };
+                AnyMoment moment = new(about, null, null) { Turn = turn, PassesEnemies = passes };
+                tracers[(turn, passes)] = tracer = new CodeTracer(moment, reads) { Shortcuts = shortcuts };
             }
 
             return tracer;
         }
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="values"/> for <paramref name="hook"/>, which is told of a card that has
+    ///     left <paramref name="pile"/>.
+    /// </summary>
+    private static object?[] LeftFrom(object? pile, MethodInfo hook, object?[] values)
+    {
+        int place = Array.FindIndex(hook.GetParameters(), IsPileLeft) + 1;
+        return [.. values[..place], pile, .. values[(place + 1)..]];
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="values"/> for <paramref name="hook"/> once for each side that a creature
+    ///     it is told of can be on, or the owner of a power, where nothing says which. One that did something
+    ///     may also be missing.
+    /// </summary>
+    private static IEnumerable<object?[]> BySide(MethodInfo hook, object?[] values)
+    {
+        IEnumerable<object?[]> all = [values];
+
+        foreach (ParameterInfo told in hook.GetParameters().Where(p => values[p.Position + 1] == CodeTracer.Unknown))
+        {
+            object?[] each = told.ParameterType == typeof(Creature)
+                ? told.Name is "target" or "creature"
+                    ? [new AnyCreature(CombatSide.Player), new AnyCreature(CombatSide.Enemy)]
+                    : [new AnyCreature(CombatSide.Player), new AnyCreature(CombatSide.Enemy), null]
+                : told.ParameterType == typeof(PowerModel)
+                    ? [new AnyModel(typeof(PowerModel), CombatSide.Player), new AnyModel(typeof(PowerModel), CombatSide.Enemy)]
+                    : told.ParameterType == typeof(Player) ? [new AnyPlayer()] :
+                    told.ParameterType == typeof(CardModel) && told.Name == "card"
+                        ? [new AnyModel(typeof(CardModel), CombatSide.Player)] : [];
+            if (each.Length > 0)
+                all = all.SelectMany(v => each.Select(e => (object?[])[.. v[..(told.Position + 1)], e, .. v[(told.Position + 2)..]]));
+        }
+
+        return all;
+    }
+
+    private static bool IsAboutDeath(MethodInfo hook)
+    {
+        return hook.Name.Contains("Death", StringComparison.Ordinal)
+            || hook.Name.Contains("Died", StringComparison.Ordinal)
+            || hook.Name.Contains("Die", StringComparison.Ordinal);
     }
 
     private static bool SaysSide(MethodInfo hook)
@@ -478,7 +550,7 @@ internal static class ModelCode
     }
 
     /// <summary>
-    ///     Whether the next hand can run out the draw pile of the player who has
+    ///     Whether a draw can run out the draw pile of the player who has
     ///     <paramref name="listener"/>, or of any when nobody does.
     /// </summary>
     private static bool MayShuffle(AbstractModel listener, ICombatState combat, Reads reads)
@@ -498,7 +570,7 @@ internal static class ModelCode
     /// <summary>
     ///     Returns what the game gives a <paramref name="hook"/> of <paramref name="listener"/> in the
     ///     turn of <paramref name="side"/>, as far as that is sure. The hook is told of
-    ///     <paramref name="creature"/>, and of a card that has left <paramref name="pile"/>.
+    ///     <paramref name="creature"/>.
     /// </summary>
     private static object?[] ArgumentsOf(
         MethodInfo hook,
@@ -506,8 +578,7 @@ internal static class ModelCode
         ICombatState combat,
         CombatSide side,
         Reads reads,
-        object? creature,
-        object? pile = null
+        object? creature
     )
     {
         return hook
@@ -517,7 +588,6 @@ internal static class ModelCode
                 p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
                 p.ParameterType == typeof(ICombatState) ? combat :
                 p.ParameterType == typeof(Creature) ? creature :
-                IsPileLeft(p) ? pile ?? CodeTracer.Unknown :
                 p.Name == "participants" ? reads.NoteAll(() => combat.Creatures.Where(c => c.Side == side)) :
                 CodeTracer.Unknown
             )
@@ -825,6 +895,14 @@ internal static class ModelCode
     }
 
     /// <summary>
+    ///     Returns the hooks that a model of <paramref name="type"/> answers with code of its own.
+    /// </summary>
+    public static IReadOnlyList<MethodInfo> HooksOf(Type type)
+    {
+        return Hooks(type);
+    }
+
+    /// <summary>
     ///     Whether a model of <paramref name="type"/> has code of its own for <paramref name="hook"/>.
     /// </summary>
     public static bool Answers(Type type, string hook)
@@ -952,5 +1030,27 @@ internal static class ModelCode
                 && method.DeclaringType == typeof(AbstractModel)
                 && method.Name != nameof(AbstractModel.CompareTo))
             || (method.DeclaringType == typeof(PowerModel) && method.ReturnType == typeof(Task));
+    }
+
+    /// <summary>
+    ///     What a question of whether a model acts goes by.
+    /// </summary>
+    private readonly record struct Terms
+    {
+        /// <summary>
+        ///     Whether what <see cref="ReactionReader"/> follows is left out, and any note counts.
+        /// </summary>
+        public bool BesideFollowed { get; init; }
+
+        /// <summary>Whether cards only leave the game's own piles.</summary>
+        public bool KnowsPiles { get; init; }
+
+        /// <summary>Whether nothing draws a card in the round.</summary>
+        public bool LeavesDraws { get; init; }
+
+        /// <summary>
+        ///     Whether what only helps an enemy is left out.
+        /// </summary>
+        public bool PassesEnemies { get; init; }
     }
 }

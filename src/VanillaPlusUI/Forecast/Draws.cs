@@ -28,7 +28,8 @@ namespace VanillaPlusUI.Forecast;
 /// </summary>
 internal static class Draws
 {
-    private static readonly string[] answering =
+    /// <summary>The hooks that answer a draw.</summary>
+    public static IReadOnlyCollection<string> Answering { get; } =
     [
         nameof(AbstractModel.AfterCardDrawnEarly), nameof(AbstractModel.AfterCardDrawn),
         nameof(AbstractModel.AfterShuffle),
@@ -40,7 +41,7 @@ internal static class Draws
     private static readonly OverrideFinder drawing = new(
         typeof(AbstractModel).Assembly,
         [
-            .. UnreadEffects.Acting.Except(answering), nameof(AbstractModel.AfterDamageReceived),
+            .. UnreadEffects.Acting.Except(Answering), nameof(AbstractModel.AfterDamageReceived),
             nameof(AbstractModel.AfterDeath), nameof(AbstractModel.AfterHandEmptied),
         ],
         MayDraw
@@ -48,13 +49,13 @@ internal static class Draws
 
     private static readonly OverrideFinder acting = new(
         typeof(AbstractModel).Assembly,
-        answering,
+        Answering,
         UnreadEffects.ChangesHpOrBlock
     );
 
     private static readonly OverrideFinder actingOtherwise = new(
         typeof(AbstractModel).Assembly,
-        UnreadEffects.Acting.Except(answering),
+        UnreadEffects.Acting.Except(Answering),
         UnreadEffects.ChangesHpOrBlock
     );
 
@@ -103,6 +104,14 @@ internal static class Draws
     }
 
     /// <summary>
+    ///     Whether anyone may draw a card before the forecast ends, once <paramref name="played"/> has been.
+    /// </summary>
+    public static bool MayCome(ICombatState combat, PlayedCard? played)
+    {
+        return combat.Players.Any(p => p.Creature.IsAlive && Count(p, combat, played) > 0);
+    }
+
+    /// <summary>
     ///     Whether the cards still to be drawn may make <paramref name="effect"/>, which
     ///     <paramref name="holder"/> has, act once <paramref name="played"/> has been.
     /// </summary>
@@ -127,7 +136,7 @@ internal static class Draws
     private static bool ActsWithin(AbstractModel effect, Creature holder, object? card, int draws, Reads reads)
     {
         CodeTracer tracer = new(new AnyMoment(holder, null, null), reads);
-        List<MethodInfo> hooks = answering.Select(h => OwnHook(effect.GetType(), h)).OfType<MethodInfo>().ToList();
+        List<MethodInfo> hooks = Answering.Select(h => OwnHook(effect.GetType(), h)).OfType<MethodInfo>().ToList();
         Trace left = Trace.Empty;
 
         for (int drawn = 0; drawn < draws; drawn++)
@@ -173,8 +182,7 @@ internal static class Draws
             .Any(l => l is not BadgeModel
                 && FightCode.HolderOf(l) is null
                 && drawing.Matches(l.GetType())
-                // Any turn will do, because this only asks for the most that they may draw.
-                && ModelCode.Acts(l, combat, true, played)
+                && ModelCode.ActsWithoutDraws(l, combat, played)
             );
     }
 

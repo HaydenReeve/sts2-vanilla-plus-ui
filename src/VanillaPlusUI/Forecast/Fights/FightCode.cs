@@ -174,9 +174,9 @@ internal sealed class FightCode
             return unread(ledger);
 
         IReadOnlyList<ForecastEffect> effects = Effects(trace, listener, _ => [], step, notes, ledger);
-        // What it does now is known, and what it goes by later isn't.
+        // What it does now is known, and what it goes by later isn't. That reaches nobody who dies of it now.
         if (!plays)
-            return forgets ? [.. effects, .. unread(ledger)] : effects;
+            return forgets ? [.. effects, new Deferred(l => unread(l).Where(e => IsLeft(e, l)).ToList())] : effects;
 
         // The round marks who such a change reaches, and a card has a preview only without one.
         return effects.Any(e => e is LeaveOut or ChangePower
@@ -186,6 +186,11 @@ internal sealed class FightCode
         )
             ? unread(ledger)
             : effects;
+    }
+
+    private static bool IsLeft(ForecastEffect effect, Ledger ledger)
+    {
+        return effect is not LeaveOut mark || ledger[mark.Target].IsAlive;
     }
 
     /// <summary>

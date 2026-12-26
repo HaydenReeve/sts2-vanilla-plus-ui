@@ -438,6 +438,11 @@ internal static class OtherMod
     /// </summary>
     public static bool HasReduced { get; set; }
 
+    public static bool HasBegun(CardPlay play)
+    {
+        return Remembers.HasBegun(play);
+    }
+
     public static bool IsReady()
     {
         return Answer?.Invoke() ?? true;
@@ -454,7 +459,7 @@ internal static class OtherMod
                      typeof(Repeats), typeof(Listeners), typeof(Lists), typeof(Blocks), typeof(Reduces),
                      typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters), typeof(Upgrades),
                      typeof(Confirms), typeof(Quiets), typeof(Marks), typeof(Echoes),
-                     typeof(Scales),
+                     typeof(Scales), typeof(Hushes), typeof(Remembers),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -615,6 +620,38 @@ internal static class OtherMod
 
             __result = Task.CompletedTask;
             return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.BeforeCardPlayed))]
+    private static class Hushes
+    {
+        private static bool Prefix(CardPlay cardPlay, ref Task __result)
+        {
+            if (!cardPlay.Card.Keywords.Contains(Quiet))
+                return true;
+
+            __result = Task.CompletedTask;
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Writes down each play of a card before the card does anything.
+    /// </summary>
+    [HarmonyPatch(typeof(Hook), nameof(Hook.BeforeCardPlayed))]
+    private static class Remembers
+    {
+        private static readonly ConditionalWeakTable<CardPlay, object> begun = new();
+
+        public static bool HasBegun(CardPlay play)
+        {
+            return begun.TryGetValue(play, out object? _);
+        }
+
+        private static void Prefix(CardPlay cardPlay)
+        {
+            begun.Add(cardPlay, new object());
         }
     }
 

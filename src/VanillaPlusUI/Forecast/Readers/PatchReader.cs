@@ -259,7 +259,7 @@ internal sealed class PatchReader : IReactiveReader
                 )
                 .Any(m => Changes(m, l.Holder, m.GetParameters().Select(_ => CodeTracer.Unknown).Prepend(l.Model)))
             )
-            .Select(l => l.Model.Id.ToString())
+            .Select(l => Named(l.Model))
             .ToList();
         return combat
             .Creatures.Select(c => (Id: CreatureMap.IdOf(c),
@@ -273,6 +273,12 @@ internal sealed class PatchReader : IReactiveReader
             )
             .Where(c => c.Changed.Count > 0)
             .ToDictionary(c => c.Id, c => c.Changed);
+
+        static string Named(AbstractModel model)
+        {
+            ForecastLog.IsPatched(model);
+            return model.Id.ToString();
+        }
     }
 
     /// <summary>

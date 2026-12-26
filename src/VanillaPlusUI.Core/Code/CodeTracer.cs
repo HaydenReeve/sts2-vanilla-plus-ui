@@ -146,19 +146,38 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     /// </summary>
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> values, Trace before)
     {
+        return calls.IsChanged(method, values, GoOn(before));
+    }
+
+    /// <summary>
+    ///     Returns the place that <paramref name="before"/> has come to, for a reader to follow more code
+    ///     from.
+    /// </summary>
+    public ITracePoint GoOn(Trace before)
+    {
         aside = 0;
         spent = 0;
         limit = MAX_INSTRUCTIONS;
         Shortcuts?.Start();
         endless.Clear();
-        return calls.IsChanged(
-            method,
-            values,
-            new Path(this, null, 0) { Memory = before.Memory, Steps = before.Steps }
-        );
+        return new Path(this, null, 0) { Memory = before.Memory, Steps = before.Steps };
     }
 
     private Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Path from, int depth)
+    {
+        return FollowEach(method, values, from, depth)?.Aggregate((one, other) => one.Or(other));
+    }
+
+    /// <summary>
+    ///     Returns what each way through <paramref name="method"/> leaves, or <see langword="null"/> when
+    ///     some of it can't be read or they differ in what they do.
+    /// </summary>
+    private IReadOnlyList<Trace>? FollowEach(
+        MethodBase method,
+        IReadOnlyList<object?> values,
+        Path from,
+        int depth
+    )
     {
         // A reader can follow more code to say whether a call is changed, and that code can make the same call.
         if (depth >= MAX_DEPTH)
@@ -184,9 +203,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             || ends.Exists(e => !SameSteps(e.Steps, ends[0].Steps)))
             return null;
 
-        return ends
-            .Select(e => new Trace(e.Steps, e.Result, Kept(e.Memory)))
-            .Aggregate((one, other) => one.Or(other));
+        return ends.Select(e => new Trace(e.Steps, e.Result, Kept(e.Memory))).ToList();
     }
 
     private static bool SameSteps(ImmutableList<object> steps, ImmutableList<object> others)
@@ -848,14 +865,23 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
         public Trace? Follow(MethodBase method, IReadOnlyList<object?> values, Trace? after = null)
         {
+            return FollowEach(method, values, after)?.Aggregate((one, other) => one.Or(other));
+        }
+
+        public IReadOnlyList<Trace>? FollowEach(
+            MethodBase method,
+            IReadOnlyList<object?> values,
+            Trace? after = null
+        )
+        {
             Path from = after is null
                 ? this
                 : new Path(tracer, null, Depth) { Memory = after.Memory, Steps = after.Steps };
             int spent = tracer.spent;
-            Trace? trace = tracer.Follow(method, values, from, Depth + 1);
+            IReadOnlyList<Trace>? ways = tracer.FollowEach(method, values, from, Depth + 1);
             // A side question that goes nowhere mustn't use up what the trace has left.
             tracer.spent = spent;
-            return trace;
+            return ways;
         }
 
         /// <summary>
@@ -1252,6 +1278,15 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
                     case Cursor cursor:
                         return Step(path, cursor, method.Name);
+
+                    // A loop through a crowd may end after any of them.
+                    case Crowd crowd when method.Name is "MoveNext" or "get_Current" or "Dispose":
+                        open.Push(
+                            method.Name == "Dispose"
+                                ? path
+                                : path.Push(method.Name == "MoveNext" ? Unknown : crowd.Each)
+                        );
+                        return true;
 
                     case Lambda lambda when method.Name == "Invoke":
                         return Enter(path, lambda.Method, Arguments(lambda, values[1..]), method);
@@ -1913,7 +1948,12 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             if (sides[0] is ValueType || sides[1] is ValueType)
                 return null;
 
-            bool same = ReferenceEquals(sides[0], sides[1]) || (sides[0] is Stub && sides[0]!.Equals(sides[1]));
+            if ((sides[0] is AnyOf one && sides[1] is not null && one.MayBe(sides[1]!))
+                || (sides[1] is AnyOf other && sides[0] is not null && other.MayBe(sides[0]!)))
+                return null;
+
+            bool same = sides[0] is not AnyOf
+                && (ReferenceEquals(sides[0], sides[1]) || (sides[0] is Stub && sides[0]!.Equals(sides[1])));
             return test switch
             {
                 "beq" or "ceq" => same,

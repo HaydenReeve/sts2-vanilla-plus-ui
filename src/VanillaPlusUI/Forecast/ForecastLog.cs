@@ -39,6 +39,12 @@ internal static class ForecastLog
     private static MethodBase? changed;
 
     /// <summary>
+    ///     The patch that this thread last found to change something, in words.
+    /// </summary>
+    [ThreadStatic]
+    private static string? met;
+
+    /// <summary>
     ///     The faults that this fight has logged, each by its message and the places it came through last.
     /// </summary>
     private static readonly HashSet<string> faults = [];
@@ -145,6 +151,28 @@ internal static class ForecastLog
     }
 
     /// <summary>
+    ///     Notes that <paramref name="patch"/> may change what <paramref name="method"/> does. A mod that
+    ///     rewrites the method has no patch to name.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    public static void Meets(MethodInfo? patch, MethodBase method)
+    {
+        string on = $"{method.DeclaringType?.Name}.{method.Name}";
+        met = patch is null ? $"a rewritten {on}" : $"{patch.DeclaringType?.Name}.{patch.Name} on {on}";
+    }
+
+    /// <summary>
+    ///     Notes that the patch this thread met last may change what <paramref name="model"/> does.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    public static void IsPatched(AbstractModel model)
+    {
+        reasons[model] = $"{met}";
+    }
+
+    /// <summary>
     ///     Notes that <paramref name="model"/> may do something in <paramref name="hook"/>, or that its code
     ///     can't be followed past <paramref name="stopped"/>.
     /// </summary>
@@ -169,7 +197,10 @@ internal static class ForecastLog
 
         static string NameOf(MemberInfo member)
         {
-            return $"{member.DeclaringType?.Name}.{member.Name}";
+            string kinds = member is MethodInfo { IsGenericMethod: true } made
+                ? $"<{string.Join(", ", made.GetGenericArguments().Select(t => t.Name))}>"
+                : string.Empty;
+            return $"{member.DeclaringType?.Name}.{member.Name}{kinds}";
         }
     }
 
@@ -195,7 +226,7 @@ internal static class ForecastLog
         if (changed is not null)
         {
             cause
-                += $", where {changed.DeclaringType?.Name}.{changed.Name} is patched by {string.Join(" and ", OtherMods.NamesOn(changed))}";
+                += $", where {changed.DeclaringType?.Name}.{changed.Name} is patched by {string.Join(" and ", OtherMods.NamesOn(changed))}, and meets {met}";
         }
 
         stop = cause;

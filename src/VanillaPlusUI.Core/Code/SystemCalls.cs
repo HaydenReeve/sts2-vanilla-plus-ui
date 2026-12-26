@@ -76,6 +76,9 @@ public static class SystemCalls
             arguments = arguments.TakeLast(method.GetParameters().Length).ToList();
 
         object? first = arguments.FirstOrDefault();
+        if (first is Crowd crowd && (type == typeof(Enumerable) || typeof(IEnumerable).IsAssignableFrom(type)))
+            return Ask(method, crowd, arguments.Skip(1).ToArray(), run);
+
         // A step changes which things there are, but not a set of kinds, such as the rules that apply.
         acted = acted && first?.GetType().GetGenericArguments() is not
         [
@@ -148,7 +151,7 @@ public static class SystemCalls
             && arguments[1] is Stub
             {
                 Type: not null,
-            } and not Blank)
+            } and not (AnyOf or Blank))
             return new Call(0);
 
         // What a dictionary keeps by type is no part of the fight.
@@ -205,6 +208,33 @@ public static class SystemCalls
             || !typeof(IEnumerable).IsAssignableFrom(type)
                 ? new Call(CodeTracer.Unknown)
                 : null;
+    }
+
+    /// <summary>
+    ///     Reads a call to <paramref name="crowd"/>, or to what goes through it, with
+    ///     <paramref name="others"/> as the rest of its arguments. It returns <see langword="null"/> for one
+    ///     that puts something else in it.
+    /// </summary>
+    private static Call? Ask(
+        MethodBase method,
+        Crowd crowd,
+        object?[] others,
+        Func<Lambda, object?[], object?> run
+    )
+    {
+        // It doesn't matter which of them a lambda picks, but the lambda may do something itself.
+        object? result = others.FirstOrDefault() is Lambda lambda ? run(lambda, [crowd.Each]) : null;
+
+        return method.Name[(method.Name.LastIndexOf('.') + 1)..] switch
+        {
+            "ctor" or "GetEnumerator" or "Where" or "OrderBy" or "OrderByDescending" or "ThenBy"
+                or "ThenByDescending" or "Reverse" or "Distinct" or "Skip" or "Take" or "ToList" or "ToArray"
+                or "AsEnumerable" or "AsReadOnly" or "FindAll" => new Call(crowd),
+            "get_Item" or "First" or "Last" or "Single" or "ElementAt" => new Call(crowd.Each),
+            "Select" when result is AnyOf each => new Call(new Crowd(each, typeof(IEnumerable))),
+            "Add" or "AddRange" or "Insert" or "InsertRange" or "set_Item" or "ForEach" => null,
+            _ => new Call(CodeTracer.Unknown),
+        };
     }
 
     /// <summary>

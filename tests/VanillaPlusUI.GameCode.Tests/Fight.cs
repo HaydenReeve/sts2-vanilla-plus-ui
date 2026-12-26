@@ -310,6 +310,10 @@ internal sealed class Fight : IDisposable
 
         List<string> differences = [];
         List<string> unread = result.Creatures.Values.SelectMany(c => c.NotPreviewed).Distinct().ToList();
+        IReadOnlySet<CreatureId> marked = result
+            .Creatures.Where(c => c.Value.NotPreviewed.Count > 0)
+            .Select(c => c.Key)
+            .ToHashSet();
         IReadOnlyList<Creature> creatures = combat.Creatures.ToList();
         // A player who dies comes back with 1 HP once the others win.
         HashSet<Creature> died = creatures.Where(c => c.IsPlayer && c.IsDead).ToHashSet();
@@ -326,7 +330,8 @@ internal sealed class Fight : IDisposable
             Compare("after the card", [.. spy.Seen, .. ends.Where(l => !l.Alive(Side.Enemy).Any())], true);
         }
 
-        if (unread.Count > 0 || IsOver)
+        // Whoever has no mark still has to be right when others have one.
+        if (creatures.All(c => marked.Contains(CreatureMap.IdOf(c))) || IsOver)
             return new Comparison(null, differences) { Unread = unread };
 
         List<RealRound> rounds = Follow();
@@ -352,27 +357,42 @@ internal sealed class Fight : IDisposable
                 last ??= Real(false);
         }
 
+        // Nobody says how the round ends for a creature that is marked.
+        IReadOnlySet<CreatureId> Open(bool withPowers)
+        {
+            return withPowers ? new HashSet<CreatureId>() : marked;
+        }
+
         string Real(bool withPowers)
         {
+            IReadOnlySet<CreatureId> open = Open(withPowers);
             return players.All(p => died.Contains(p.Creature))
                 ? DEAD
-                : string.Join(", ", creatures.Select(c => died.Contains(c) ? DEAD : Text(c, withPowers)));
+                : string.Join(
+                    ", ",
+                    creatures.Select(c => open.Contains(CreatureMap.IdOf(c)) ? "?" :
+                        died.Contains(c) ? DEAD : Text(c, withPowers)
+                    )
+                );
         }
 
         // The game stops when the last player dies, and the forecast goes on to count how far short you fall.
         void Compare(string when, IEnumerable<Ledger> forecasts, bool withPowers)
         {
             List<CreatureId> all = players.Select(p => CreatureMap.IdOf(p.Creature)).ToList();
+            IReadOnlySet<CreatureId> open = Open(withPowers);
             string real = last ?? Real(withPowers);
             List<string> expected = forecasts
                 .Select(l =>
                     !all.Exists(p => l[p].IsAlive)
                         ? DEAD
-                        : string.Join(", ", l.Creatures.Select(c => Text(c, withPowers)))
+                        : string.Join(", ", l.Creatures.Select(c => open.Contains(c.Id) ? "?" : Text(c, withPowers)))
                 )
                 .Distinct()
                 .ToList();
-            if (expected.Contains(real))
+            // The rest of the round goes on without a player who dies, which is in doubt here.
+            if (expected.Contains(real)
+                || (all.Exists(open.Contains) && expected.Append(real).Contains(DEAD)))
                 return;
 
             // A truncated forecast leaves out its least likely outcomes, which the game can still pick.
@@ -599,7 +619,7 @@ internal sealed class GameStoppedException(string message) : Exception(message);
 internal sealed record Comparison(string? Refused, IReadOnlyList<string> Differences)
 {
     /// <summary>
-    ///     What the forecast marks as left out, in which case the round after the card isn't compared.
+    ///     What the forecast marks as left out. The creatures it marks aren't compared after the round.
     /// </summary>
     public IReadOnlyList<string> Unread { get; init; } = [];
 

@@ -271,7 +271,8 @@ internal sealed class CardPlays
 
         vocabulary.Started = true;
         redirecting.AddRange(listeners.Where(Redirects));
-        Trace? trace = Answers([nameof(AbstractModel.AfterEnergySpent)], Trace.Empty, listeners);
+        Trace? trace = OtherMods.NotesOnPlay(card, ArgumentsFor, tracer.GoOn(Trace.Empty));
+        trace = Answers([nameof(AbstractModel.AfterEnergySpent)], trace, listeners);
         if (vocabulary.Paid is not
             {
                 StarsSpent: 0,
@@ -314,8 +315,13 @@ internal sealed class CardPlays
     /// </summary>
     private bool IsPlayChanged()
     {
-        return IsChanged(Lasting(), typeof(CardModel), nameof(CardModel.OnPlayWrapper), Trace.Empty)
-            && IsChanged(tracer, typeof(CardModel), nameof(CardModel.OnPlayWrapper), Trace.Empty);
+        return Changes(typeof(CardModel), nameof(CardModel.OnPlayWrapper))
+            || Changes(typeof(Hook), nameof(Hook.BeforeCardPlayed));
+
+        bool Changes(Type type, string name)
+        {
+            return IsChanged(Lasting(), type, name, Trace.Empty) && IsChanged(tracer, type, name, Trace.Empty);
+        }
     }
 
     /// <summary>
@@ -351,8 +357,17 @@ internal sealed class CardPlays
     private bool IsChanged(CodeTracer reader, Type type, string name, Trace before)
     {
         MethodInfo method = AccessTools.Method(type, name);
+        return reader.IsChanged(method, ArgumentsFor(method), before);
+    }
+
+    /// <summary>
+    ///     Returns what the game gives a <paramref name="method"/> that it plays the card with, after the
+    ///     card itself when that is what it calls the method on.
+    /// </summary>
+    private IReadOnlyList<object?> ArgumentsFor(MethodInfo method)
+    {
         IEnumerable<object?> given = method.GetParameters().Select(p => p.Name == "isAutoPlay" ? 0 : ArgumentFor(p));
-        return reader.IsChanged(method, method.IsStatic ? [.. given] : [card, .. given], before);
+        return method.IsStatic ? [.. given] : [card, .. given];
     }
 
     private PileType UsualPile()
