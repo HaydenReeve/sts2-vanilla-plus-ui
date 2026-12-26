@@ -1,67 +1,136 @@
 # Vanilla+ UI
 
-A Slay the Spire 2 mod that forecasts the round before you end your turn: the damage each creature takes, the block that covers it, and the HP left after.
+<p align="center">
+  <img src="assets/readme/hero.webp" width="100%" alt="The Ironclad facing four enemies. A line beside each health bar shows the HP that the round costs.">
+</p>
 
-It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no game content, and sends nothing over the network, so that it works when you are the only player in the party who has it. A co-op test confirms this before the first release.
+A Slay the Spire 2 mod that shows what the round will cost before you end your turn.
 
-A creature that loses HP has a line beside its health bar with everything that costs it. When your block stops every hit, your line ends in the block you have left. Point at the bar or the line to read the round in order.
+It shows the damage each player and enemy takes, the block that covers it, and the HP lost. It is built to be cosmetic only, so your co-op teammates don't need it. A co-op test has yet to confirm that.
 
-The line stays once you end your turn, and each part of it goes as the game does it. If the round goes another way, the line leaves at once. While you hover, hold, or aim a card, everything shows the round after it. A card with a `?` on its corner is one that the forecast can't read.
+> **Beta.** Vanilla+ UI has no release yet. To try it, [install it from source](#install-from-source).
 
-Press F9 to switch the forecast off or on during play. If the mod runs into an error, it switches itself off and writes the reason to the game's log. F9 switches it on again.
+## The line beside a health bar
 
-> [!NOTE]
-> Vanilla+ UI is in early development and has no release yet.
+A creature that loses HP, or whose block stops every hit, has a line beside its health bar. It reads as a sum that starts with the number in the creature's block shield.
+
+<img src="assets/readme/line.webp" width="640" alt="A health bar with 7 block, then 3 more block, 19 damage, 8 damage from Vulnerable, and 3 healing, for a total of 14 HP lost.">
+
+| You see | It means |
+| --- | --- |
+| An icon with a number | Something that hits, hurts, blocks, or heals, and by how much |
+| A heart after `=` | The HP lost |
+| A skull after `=` | The creature dies |
+| A shield after `=` | Your block stops every hit, and this much is left |
+
+Where chance decides, the line shows the outcome that costs that creature the most HP. A hovered card with random hits shows a range instead.
+
+Point at the bar or the line to read the round in order. With a controller, focus the creature.
+
+<img src="assets/readme/tooltip.webp" width="640" alt="A tooltip that lists what happens as your turn ends, then what the enemies do, with your block and HP after each step.">
+
+The forecast covers the end of your turn and the enemies' turn. It leaves out what happens as your next turn starts. After you end your turn, the line stays, and each part of it disappears as the game plays it. If the round goes differently, the line disappears.
+
+## Hovering a card
+
+While you hover, hold, or aim a card, the lines show the round with that card played, and an enemy that dies before it acts has a faded intent. If a card needs a target and has several to choose from, aim it to see this.
+
+- A green number is better for you, and a red number is worse.
+- A faded part of the line is an attack that the card stops.
+- A card with random hits shows their total, and each enemy whose fate is left to chance shows a range of HP loss or its chance to die.
+
+![Shrug It Off hovered in the hand. The block in the line is green, because the card stops every hit.](assets/readme/card.webp)
+
+## What a `?` means
+
+The forecast can't be sure.
+
+| Where | Meaning |
+| --- | --- |
+| After a number | The result may differ. |
+| `??` beside an intent | The enemy may die before it acts. |
+| On a power or relic icon | The forecast may leave out what it does. |
+| On a card's corner | The forecast has no preview for this card. |
+
+A faded intent belongs to an enemy that never gets to act.
+
+<img src="assets/readme/question-mark.webp" width="640" alt="A line that ends in a question mark, and a question mark on the Stampede icon below it.">
+
+## Switching it off
+
+Press F9 to switch the forecast off or on during play.
+
+When a forecast fails, its numbers carry a `?`. Some errors switch the mod off instead, and F9 switches it on again. Both write the reason to the game's log.
+
+## Co-op
+
+The mod is built to work when you are the only player in the party who has it.
+
+Its manifest sets `affects_gameplay` to `false`. The mod doesn't add game content or send data over the network. A co-op test must confirm that before the first release.
+
+Teammates' lines show in the party list.
+
+<img src="assets/readme/party-list.webp" width="560" alt="The party list, with a line beside each of three players.">
+
+## Other mods
+
+The forecast tries to follow the cards, powers, and relics that other mods add, and marks what it can't work out with a `?`. It assumes that a mod with `affects_gameplay` set to `false` doesn't change the round.
+
+## Install from source
+
+You need Slay the Spire 2 (version 0.115.0 or later) on Windows and the .NET 9 SDK or later.
+
+1. Copy `Directory.Build.user.props.example` to `Directory.Build.user.props`.
+2. Set `Sts2GameDir` to your game folder.
+3. Delete the `Sts2GameCodeDir` line.
+4. Run `dotnet build src/VanillaPlusUI -c Release`, which copies the mod into the game's `mods` folder. A wrong game folder skips the copy without an error.
+5. Turn mods on in the game.
+
+The game uses a separate `modded` save profile when a mod loads, so your usual progress doesn't show. [Cosmetic Vanilla Saves](https://github.com/HaydenReeve/sts2-cosmetic-vanilla-saves) keeps you on your vanilla profile while every loaded mod is cosmetic.
 
 ## Layout
 
-- `src/VanillaPlusUI/` holds the mod's entry point, project file, manifest, adapter to the game, and display.
-- `src/VanillaPlusUI.Core/` holds the forecast engine, which has no game references.
-- `tests/VanillaPlusUI.Core.Tests/` holds the engine's unit tests.
-- `tests/VanillaPlusUI.GameCode.Tests/` holds tests that play each round in the game's own code, with no window, and compare it with the forecast.
-- `tests/VanillaPlusUI.Core.Benchmarks/` holds the engine's speed and allocation benchmarks.
-- `tests/VanillaPlusUI.Driver/` holds a second mod that plays scripted fights, for testing in the game.
-- `artifacts/` holds build output and is git-ignored.
+Each top-level folder has one purpose.
+
+- `src/` holds the mod and its forecast engine. The engine has no game references.
+- `tests/` holds the unit tests, fight tests, benchmarks, and test driver.
+- `docs/` holds the testing guide.
+- `assets/readme/` holds the README art.
+- `assets/workshop/` holds the Steam Workshop text, image, and gallery.
+- `scripts/` holds the Steam Workshop upload script.
+- `.claude/` holds settings and a skill for AI coding agents.
 - `.config/` holds the local .NET tool manifest.
 - `.githooks/` holds the leak guard that checks commits and pushes.
-- `.github/workflows/` holds the test, code quality, prose quality, issue prose, leak guard, and Dependabot merge workflows.
-- `.github/actions/` holds the versions of the shared checks, and `.github/dependabot.yml` keeps them current.
+- `.github/` holds the workflows, shared check versions, and Dependabot settings.
+- `artifacts/` receives build output and stays out of git.
 
 ## Building
 
-Copy `Directory.Build.user.props.example` to `Directory.Build.user.props` and set `Sts2GameDir` to your game folder, then run `dotnet build`. The build copies the mod into the game's `mods` folder.
+The build compiles against reference assemblies from NuGet, so it works without the game.
 
-For a play test, `dotnet build src/VanillaPlusUI -c Release -p:Uat=true` keeps the log of each forecast against its result, and of what the mod costs each frame. Run the engine's tests with `dotnet test`, and its benchmarks with `dotnet run -c Release --project tests/VanillaPlusUI.Core.Benchmarks -- --filter '*' --artifacts artifacts/benchmarks`.
+Run `dotnet build`.
 
-## Testing against the game's code
+With `Sts2GameDir` or the `STS2_GAME_DIR` environment variable set, the build copies the mod into that game.
 
-The comparison tests load the game's assemblies into the test process, play each card, power, relic, and orb for real, and fail when the forecast said otherwise. They open no window, write nothing to the game's folder, and touch no save. `dotnet test` runs them when `Sts2GameCodeDir`, or `Sts2GameDir` without it, names a folder with the game in it, and skips them otherwise. To add a comparison, set up a `Fight` and assert that `Play` finds no differences, as `RoundTests` does.
+A Release build also assembles the Steam Workshop upload in `artifacts/workshop/`. It stops when an image there is 1 MB or larger, because Steam refuses those.
 
-## Testing in the game
+## Testing
 
-The test driver plays a scripted fight in a copy of the game, so your own saves stay untouched. It needs PowerShell 7.
+The tests run at three levels, from the engine alone to the running game.
 
-1. Copy the game folder, leave only an empty `mods` folder in the copy, and set `Sts2GameDir` to the copy.
-2. Run `dotnet build -p:DeployDriver=true` to put both mods in the copy. Add `-c Release` before you measure anything.
-3. Run `pwsh tests/VanillaPlusUI.Driver/run.ps1 attack`, where `attack` is a file in the driver's `scenarios/` folder.
+| Kind | What it does | Needs the game |
+| --- | --- | --- |
+| Unit tests | Test the forecast engine. | No |
+| Fight tests | Play rounds in the game's own code, with no window, and compare them with the forecast. | Yes |
+| In-game tests | A driver mod plays scripted fights in a copy of the game. | Yes |
 
-A debug build logs the forecast when the turn ends, then the result once the game has played the round: `MATCH` with the chance the forecast gave it, `MISMATCH`, or `PARTIAL` when a creature joined that the forecast didn't hold, or when a forecast creature couldn't be compared. A round that ends the fight compares HP and not block, and its result says so. `run.ps1` exits with 1 when a copy of the game fails or Vanilla+ UI logs an error or a warning. A `MISMATCH` or `PARTIAL` doesn't change the exit code, so read the results too. Each `-ProfileName` keeps its own saves and log in the copy's `profiles/` folder, and `-Vanilla` switches Vanilla+ UI off. A scenario is a list of the game's console commands plus `endturn`, `wait <seconds>`, `wait combat-started`, and `wait turn-started`. The driver adds these commands:
+Without the game, run `dotnet test tests/VanillaPlusUI.Core.Tests`. With `Sts2GameDir` set in `Directory.Build.user.props`, `dotnet test` runs the unit and fight tests. The fight tests look for the Windows version of the game. CI runs only the unit tests, because the fight tests need the game's own files.
 
-- `switch` turns the display off or on, as the key does.
-- `board <name>` sets up one of the fixed boards that show how the display looks, with a hand-written forecast. Some are as if a card were hovered. `boards` and `board-25` take a screenshot of each board. The co-op board adds made-up teammates to the list, so it needs one copy of the game. `bars` and `powers` do the same with real forecasts, for unusual health bars and for the power icons.
-- `pace <normal|fast|instant> [percent]` sets the game's fast mode and speed. `motion` uses it to catch the animations partway.
-- `frames <count>` logs frame times, and `forecast <count>` logs what a forecast costs.
-- `cost <label>` logs what the display cost the main thread each frame since the last call, and what the whole screen cost to draw.
-- `preview <card> [creature]` shows the round as if you had played a card, and logs the forecast. It takes the card's place in your hand and the creature's place in the fight, both from 0. `preview end` goes back.
-- `point at <creature> <right> <down>` runs what the game does when the mouse is over that place, measured from the right end of the creature's health bar, and logs what is there. `point focus <creature>` does the same for a controller, `point player <row>` for the co-op list, and `point card <card>` and `point hold <card>` for your hand. `point away` lets go of everything. The mouse never moves. `point` and `hover` are scenarios of it.
-- `playhand` plays every card that can be played. The `fight-` scenarios use it to play whole fights.
-- `diverge <net-id>` breaks a co-op run on purpose.
-
-A scenario that starts with `players <CHARACTER> <CHARACTER>` is co-op, with two to four players. `run.ps1` starts one copy of the game per player and connects them on this machine, with Vanilla+ UI on in the host only. Every other line then starts with `host:`, `client1:`, `client2:`, `client3:`, or `all:`, and `expect in-sync` compares the state of every copy. Send console commands from one player only, and play cards with `play <card> [target]`. A run fails if any copy's state diverges, which `coop-diverge` does on purpose.
+[docs/testing.md](docs/testing.md) covers the fight tests, the in-game tests, and the benchmarks.
 
 ## Code quality
 
-Once the repository is public, the code quality workflow runs the shared check in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github) on every pull request that changes code, build files, or workflows.
+The code quality workflow runs the shared check in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github) on pull requests that change code, build files, or workflows.
 
 The check fails a pull request that introduces an error or a warning, makes a tidy file untidy, or doesn't build. A file is untidy when `jb cleanupcode` would change it. Older findings don't block, unless the pull request edits the code they point at.
 
@@ -70,16 +139,39 @@ To run the tools locally, install the .NET 9 SDK for the build and the .NET 10 S
 1. `dotnet tool restore`
 2. `dotnet build --no-incremental` lists the compiler warnings.
 3. `dotnet jb inspectcode VanillaPlusUI.sln --no-build --severity=WARNING --output=artifacts/inspection.sarif --disable-settings-layers="GlobalAll;GlobalPerProduct"` writes the inspection warnings to a report.
-4. `dotnet jb cleanupcode VanillaPlusUI.sln --no-build --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct" --include="**/*.cs"` cleans up the code. Commit your own changes first.
+4. `dotnet jb cleanupcode VanillaPlusUI.sln --no-build --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct" --include="src/VanillaPlusUI/YourFile.cs"` cleans up the file you name. Commit your own changes first.
 
-The check uses the rules in `HaydenReeve/.github`. `.editorconfig`, `VanillaPlusUI.sln.DotSettings`, and `.config/dotnet-tools.json` are copies for Rider and for these commands.
+Clean up only the files that you changed. A clean-up of the whole solution also reorders static fields, and some of them depend on their order.
 
 ## Contributing
 
-The repository's leak guard blocks commits and pushes that contain personal or machine-specific data.
+A leak guard blocks commits and pushes that contain personal or machine-specific data. Set it up once in each clone with the [hooks README](.githooks/README.md).
 
-See the [hooks README](.githooks/README.md) to set it up once in each clone. The shared checks also read every pull request for a leak, a failing unit test, and new text that breaks the prose rules. Each check comments with what to fix, and can block a merge only once the repository is public.
+The shared checks read every pull request. A leak, a failing unit test, or new text that breaks the prose rules blocks the merge.
+
+When you report a wrong number, add a screenshot of the turn. Before you attach the game's log, remove the player names and Steam IDs from it.
+
+## Releasing
+
+A version tag starts the release workflow, and you upload the release to the Steam Workshop from your own PC.
+
+1. Open a pull request that sets `version` in `src/VanillaPlusUI/VanillaPlusUI.json`. In the same pull request, write the Steam change note in the `changeNote` field of `assets/workshop/workshop.json`, and include `vX.Y.Z` in it. Squash-merge the pull request.
+2. Tag that commit `vX.Y.Z`.
+3. Push the tag. The workflow builds the mod and creates a draft GitHub release.
+4. Review the draft's notes.
+5. Publish the release.
+6. With Steam running and signed in, and the GitHub CLI signed in too, set `STS2_MOD_UPLOADER_DIR` to the folder that contains Mega Crit's `ModUploader.exe`. Then run the upload script from PowerShell 7.
+
+```powershell
+./scripts/Publish-Workshop.ps1 -Tag vX.Y.Z
+```
+
+Use `-FirstUpload` once to create the private Workshop item and write its ID to `assets/workshop/mod_id.txt`. Commit that file before the next release.
+
+For a dry run, start the release workflow by hand from the Actions tab. It builds both packages, and leaves tags and releases alone.
 
 ## Licence
 
-GPL-3.0. See `LICENSE`.
+GPL-3.0. See [LICENSE](LICENSE).
+
+Vanilla+ UI is an unofficial fan mod. Mega Crit doesn't endorse or support it. Mega Crit owns the game art in the images under `assets/`, and the GPL-3.0 licence doesn't cover that art.

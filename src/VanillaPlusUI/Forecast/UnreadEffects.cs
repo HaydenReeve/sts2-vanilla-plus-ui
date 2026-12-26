@@ -49,10 +49,8 @@ internal static class UnreadEffects
         "AfterDiedToDoom", "BeforeTurnEndOrbTrigger", "OnTurnEndInHand",
     ];
 
-    /// <summary>
-    ///     The hooks above, and those that answer what one of them starts.
-    /// </summary>
-    public static IReadOnlyCollection<string> Acting { get; } =
+    // The clean-up puts fields above properties, so what other fields read has to be a field.
+    private static readonly string[] acting =
     [
         .. hooks, nameof(AbstractModel.AfterCardExhausted), nameof(AbstractModel.AfterCardDiscarded),
         nameof(AbstractModel.AfterCardGeneratedForCombat), nameof(AbstractModel.AfterPowerAmountChanged),
@@ -60,11 +58,16 @@ internal static class UnreadEffects
     ];
 
     /// <summary>
+    ///     The hooks above, and those that answer what one of them starts.
+    /// </summary>
+    public static IReadOnlyCollection<string> Acting => acting;
+
+    /// <summary>
     ///     The hooks above, and every other one that <see cref="ReactionReader"/> has something answer.
     /// </summary>
     public static IReadOnlyCollection<string> Answering { get; } =
     [
-        .. Acting, .. ReactionReader.TurnHooks, .. ReactionReader.AnswerHooks,
+        .. acting, .. ReactionReader.TurnHooks, .. ReactionReader.AnswerHooks,
         nameof(AbstractModel.BeforePowerAmountChanged), nameof(AbstractModel.AfterOrbEvoked),
         nameof(AbstractModel.BeforeDeath), nameof(AbstractModel.AfterDeath),
     ];
@@ -97,7 +100,7 @@ internal static class UnreadEffects
     private static readonly OverrideFinder orbCommands = new(
         typeof(AbstractModel).Assembly,
         [
-            .. Acting, nameof(AbstractModel.AfterBlockBroken), nameof(AbstractModel.AfterDamageGiven),
+            .. acting, nameof(AbstractModel.AfterBlockBroken), nameof(AbstractModel.AfterDamageGiven),
             nameof(AbstractModel.AfterDamageReceived), nameof(AbstractModel.AfterDeath),
             nameof(AbstractModel.AfterOrbEvoked),
         ],
@@ -110,7 +113,7 @@ internal static class UnreadEffects
     private static readonly OverrideFinder movers = new(
         typeof(AbstractModel).Assembly,
         [
-            .. Acting, nameof(AbstractModel.AfterBlockBroken), nameof(AbstractModel.AfterDamageGiven),
+            .. acting, nameof(AbstractModel.AfterBlockBroken), nameof(AbstractModel.AfterDamageGiven),
             nameof(AbstractModel.AfterDamageReceived), nameof(AbstractModel.AfterDeath),
             nameof(AbstractModel.AfterOrbEvoked),
         ],

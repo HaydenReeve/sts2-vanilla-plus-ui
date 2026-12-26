@@ -1,0 +1,93 @@
+# Testing
+
+This guide covers the fight tests, the in-game tests, and the benchmarks.
+
+## Fight tests
+
+The fight tests compare the forecast with the game's own code.
+
+They load the game's assemblies into the test process and play cards, powers, relics, and orbs for real. A test fails when the result differs from the forecast. The tests don't open a window, write to the game's folder, or touch a save.
+
+`dotnet test` reads the game from `Sts2GameCodeDir`, or from `Sts2GameDir` when that is unset. Set either one in `Directory.Build.user.props`.
+
+To add a comparison, set up a `Fight` and assert that the list of differences from `Play` is empty, as `RoundTests` does.
+
+## In-game tests
+
+The test driver plays a scripted fight in a copy of the game.
+
+`run.ps1` gives that copy its own `APPDATA` folder, so your saves stay untouched. It needs PowerShell 7 and opens a game window.
+
+1. Copy the game folder.
+2. Leave an empty `mods` folder in the copy.
+3. In `Directory.Build.user.props`, set `Sts2GameDir` to the copy, and delete the `Sts2GameCodeDir` line or point it at a game.
+4. Run `dotnet build -p:DeployDriver=true` to put both mods in the copy. Add `-c Release` before you measure anything.
+5. Run `pwsh tests/VanillaPlusUI.Driver/run.ps1 attack`. `attack` is a file in the driver's `scenarios/` folder.
+
+`-ProfileName` gives a run its own saves and log in the copy's `profiles/` folder. `-Vanilla` switches Vanilla+ UI off.
+
+### Results
+
+A debug build logs the forecast when the turn ends, then the result of the round.
+
+| Result | Meaning |
+| --- | --- |
+| `MATCH` | The round matches the forecast. The result gives the chance the forecast gave it. |
+| `MISMATCH` | The round differs. |
+| `BLOCK MISMATCH` | The fight ended, and only the HP matches. |
+| `PARTIAL` | A creature can't be compared, or one joined that the forecast didn't hold. |
+
+A round that ends the fight still compares block. When only the HP fits, the result is `BLOCK MISMATCH`.
+
+`run.ps1` exits with 1 when a copy of the game fails, or when Vanilla+ UI logs an error or a warning. `MISMATCH` and `PARTIAL` don't change the exit code, so read the results.
+
+For a play test, `dotnet build src/VanillaPlusUI -c Release -p:Uat=true` keeps the forecast log and logs what the mod costs each frame.
+
+### Scenarios
+
+A scenario is a list of the game's console commands, plus `endturn`, `wait <seconds>`, `wait combat-started`, and `wait turn-started`. The driver adds these commands.
+
+| Command | Does |
+| --- | --- |
+| `switch` | Switches the display off or on, as F9 does. |
+| `board <name>` | Sets up a fixed board with a hand-written forecast. The `boards` and `board-25` scenarios take a screenshot of each. |
+| `preview <card> [creature]` | Shows the round as if you played a card. `preview end` goes back. |
+| `point ...` | Hovers a place, a card, or a co-op row, without moving the mouse. |
+| `playhand` | Plays every card that can be played. |
+| `pace <normal\|fast\|instant> [percent]` | Sets the game's fast mode and speed. |
+| `frames <count>` | Logs frame times. |
+| `forecast <count>` | Logs what a forecast costs. |
+| `cost <label>` | Logs what the display cost each frame since the last call. |
+| `fault <on\|off>` | Makes the display throw, or stops it. |
+| `diverge <net-id>` | Breaks a co-op run on purpose. |
+
+`preview` and `point` take places in your hand and in the fight, counted from 0. `point` takes these forms:
+
+- `point at <creature> <right> <down>`, measured from the right end of the creature's health bar
+- `point focus <creature>`, as a controller does
+- `point player <row>`, for the co-op list
+- `point card <card>` and `point hold <card>`, for your hand
+- `point away`, to let go
+
+`board coop` adds made-up teammates, so it needs only one copy of the game. The `mods-intents` and `uat-mods` scenarios need the HextechRunes mod. The `bars` and `powers` scenarios use real forecasts to show unusual health bars and the power icons.
+
+### Co-op
+
+A scenario that starts with `players <CHARACTER> <CHARACTER>` is co-op, with two to four players.
+
+`run.ps1` starts one copy of the game for each player and connects them on this machine. Only the host has Vanilla+ UI switched on.
+
+- Start each line after `players` with `host:`, `client1:`, `client2:`, `client3:`, or `all:`.
+- Send console commands from one player only.
+- Play cards with `play <card> [target]`.
+- `expect in-sync` compares the state of every copy.
+
+A run fails when any copy's state diverges. The `coop-diverge` scenario does that on purpose.
+
+## Benchmarks
+
+The benchmarks measure the engine's speed and allocations.
+
+```sh
+dotnet run -c Release --project tests/VanillaPlusUI.Core.Benchmarks -- --filter '*' --artifacts artifacts/benchmarks
+```
