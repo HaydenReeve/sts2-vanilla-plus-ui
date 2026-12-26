@@ -46,7 +46,7 @@ public sealed class RoundInPlay
     }
 
     /// <summary>
-    ///     Leaves behind the move of <paramref name="enemy"/>, which it has just made, and returns whether
+    ///     Leaves behind the move that <paramref name="enemy"/> has now made, and returns whether
     ///     that changed <see cref="Left"/>. A way with an attack that it didn't land is wrong.
     /// </summary>
     public bool FinishMove(CreatureId enemy)
@@ -157,7 +157,7 @@ public sealed class RoundInPlay
 
         /// <summary>
         ///     Keeps the ways that go to <paramref name="nextHp"/> and <paramref name="nextBlock"/> now, and
-        ///     returns whether the creature was elsewhere. Nothing reads the block of the dead.
+        ///     returns whether the creature was elsewhere. The block of the dead is never read.
         /// </summary>
         public bool Move(int nextHp, int nextBlock)
         {

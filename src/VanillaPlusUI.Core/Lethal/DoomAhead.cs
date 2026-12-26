@@ -13,11 +13,13 @@ namespace VanillaPlusUI.Core.Lethal;
 /// </summary>
 /// <param name="Damage">
 ///     How much more damage would have Doom kill it this round, or <see langword="null"/> when Doom
-///     doesn't come due. Where chance decides, it is the most for an enemy, and the least for a player.
+///     doesn't come due. Where chance decides, it is the most for an enemy. For a player, it is the
+///     least.
 /// </param>
 /// <param name="DamageInDoubt">Whether it may take another amount.</param>
 /// <param name="IsDueNext">
-///     Whether the creature ends the forecast on so little HP that Doom kills it the next time.
+///     Whether the creature ends the forecast low on HP. It is so low that Doom kills it the next
+///     time.
 /// </param>
 /// <param name="NextInDoubt">Whether it may end on more.</param>
 public sealed record DoomAhead(int? Damage, bool DamageInDoubt, bool IsDueNext, bool NextInDoubt)

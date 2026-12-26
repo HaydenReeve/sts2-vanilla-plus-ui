@@ -782,8 +782,8 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         }
 
         /// <summary>
-        ///     Reads an item of a live array. It is apart from <see cref="Follow(Path)"/>, where what the
-        ///     lambda holds would be made anew for every instruction.
+        ///     Reads an item of a live array. It is apart from <see cref="Follow(Path)"/>, where
+        ///     the lambda's captures would be made anew for every instruction.
         /// </summary>
         private object? ItemAt(Path path, Array items, int place)
         {
@@ -1109,8 +1109,9 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         }
 
         /// <summary>
-        ///     Returns the fields of <paramref name="holder"/> that the memory holds. It looks up those an
-        ///     object of a known type can have, because the memory often holds hundreds of others.
+        ///     Returns the fields of <paramref name="holder"/> that the memory contains. It looks
+        ///     up those an object of a known type can have, because the memory often contains
+        ///     hundreds of others.
         /// </summary>
         private static IEnumerable<(object Holder, object Name)> PlacesOf(Path path, object? holder)
         {

@@ -32,7 +32,7 @@ namespace VanillaPlusUI.Forecast;
 ///     done, and the display keeps the last finished one until then. It waits while the game runs
 ///     cards and other effects, and forecasts what they left behind. Once the players' turn has ended,
 ///     <see cref="RoundFollower"/> takes over until they can act again. It also waits while the code
-///     of something new in the fight, or of a rule of the run, is read in the background, and never
+///     of something new in the fight, or of a rule of the run, is read in the background. It never
 ///     holds a frame for it. Between forecasts this listens to nothing that runs every frame.
 /// </summary>
 internal static class ForecastFeed

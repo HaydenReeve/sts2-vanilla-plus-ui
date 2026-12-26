@@ -4,8 +4,9 @@ using System.Numerics;
 namespace VanillaPlusUI.Core.Frames;
 
 /// <summary>
-///     Counts durations by size, so that a percentile needs no list of them. Each doubling is cut into
-///     64 sizes, which puts a percentile within 1% of the true one. The mean and the worst are exact.
+///     Counts durations by size, so that a percentile doesn't need a list of them. Each doubling is
+///     cut into 64 sizes, which puts a percentile within 1% of the true one. The mean and the worst
+///     are exact.
 /// </summary>
 internal sealed class Durations
 {

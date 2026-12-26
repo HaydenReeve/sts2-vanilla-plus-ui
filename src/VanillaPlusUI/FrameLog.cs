@@ -60,7 +60,8 @@ internal static class FrameLog
         }
         catch (Exception ex)
         {
-            // A log isn't worth switching the display off for, or the same error on every frame.
+            // A failed log shouldn't switch the display off, or repeat the same error on every
+            // frame.
             ((SceneTree)Engine.GetMainLoop()).ProcessFrame -= OnFrame;
             Log.Warn($"[VanillaPlusUI] Stopped measuring frames after an error: {ex}");
         }

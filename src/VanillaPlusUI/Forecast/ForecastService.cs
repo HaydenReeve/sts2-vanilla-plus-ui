@@ -73,7 +73,7 @@ internal static class ForecastService
 
     /// <summary>
     ///     Starts a forecast as if <paramref name="card"/> had been played on <paramref name="target"/>,
-    ///     whether or not it can be.
+    ///     whether it can be or not.
     /// </summary>
     public static ForecastRun? Start(CardModel card, Creature? target)
     {

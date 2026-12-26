@@ -62,8 +62,8 @@ public sealed class LongFrameMeter(long now)
     }
 
     /// <summary>
-    ///     Returns how many long frames got no line in the minute that is over at the timestamp
-    ///     <paramref name="end"/>, once for each minute.
+    ///     Returns how many long frames didn't get a line in the minute that is over at the
+    ///     timestamp <paramref name="end"/>, once for each minute.
     /// </summary>
     public int TakeLeftOut(long end)
     {

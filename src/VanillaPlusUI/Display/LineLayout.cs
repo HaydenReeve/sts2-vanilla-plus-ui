@@ -64,7 +64,7 @@ internal sealed record LineSize
 /// <param name="Icon">The width of its icon.</param>
 /// <param name="Number">The width of its number.</param>
 /// <param name="Mark">
-///     The width of its question mark, or 0 when it has none.
+///     The width of its question mark. It is 0 when it has none.
 /// </param>
 internal readonly record struct TermWidth(float Icon, float Number, float Mark);
 
@@ -81,7 +81,7 @@ internal readonly record struct TermPlace(float Icon, float Number, float Mark);
 /// </summary>
 /// <param name="Number">The width of the number.</param>
 /// <param name="Mark">
-///     The width of its question mark, or 0 when it has none.
+///     The width of its question mark. It is 0 when it has none.
 /// </param>
 /// <param name="HasEquals">
 ///     Whether an equals sign stands before it.
@@ -175,7 +175,7 @@ internal sealed record LineLayout
     /// <param name="result">The widths of the result.</param>
     /// <param name="hasShield">Whether the shield is at the bar's end.</param>
     /// <param name="room">
-    ///     How far past the bar's right end the line can reach.
+    ///     The distance past the bar's right end. The line can reach that far.
     /// </param>
     /// <param name="size">The line's sizes.</param>
     public static LineLayout Of(

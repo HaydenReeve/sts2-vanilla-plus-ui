@@ -52,7 +52,7 @@ internal sealed class Rehearsal
         ForecastRun? worked = run;
         bool isDone = false;
 
-        // Without every answer, what the step worked out is worth nothing, so nothing moves on.
+        // Without every answer, what the step worked out is useless, so nothing moves on.
         bool isKnown = KnownAnswers.TryWith(() => isDone = cards is null
             ? WorkOnRound(ref worked)
             : WorkOnCard(ref worked, cards.Peek())

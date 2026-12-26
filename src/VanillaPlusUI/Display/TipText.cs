@@ -98,12 +98,12 @@ internal sealed record TipText
     /// </summary>
     /// <param name="forecast">What the round does to the creature.</param>
     /// <param name="worst">
-    ///     The receipt of the worst way it can go, or <see langword="null"/> when it costs nothing and
-    ///     brings nothing.
+    ///     The receipt of the worst way it can go. It is <see langword="null"/> when that way costs
+    ///     nothing and brings nothing.
     /// </param>
     /// <param name="hp">The creature's HP now.</param>
     /// <param name="card">
-    ///     The identifier and the name of the hovered card, whose own effects go under its name.
+    ///     The identifier and the name of the hovered card. Its own effects go under its name.
     /// </param>
     /// <param name="doom">
     ///     The identifier of Doom and how far the creature is from it, or <see langword="null"/> when it
@@ -140,8 +140,9 @@ internal sealed record TipText
     }
 
     /// <summary>
-    ///     Returns what the tooltip tells of <paramref name="receipt"/> for a creature that loses nothing
-    ///     and gets no block: all of it when its HP changes, and otherwise only the Doom that spares it.
+    ///     Returns what the tooltip tells of <paramref name="receipt"/> for a creature that doesn't
+    ///     lose HP or get block: everything when its HP changes, and otherwise only the Doom that
+    ///     spares it.
     /// </summary>
     public static Receipt? WithoutLoss(Receipt? receipt)
     {

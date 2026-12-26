@@ -66,7 +66,8 @@ public sealed class Reads
     }
 
     /// <summary>
-    ///     Whether two values are the same to a trace. Two objects that only look alike may not stay so.
+    ///     Whether two values are the same to a trace. Objects that only look alike may not stay
+    ///     so.
     /// </summary>
     public static bool AreSame(object? one, object? other)
     {

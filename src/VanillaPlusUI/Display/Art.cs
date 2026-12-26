@@ -134,8 +134,9 @@ internal static class Art
 
     /// <summary>
     ///     Returns the game's own icon for <paramref name="term"/>, or <see langword="null"/> when it has
-    ///     none. An attack has the sword that the game's intent shows for that much damage. A card that
-    ///     hurts your side is a small card, and one that hurts an enemy has the sword.
+    ///     none. An attack has the sword that the game's intent shows for that much damage. Of the
+    ///     cards, one that hurts your side is a small card, and one that hurts an enemy has the
+    ///     sword.
     /// </summary>
     public static Icon? IconOf(Term term)
     {
