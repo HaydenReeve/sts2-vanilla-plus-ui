@@ -259,14 +259,14 @@ public sealed class RuleTests : IDisposable
     ///     Ascender's Bane exhausts at the end of the turn if the card leaves it in your hand.
     /// </summary>
     [GameTheory]
-    [InlineData(typeof(Spite), PileType.Draw, false)]
-    [InlineData(typeof(Spite), PileType.Hand, false)]
-    [InlineData(typeof(Cinder), PileType.Draw, true)]
-    public void ACardThatDrawsHasAPreviewUnlessARuleActsOnAnExhaust(Type charm, PileType pile, bool isRefused)
+    [InlineData(typeof(Spite), (int)PileType.Draw, false)]
+    [InlineData(typeof(Spite), (int)PileType.Hand, false)]
+    [InlineData(typeof(Cinder), (int)PileType.Draw, true)]
+    public void ACardThatDrawsHasAPreviewUnlessARuleActsOnAnExhaust(Type charm, int pile, bool isRefused)
     {
         CharmRule.Charms = [(Charm)Activator.CreateInstance(charm)!];
         using Fight fight = new(rule: typeof(CharmRule));
-        fight.Add(pile, typeof(AscendersBane));
+        fight.Add((PileType)pile, typeof(AscendersBane));
 
         Comparison comparison = fight.Play(fight.Add(PileType.Hand, typeof(ShrugItOff)), null);
 
@@ -380,12 +380,12 @@ public sealed class RuleTests : IDisposable
     ///     The game tells the rule of an Osty that comes back, and that is never an enemy.
     /// </summary>
     [GameTheory]
-    [InlineData(false, CombatSide.Player, false)]
-    [InlineData(true, CombatSide.Player, true)]
-    [InlineData(true, CombatSide.Enemy, false)]
-    public void ARuleThatWaitsForOstyOnlyLeavesAMarkWhenOneCanComeBack(bool hasOsty, CombatSide side, bool isMarked)
+    [InlineData(false, (int)CombatSide.Player, false)]
+    [InlineData(true, (int)CombatSide.Player, true)]
+    [InlineData(true, (int)CombatSide.Enemy, false)]
+    public void ARuleThatWaitsForOstyOnlyLeavesAMarkWhenOneCanComeBack(bool hasOsty, int side, bool isMarked)
     {
-        ReturnRule.Side = side;
+        ReturnRule.Side = (CombatSide)side;
         using Fight fight = new(rule: typeof(ReturnRule));
         if (hasOsty)
             fight.SummonOsty(6);

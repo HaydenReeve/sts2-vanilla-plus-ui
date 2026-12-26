@@ -18,7 +18,7 @@ public class BannerColorTests
     /// <summary>
     ///     The border has the colour that the game's own shader gives the banner of each kind of card.
     /// </summary>
-    [Theory]
+    [GameTheory]
     [InlineData(1f, 1f, 1f, 96, 193, 199)]
     [InlineData(0.634f, 0.35f, 0.8f, 141, 133, 99)]
     [InlineData(0.27f, 1.1f, 0.9f, 176, 111, 255)]

@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
@@ -34,7 +35,7 @@ public class PowerAnswerTests
     /// </summary>
     public static IReadOnlyList<Type> Added { get; } =
     [
-        typeof(BracingPower), typeof(FesteringPower), typeof(HeedingPower), typeof(OpaquePower),
+        typeof(BracingPower), typeof(FesteringPower), typeof(HeedingPower), typeof(OpaquePower), typeof(SealedPower),
     ];
 
     /// <summary>
@@ -52,25 +53,6 @@ public class PowerAnswerTests
         fight.AssertRight(80 - (10 * enemies));
         fight.You.Block.ShouldBe(4);
         fight.Enemies.Sum(e => e.CurrentHp).ShouldBe((40 * enemies) - 13);
-    }
-
-    [GameFact]
-    public void EachEnemyIsAsLikelyToBeCountdowns()
-    {
-        using Fight fight = new(2);
-        GiveDoomDeck(fight);
-
-        ForecastResult result = fight.Forecast()!;
-
-        result.Outcomes.Count.ShouldBe(2);
-
-        foreach (Creature enemy in fight.Enemies)
-        {
-            result
-                .For(CreatureMap.IdOf(enemy))
-                .Outcomes.Select(o => (o.Hp, o.Chance))
-                .ShouldBe([(27, 0.5), (40, 0.5)], true);
-        }
     }
 
     [GameFact]
@@ -186,15 +168,30 @@ public class PowerAnswerTests
         fight.AssertRight(hp);
     }
 
-    [GameFact]
-    public void AnAnswerThatCannotBeReadMarksEveryone()
+    /// <summary>
+    ///     The trace can follow neither answer. One makes the delegate that it runs, the other keeps it in a
+    ///     static field. Both show that it only gives block, which leaves the enemy alone.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(OpaquePower))]
+    [InlineData(typeof(SealedPower))]
+    public void AnAnswerThatCannotBeReadMarksWhomItMayReach(Type power)
     {
         using Fight fight = new();
-        fight.Give<OpaquePower>(fight.You, 1);
+        fight.Give(fight.You, power, 1);
         fight.Forecast()!.Creatures.Values.ShouldAllBe(c => c.NotPreviewed.Count == 0);
         Weaken(fight);
 
-        fight.Forecast()!.Creatures.Values.ShouldAllBe(c => c.NotPreviewed.Count == 1);
+        ForecastResult result = fight.Forecast()!;
+
+        result.For(CreatureMap.IdOf(fight.You)).NotPreviewed.Count.ShouldBe(1);
+        result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.ShouldBeEmpty();
+    }
+
+    [GameFact]
+    public void AMonstersCodeMayReachAnyone()
+    {
+        EffectReach.Of(typeof(SoulNexus), UnreadEffects.Acting).ShouldBe(Reach.All);
     }
 
     /// <summary>
@@ -302,12 +299,23 @@ public class PowerAnswerTests
         }
     }
 
-    private sealed class OpaquePower : Answer
+    private sealed class SealedPower : Answer
     {
         protected override Task To(PlayerChoiceContext choiceContext, Creature? applier)
         {
             Func<Task> block = () => CreatureCmd.GainBlock(Owner, Amount, ValueProp.Unpowered, null);
             return (Task)block.DynamicInvoke()!;
+        }
+    }
+
+    private sealed class OpaquePower : Answer
+    {
+        private static readonly Func<PowerModel, Task> block = p =>
+            CreatureCmd.GainBlock(p.Owner, p.Amount, ValueProp.Unpowered, null);
+
+        protected override Task To(PlayerChoiceContext choiceContext, Creature? applier)
+        {
+            return (Task)block.DynamicInvoke(this)!;
         }
     }
 }

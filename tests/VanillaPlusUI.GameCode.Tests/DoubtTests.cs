@@ -48,8 +48,9 @@ public class DoubtTests
     }
 
     /// <summary>
-    ///     Stampede plays attacks at random as its owner's turn ends, so any enemy can be hit. Feel No
-    ///     Pain gives block for the card that Tyranny exhausts, but not before the next turn starts.
+    ///     Stampede plays attacks at random as its owner's turn ends, so any enemy can be hit. What it then
+    ///     does to the other player can change, because the hit may kill it or weaken it. Feel No Pain gives
+    ///     block for the card that Tyranny exhausts, but not before the next turn starts.
     /// </summary>
     [GameTheory]
     [InlineData(new[] { typeof(StampedePower) }, "POWER.STAMPEDE_POWER")]
@@ -65,7 +66,7 @@ public class DoubtTests
 
         string[] marks = source is null ? [] : [source];
         Sources(other).ShouldBe(marks);
-        Sources(fight.You).ShouldBeEmpty();
+        Sources(fight.You).ShouldBe(marks);
         foreach (Creature enemy in fight.Enemies)
         {
             Sources(enemy).ShouldBe(marks);

@@ -57,9 +57,9 @@ public static class CodeSearch
     }
 
     /// <summary>
-    ///     Returns the methods that <paramref name="code"/> names. Instead of a call through reflection, it
-    ///     returns the methods in the static fields that the code reads, which are what it can run. That
-    ///     call stays when there are none.
+    ///     Returns the methods that <paramref name="code"/> names. Instead of a call through reflection or
+    ///     a delegate, it returns the methods in the static fields that the code reads, which are what it
+    ///     can run. That call stays when there are none.
     /// </summary>
     public static IEnumerable<MethodBase> CallsIn(IReadOnlyList<Instruction> code)
     {
@@ -67,7 +67,10 @@ public static class CodeSearch
         return code
             .Select(i => i.Operand)
             .OfType<MethodBase>()
-            .SelectMany(m => IsReflection(m) && (named ??= NamedIn(code)).Count > 0 ? named : [m]);
+            .SelectMany(m => (IsReflection(m) || RunsDelegate(m)) && (named ??= NamedIn(code)).Count > 0
+                ? named
+                : [m]
+            );
     }
 
     /// <summary>
@@ -78,12 +81,28 @@ public static class CodeSearch
         return method.Name == nameof(MethodBase.Invoke) && method.DeclaringType?.IsAssignableTo(typeof(MethodBase)) == true;
     }
 
+    /// <summary>
+    ///     Whether <paramref name="method"/> runs whatever a delegate names.
+    /// </summary>
+    public static bool RunsDelegate(MethodBase method)
+    {
+        return method.Name is nameof(Action.Invoke) or nameof(Delegate.DynamicInvoke)
+            && method.DeclaringType?.IsAssignableTo(typeof(Delegate)) == true;
+    }
+
     private static List<MethodBase> NamedIn(IReadOnlyList<Instruction> code)
     {
         List<MethodBase> named = [];
 
         foreach (FieldInfo field in code.Where(i => i.Op == OpCodes.Ldsfld).Select(i => (FieldInfo)i.Operand!))
         {
+            // The compiler keeps the lambdas that the code makes in fields too, and the code names those.
+            if (field.FieldType.IsAssignableTo(typeof(Delegate)) && !field.Name.StartsWith('<'))
+            {
+                named.AddRange((StaticFields.Read(field) as Delegate)?.GetInvocationList().Select(d => d.Method) ?? []);
+                continue;
+            }
+
             bool isOne = field.FieldType.IsAssignableTo(typeof(MethodBase));
             if (!isOne && !field.FieldType.IsAssignableTo(typeof(IEnumerable<MethodBase>)))
                 continue;

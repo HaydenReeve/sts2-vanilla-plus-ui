@@ -178,7 +178,7 @@ internal static class ForecastLog
     /// </summary>
     [Conditional("DEBUG")]
     [Conditional("UAT")]
-    public static void Acts(AbstractModel model, MethodInfo hook, (MethodBase In, object? At)? stopped)
+    public static void Acts(AbstractModel model, MethodBase hook, (MethodBase In, object? At)? stopped)
     {
         reasons[model] = hook.Name + (stopped is null ? ", which does something" : PlaceOf(stopped));
     }

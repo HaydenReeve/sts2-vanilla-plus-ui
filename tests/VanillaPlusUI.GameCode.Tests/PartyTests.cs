@@ -34,13 +34,13 @@ public class PartyTests
     ///     This card answers only its own moves.
     /// </summary>
     [GameTheory]
-    [InlineData(PileType.Hand)]
-    [InlineData(PileType.Draw)]
-    [InlineData(PileType.Exhaust)]
-    public void ACardOfAnotherPlayerLeavesYourPreviewsAlone(PileType pile)
+    [InlineData((int)PileType.Hand)]
+    [InlineData((int)PileType.Draw)]
+    [InlineData((int)PileType.Exhaust)]
+    public void ACardOfAnotherPlayerLeavesYourPreviewsAlone(int pile)
     {
         using Fight fight = new(1, 10, 2);
-        fight.Add(pile, typeof(SovereignBlade), fight.Others.Single());
+        fight.Add((PileType)pile, typeof(SovereignBlade), fight.Others.Single());
 
         AssertRight(fight.TryPlay(fight.Add(PileType.Hand, typeof(StrikeIronclad))));
         fight.Enemies[0].CurrentHp.ShouldBe(34);

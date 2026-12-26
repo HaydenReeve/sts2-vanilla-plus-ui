@@ -59,6 +59,16 @@ internal static class UnreadEffects
         nameof(AbstractModel.AfterStarsGained), nameof(AbstractModel.AfterOrbChanneled),
     ];
 
+    /// <summary>
+    ///     The hooks above, and every other one that <see cref="ReactionReader"/> has something answer.
+    /// </summary>
+    public static IReadOnlyCollection<string> Answering { get; } =
+    [
+        .. Acting, .. ReactionReader.TurnHooks, .. ReactionReader.AnswerHooks,
+        nameof(AbstractModel.BeforePowerAmountChanged), nameof(AbstractModel.AfterOrbEvoked),
+        nameof(AbstractModel.BeforeDeath), nameof(AbstractModel.AfterDeath),
+    ];
+
     private static readonly HashSet<string> creatureChanges =
     [
         nameof(CreatureCmd.Damage), nameof(CreatureCmd.GainBlock), nameof(CreatureCmd.LoseBlock),
@@ -259,7 +269,7 @@ internal static class UnreadEffects
 
             foreach (AbstractModel model in unread)
             {
-                Reach reach = EffectReach.Of(model.GetType(), Acting);
+                Reach reach = WithMoves(EffectReach.Of(model.GetType(), Acting), creature);
                 // An orb that a mod adds may only write something down for when it is evoked.
                 bool isIdle = model is OrbModel && reach == default(Reach);
                 foreach (Creature reached in living.Where(c =>
@@ -285,6 +295,15 @@ internal static class UnreadEffects
             )
             .Where(f => f.Sources.Count > 0)
             .ToDictionary(f => f.Id, f => (IReadOnlyList<string>)f.Sources);
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="reach"/> with the other players, when <paramref name="holder"/> is one and
+    ///     may change an enemy. Its move can turn out another way then, or never come.
+    /// </summary>
+    public static Reach WithMoves(Reach reach, Creature holder)
+    {
+        return reach.Foes && holder.Side == CombatSide.Player ? Reach.All : reach;
     }
 
     /// <summary>

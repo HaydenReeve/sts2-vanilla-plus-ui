@@ -17,6 +17,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Orbs;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Factories;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Random;
@@ -58,9 +59,14 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     private static readonly ConditionalWeakTable<CardModel, object?[]> keywords = new();
 
+    /// <summary>
+    ///     What only shows or plays something. The last two give new cards a number for the network, and tell
+    ///     the screen that something changed.
+    /// </summary>
     private static readonly HashSet<Type> showing =
     [
-        typeof(VfxCmd), typeof(SfxCmd), typeof(Cmd), typeof(TalkCmd), typeof(ThinkCmd),
+        typeof(VfxCmd), typeof(SfxCmd), typeof(Cmd), typeof(TalkCmd), typeof(ThinkCmd), typeof(NetCombatCardDb),
+        typeof(CombatStateTracker),
     ];
 
     private static readonly string[] showingSpaces =

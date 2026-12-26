@@ -23,12 +23,12 @@ public class TipLinesTests
     /// <summary>
     ///     The row that ran past the edge: a sword, and a modifier with no picture and a long name.
     /// </summary>
-    [Fact]
+    [GameFact]
     public void ALongModifierGoesOnInTheNextRow()
     {
-        TipLines lines = Of(Icon(), Figure("5"), Name("Hextech Mayhem Modifier", 6f), Figure("+1", 9f));
+        TipLines lines = Of(Icon(), Figure("5"), Name("Frosted Harbor Covenant", 6f), Figure("+1", 9f));
 
-        Told(lines).ShouldBe([$"{SWORD} 5 Hextech Mayhem", "Modifier +1"]);
+        Told(lines).ShouldBe([$"{SWORD} 5 Frosted Harbor", "Covenant +1"]);
         // The skull has room beside the second row, so it takes none of its own.
         ForecastTip.RowsOf(lines.Widths, 50f).ShouldBe([0, 1]);
     }
@@ -36,25 +36,25 @@ public class TipLinesTests
     /// <summary>
     ///     A row breaks between the parts of an effect too, and the shield stays with its number.
     /// </summary>
-    [Fact]
+    [GameFact]
     public void AThirdPartGoesOnAfterTheSecond()
     {
         TipLines lines = Of(
             Icon(),
             Figure("19"),
-            Name("Hextech Mayhem Modifier", 6f),
+            Name("Frosted Harbor Covenant", 6f),
             Figure("+5", 9f),
             Icon() with { Before = 6f },
             Figure("\u22122")
         );
 
-        Told(lines).ShouldBe([$"{SWORD} 19 Hextech Mayhem", $"Modifier +5 {SWORD} \u22122"]);
+        Told(lines).ShouldBe([$"{SWORD} 19 Frosted Harbor", $"Covenant +5 {SWORD} \u22122"]);
     }
 
     /// <summary>
     ///     A name can take as many rows as it needs, and its icon stays with the first word.
     /// </summary>
-    [Fact]
+    [GameFact]
     public void ANameWiderThanTwoRowsTakesThree()
     {
         TipLines lines = Of(
@@ -73,7 +73,7 @@ public class TipLinesTests
     /// <summary>
     ///     The last word goes down with its figure, though the word alone would fit.
     /// </summary>
-    [Fact]
+    [GameFact]
     public void AFigureStaysWithTheLastWord()
     {
         Told(Of(Name("Abcdefghij Abcdefghij Abcdef"), Figure("x2", 5f), Figure("+1", 9f)))
@@ -84,7 +84,7 @@ public class TipLinesTests
     ///     Only a word that is wider than a row is cut short, by as much as it must be. Its icon and its
     ///     figure stay beside it.
     /// </summary>
-    [Fact]
+    [GameFact]
     public void AWordWiderThanARowIsCutShort()
     {
         string word = new('w', 40);
@@ -97,7 +97,7 @@ public class TipLinesTests
     /// <summary>
     ///     A text without spaces breaks wherever the engine says that it can.
     /// </summary>
-    [Fact]
+    [GameFact]
     public void ATextWithoutSpacesBreaksBetweenItsCharacters()
     {
         string name = string.Concat(Enumerable.Repeat("海克斯科技大乱斗", 5));
@@ -114,7 +114,7 @@ public class TipLinesTests
     ///     An effect that fits is one line with the pieces that it was given, and nothing asks where its
     ///     words end.
     /// </summary>
-    [Fact]
+    [GameFact]
     public void AnEffectThatFitsStaysAsItIs()
     {
         TipPiece[] first = [Icon(), Name("Orichalcum"), Figure("+6", 9f)];
@@ -137,7 +137,7 @@ public class TipLinesTests
     /// <summary>
     ///     A tooltip that is written again leaves nothing for a garbage collection.
     /// </summary>
-    [Fact]
+    [GameFact]
     public void AnEffectThatFitsAllocatesNothing()
     {
         const int TIMES = 100;
@@ -162,7 +162,7 @@ public class TipLinesTests
     /// <summary>
     ///     Words after a name wrap too, and the first of them stays with the name.
     /// </summary>
-    [Fact]
+    [GameFact]
     public void WordsAfterANameWrap()
     {
         Told(Of(Icon(), Name("Abcdefghij Abcdef"), Name("due next round?", 9f) with { CanStart = false }))

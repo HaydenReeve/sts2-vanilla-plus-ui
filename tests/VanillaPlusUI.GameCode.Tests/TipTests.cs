@@ -268,7 +268,7 @@ public class TipTests
     /// <summary>
     ///     The rows break where an effect or the figures would not fit.
     /// </summary>
-    [Theory]
+    [GameTheory]
     [InlineData(new[] { 50f, 50f }, 60f, new[] { 0 })]
     // The figures need the end of the last row, so the last effect goes down to them.
     [InlineData(new[] { 150f, 100f }, 60f, new[] { 0, 1 })]
@@ -284,7 +284,7 @@ public class TipTests
     /// <summary>
     ///     What changes an effect has its name only where that takes no row more.
     /// </summary>
-    [Theory]
+    [GameTheory]
     [InlineData(100f, 180f, true)]
     // The name wouldn't leave room for the figures.
     [InlineData(150f, 240f, false)]

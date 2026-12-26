@@ -268,12 +268,11 @@ internal sealed class FightCode
         }
 
         FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, model) { Picked = picked };
-        Trace? trace = ModelCode.Follow(
-            new CodeTracer(vocabulary),
-            method,
-            values,
-            Trace.Empty with { Memory = notes }
-        );
+        CodeTracer tracer = new(vocabulary);
+        Trace? trace = ModelCode.Follow(tracer, method, values, Trace.Empty with { Memory = notes });
+        if (trace is null && step != RoundStep.CardPlay)
+            ForecastLog.Acts(model, method, tracer.Stopped);
+
         before?.Add((values, vocabulary, trace));
         return (vocabulary, trace);
     }
