@@ -61,9 +61,9 @@ namespace VanillaPlusUI.Forecast
         {
             (var ledger, CreatureMap map) = LedgerReader.Read(combat);
             var runner = new ForecastRunner(
-                new DamageResolver(new GameDamageStages(run, combat, map)),
-                [new BlockClearReader(map), new PoisonReader(), new IntentReader(map), new DoomReader()],
-                []);
+                new DamageResolver(new GameDamageStages(run, combat, map, new LedgerListeners(run, combat, ledger))),
+                [new BlockClearReader(map), new PoisonReader(), new IntentReader(map), new DoomReader(), new DurationReader(map)],
+                [new SlipperyReader(), new BufferReader()]);
             return runner.Run(ledger, Round);
         }
 

@@ -1,5 +1,6 @@
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
+using VanillaPlusUI.Forecast;
 
 namespace VanillaPlusUI
 {
@@ -14,6 +15,7 @@ namespace VanillaPlusUI
         /// </summary>
         public static void Initialize()
         {
+            ForecastLog.Attach();
             Log.Info("[VanillaPlusUI] Initialized.");
         }
     }

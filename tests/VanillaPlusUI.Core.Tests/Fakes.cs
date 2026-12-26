@@ -9,7 +9,7 @@ namespace VanillaPlusUI.Core.Tests
 {
     /// <summary>
     /// Plain damage stages: Weak on the dealer cuts damage by a quarter, Slippery caps HP loss at one,
-    /// a summon with "Wall" takes its owner's hits ahead of block, and a summon with "Guard" takes its
+    /// Buffer cancels a hit's HP loss, a summon with "Wall" takes its owner's hits ahead of block, and a summon with "Guard" takes its
     /// owner's unblocked damage.
     /// </summary>
     internal sealed class FakeStages : IDamageStages
@@ -18,6 +18,7 @@ namespace VanillaPlusUI.Core.Tests
         public const string Slippery = "Slippery";
         public const string Guard = "Guard";
         public const string Wall = "Wall";
+        public const string Buffer = "Buffer";
 
         public decimal ModifyDamage(DamageRequest request, Ledger ledger)
         {
@@ -34,8 +35,22 @@ namespace VanillaPlusUI.Core.Tests
             return amount > 0m && guard is not null ? guard.Id : request.Target;
         }
 
-        public decimal ModifyHpLost(DamageRequest request, CreatureId receiver, decimal amount, HpLossPhase phase, Ledger ledger) =>
-            phase == HpLossPhase.AfterUnblockedRedirect && ledger[receiver].PowerAmount(Slippery) > 0 ? Math.Min(amount, 1m) : amount;
+        public decimal ModifyHpLost(DamageRequest request, CreatureId receiver, decimal amount, HpLossPhase phase, Ledger ledger, out IReadOnlyList<PowerRef> modifiers)
+        {
+            modifiers = [];
+            if (phase != HpLossPhase.AfterUnblockedRedirect || amount <= 0m)
+            {
+                return amount;
+            }
+
+            if (ledger[receiver].PowerAmount(Buffer) > 0)
+            {
+                modifiers = [new PowerRef(receiver, Buffer)];
+                return 0m;
+            }
+
+            return ledger[receiver].PowerAmount(Slippery) > 0 ? Math.Min(amount, 1m) : amount;
+        }
     }
 
     /// <summary>A reader that returns effects for one creature at one step.</summary>

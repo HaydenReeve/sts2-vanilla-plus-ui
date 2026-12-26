@@ -17,6 +17,12 @@ namespace VanillaPlusUI.Core.Ledgers
     /// <summary>The creature lost block to damage or to clearing.</summary>
     public sealed record BlockLost(CreatureId Creature, int Amount) : LedgerEvent(Creature);
 
+    /// <summary>
+    /// A power changed the HP a hit took after the unblocked damage found its receiver, as when Buffer cancels a hit.
+    /// The event belongs to the power's owner.
+    /// </summary>
+    public sealed record HpLossModified(CreatureId Creature, string PowerId) : LedgerEvent(Creature);
+
     /// <summary>A power's amount changed.</summary>
     public sealed record PowerChanged(CreatureId Creature, string PowerId, int Delta) : LedgerEvent(Creature);
 }

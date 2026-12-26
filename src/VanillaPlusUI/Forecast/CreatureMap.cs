@@ -24,6 +24,10 @@ namespace VanillaPlusUI.Forecast
 
         /// <summary>Returns a creature's identifier, which the game assigns once per combat and never reuses.</summary>
         public static CreatureId IdOf(Creature creature) =>
-            creature.CombatId is { } id ? new CreatureId((int)id) : throw new InvalidOperationException("The creature has no combat identifier.");
+            TryIdOf(creature) ?? throw new InvalidOperationException("The creature has no combat identifier.");
+
+        /// <summary>Returns a creature's identifier, or <see langword="null"/> when it is outside a combat.</summary>
+        public static CreatureId? TryIdOf(Creature? creature) =>
+            creature?.CombatId is { } id ? new CreatureId((int)id) : null;
     }
 }

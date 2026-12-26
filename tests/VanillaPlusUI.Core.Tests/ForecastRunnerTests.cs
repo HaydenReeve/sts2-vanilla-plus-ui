@@ -149,6 +149,23 @@ namespace VanillaPlusUI.Core.Tests
         }
 
         [Fact]
+        public void BufferIsSpentByTheHitItCancels()
+        {
+            var start = new Ledger([
+                new CreatureState(You, Side.Player, 30, 30),
+                new CreatureState(EnemyA, Side.Enemy, 40, 40).WithPowerDelta(FakeStages.Buffer, 1),
+            ]);
+            var strikes = new StepReader(RoundStep.PlayerTurnEnd, You, _ => [
+                new Hit(new DamageRequest(EnemyA, 6, You)),
+                new Hit(new DamageRequest(EnemyA, 6, You)),
+            ]);
+            var buffer = new LambdaReactor((change, _) =>
+                change is HpLossModified { PowerId: FakeStages.Buffer } used ? [new ChangePower(used.Creature, FakeStages.Buffer, -1)] : []);
+
+            Assert.Equal(34, Run(start, [strikes], [buffer]).For(EnemyA).LikeliestHp);
+        }
+
+        [Fact]
         public void BlockAPlayerGainsCanBeSharedByAReaction()
         {
             var start = new Ledger([

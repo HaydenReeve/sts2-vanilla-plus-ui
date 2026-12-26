@@ -9,7 +9,7 @@ It is built to be cosmetic only: it sets `affects_gameplay` to `false`, adds no 
 
 ## Layout
 
-- `src/VanillaPlusUI/` holds the mod's entry point, project file, and manifest.
+- `src/VanillaPlusUI/` holds the mod's entry point, project file, manifest, and its adapter to the game.
 - `src/VanillaPlusUI.Core/` holds the forecast engine, which has no game references.
 - `tests/VanillaPlusUI.Core.Tests/` holds the engine's unit tests.
 - `artifacts/` holds build output and is git-ignored.

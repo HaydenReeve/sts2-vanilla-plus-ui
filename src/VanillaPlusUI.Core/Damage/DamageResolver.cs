@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using VanillaPlusUI.Core.Ledgers;
 
 namespace VanillaPlusUI.Core.Damage
@@ -34,7 +35,7 @@ namespace VanillaPlusUI.Core.Damage
 
             if (_stages.RedirectBeforeBlock(request, remaining, before) is { } shield)
             {
-                decimal shieldLoss = _stages.ModifyHpLost(request, request.Target, remaining, HpLossPhase.BeforePreBlockRedirect, before);
+                decimal shieldLoss = _stages.ModifyHpLost(request, request.Target, remaining, HpLossPhase.BeforePreBlockRedirect, before, out _);
                 (ledger, remaining) = LoseHp(ledger, shield, shieldLoss, request.Dealer, events);
             }
 
@@ -48,17 +49,20 @@ namespace VanillaPlusUI.Core.Damage
             }
 
             remaining -= blocked;
-            decimal unblocked = _stages.ModifyHpLost(request, request.Target, remaining, HpLossPhase.BeforeUnblockedRedirect, before);
+            decimal unblocked = _stages.ModifyHpLost(request, request.Target, remaining, HpLossPhase.BeforeUnblockedRedirect, before, out _);
             CreatureId receiver = _stages.RedirectUnblocked(request, unblocked, before);
-            unblocked = _stages.ModifyHpLost(request, receiver, unblocked, HpLossPhase.AfterUnblockedRedirect, before);
+            unblocked = _stages.ModifyHpLost(request, receiver, unblocked, HpLossPhase.AfterUnblockedRedirect, before, out IReadOnlyList<PowerRef> modifiers);
             (ledger, decimal overkill) = LoseHp(ledger, receiver, unblocked, request.Dealer, events);
 
             if (receiver != request.Target)
             {
-                decimal spill = _stages.ModifyHpLost(request, request.Target, overkill, HpLossPhase.AfterUnblockedRedirect, before);
+                decimal spill = _stages.ModifyHpLost(request, request.Target, overkill, HpLossPhase.AfterUnblockedRedirect, before, out IReadOnlyList<PowerRef> spillModifiers);
                 (ledger, _) = LoseHp(ledger, request.Target, spill, request.Dealer, events);
+                modifiers = [.. modifiers, .. spillModifiers];
             }
 
+            // The game tells these powers they changed the hit once its damage has applied.
+            events.AddRange(modifiers.Select(m => new HpLossModified(m.Owner, m.PowerId)));
             return (ledger, events);
         }
 
