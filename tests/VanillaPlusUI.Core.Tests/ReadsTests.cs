@@ -16,7 +16,7 @@ namespace VanillaPlusUI.Core.Tests;
 public class ReadsTests
 {
     /// <summary>
-    ///     The game's nodes hold their address as one, and its only field is an address again.
+    ///     The game's nodes store their address as one, and its only field is an address again.
     /// </summary>
     [Fact]
     public void AnAddressIsComparedByItsValue()

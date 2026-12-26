@@ -151,7 +151,8 @@ public class OrbEffectsTests
     }
 
     /// <summary>
-    ///     The forecast says what it leaves out: an orb nobody can read, whether it comes or goes.
+    ///     The forecast says what it leaves out: an orb nobody can read, and whether it comes or
+    ///     goes.
     /// </summary>
     [Fact]
     public void AStrangeOrbLeavesAMark()

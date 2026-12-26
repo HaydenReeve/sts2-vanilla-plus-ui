@@ -6,8 +6,8 @@ namespace VanillaPlusUI.Core.Frames;
 
 /// <summary>
 ///     Debug and play-test builds only: adds up the time that the work under
-///     <see cref="Code.StaticFields.InBackground"/> takes, without its waits for the main thread. Two
-///     pieces of work at once both count.
+///     <see cref="Code.StaticFields.InBackground"/> takes, without its waits for the main thread.
+///     Pieces of work that run at once each count.
 /// </summary>
 public static class BackgroundTime
 {

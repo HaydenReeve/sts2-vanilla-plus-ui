@@ -11,11 +11,11 @@ namespace VanillaPlusUI.Core.Frames;
 /// </summary>
 /// <param name="EndedAt">When it ended, in universal time.</param>
 /// <param name="Length">
-///     How long it took, in ticks of the stopwatch.
+///     How long it took. The unit is ticks of the stopwatch.
 /// </param>
 /// <param name="Change">How far each count moved in it.</param>
 /// <param name="Work">
-///     What the mod itself did in it on the main thread.
+///     What the mod itself did in it. This is its work on the main thread.
 /// </param>
 /// <param name="IsOn">Whether the mod was on.</param>
 /// <param name="InFight">Whether a fight was in progress.</param>

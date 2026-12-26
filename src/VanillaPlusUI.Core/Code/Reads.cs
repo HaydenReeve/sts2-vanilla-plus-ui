@@ -39,8 +39,8 @@ public sealed class Reads
     }
 
     /// <summary>
-    ///     Notes a field that is new here, apart from <see cref="Note(object, FieldInfo)"/>, where what the
-    ///     lambda holds would be made for every read.
+    ///     Notes a field that is new here, apart from <see cref="Note(object, FieldInfo)"/>, where
+    ///     the lambda's captures would be made for every read.
     /// </summary>
     private object? NoteFirst(object holder, FieldInfo field)
     {
@@ -93,7 +93,8 @@ public sealed class Reads
     }
 
     /// <summary>
-    ///     Whether two values are the same to a trace. Two objects that only look alike may not stay so.
+    ///     Whether two values are the same to a trace. Objects that only look alike may not stay
+    ///     so.
     /// </summary>
     public static bool AreSame(object? one, object? other)
     {
@@ -126,8 +127,8 @@ public sealed class Reads
     }
 
     /// <summary>
-    ///     Compares two structs. It is apart from <see cref="AreSame"/>, where what the lambda holds would
-    ///     be made for every value.
+    ///     Compares two structs. It is apart from <see cref="AreSame"/>, where the lambda's
+    ///     captures would be made for every value.
     /// </summary>
     private static bool HaveSameFields(object one, object? other)
     {

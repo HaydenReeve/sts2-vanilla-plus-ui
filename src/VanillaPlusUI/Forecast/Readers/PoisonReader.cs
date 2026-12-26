@@ -35,7 +35,7 @@ internal sealed class PoisonReader : IEffectReader
         return Enumerable.Repeat(TickOf(actor), ticks);
     }
 
-    // Apart from Read, where what the lambda holds would be made at every step.
+    // Apart from Read, where the lambda's captures would be made at every step.
     private static Deferred TickOf(CreatureId actor)
     {
         return new Deferred(state => Tick(state[actor]));

@@ -173,7 +173,7 @@ internal static class UnreadEffects
 
     /// <summary>
     ///     Returns the model identifiers of what may change each creature that the forecast can't work
-    ///     out, once <paramref name="played"/> has been. What a creature holds itself always counts.
+    ///     out, once <paramref name="played"/> has been. What a creature has itself always counts.
     ///     <paramref name="again"/> says that a player takes another turn straight away.
     /// </summary>
     public static IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Find(

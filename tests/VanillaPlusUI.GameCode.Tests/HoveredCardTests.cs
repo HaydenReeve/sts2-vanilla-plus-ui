@@ -185,7 +185,7 @@ public class HoveredCardTests
     private static HoveredModelTracker Tracker => RunManager.Instance.HoveredModelTracker;
 
     /// <summary>
-    ///     Puts a card in your hand and the mouse over it.
+    ///     Puts a card in your hand and hovers over it.
     /// </summary>
     private static CardModel StartHovering(Fight fight, Type type)
     {

@@ -73,8 +73,8 @@ internal sealed class GameOrbStages : IOrbStages
     }
 
     /// <summary>
-    ///     Reads one orb. The game's orbs declare no variables, and their values come with Focus on top,
-    ///     which hides what they started from, so the starts are written here.
+    ///     Reads one orb. The game's orbs don't declare variables, and their values come with Focus
+    ///     on top, which hides what they started from, so the starts are written here.
     /// </summary>
     private static Orb Of(OrbModel orb)
     {

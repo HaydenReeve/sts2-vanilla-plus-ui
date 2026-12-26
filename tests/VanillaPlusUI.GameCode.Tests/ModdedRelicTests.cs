@@ -74,7 +74,7 @@ public class ModdedRelicTests
     }
 
     /// <summary>
-    ///     Summoning gives Osty HP, and changes no enemy.
+    ///     Summoning gives Osty HP, and doesn't change an enemy.
     /// </summary>
     [GameFact]
     public void ARelicThatSummonsLeavesAMarkOnOsty()

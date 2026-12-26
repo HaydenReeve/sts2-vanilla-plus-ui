@@ -25,11 +25,11 @@ namespace VanillaPlusUI.Forecast.Readers;
 ///     Forecasts what a power, a relic, or a monster does when a creature is hit and lives, from its
 ///     own code, and what it does when <see cref="DeathReader"/> asks. That covers every enemy that
 ///     Poison or an orb stuns before it acts, and every one that a death makes stronger. It does the
-///     same for a power that the round or a card gives or changes, and for whatever gives one at a
-///     turn boundary or for a hit, while something in the fight answers that, and for whatever
-///     channels or evokes an orb at a turn boundary. The readers for one power leave nothing of it
-///     here. Where the code can't be read, anything in the fight may change, so every creature is
-///     marked, or the card is refused.
+///     same for a power that the round or a card gives or changes. It also covers whatever gives
+///     one at a turn boundary or for a hit, while something in the fight answers that. It covers
+///     whatever channels or evokes an orb at a turn boundary too. The readers for one power don't
+///     leave anything of it here. Where the code can't be read, anything in the fight may change,
+///     so every creature is marked, or the card is refused.
 /// </summary>
 internal sealed class ReactionReader : IEffectReader, IReactiveReader
 {
@@ -112,7 +112,8 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     );
 
     /// <summary>
-    ///     What the game runs just before a hit lands, or tells only those that changed its damage.
+    ///     What the game runs right before a hit lands, or tells only those that changed its
+    ///     damage.
     /// </summary>
     private static readonly string[] beforeHit =
     [
@@ -137,7 +138,8 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     ];
 
     /// <summary>
-    ///     What the game runs just before a creature gains block, or tells only those that changed it.
+    ///     What the game runs right before a creature gains block, or tells only those that changed
+    ///     it.
     /// </summary>
     private static readonly string[] beforeBlock =
     [
@@ -263,8 +265,9 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Returns what the models here do as a side's turn starts, which is how one that acts once a turn
-    ///     gets ready again, and what the powers gained in the round give at <paramref name="step"/>.
+    ///     Returns what the models here do as a side's turn starts, and what the powers gained in
+    ///     the round give at <paramref name="step"/>. The start of a turn is how a model that acts
+    ///     once a turn gets ready again.
     /// </summary>
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
@@ -317,7 +320,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         return gained.Count > 0 ? FromGained(step, gained.Select(p => ((AbstractModel)p, map[actor])).ToList()) : [];
     }
 
-    // Apart from above, where what the lambda holds would be made for every creature at every step.
+    // Apart from above, where the lambda's captures would be made for every creature at every step.
     private IEnumerable<ForecastEffect> FromGained(RoundStep step, IReadOnlyList<(AbstractModel, Creature)> gained)
     {
         return turnHooks.Where(h => h.Step == step).SelectMany(h => AtTurn(gained, h.Hook, step));
@@ -610,8 +613,8 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Returns what answers a hit that something other than the card deals while it is played. Nothing
-    ///     marks beforehand what may act then, so this follows everything that may.
+    ///     Returns what answers a hit that something other than the card deals while it is played.
+    ///     What may act then isn't marked beforehand, so this follows everything that may.
     /// </summary>
     private IEnumerable<ForecastEffect> AnswerHitDuringCard(HitLanded hit, Ledger ledger)
     {
@@ -691,7 +694,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 
     /// <summary>
     ///     Refuses the card if anything acts in <paramref name="hook"/>, which the game runs before the
-    ///     change that is being answered, or only for some of the listeners.
+    ///     change that is being answered, or only for some listeners.
     /// </summary>
     private IEnumerable<ForecastEffect> NothingDuringCard(
         string hook,
@@ -715,8 +718,8 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Returns what answers <paramref name="change"/>. The game asks some listeners just before it,
-    ///     and none of its own does anything to HP or block then.
+    ///     Returns what answers <paramref name="change"/>. The game asks some listeners right
+    ///     before it, and none of its own does anything to HP or block then.
     /// </summary>
     private IEnumerable<ForecastEffect> AnswerPower(PowerChanged change, RoundStep step, Ledger ledger)
     {

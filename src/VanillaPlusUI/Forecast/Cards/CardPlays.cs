@@ -691,7 +691,7 @@ internal sealed class CardPlays
                 && MayAlter(l, lookups)
             );
 
-        // Apart from above, where what the lambda holds would be made for every listener.
+        // Apart from above, where the lambda's captures would be made for every listener.
         bool MayAlter(AbstractModel listener, IReadOnlySet<object> lookups)
         {
             return lookups.Any(o => Alters(listener, o));
