@@ -1,0 +1,20 @@
+# A sleeper woken by Poison loses its Plating, Sandpit counts down on its target, and a Gas Bomb goes with its blast.
+fight LAGAVULIN_MATRIARCH_BOSS 7
+wait combat-started
+power POISON_POWER 40 1
+endturn
+wait turn-started
+fight THE_INSATIABLE_BOSS 7
+wait combat-started
+endturn
+wait turn-started
+endturn
+wait turn-started
+fight LIVING_FOG_NORMAL 7
+wait combat-started
+endturn
+wait turn-started
+endturn
+wait turn-started
+endturn
+wait turn-started

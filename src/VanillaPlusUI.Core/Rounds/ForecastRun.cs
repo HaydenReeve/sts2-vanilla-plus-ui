@@ -49,14 +49,15 @@ public sealed class ForecastRun
         IReactiveReader[] reactors,
         int maxBranches,
         Ledger start,
-        IEnumerable<RoundStep> steps
+        IEnumerable<RoundStep> steps,
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed
     )
     {
         this.resolver = resolver;
         this.readers = readers;
         this.reactors = reactors;
         this.maxBranches = maxBranches;
-        work.Push(Replay(start, steps));
+        work.Push(Replay(start, steps, notPreviewed));
     }
 
     /// <summary>
@@ -90,7 +91,11 @@ public sealed class ForecastRun
         return work.Count == 0;
     }
 
-    private IEnumerator Replay(Ledger start, IEnumerable<RoundStep> steps)
+    private IEnumerator Replay(
+        Ledger start,
+        IEnumerable<RoundStep> steps,
+        IReadOnlyDictionary<CreatureId, IReadOnlyList<string>>? notPreviewed
+    )
     {
         // An earlier forecast's outcome can start this one, and its past isn't part of this round.
         List<Branch> branches = [new(new Ledger(start.Creatures.Select(c => c.WithoutPast())), 1d)];
@@ -156,7 +161,7 @@ public sealed class ForecastRun
 
         foreach (CreatureId id in start.Creatures.Select(c => c.Id))
         {
-            work.Push(Summarise(id, branches, creatures));
+            work.Push(Summarise(id, branches, notPreviewed?.GetValueOrDefault(id) ?? [], creatures));
             yield return null;
         }
 
@@ -236,6 +241,7 @@ public sealed class ForecastRun
     private static IEnumerator Summarise(
         CreatureId id,
         List<Branch> outcomes,
+        IReadOnlyList<string> notPreviewed,
         Dictionary<CreatureId, CreatureForecast> summaries
     )
     {
@@ -249,7 +255,7 @@ public sealed class ForecastRun
             tally.Add(outcomes[i]);
         }
 
-        summaries[id] = tally.Summary();
+        summaries[id] = tally.Summary() with { NotPreviewed = notPreviewed };
     }
 
     /// <summary>
@@ -361,21 +367,29 @@ public sealed class ForecastRun
                         target = target.WithHistories(h => h with { BlockArriving = h.BlockArriving + gain.Amount });
 
                     ledger = ledger.With(target with { Block = target.Block + gain.Amount });
-                    events.Add(new BlockGained(gain.Target, gain.Amount));
+                    events.Add(new BlockGained(gain.Target, gain.Amount, gain.Shared));
                 }
 
                 break;
 
+            case Heal heal:
+                CreatureState healed = ledger[heal.Target];
+                int regained = Math.Min(heal.Amount, healed.MaxHp - healed.Hp);
+                if (healed.IsAlive && regained > 0)
+                    ledger = ledger.With(healed.WithHpLost(-regained, heal.Source));
+
+                break;
+
             case ClearBlock clear:
-                if (ledger[clear.Target].Block > 0)
+                if (ledger[clear.Target].Block > clear.Keep)
                 {
                     CreatureState target = ledger[clear.Target];
-                    int cleared = target.Block;
+                    int cleared = target.Block - clear.Keep;
                     events.Add(new BlockLost(clear.Target, cleared));
                     if (step < RoundStep.EnemyActions)
                         target = target.WithHistories(h => h.WithBlockCleared(cleared));
 
-                    ledger = ledger.With(target with { Block = 0 });
+                    ledger = ledger.With(target with { Block = clear.Keep });
                 }
 
                 break;

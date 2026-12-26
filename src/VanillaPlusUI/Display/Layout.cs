@@ -3,7 +3,6 @@ using System.Linq;
 
 using Godot;
 
-using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -63,15 +62,7 @@ internal sealed class Layout
         Control bar = marks.Bar.HpBarContainer;
         Vector2 shield = marks.MoveShield(bar.Position.X + bar.Size.X + (SHIELD_OUT * scale));
 
-        // The game refreshes bars often, and a font override makes a label lay itself out again.
-        if (marks.Arriving.Visible)
-        {
-            marks.Arriving.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, (int)(20f * scale));
-            marks.Arriving.Position = (shield + (new Vector2(28f, -20f) * scale))
-                - (marks.Arriving.Size * new Vector2(1f, 0.5f));
-        }
-
-        bool pastShield = marks.Creature.Block > 0 || marks.Arriving.Visible;
+        bool pastShield = marks.Creature.Block > 0 || marks.Shield.Coming.Visible;
         Vector2 start = new(bar.Size.X + ((pastShield ? 40f : 4f) * scale), shield.Y - bar.Position.Y);
         PlaceLine(marks, bars, start, scale);
     }

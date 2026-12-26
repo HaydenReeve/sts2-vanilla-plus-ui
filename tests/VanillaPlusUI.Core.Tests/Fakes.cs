@@ -11,8 +11,9 @@ namespace VanillaPlusUI.Core.Tests;
 
 /// <summary>
 ///     Plain damage stages: Weak on the dealer cuts damage by a quarter, Slippery caps HP loss at one,
-///     Buffer cancels a hit's HP loss, a summon with "Wall" takes its owner's hits ahead of block, and
-///     a summon with "Guard" takes its owner's unblocked damage.
+///     Buffer cancels a hit's HP loss, Cap limits the HP a creature loses in a turn, a summon with
+///     "Wall" takes its owner's hits ahead of block, and a summon with "Guard" takes its owner's
+///     unblocked damage.
 /// </summary>
 internal sealed class FakeStages : IDamageStages
 {
@@ -21,6 +22,8 @@ internal sealed class FakeStages : IDamageStages
     public const string GUARD = "Guard";
     public const string WALL = "Wall";
     public const string BUFFER = "Buffer";
+    public const string CAP = "Cap";
+    public const string LOST_THIS_TURN = "Lost this turn";
 
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
@@ -62,6 +65,9 @@ internal sealed class FakeStages : IDamageStages
             modifiers = [new PowerRef(receiver, BUFFER)];
             return 0m;
         }
+
+        if (ledger[receiver].PowerAmount(CAP) > 0)
+            amount = Math.Min(amount, ledger[receiver].PowerAmount(CAP) - ledger[receiver].PowerAmount(LOST_THIS_TURN));
 
         return ledger[receiver].PowerAmount(SLIPPERY) > 0 ? Math.Min(amount, 1m) : amount;
     }

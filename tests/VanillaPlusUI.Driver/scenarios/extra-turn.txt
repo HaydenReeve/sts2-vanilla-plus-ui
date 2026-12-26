@@ -1,0 +1,10 @@
+# Pael's Eye takes the hand and another turn when no card was played, so the enemies don't act. The second turn ends as
+# usual.
+relic add PAELS_EYE
+fight MAWLER_NORMAL 7
+wait combat-started
+card BURN
+endturn
+wait turn-started
+endturn
+wait turn-started

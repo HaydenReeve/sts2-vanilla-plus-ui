@@ -1,5 +1,6 @@
 # The solo boards that show how the display looks, each in the plain game and with the display on. Boards 6 and 9 are co-op.
-# The wait after each board lets the game's own orange trail fade.
+# The wait after each board lets the game's own orange trail fade. The wait after the display
+# comes on lets the shield finish filling.
 fight NIBBITS_WEAK 7
 wait combat-started
 wait 6
@@ -9,7 +10,7 @@ layout vanilla
 wait 1
 screenshot board-0-vanilla
 layout a
-wait 1
+wait 2
 screenshot board-0-a
 
 fight NIBBITS_WEAK 7
@@ -21,7 +22,7 @@ layout vanilla
 wait 1
 screenshot board-1-vanilla
 layout a
-wait 1
+wait 2
 screenshot board-1-a
 
 card STRIKE_IRONCLAD
@@ -32,7 +33,7 @@ layout vanilla
 wait 1
 screenshot board-8-vanilla
 layout a
-wait 1
+wait 2
 screenshot board-8-a
 
 fight NIBBITS_WEAK 7
@@ -45,7 +46,7 @@ layout vanilla
 wait 1
 screenshot board-5-vanilla
 layout a
-wait 1
+wait 2
 screenshot board-5-a
 
 # Strength on the enemy makes its attack read 12x2 against your Vulnerable. Blur does nothing this round.
@@ -73,7 +74,7 @@ layout vanilla
 wait 1
 screenshot board-2-vanilla
 layout a
-wait 1
+wait 2
 screenshot board-2-a
 
 # As in screenshots.txt, only the second fight reaches five enemies.
@@ -103,7 +104,7 @@ layout vanilla
 wait 1
 screenshot board-3-vanilla
 layout a
-wait 1
+wait 2
 screenshot board-3-a
 board 4
 wait 3
@@ -111,7 +112,7 @@ layout vanilla
 wait 1
 screenshot board-4-vanilla
 layout a
-wait 1
+wait 2
 screenshot board-4-a
 
 fight NIBBITS_WEAK 7
@@ -125,5 +126,5 @@ layout vanilla
 wait 1
 screenshot board-7-vanilla
 layout a
-wait 1
+wait 2
 screenshot board-7-a

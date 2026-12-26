@@ -17,8 +17,8 @@ namespace VanillaPlusUI.Core.Odds;
 public sealed record CreatureForecast(IReadOnlyList<HpOutcome> Outcomes, double DeathBeforeActingChance = 0d)
 {
     /// <summary>
-    ///     The game's model identifiers of the powers and relics that do something this round that the
-    ///     forecast can't work out.
+    ///     The game's model identifiers of what the creature holds, or is, that can change HP or block
+    ///     this round in a way the forecast can't work out.
     /// </summary>
     public IReadOnlyList<string> NotPreviewed { get; init; } = [];
 

@@ -1,0 +1,11 @@
+# Powers that act as the next turn starts, after the enemies have attacked.
+fight EXOSKELETONS_WEAK 7
+wait combat-started
+power CRIMSON_MANTLE_POWER 8 0
+power INFERNO_POWER 4 0
+power ROLLING_BOULDER_POWER 5 0
+card BURN
+endturn
+wait turn-started
+endturn
+wait turn-started

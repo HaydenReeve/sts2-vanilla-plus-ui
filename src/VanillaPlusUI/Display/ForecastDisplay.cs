@@ -5,6 +5,7 @@ using Godot;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Logging;
@@ -35,6 +36,12 @@ internal static class ForecastDisplay
 
     private static readonly List<TextureRect> badges = new();
     private static readonly List<BarMarks> bars = new();
+
+    /// <summary>
+    ///     The round without the hovered card, or <see langword="null"/> when none is hovered.
+    /// </summary>
+    private static IReadOnlyDictionary<CreatureId, CreatureForecast>? shownBefore;
+
     private static Layout? resting;
     private static IReadOnlyDictionary<CreatureId, CreatureForecast>? shown;
 
@@ -102,11 +109,18 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Shows <paramref name="forecasts"/>, or clears the marks when it is <see langword="null"/>.
+    ///     Shows <paramref name="forecasts"/>, or clears the marks when it is <see langword="null"/>. For
+    ///     a hovered card, <paramref name="forecasts"/> is the round after the card and
+    ///     <paramref name="withoutCard"/> is the round before it, and each bar lights up the HP that
+    ///     differs. The next call without it lets go of the card.
     /// </summary>
-    public static void Show(IReadOnlyDictionary<CreatureId, CreatureForecast>? forecasts)
+    public static void Show(
+        IReadOnlyDictionary<CreatureId, CreatureForecast>? forecasts,
+        IReadOnlyDictionary<CreatureId, CreatureForecast>? withoutCard = null
+    )
     {
         shown = forecasts;
+        shownBefore = withoutCard;
 
         foreach (TextureRect badge in badges.Where(GodotObject.IsInstanceValid))
             badge.QueueFree();
@@ -126,8 +140,12 @@ internal static class ForecastDisplay
 
         added.RemoveAll(n => !GodotObject.IsInstanceValid(n));
         bars.RemoveAll(b => !GodotObject.IsInstanceValid(b.Bar));
+
         foreach (BarMarks marks in bars)
+        {
+            marks.Shield.Show(CoverOf(marks.Creature));
             Draw(marks);
+        }
     }
 
     /// <summary>
@@ -205,6 +223,7 @@ internal static class ForecastDisplay
     /// </summary>
     private static void PutBack(BarMarks marks, Layout? layout)
     {
+        marks.StopMotion();
         layout?.Restore(marks);
         if (marks.Bar.Owner is NMultiplayerPlayerState)
             marks.Bar.FadeOutHpLabel(0f, 0f);
@@ -226,17 +245,44 @@ internal static class ForecastDisplay
 
     private static void Draw(BarMarks marks)
     {
-        marks.Draw(ForecastOf(marks.Creature));
+        marks.Draw(ForecastOf(marks.Creature), ForecastOf(marks.Creature, shownBefore));
         // The last fight's bars leave the scene before the game frees them, and have no screen to measure.
-        if (marks.Bar.IsInsideTree())
-            Layout?.Place(marks, bars);
+        if (!marks.Bar.IsInsideTree())
+            return;
+
+        Layout?.Place(marks, bars);
+        marks.Shield.Place();
     }
 
     private static CreatureForecast? ForecastOf(Creature creature)
     {
+        return ForecastOf(creature, shown);
+    }
+
+    private static CreatureForecast? ForecastOf(
+        Creature creature,
+        IReadOnlyDictionary<CreatureId, CreatureForecast>? forecasts
+    )
+    {
         return CreatureMap.TryIdOf(creature) is
             { } id
-            ? shown?.GetValueOrDefault(id)
+            ? forecasts?.GetValueOrDefault(id)
             : null;
+    }
+
+    /// <summary>
+    ///     Measures the creature's block against the enemies' attacks. An enemy's block faces none, so its
+    ///     shield stays whole.
+    /// </summary>
+    private static BlockCover? CoverOf(Creature creature)
+    {
+        if (ForecastOf(creature) is not
+            { } own)
+            return null;
+
+        IEnumerable<CreatureForecast> behind = creature.Side == CombatSide.Player
+            ? creature.Pets.Select(ForecastOf).OfType<CreatureForecast>().Prepend(own)
+            : [];
+        return BlockCover.Of(creature.Block, own.Likeliest.BlockArriving, behind);
     }
 }

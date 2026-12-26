@@ -6,37 +6,36 @@ using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Hooks;
-using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 
+using VanillaPlusUI.Core;
 using VanillaPlusUI.Core.Ledgers;
 
 namespace VanillaPlusUI.Forecast;
 
 /// <summary>
-///     The game's hook listener lists as the forecast has them: one from the run, which the damage and
-///     HP-loss methods walk, and one from the combat, which the redirect methods walk.
+///     The run and the combat to hand the game's dispatchers. The damage and HP-loss dispatchers walk
+///     the run's hook listeners, and the redirect dispatchers walk the combat's.
 /// </summary>
-internal sealed record Listeners(IReadOnlyList<AbstractModel> Run, IReadOnlyList<AbstractModel> Combat);
+internal sealed record HookStates(IRunState Run, ICombatState Combat);
 
 /// <summary>
-///     Builds the game's hook listener lists as the forecast has them. While every creature's powers
-///     and life match the start of the round, it returns <see langword="null"/>, so the caller uses
-///     the game's own dispatchers. Otherwise it takes the game's lists in the game's order, swaps each
-///     changed power for a detached clone with the forecast's amount, and leaves out each spent power
-///     and each power of a creature the forecast has killed, unless the game keeps that power after
-///     its owner's death. A power from another mod keeps its live amount, and goes with its owner. A
-///     dead enemy's monster leaves the list too, as the game removes the enemy from the combat.
+///     Hands the game's own dispatchers the hook listeners as the forecast has them. While every
+///     creature's powers and life match the start of the round, those are the live run and combat.
+///     Otherwise each gets a <see cref="StandIn"/> that lists the game's listeners in the game's
+///     order, swaps each changed power for a detached clone with the forecast's amount, and leaves out
+///     each spent power and each power of a creature the forecast has killed, unless the game keeps
+///     that power after its owner's death. A power from another mod keeps its live amount, and goes
+///     with its owner. A dead enemy's monster leaves the list too, as the game removes the enemy from
+///     the combat.
 /// </summary>
 /// <remarks>
-///     A clone never joins a creature, and its owner and amount are written on the clone alone, so the
-///     game never sees it. It shares the live power's internal data, which the damage methods only
-///     read. A power held as several instances, such as Covered, keeps its live instances, because the
-///     ledger holds only their sum. When another mod patches one of the game's damage dispatchers, the
-///     forecast keeps to the game's dispatchers, so that mod's change still applies, and reads live
-///     power amounts.
+///     The dispatchers run with every mod's patches on them, so a mod that changes their result
+///     changes the forecast as it changes the hit. A clone never joins a creature, and its owner and
+///     amount are written on the clone alone, so the game never sees it. It shares the live power's
+///     internal data, which the damage methods only read. A power held as several instances, such as
+///     Covered, keeps its live instances, because the ledger holds only their sum.
 /// </remarks>
 internal sealed class LedgerListeners
 {
@@ -49,20 +48,22 @@ internal sealed class LedgerListeners
     private static readonly AccessTools.FieldRef<PowerModel, object?> internalDataRef
         = AccessTools.FieldRefAccess<PowerModel, object?>("_internalData");
 
-    private static readonly Lazy<bool> dispatchersPatched = new(FindDispatcherPatches);
     private readonly Ledger baseline;
-    private readonly Dictionary<string, Listeners> byChange = new();
+    private readonly Dictionary<string, HookStates> byChange = new();
     private readonly ICombatState combat;
 
+    private readonly HookStates live;
     private readonly IRunState run;
     private Ledger? lastLedger;
-    private Listeners? lastListeners;
+    private HookStates lastStates;
 
     public LedgerListeners(IRunState run, ICombatState combat, Ledger baseline)
     {
         this.run = run;
         this.combat = combat;
         this.baseline = baseline;
+        live = new HookStates(run, combat);
+        lastStates = live;
     }
 
     /// <summary>
@@ -73,40 +74,72 @@ internal sealed class LedgerListeners
         return ownerRef(power);
     }
 
-    /// <summary>
-    ///     Returns the listeners for <paramref name="ledger"/>, or <see langword="null"/> when the game's
-    ///     own dispatchers apply.
-    /// </summary>
-    public Listeners? For(Ledger ledger)
+    /// <summary>Reads a power's internal data.</summary>
+    public static object? DataOf(PowerModel power)
     {
-        if (dispatchersPatched.Value)
-            return null;
+        return internalDataRef(power);
+    }
 
+    /// <summary>
+    ///     Returns a clone of <paramref name="power"/> that never joins <paramref name="owner"/>.
+    /// </summary>
+    public static PowerModel CloneOf(PowerModel power, Creature owner, int amount, object? data)
+    {
+        PowerModel clone = (PowerModel)power.MutableClone();
+        ownerRef(clone) = owner;
+        internalDataRef(clone) = data;
+        amountRef(clone) = amount;
+        return clone;
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="listener"/> is one of the game's own. The game's previews never call
+    ///     the methods outside the damage calculation, so another mod's version of one may do more than
+    ///     read, and the forecast leaves it alone.
+    /// </summary>
+    public static bool IsFromGame(AbstractModel listener)
+    {
+        return listener.GetType().Assembly == typeof(AbstractModel).Assembly;
+    }
+
+    /// <summary>
+    ///     Returns the run and combat whose hook listeners match <paramref name="ledger"/>.
+    /// </summary>
+    public HookStates For(Ledger ledger)
+    {
         if (!ReferenceEquals(ledger, lastLedger))
         {
             lastLedger = ledger;
-            lastListeners = Lookup(ledger);
+            lastStates = Lookup(ledger);
         }
 
-        return lastListeners;
+        return lastStates;
     }
 
-    private Listeners? Lookup(Ledger ledger)
+    private HookStates Lookup(Ledger ledger)
     {
         string change = ChangeKey(ledger);
         if (change.Length == 0)
-            return null;
+            return live;
 
-        if (!byChange.TryGetValue(change, out Listeners? listeners))
+        if (!byChange.TryGetValue(change, out HookStates? states))
         {
-            listeners = new Listeners(
-                Build(run.IterateHookListeners(combat), ledger),
-                Build(combat.IterateHookListeners(), ledger)
+            states = new HookStates(
+                StandIn.For(
+                    run,
+                    nameof(IRunState.IterateHookListeners),
+                    Build(run.IterateHookListeners(combat), ledger)
+                ),
+                StandIn.For(
+                    combat,
+                    nameof(ICombatState.IterateHookListeners),
+                    Build(combat.IterateHookListeners(), ledger)
+                )
             );
-            byChange[change] = listeners;
+            byChange[change] = states;
         }
 
-        return listeners;
+        return states;
     }
 
     /// <summary>
@@ -133,7 +166,7 @@ internal sealed class LedgerListeners
                 if (amount == startAmount)
                     continue;
 
-                if (startAmount == 0)
+                if (startAmount == 0 && !TurnLossCaps.IsCount(key))
                 {
                     // A power gained mid-round has no live model to clone, so the forecast shows as not previewed.
                     throw new NotSupportedException($"The forecast can't yet add {key} to a creature mid-round.");
@@ -177,7 +210,7 @@ internal sealed class LedgerListeners
                 continue;
             }
 
-            bool fromGame = ListenerDispatch.IsFromGame(power);
+            bool fromGame = IsFromGame(power);
             if (!ledger[id].IsAlive && (!fromGame || power.ShouldPowerBeRemovedAfterOwnerDeath()))
                 continue;
 
@@ -190,56 +223,11 @@ internal sealed class LedgerListeners
                 continue;
             }
 
-            PowerModel clone = CloneOf(power, owner, amount);
+            PowerModel clone = CloneOf(power, owner, amount, DataOf(power));
             if (!clone.ShouldRemoveDueToAmount())
                 listeners.Add(clone);
         }
 
-        return listeners;
-    }
-
-    private static PowerModel CloneOf(PowerModel power, Creature owner, int amount)
-    {
-        PowerModel clone = (PowerModel)power.MutableClone();
-        ownerRef(clone) = owner;
-        internalDataRef(clone) = internalDataRef(power);
-        amountRef(clone) = amount;
-        return clone;
-    }
-
-    private static bool FindDispatcherPatches()
-    {
-        try
-        {
-            string[] patchedBy
-                = new[]
-                    {
-                        nameof(Hook.ModifyDamage), "ModifyDamageInternal", nameof(Hook.ModifyHpLost),
-                        nameof(Hook.ModifyPreBlockDamageTarget), nameof(Hook.ModifyUnblockedDamageTarget),
-                    }
-                    .Select(name =>
-                        AccessTools.Method(typeof(Hook), name) ?? throw new MissingMethodException(nameof(Hook), name)
-                    )
-                    .SelectMany(method => Harmony.GetPatchInfo(method)?.Owners ?? (IEnumerable<string>)[])
-                    .Distinct()
-                    .ToArray();
-
-            if (patchedBy.Length > 0)
-            {
-                Log.Info(
-                    $"[VanillaPlusUI] {string.Join(", ", patchedBy)} patch the game's damage dispatchers, so the forecast reads live power amounts."
-                );
-            }
-
-            return patchedBy.Length > 0;
-        }
-        catch (Exception ex)
-        {
-            // Without proof that the dispatchers are unpatched, the game's own dispatchers are the safe choice.
-            Log.Warn(
-                $"[VanillaPlusUI] Couldn't check the game's damage dispatchers for other mods' patches, so the forecast reads live power amounts: {ex.Message}"
-            );
-            return true;
-        }
+        return listeners.ConvertAll(l => TurnLossCaps.WithCount(l, ledger));
     }
 }

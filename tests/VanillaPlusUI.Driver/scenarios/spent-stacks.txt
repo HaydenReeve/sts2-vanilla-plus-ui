@@ -1,0 +1,51 @@
+# Effects that a hit uses up, against five hits. Run it with and without other mods, because some of them patch the
+# game's damage methods. Every round should log MATCH.
+
+# One Buffer stack stops the first hit only.
+fight TURRET_OPERATOR_WEAK 7
+wait combat-started
+power BUFFER_POWER 1 0
+wait 2
+screenshot spent-stacks-1-buffer
+endturn
+wait turn-started
+
+# Two Slippery stacks cut the first two hits to 1 HP each.
+fight TURRET_OPERATOR_WEAK 7
+wait combat-started
+power SLIPPERY_POWER 2 0
+wait 2
+screenshot spent-stacks-2-slippery
+endturn
+wait turn-started
+
+# Intangible lasts all five hits, at 1 HP each.
+fight TURRET_OPERATOR_WEAK 7
+wait combat-started
+power INTANGIBLE_POWER 1 0
+wait 2
+screenshot spent-stacks-3-intangible
+endturn
+wait turn-started
+
+# Beating Remnant caps the turn at 20 HP. The 12 lost first leaves 8 for all five hits, which Strength makes far larger.
+fight TURRET_OPERATOR_WEAK 7
+wait combat-started
+relic add BEATING_REMNANT
+damage 12 0
+power STRENGTH_POWER 10 1
+wait 2
+screenshot spent-stacks-4-beating-remnant
+endturn
+wait turn-started
+
+# Hardened Shell has taken all it can this turn, and starts again before Poison ticks, so the Poison costs 9.
+fight NIBBITS_WEAK 7
+wait combat-started
+power HARDENED_SHELL_POWER 15 1
+damage 30 1
+power POISON_POWER 9 1
+wait 2
+screenshot spent-stacks-5-hardened-shell
+endturn
+wait turn-started

@@ -1,0 +1,6 @@
+# Necro Mastery hits the enemies for the HP a summon loses. Run it as NECROBINDER.
+fight MAWLER_NORMAL 7
+wait combat-started
+power NECRO_MASTERY_POWER 1 0
+endturn
+wait turn-started

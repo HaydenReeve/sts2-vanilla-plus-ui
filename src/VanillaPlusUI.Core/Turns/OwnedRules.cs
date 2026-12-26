@@ -1,0 +1,131 @@
+using System.Collections.Generic;
+using System.Linq;
+
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Rounds;
+
+namespace VanillaPlusUI.Core.Turns;
+
+/// <summary>
+///     The game's rules for relics that act at a set point of the round, and for powers a creature can
+///     hold several separate copies of. The adapter reads every number from the live relic or power.
+/// </summary>
+public sealed class OwnedRules
+{
+    private readonly TurnEffects effects;
+
+    /// <summary>
+    ///     Creates the rules over <paramref name="effects"/>.
+    /// </summary>
+    public OwnedRules(TurnEffects effects)
+    {
+        this.effects = effects;
+    }
+
+    /// <summary>The owner gains block.</summary>
+    public OwnedEffect Block(RoundStep step, CreatureId owner, decimal amount)
+    {
+        return new OwnedEffect(step, owner, _ => [effects.Block(owner, amount)]);
+    }
+
+    /// <summary>
+    ///     Orichalcum gives block when its owner has none before anything else acts at the end of their
+    ///     turn. The game gives it after Plating, and it is forecast ahead of Plating, which comes to the
+    ///     same block.
+    /// </summary>
+    public OwnedEffect Orichalcum(CreatureId owner, decimal amount)
+    {
+        return new OwnedEffect(
+            RoundStep.PlayerTurnEndVeryEarly,
+            owner,
+            ledger => ledger[owner].Block == 0 ? [effects.Block(owner, amount)] : []
+        );
+    }
+
+    /// <summary>The owner hits every enemy.</summary>
+    public OwnedEffect HitAll(RoundStep step, CreatureId owner, decimal damage, string source)
+    {
+        return new OwnedEffect(step, owner, _ => [effects.HitAll(owner, damage, source)]);
+    }
+
+    /// <summary>The owner hits a random enemy.</summary>
+    public OwnedEffect HitRandom(RoundStep step, CreatureId owner, decimal damage, string source)
+    {
+        return new OwnedEffect(step, owner, _ => [effects.HitRandom(owner, damage, source)]);
+    }
+
+    /// <summary>
+    ///     Parrying Shield hits a random enemy when its owner still has <paramref name="needed"/> block
+    ///     after their turn.
+    /// </summary>
+    public OwnedEffect ParryingShield(CreatureId owner, decimal needed, decimal damage, string source)
+    {
+        return new OwnedEffect(
+            RoundStep.PlayerAfterTurnEnd,
+            owner,
+            _ =>
+            [
+                effects.While(
+                    owner,
+                    ledger => ledger[owner].Block >= needed ? [effects.HitRandom(owner, damage, source)] : []
+                ),
+            ]
+        );
+    }
+
+    /// <summary>
+    ///     The owner takes damage after their turn, unless <paramref name="applier"/> has died.
+    /// </summary>
+    public OwnedEffect HurtsAfterTurn(
+        RoundStep step,
+        CreatureId owner,
+        CreatureId? applier,
+        decimal damage,
+        string source
+    )
+    {
+        return new OwnedEffect(
+            step,
+            owner,
+            ledger => applier is
+                    { } other
+                && ledger.Contains(other)
+                && !ledger[other].IsAlive
+                    ? []
+                    : [effects.HitSelf(owner, damage, source)]
+        );
+    }
+
+    /// <summary>
+    ///     Sandpit kills each of <paramref name="victims"/> as its owner's turn starts, once it has
+    ///     counted down from one.
+    /// </summary>
+    public OwnedEffect Sandpit(CreatureId owner, int turnsLeft, IReadOnlyList<CreatureId> victims, string source)
+    {
+        return new OwnedEffect(
+            RoundStep.EnemyTurnStart,
+            owner,
+            _ => turnsLeft > 1 ? [] : [effects.While(owner, _ => victims.Select(v => new Kill(v, source)).ToList())]
+        );
+    }
+
+    /// <summary>
+    ///     Rampart gives block to each of <paramref name="allies"/> as the players' turn starts.
+    /// </summary>
+    public OwnedEffect Rampart(CreatureId owner, decimal amount, IReadOnlyList<CreatureId> allies)
+    {
+        return new OwnedEffect(
+            RoundStep.PlayerTurnStart,
+            owner,
+            _ => allies.Select(a => effects.Block(a, amount)).ToList()
+        );
+    }
+
+    /// <summary>
+    ///     The owner kills itself once it has attacked.
+    /// </summary>
+    public OwnedEffect DeathBlow(CreatureId owner)
+    {
+        return new OwnedEffect(RoundStep.EnemyActions, owner, _ => [effects.While(owner, _ => [new Kill(owner)])]);
+    }
+}

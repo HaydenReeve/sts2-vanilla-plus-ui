@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 
 using VanillaPlusUI.Core.Ledgers;
@@ -91,6 +93,19 @@ public class CreatureForecastTests
         Assert.False(result.For(fabricator).NeverActs);
         Assert.True(result.For(fabricator).Death?.Certain);
         Assert.False(Crowd(80).For(robot).NeverActs);
+    }
+
+    [Fact]
+    public void OnlyTheCreatureThatHoldsAnUnreadEffectIsMarked()
+    {
+        Ledger start = new([new CreatureState(you, Side.Player, 50, 80), new CreatureState(robot, Side.Enemy, 21, 21)]);
+        Dictionary<CreatureId, IReadOnlyList<string>> unread = new() { [you] = ["RELIC.EMOTION_CHIP"] };
+
+        ForecastRun run = Runner([]).Start(start, Steps, unread);
+        run.Advance(TimeSpan.MaxValue);
+
+        Assert.Equal(["RELIC.EMOTION_CHIP"], run.Result!.For(you).NotPreviewed);
+        Assert.Empty(run.Result.For(robot).NotPreviewed);
     }
 
     /// <summary>

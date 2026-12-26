@@ -1,0 +1,17 @@
+# Cards that hurt their owner from the hand, with block for the first of them, then Feel No Pain and Charon's Ashes on
+# an Ethereal card.
+fight MAWLER_NORMAL 7
+wait combat-started
+block 3
+card BURN
+card DECAY
+card REGRET
+card BECKON
+endturn
+wait turn-started
+relic add CHARONS_ASHES
+power FEEL_NO_PAIN_POWER 3 0
+card DAZED
+card BURN
+endturn
+wait turn-started

@@ -36,6 +36,7 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
 {
     private static ICombatState? boardCombat;
     private static IReadOnlyDictionary<CreatureId, CreatureForecast>? boardForecasts;
+    private static IReadOnlyDictionary<CreatureId, CreatureForecast>? withoutCard;
 
     /// <inheritdoc/>
     public override string CmdName => "board";
@@ -77,6 +78,42 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
             true,
             $"Board {board}."
         );
+    }
+
+    /// <summary>
+    ///     Shows the board after a card that does <paramref name="effect"/> for <paramref name="amount"/>,
+    ///     or lets go of the card when the effect is <c>off</c>.
+    /// </summary>
+    internal static void Hover(string effect, int amount)
+    {
+        if (boardCombat is null || boardForecasts is null)
+            return;
+
+        withoutCard ??= boardForecasts;
+        CreatureId target
+            = CreatureMap.IdOf(InBoardOrder(boardCombat)[effect == "hit" ? boardCombat.Players.Count : 0]);
+        HpOutcome before = withoutCard[target].Likeliest;
+        int blocked = before.HpLosses.Where(l => l.Source == HpLoss.ATTACK).Sum(l => int.Min(l.Amount, amount));
+        HpOutcome after = effect == "block"
+            ? before with
+            {
+                Hp = before.Hp + blocked,
+                BlockArriving = before.BlockArriving + amount,
+                HpLosses = before
+                    .HpLosses.Select(l => l.Source == HpLoss.ATTACK ? l with { Amount = l.Amount - blocked } : l)
+                    .ToList(),
+            }
+            : before with
+            {
+                Hp = before.Hp - amount, HpLosses = [.. before.HpLosses, new HpLoss(Id<StrikeIronclad>(), amount)],
+            };
+
+        boardForecasts = effect == "off"
+            ? withoutCard
+            : new Dictionary<CreatureId, CreatureForecast>(withoutCard) { [target] = Odds(after) };
+        ForecastDisplay.Show(boardForecasts, effect == "off" ? null : withoutCard);
+        if (effect == "off")
+            withoutCard = null;
     }
 
     /// <summary>
@@ -129,6 +166,7 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
         }
 
         boardCombat = combat;
+        withoutCard = null;
         boardForecasts = creatures.Zip(Forecasts(board)).ToDictionary(p => CreatureMap.IdOf(p.First), p => p.Second);
         ForecastFeed.Restart();
     }

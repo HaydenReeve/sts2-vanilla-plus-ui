@@ -1,0 +1,52 @@
+# HextechRunes: enemy effects that change what an attack does. Each is set in one fight and forecast in the next, as a
+# run does, because setting one mid-fight redraws neither the game's intents nor the forecast. The Nibbit opens with an
+# attack for 12. Every round should log MATCH.
+fight NIBBITS_WEAK 7
+wait combat-started
+enemyhex set BigStrength
+
+# 20% more: 12 becomes 14, and the intent says 14 too.
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 2
+screenshot mods-intents-1-big-strength
+endturn
+wait turn-started
+enemyhex set DualWield
+
+# Half as much twice: 12 becomes 6 and 6. Buffer stops the first, so the player loses 6.
+fight NIBBITS_WEAK 7
+wait combat-started
+power BUFFER_POWER 1 0
+wait 2
+screenshot mods-intents-2-dual-wield-and-buffer
+endturn
+wait turn-started
+enemyhex set JeweledGauntlet
+
+# A move has a chance to run twice, and the enemy then shows its intents twice. Several rounds give it the chance.
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+power INTANGIBLE_POWER 9 0
+wait 2
+screenshot mods-intents-3-jeweled-gauntlet
+endturn
+wait turn-started
+endturn
+wait turn-started
+endturn
+wait turn-started
+enemyhex set FanTheHammer
+
+# A second move has a chance to follow the first, and shows beside it.
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+power INTANGIBLE_POWER 9 0
+wait 2
+screenshot mods-intents-4-fan-the-hammer
+endturn
+wait turn-started
+endturn
+wait turn-started
+endturn
+wait turn-started

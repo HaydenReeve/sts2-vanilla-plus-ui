@@ -12,6 +12,6 @@ host: layout vanilla
 host: wait 1
 host: screenshot board-6-vanilla
 host: layout a
-host: wait 1
+host: wait 2
 host: screenshot board-6-a
 all: expect in-sync

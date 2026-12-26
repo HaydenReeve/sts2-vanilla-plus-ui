@@ -1,0 +1,19 @@
+# Relics that give block or hit as the turn ends and as the next one starts, up to the third turn. A
+# new relic alone starts no new forecast, so energy follows each group.
+fight EXOSKELETONS_WEAK 7
+wait combat-started
+relic add ORICHALCUM
+relic add CLOAK_CLASP
+relic add RIPPLE_BASIN
+relic add HORN_CLEAT
+relic add CAPTAINS_WHEEL
+relic add PARRYING_SHIELD
+energy 1
+endturn
+wait turn-started
+relic add OBSIDIAN_VICE
+relic add MERCURY_HOURGLASS
+relic add SAI
+energy 1
+endturn
+wait turn-started

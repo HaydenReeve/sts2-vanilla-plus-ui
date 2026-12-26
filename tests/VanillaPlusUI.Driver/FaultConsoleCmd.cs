@@ -47,13 +47,14 @@ public sealed class FaultConsoleCmd : AbstractConsoleCmd
         if (!on)
             return;
 
+        // A release build can inline the small Layout.Place, and a patch on it then does nothing.
         harmony.Patch(
-            AccessTools.Method(typeof(Layout), nameof(Layout.Place)),
-            new HarmonyMethod(typeof(FaultConsoleCmd), nameof(BeforePlace))
+            AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Refresh)),
+            new HarmonyMethod(typeof(FaultConsoleCmd), nameof(BeforeRefresh))
         );
     }
 
-    private static void BeforePlace()
+    private static void BeforeRefresh()
     {
         throw new InvalidOperationException("The fault command broke the display.");
     }
