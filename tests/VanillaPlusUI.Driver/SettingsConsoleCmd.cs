@@ -45,7 +45,7 @@ public sealed class SettingsConsoleCmd : AbstractConsoleCmd
                 return new CmdResult(true, "Opened the settings of the main menu.");
 
             case ["open"]:
-                _ = run!.GlobalUi.SubmenuStack.ShowScreen(CapstoneSubmenuType.Settings);
+                _ = run.GlobalUi.SubmenuStack.ShowScreen(CapstoneSubmenuType.Settings);
                 return new CmdResult(true, "Opened the settings.");
 
             case ["row"] when tickbox is not null:
