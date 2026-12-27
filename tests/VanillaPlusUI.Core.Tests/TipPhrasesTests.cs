@@ -63,7 +63,6 @@ public class TipPhrasesTests
         TipPhrases phrases = TipPhrases.In(language);
         return typeof(TipPhrases)
             .GetProperties(BindingFlags.Instance | BindingFlags.Public)
-            .Where(p => p.PropertyType == typeof(string))
             .ToDictionary(p => p.Name, p => (string)p.GetValue(phrases)!);
     }
 }

@@ -1,0 +1,206 @@
+# The tooltip in every language a player can choose. The first picture of each has every moment and what is left out.
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 5
+board words
+wait 2
+language eng
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-eng
+point away
+language deu
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-deu
+point away
+language esp
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-esp
+point away
+language fra
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-fra
+point away
+language ind
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-ind
+point away
+language ita
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-ita
+point away
+language jpn
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-jpn
+point away
+language kor
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-kor
+point away
+language pol
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-pol
+point away
+language ptb
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-ptb
+point away
+language rus
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-rus
+point away
+language spa
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-spa
+point away
+language tha
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-tha
+point away
+language tur
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-tur
+point away
+language zhs
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-zhs
+point away
+language zht
+wait 1
+point at 0 -100 8
+wait 1
+screenshot words-zht
+point away
+
+# Doom that spares an enemy says how much damage it still takes, and when it is due.
+language eng
+fight MAWLER_NORMAL 7
+wait combat-started
+power DOOM_POWER 58 1
+power POISON_POWER 9 1
+wait 5
+language eng
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-eng
+point away
+language deu
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-deu
+point away
+language esp
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-esp
+point away
+language fra
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-fra
+point away
+language ind
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-ind
+point away
+language ita
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-ita
+point away
+language jpn
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-jpn
+point away
+language kor
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-kor
+point away
+language pol
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-pol
+point away
+language ptb
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-ptb
+point away
+language rus
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-rus
+point away
+language spa
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-spa
+point away
+language tha
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-tha
+point away
+language tur
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-tur
+point away
+language zhs
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-zhs
+point away
+language zht
+wait 1
+point at 1 -100 8
+wait 1
+screenshot doom-zht
+point away
