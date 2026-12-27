@@ -98,7 +98,7 @@ public class DoubtTests
         using Fight fight = new(1, 10, 2);
         CardModel card = fight.Add(PileType.Draw, typeof(IAmInvincible));
         if (power is not null)
-            fight.Give(fight.You, power, 1);
+            _ = fight.Give(fight.You, power, 1);
 
         ForecastResult result = fight.Forecast()!;
 
@@ -120,9 +120,9 @@ public class DoubtTests
     public void APowerOnTheWrongEnemyIsMarkedWithoutAFault()
     {
         using Fight fight = new(2);
-        fight.Give<RavenousPower>(fight.Enemies[0], 2);
+        _ = fight.Give<RavenousPower>(fight.Enemies[0], 2);
         Fight.SetHp(fight.Enemies[1], 3, 40);
-        fight.Give<PoisonPower>(fight.Enemies[1], 4);
+        _ = fight.Give<PoisonPower>(fight.Enemies[1], 4);
         int faults = ForecastLog.Faults;
 
         ForecastResult result = fight.Forecast()!;

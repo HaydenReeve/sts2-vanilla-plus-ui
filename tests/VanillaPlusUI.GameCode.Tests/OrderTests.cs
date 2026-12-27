@@ -81,8 +81,8 @@ public class OrderTests
         using Fight fight = new(2, 0, 2);
         Creature other = fight.Others.Single();
         Fight.SetHp(fight.Enemies[0], 3, 40);
-        fight.AddOrb(typeof(DarkOrb), 1).Give<ConsumingShadowPower>(fight.You, 1);
-        fight.Give<ConstrictPower>(fight.You, 3).Give<ConstrictPower>(other, 4);
+        _ = fight.AddOrb(typeof(DarkOrb), 1).Give<ConsumingShadowPower>(fight.You, 1);
+        _ = fight.Give<ConstrictPower>(fight.You, 3).Give<ConstrictPower>(other, 4);
 
         Assert.Empty(fight.Play().Differences);
         Assert.True(fight.Enemies.Count == 1 || fight.Enemies[0].IsDead);

@@ -86,9 +86,9 @@ public class CardTests
         fight.Me.PlayerCombatState!.GainStars(2);
         CardModel card = fight.Add(PileType.Hand, typeof(ParticleWall));
         if (hasClasp)
-            fight.GiveRelic(typeof(CloakClasp));
+            _ = fight.GiveRelic(typeof(CloakClasp));
         else
-            fight.Add(PileType.Hand, typeof(Regret));
+            _ = fight.Add(PileType.Hand, typeof(Regret));
 
         Comparison comparison = fight.TryPlay(card)!;
 

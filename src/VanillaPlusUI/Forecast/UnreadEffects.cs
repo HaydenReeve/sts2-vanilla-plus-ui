@@ -215,7 +215,7 @@ internal static class UnreadEffects
         Acts(type);
         ActsOnOrbsAlone(type);
         EffectReach.Of(type, Acting);
-        EffectReach.Of(type, blocked);
+        _ = EffectReach.Of(type, blocked);
         Draws.ReadAhead(type);
 
         foreach ((OverrideFinder starts, OverrideFinder answers) in chains)
