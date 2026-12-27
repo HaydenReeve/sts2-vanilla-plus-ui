@@ -1252,7 +1252,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     open.Push(path.Push(converted is int && name[1] != "i4" ? Unknown : converted));
                     return true;
 
-                // A cast to a type that the object isn't of throws. The type of a stub can be a base of the real one.
+                // A cast to a type that the object isn't of throws. The type of a stub can be a base of the exact one.
                 // What a reader has stand for an object is of a type of its own, from another assembly.
                 case "castclass" when TypeOf(stack[^1]) is
                         { } held
