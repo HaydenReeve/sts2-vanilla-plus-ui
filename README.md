@@ -6,13 +6,25 @@
 
 A Slay the Spire 2 mod that shows what the round will cost before you end your turn.
 
-It shows the damage each player and enemy takes, the block that covers it, and the HP lost. It is built to be cosmetic only, so your co-op teammates don't need it. A co-op test has yet to confirm that.
+It shows the damage each player and enemy takes, the block that covers it, and the HP lost. It is built to be cosmetic only, so your co-op teammates don't need it.
 
-> **Beta.** Vanilla+ UI has no release yet. To try it, [install it from source](#install-from-source).
+> **Beta.** When a number is wrong, [open an issue](https://github.com/HaydenReeve/sts2-vanilla-plus-ui/issues) with a screenshot of the turn.
+
+## Install
+
+You need Slay the Spire 2, version 0.115.0 or later. If yours is older, switch the game to its public beta on Steam.
+
+1. Download `VanillaPlusUI-vX.Y.Z.zip` from the [newest release](https://github.com/HaydenReeve/sts2-vanilla-plus-ui/releases/latest). Skip the `-workshop` file, which is for the Steam upload.
+2. In the game's folder, create a `mods` folder if there isn't one. Unzip the download into it, so that you have `mods/VanillaPlusUI/VanillaPlusUI.dll`.
+3. Turn mods on in the game. The game closes, so start it again.
+
+The mod has only been tested on Windows.
+
+The game uses a separate `modded` save profile when a mod loads. The first time, it copies your progress there. After that, progress in one doesn't show in the other. [Cosmetic Vanilla Saves](https://github.com/HaydenReeve/sts2-cosmetic-vanilla-saves) keeps you on your vanilla profile while every loaded mod is cosmetic.
 
 ## The line beside a health bar
 
-A creature that loses HP, or whose block stops every hit, has a line beside its health bar. It reads as a sum that starts with the number in the creature's block shield.
+A line appears beside a creature's health bar when it will lose HP, or when its block stops every hit. The line reads as a sum that starts with the creature's current block, the number in its shield icon.
 
 <img src="assets/readme/line.webp" width="640" alt="A health bar with 7 block, then 3 more block, 19 damage, 8 damage from Vulnerable, and 3 healing, for a total of 14 HP lost.">
 
@@ -20,10 +32,12 @@ A creature that loses HP, or whose block stops every hit, has a line beside its 
 | --- | --- |
 | An icon with a number | Something that hits, hurts, blocks, or heals, and by how much |
 | A heart after `=` | The HP lost |
-| A skull after `=` | The creature dies |
+| A skull after `=` | The creature dies, or may die when a `?` follows |
 | A shield after `=` | Your block stops every hit, and this much is left |
 
-Where chance decides, the line shows the outcome that costs that creature the most HP. A hovered card with random hits shows a range instead.
+When the outcome depends on chance, each creature's line shows the result that costs it the most HP.
+
+An enemy that dies before it acts has a faded intent.
 
 Point at the bar or the line to read the round in order. With a controller, focus the creature.
 
@@ -35,17 +49,17 @@ The forecast covers the end of your turn and the enemies' turn. It leaves out wh
 
 ## Hovering a card
 
-While you hover, hold, or aim a card, the lines show the round with that card played, and an enemy that dies before it acts has a faded intent. If a card needs a target and has several to choose from, aim it to see this.
+While you hover, hold, or aim a card, the lines show the round with that card played. If a card has several possible targets, aim it at one to see this.
 
 - A green number is better for you, and a red number is worse.
 - A faded part of the line is an attack that the card stops.
-- A card with random hits shows their total, and each enemy whose fate is left to chance shows a range of HP loss or its chance to die.
+- A card with random hits shows their total. Each enemy whose result depends on chance shows a range of HP loss or its chance to die.
 
 ![Shrug It Off hovered in the hand. The block in the line is green, because playing the card leaves you more block.](assets/readme/card.webp)
 
 ## What a `?` means
 
-The forecast can't be sure.
+A `?` means that the forecast can't be sure.
 
 | Where | Meaning |
 | --- | --- |
@@ -54,23 +68,23 @@ The forecast can't be sure.
 | On a power or relic icon | The forecast may leave out what it does. |
 | On a card's corner | The forecast has no preview for this card. |
 
-A faded intent belongs to an enemy that never gets to act.
-
 <img src="assets/readme/question-mark.webp" width="640" alt="A line that ends in a question mark, and a question mark on the Stampede icon below it.">
 
 ## Switching it off
 
 Press F9 to switch the forecast off or on during play.
 
-The **Vanilla+ UI** tickbox in the game's General settings does the same. It is below Modding, and a controller can reach it. The mod remembers your choice.
+The **Vanilla+ UI** tickbox in the game's General settings, below Modding, does the same. The mod remembers your choice.
 
-When a forecast fails, its numbers carry a `?`. Some errors switch the mod off instead, and F9 or the tickbox switches it on again. Both write the reason to the game's log.
+The tickbox and the tooltip are built to work with a controller. So far, only a test script has tried that.
+
+When a forecast fails, its numbers show a `?`. Some errors during play switch the mod off instead. Press F9 or use the tickbox to switch it on again. In both cases, the mod writes the reason to the game's log.
 
 ## Co-op
 
 The mod is built to work when you are the only player in the party who has it.
 
-Its manifest sets `affects_gameplay` to `false`. The mod doesn't add game content or send data over the network. A co-op test must confirm that before the first release.
+Its manifest sets `affects_gameplay` to `false`. The mod doesn't add game content or send data over the network. In a scripted test, only one of three players had the mod, and their games stayed in sync.
 
 Teammates' lines show in the party list.
 
@@ -80,17 +94,17 @@ Teammates' lines show in the party list.
 
 The forecast tries to follow the cards, powers, and relics that other mods add, and marks what it can't work out with a `?`. It assumes that a mod with `affects_gameplay` set to `false` doesn't change the round.
 
+Minty Spire 2 shows a damage number of its own, which ignores your block. If you want only one number, turn off its incoming damage setting.
+
 ## Install from source
 
-You need Slay the Spire 2 (version 0.115.0 or later) on Windows and the .NET 9 SDK or later.
+You need the .NET 9 SDK or later, and the game installed on Windows.
 
 1. Copy `Directory.Build.user.props.example` to `Directory.Build.user.props`.
 2. Set `Sts2GameDir` to your game folder.
 3. Delete the `Sts2GameCodeDir` line.
 4. Run `dotnet build src/VanillaPlusUI -c Release`, which copies the mod into the game's `mods` folder. A wrong game folder skips the copy without an error.
 5. Turn mods on in the game.
-
-The game uses a separate `modded` save profile when a mod loads, so your usual progress doesn't show. [Cosmetic Vanilla Saves](https://github.com/HaydenReeve/sts2-cosmetic-vanilla-saves) keeps you on your vanilla profile while every loaded mod is cosmetic.
 
 ## Layout
 
