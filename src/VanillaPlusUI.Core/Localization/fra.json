@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "Fin de votre tour",
+  "EnemyTurnStarts": "Début du tour adverse",
+  "EnemiesAct": "Les ennemis agissent",
+  "EnemyTurnEnds": "Fin du tour adverse",
+  "YourTurnStarts": "Début de votre tour",
+  "Chance": "{0} de chances",
+  "DueNextRound": "s’active au prochain tour",
+  "AfterDamage": "dans {0} dégâts",
+  "Or": "ou",
+  "NotCounted": "Non pris en compte",
+  "AnotherMod": "Un autre mod peut modifier ceci"
+}

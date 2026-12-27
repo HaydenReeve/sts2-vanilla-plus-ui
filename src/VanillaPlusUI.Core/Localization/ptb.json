@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "Final do seu turno",
+  "EnemyTurnStarts": "Início do turno inimigo",
+  "EnemiesAct": "Os inimigos agem",
+  "EnemyTurnEnds": "Final do turno inimigo",
+  "YourTurnStarts": "Início do seu turno",
+  "Chance": "{0} de chance",
+  "DueNextRound": "ativa na próxima rodada",
+  "AfterDamage": "após mais {0} de dano",
+  "Or": "ou",
+  "NotCounted": "Não contabilizado",
+  "AnotherMod": "Outro mod pode alterar isto"
+}

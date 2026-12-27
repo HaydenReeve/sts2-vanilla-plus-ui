@@ -50,7 +50,8 @@ A scenario is a list of the game's console commands, plus `endturn`, `wait <seco
 | Command | Does |
 | --- | --- |
 | `switch` | Switches the display off or on, as F9 does. |
-| `settings <open\|row\|press\|close>` | Opens the game's settings during a run, goes to the Vanilla+ UI tickbox in them, presses it, or closes them. |
+| `language <code>` | Changes the game's language during a fight, such as to `zhs`. |
+| `settings <open\|row\|press\|close>` | Opens the game's settings in a run or on the main menu, goes to the Vanilla+ UI tickbox in them, presses it, or closes them. |
 | `board <name>` | Sets up a fixed board with a hand-written forecast. The `boards` and `board-25` scenarios take a screenshot of each. |
 | `preview <card> [creature]` | Shows the round as if you played a card. `preview end` goes back. |
 | `point ...` | Hovers a place, a card, or a co-op row, without moving the mouse. |

@@ -1,0 +1,68 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+
+using Shouldly;
+
+using VanillaPlusUI.Core.Display;
+
+using Xunit;
+
+namespace VanillaPlusUI.Core.Tests;
+
+public class TipPhrasesTests
+{
+    private static readonly string[] withFigure = [nameof(TipPhrases.Chance), nameof(TipPhrases.AfterDamage)];
+
+    /// <summary>
+    ///     The languages a player can choose in the game, as of v0.115.0. The game also has Arabic, and
+    ///     hides it.
+    /// </summary>
+    public static TheoryData<string> Languages { get; } =
+    [
+        "deu", "eng", "esp", "fra", "ind", "ita", "jpn", "kor", "pol", "ptb", "rus", "spa", "tha", "tur", "zhs",
+        "zht",
+    ];
+
+    /// <summary>
+    ///     A figure takes the place of <c>{0}</c>, and no other phrase has room for one.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void EveryLanguageHasEveryPhrase(string language)
+    {
+        foreach ((string name, string phrase) in PhrasesIn(language))
+        {
+            phrase.ShouldNotBeNullOrWhiteSpace(name);
+            phrase.Trim().ShouldBe(phrase, name);
+            phrase.Count(c => c is '{' or '}').ShouldBe(withFigure.Contains(name) ? 2 : 0, name);
+            string.Format(phrase, "64%").Contains("64%").ShouldBe(withFigure.Contains(name), name);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void OnlyEnglishIsInEnglish(string language)
+    {
+        IReadOnlyDictionary<string, string> english = PhrasesIn("eng");
+
+        PhrasesIn(language).Count(p => english[p.Key] == p.Value).ShouldBe(language == "eng" ? english.Count : 0);
+    }
+
+    /// <summary>
+    ///     Such as Arabic, or one that the game adds later.
+    /// </summary>
+    [Fact]
+    public void ALanguageWithoutAFileIsInEnglish()
+    {
+        TipPhrases.In("ara").ShouldBe(TipPhrases.In("eng"));
+    }
+
+    private static IReadOnlyDictionary<string, string> PhrasesIn(string language)
+    {
+        TipPhrases phrases = TipPhrases.In(language);
+        return typeof(TipPhrases)
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .ToDictionary(p => p.Name, p => (string)p.GetValue(phrases)!);
+    }
+}

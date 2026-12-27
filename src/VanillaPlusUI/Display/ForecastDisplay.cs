@@ -10,6 +10,7 @@ using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
@@ -623,7 +624,8 @@ internal static class ForecastDisplay
             WorstOf(marks.Creature, shown) ?? TipText.WithoutLoss(shown!.Receipts.GetValueOrDefault(id)),
             marks.Creature.CurrentHp,
             card is null ? null : (card, Art.NameOf(card)),
-            (doom, ahead)
+            (doom, ahead),
+            TipPhrases.In(LocManager.Instance.Language)
         );
     }
 

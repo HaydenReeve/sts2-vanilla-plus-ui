@@ -5,6 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Localization\*.json" LogicalName="Localization.%(Filename).json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="VanillaPlusUI.Core.Tests" />
     <InternalsVisibleTo Include="VanillaPlusUI.GameCode.Tests" />
   </ItemGroup>

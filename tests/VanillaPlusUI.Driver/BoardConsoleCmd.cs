@@ -37,7 +37,7 @@ namespace VanillaPlusUI.Driver;
 /// </summary>
 public sealed class BoardConsoleCmd : AbstractConsoleCmd
 {
-    private const string BOARDS = "mixed|defend|weak|might|coop|strike|dies|saved|lost|late|guard|blocked";
+    private const string BOARDS = "mixed|defend|weak|might|coop|strike|dies|saved|lost|late|guard|blocked|words";
 
     private static ShownBoard? board;
 
@@ -108,10 +108,21 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
             Dictionary<CreatureId, BoardRound> named = creatures
                 .Zip(all)
                 .ToDictionary(p => CreatureMap.IdOf(p.First), p => p.Second);
-            return new ForecastResult([], false, named.ToDictionary(p => p.Key, p => p.Value.Forecast))
-            {
-                Receipts = named.ToDictionary(p => p.Key, p => p.Value.Worst),
-            };
+            // The tooltip also reads how each creature ends the round.
+            Ledger end = new(
+                named.Select(p => new CreatureState(
+                        p.Key,
+                        combat.Enemies.Any(e => CreatureMap.IdOf(e) == p.Key) ? Side.Enemy : Side.Player,
+                        p.Value.Forecast.WorstHp,
+                        p.Value.MaxHp
+                    )
+                )
+            );
+            return new ForecastResult(
+                [new Branch(end, 1d)],
+                false,
+                named.ToDictionary(p => p.Key, p => p.Value.Forecast)
+            ) { Receipts = named.ToDictionary(p => p.Key, p => p.Value.Worst) };
         }
     }
 
@@ -208,10 +219,8 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
             ], null, null),
             "guard" => ([new BoardRound(80, 80, 30).Hit(ids[1], 12, 2).Clear().Hurt(poison, 3, start), nibbit], null,
                 null),
-            "blocked" => (
-            [
-                new BoardRound(31, 75, 8).Gain(Id<FrostOrb>(), 4).Hit(ids[1], 6).Clear(), nibbit,
-            ], null, null),
+            "blocked" => ([new BoardRound(31, 75, 8).Gain(Id<FrostOrb>(), 4).Hit(ids[1], 6).Clear(), nibbit], null,
+                null),
             "late" => (
             [
                 new BoardRound(46, 80, 12) { NotPreviewed = [Id<EmotionChip>()] }
@@ -224,6 +233,19 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
                     .Hit(ids[1], 11)
                     .Clear()
                     .Hurt(poison, 3, start),
+                nibbit,
+            ], null, null),
+            "words" => (
+            [
+                new BoardRound(46, 80) { NotPreviewed = [Id<EmotionChip>(), "MONSTER.NO_SUCH_THING"] }
+                    .Gain(plating, 4)
+                    .Hurt(poison, 2, ReceiptMoment.EnemyTurnStart)
+                    .Hit(ids[1], 14)
+                    .Hit(ids[1], 5)
+                    .Maybe(0.64)
+                    .Hurt(Id<ConstrictPower>(), 3, ReceiptMoment.EnemyTurnEnd)
+                    .Hurt(poison, 3, start)
+                    .Or(29, 0.36),
                 nibbit,
             ], null, null),
             "strike" => (Crowd(20, true), Crowd(20, false), strike),

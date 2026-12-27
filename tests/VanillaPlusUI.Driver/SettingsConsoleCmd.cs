@@ -1,3 +1,5 @@
+using Godot;
+
 using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.DevConsole;
 using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
@@ -10,9 +12,9 @@ using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 namespace VanillaPlusUI.Driver;
 
 /// <summary>
-///     Opens the game's settings during a run and presses the mod's tickbox in them. The game makes
-///     that screen from its own scenes, so only a running game can show whether the row still fits in
-///     it.
+///     Opens the game's settings, during a run or from the main menu, and presses the mod's tickbox in
+///     them. The game makes that screen from its own scenes, so only a running game can show whether
+///     the row still fits in it.
 /// </summary>
 public sealed class SettingsConsoleCmd : AbstractConsoleCmd
 {
@@ -32,14 +34,16 @@ public sealed class SettingsConsoleCmd : AbstractConsoleCmd
     /// <inheritdoc/>
     public override CmdResult Process(Player? issuingPlayer, string[] args)
     {
-        if (NRun.Instance is not
-            { } run)
-            return new CmdResult(false, "This needs a run.");
-
-        NTickbox? tickbox = run.FindChild("VanillaPlusUI", owned: false)?.GetNode<NTickbox>("SettingsTickbox");
+        NRun? run = NRun.Instance;
+        Node? screen = run is null ? NGame.Instance!.MainMenu : run;
+        NTickbox? tickbox = screen?.FindChild("VanillaPlusUI", owned: false)?.GetNode<NTickbox>("SettingsTickbox");
 
         switch (args)
         {
+            case ["open"] when run is null:
+                NGame.Instance!.MainMenu!.OpenSettingsMenu();
+                return new CmdResult(true, "Opened the settings of the main menu.");
+
             case ["open"]:
                 _ = run.GlobalUi.SubmenuStack.ShowScreen(CapstoneSubmenuType.Settings);
                 return new CmdResult(true, "Opened the settings.");
