@@ -97,8 +97,8 @@ public sealed class Ledger : IEquatable<Ledger>
     }
 
     /// <summary>
-    ///     Returns this ledger as a new step begins, when what <see cref="CreatureState.Removed"/> holds
-    ///     no longer acts.
+    ///     Returns this ledger as a new step begins. The powers in <see cref="CreatureState.Removed"/> don't
+    ///     act any more.
     /// </summary>
     internal Ledger WithoutRemoved()
     {

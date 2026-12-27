@@ -19,8 +19,8 @@ namespace VanillaPlusUI.GameCode.Tests;
 public class DeathTests
 {
     /// <summary>
-    ///     A segment that lies dead until the others bring it back can hold block, which the game clears.
-    ///     The block of the dead changes nothing, so the forecast has nothing to say of it.
+    ///     The game clears the block of a segment that lies dead until the others bring it back. A player
+    ///     never sees that, and the forecast leaves it out.
     /// </summary>
     [GameFact]
     public void TheBlockOfADeadSegmentIsLeftOut()

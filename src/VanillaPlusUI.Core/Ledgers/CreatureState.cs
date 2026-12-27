@@ -171,7 +171,7 @@ public sealed record CreatureState
             : this with { Histories = histories, DeathBeforeActingChance = death };
     }
 
-    // Merging compares powers often, so these avoid the allocations LINQ would make.
+    // Merging compares powers often, and LINQ would allocate each time.
     private static bool Has(ImmutableSortedDictionary<string, int> others, ImmutableSortedDictionary<string, int> mine)
     {
         if (ReferenceEquals(mine, others))
