@@ -12,11 +12,13 @@ It shows the damage each player and enemy takes, the block that covers it, and t
 
 ## Install
 
-You need Slay the Spire 2, version 0.115.0 or later. If yours is older, switch the game to its public beta on Steam. The mod has only been tested on Windows.
+You need Slay the Spire 2, version 0.115.0 or later. If yours is older, switch the game to its public beta on Steam.
 
 1. Download `VanillaPlusUI-vX.Y.Z.zip` from the [newest release](https://github.com/HaydenReeve/sts2-vanilla-plus-ui/releases/latest). Skip the `-workshop` file, which is for the Steam upload.
 2. In the game's folder, create a `mods` folder if there isn't one. Unzip the download into it, so that you have `mods/VanillaPlusUI/VanillaPlusUI.dll`.
 3. Turn mods on in the game. The game closes, so start it again.
+
+The mod has only been tested on Windows.
 
 The game uses a separate `modded` save profile when a mod loads. The first time, it copies your progress there. After that, progress in one doesn't show in the other. [Cosmetic Vanilla Saves](https://github.com/HaydenReeve/sts2-cosmetic-vanilla-saves) keeps you on your vanilla profile while every loaded mod is cosmetic.
 
@@ -82,7 +84,7 @@ When a forecast fails, its numbers show a `?`. Some errors during play switch th
 
 The mod is built to work when you are the only player in the party who has it.
 
-Its manifest sets `affects_gameplay` to `false`. The mod doesn't add game content or send data over the network. In a scripted test, three copies of the game stayed in sync with the mod in one of them.
+Its manifest sets `affects_gameplay` to `false`. The mod doesn't add game content or send data over the network. In a scripted test, only one of three players had the mod, and their games stayed in sync.
 
 Teammates' lines show in the party list.
 
@@ -105,6 +107,8 @@ You need the .NET 9 SDK or later, and the game installed on Windows.
 5. Turn mods on in the game.
 
 ## Layout
+
+Each top-level folder has one purpose.
 
 - `src/` holds the mod and its forecast engine. The engine has no game references.
 - `tests/` holds the unit tests, fight tests, benchmarks, and test driver.
