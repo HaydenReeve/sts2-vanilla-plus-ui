@@ -86,6 +86,16 @@ public static class TurnPoints
     }
 
     /// <summary>
+    ///     Whether the game goes through everything in the fight once for the whole side at
+    ///     <paramref name="point"/>. At the others it does so anew for each creature, by when a power that
+    ///     is gone no longer acts.
+    /// </summary>
+    public static bool IsSideWide(this TurnPoint point)
+    {
+        return point >= TurnPoint.Start;
+    }
+
+    /// <summary>
     ///     Whether <paramref name="step"/> falls in the turn of <paramref name="side"/>.
     /// </summary>
     public static bool IsTurnOf(this RoundStep step, Side side)

@@ -210,6 +210,24 @@ public class TurnEffectsTests
         Assert.Equal((0, left), (end[you].PowerAmount(POWER), end[you].PowerAmount(HIBERNATE)));
     }
 
+    /// <summary>
+    ///     The game goes through everything once as a side's turn ends, so what you take from your ally by
+    ///     then still acts. As each player draws their hand it does so again, and the power is gone.
+    /// </summary>
+    [Theory]
+    [InlineData(TurnPoint.AfterEnd, RoundStep.PlayerAfterTurnEnd, 47)]
+    [InlineData(TurnPoint.SetUp, RoundStep.PlayerSetUp, 50)]
+    [InlineData(TurnPoint.AfterEnd, RoundStep.PlayerTurnEnd, 50)]
+    public void APowerRemovedAsTheTurnEndsStillActsOnce(TurnPoint point, RoundStep removed, int hp)
+    {
+        Ledger start = new([Player(you, 50), Player(ally, 50, 0, (POWER, 3)), Enemy(enemyA, 30)]);
+        StepReader takes = new(removed, you, _ => [new ChangePower(ally, POWER, -3) { Removes = true }]);
+
+        Ledger end = End(start, [takes, Reader(powers.HurtsAfterTurn(POWER, point))]);
+
+        Assert.Equal(hp, end[ally].Hp);
+    }
+
     [Theory]
     [InlineData(5, 6)]
     [InlineData(0, 1)]
@@ -603,6 +621,30 @@ public class TurnEffectsTests
         Ledger end = End(start, [Attacks(4, 3)], [Retaliation(POWER, "", "")]);
 
         Assert.Equal((42, 0, 20), (end[you].Hp, end[enemyA].Hp, end[enemyB].Hp));
+    }
+
+    /// <summary>
+    ///     Your ally gains 5 block when the attacker is hurt. Thorns hurts it before the attack goes on to
+    ///     them, and Flame Barrier once it is over.
+    /// </summary>
+    [Theory]
+    [InlineData(POWER, 45)]
+    [InlineData(BURN, 40)]
+    public void OnlyThornsAnswersAnAttackBeforeItReachesTheNextPlayer(string power, int hp)
+    {
+        Ledger start = new([Player(you, 50, 0, (power, 3)), Player(ally, 50), Enemy(enemyA, 30)]);
+        StepReader attack = new(
+            RoundStep.EnemyActions,
+            enemyA,
+            _ => [new Hit([.. new[] { you, ally }.Select(p => new DamageRequest(p, 10, enemyA, DamageFlags.Move))])]
+        );
+        LambdaReactor blocks = new((change, _) =>
+            change is HpLost && change.Creature == enemyA ? [new GainBlock(ally, 5)] : []
+        );
+
+        ForecastResult result = Run(start, [attack], [Retaliation(POWER, BURN, HIDDEN), blocks]);
+
+        Assert.Equal((hp, 27), (result.For(ally).Likeliest.Hp, result.For(enemyA).Likeliest.Hp));
     }
 
     [Fact]

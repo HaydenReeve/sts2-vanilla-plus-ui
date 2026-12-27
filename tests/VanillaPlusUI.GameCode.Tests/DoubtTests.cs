@@ -4,8 +4,10 @@ using System.Linq;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
 
 using Shouldly;
@@ -48,9 +50,9 @@ public class DoubtTests
     }
 
     /// <summary>
-    ///     Stampede plays attacks at random as its owner's turn ends, so any enemy can be hit. What it then
-    ///     does to the other player can change, because the hit may kill it or weaken it. Feel No Pain gives
-    ///     block for the card that Tyranny exhausts, but not before the next turn starts.
+    ///     Stampede plays attacks at random as its owner's turn ends, so any enemy can be hit. What it
+    ///     then does to the other player can change, because the hit may kill it or weaken it. Feel No
+    ///     Pain gives block for the card that Tyranny exhausts, but not before the next turn starts.
     /// </summary>
     [GameTheory]
     [InlineData(new[] { typeof(StampedePower) }, "POWER.STAMPEDE_POWER")]
@@ -67,6 +69,7 @@ public class DoubtTests
         string[] marks = source is null ? [] : [source];
         Sources(other).ShouldBe(marks);
         Sources(fight.You).ShouldBe(marks);
+
         foreach (Creature enemy in fight.Enemies)
         {
             Sources(enemy).ShouldBe(marks);
@@ -80,6 +83,52 @@ public class DoubtTests
         {
             return result.For(CreatureMap.IdOf(creature)).NotPreviewed;
         }
+    }
+
+    /// <summary>
+    ///     I Am Invincible plays itself when it is on top of the draw pile, whose order is hidden. The
+    ///     block it gives sets off Juggernaut, which hits any enemy, and Beacon of Hope, which shares it.
+    /// </summary>
+    [GameTheory]
+    [InlineData(null, false, false)]
+    [InlineData(typeof(BeaconOfHopePower), true, false)]
+    [InlineData(typeof(JuggernautPower), true, true)]
+    public void BlockInDoubtMarksWhatItsAnswersReach(Type? power, bool marksFriend, bool marksEnemy)
+    {
+        using Fight fight = new(1, 10, 2);
+        CardModel card = fight.Add(PileType.Draw, typeof(IAmInvincible));
+        if (power is not null)
+            fight.Give(fight.You, power, 1);
+
+        ForecastResult result = fight.Forecast()!;
+
+        SourcesOf(fight.You).ShouldBe([card.Id.ToString()]);
+        SourcesOf(fight.Others.Single()).Count.ShouldBe(marksFriend ? 1 : 0);
+        SourcesOf(fight.Enemies[0]).Count.ShouldBe(marksEnemy ? 1 : 0);
+
+        IReadOnlyList<string> SourcesOf(Creature creature)
+        {
+            return result.For(CreatureMap.IdOf(creature)).NotPreviewed;
+        }
+    }
+
+    /// <summary>
+    ///     The game's own code for Ravenous fails on anything but a Corpse Slug, so nobody can say what
+    ///     the death of another enemy does to this one.
+    /// </summary>
+    [GameFact]
+    public void APowerOnTheWrongEnemyIsMarkedWithoutAFault()
+    {
+        using Fight fight = new(2);
+        fight.Give<RavenousPower>(fight.Enemies[0], 2);
+        Fight.SetHp(fight.Enemies[1], 3, 40);
+        fight.Give<PoisonPower>(fight.Enemies[1], 4);
+        int faults = ForecastLog.Faults;
+
+        ForecastResult result = fight.Forecast()!;
+
+        ForecastLog.Faults.ShouldBe(faults);
+        result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.ShouldBe(["POWER.RAVENOUS_POWER"]);
     }
 
     private static LineText? LineOf(Creature creature)

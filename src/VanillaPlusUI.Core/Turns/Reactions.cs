@@ -274,6 +274,7 @@ public sealed class SleepReader : IReactiveReader
 /// <summary>
 ///     Forecasts the powers that hurt whoever attacks their owner: Thorns, and, while the owner lives
 ///     through the hit, Flame Barrier for its amount and Reflect for the damage the owner blocked.
+///     Thorns acts before the attack goes on to the next creature, and the others once it is over.
 /// </summary>
 public sealed class RetaliationReader : IReactiveReader
 {
@@ -302,14 +303,33 @@ public sealed class RetaliationReader : IReactiveReader
             { } dealer,
             IsPoweredAttack: true,
         } hit
-            ? Answers(ledger[hit.Creature], dealer, hit.Blocked)
+            ? Answers(hit, dealer, ledger)
             : [];
     }
 
-    private IEnumerable<ForecastEffect> Answers(CreatureState owner, CreatureId dealer, int blocked)
+    /// <inheritdoc/>
+    public IEnumerable<ForecastEffect> ReactAhead(HitLanded hit, Ledger ledger)
     {
-        if (owner.PowerAmount(thorns) is var spikes and > 0)
-            yield return effects.HitBack(owner.Id, dealer, spikes, thorns);
+        return hit is
+            {
+                Dealer:
+                { } dealer,
+                IsPoweredAttack: true,
+            }
+            && ledger[hit.Creature].PowerAmount(thorns) is var spikes and > 0
+                ? [effects.HitBack(hit.Creature, dealer, spikes, thorns)]
+                : [];
+    }
+
+    private IEnumerable<ForecastEffect> Answers(HitLanded hit, CreatureId dealer, Ledger ledger)
+    {
+        CreatureState owner = ledger[hit.Creature];
+
+        if (!hit.IsAnsweredAhead)
+        {
+            foreach (ForecastEffect effect in ReactAhead(hit, ledger))
+                yield return effect;
+        }
 
         if (!owner.IsAlive)
             yield break;
@@ -317,7 +337,7 @@ public sealed class RetaliationReader : IReactiveReader
         if (owner.PowerAmount(flameBarrier) is var flames and > 0)
             yield return effects.HitBack(owner.Id, dealer, flames, flameBarrier);
 
-        if (owner.PowerAmount(reflect) > 0 && blocked > 0)
-            yield return effects.HitBack(owner.Id, dealer, blocked, reflect);
+        if (owner.PowerAmount(reflect) > 0 && hit.Blocked > 0)
+            yield return effects.HitBack(owner.Id, dealer, hit.Blocked, reflect);
     }
 }

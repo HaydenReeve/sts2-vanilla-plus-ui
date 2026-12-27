@@ -149,6 +149,22 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     }
 
     /// <summary>
+    ///     Returns what <paramref name="field"/> of the struct that <paramref name="method"/> returns
+    ///     holds, or <see cref="Unknown"/> when that can't be read for certain.
+    /// </summary>
+    public object? FieldOfResult(MethodBase method, IReadOnlyList<object?> values, FieldInfo field)
+    {
+        Path from = (Path)GoOn(Code.Trace.Empty);
+        List<object?>? held = calls.IsChanged(method, values, from)
+            ? null
+            : Run(method, values, from, 0)
+                ?.Select(e => e.Result is not null && e.TryLoad(e.Result, field, out object? value) ? value : Unknown)
+                .Distinct()
+                .ToList();
+        return held is [var only] ? only : Unknown;
+    }
+
+    /// <summary>
     ///     Whether more than the code of <paramref name="method"/> runs when it is called with
     ///     <paramref name="values"/> after <paramref name="before"/>.
     /// </summary>
@@ -1234,6 +1250,15 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 case "conv":
                     object? converted = path.Pop();
                     open.Push(path.Push(converted is int && name[1] != "i4" ? Unknown : converted));
+                    return true;
+
+                // A cast to a type that the object isn't of throws. A stub can hold less than the exact type, and
+                // what a reader has stand for an object is of a type of its own, from another assembly.
+                case "castclass" when TypeOf(stack[^1]) is
+                        { } held
+                    && held.Assembly == ((Type)operand!).Assembly
+                    && Cast(stack[^1], (Type)operand) is null
+                    && !(stack[^1] is Stub && held.IsAssignableFrom((Type)operand)):
                     return true;
 
                 case "castclass" or "box" or "unbox" or "constrained" or "volatile" or "readonly" or "tail" or "nop":

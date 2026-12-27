@@ -19,6 +19,23 @@ namespace VanillaPlusUI.GameCode.Tests;
 public class DeathTests
 {
     /// <summary>
+    ///     A segment that lies dead until the others bring it back can hold block, which the game clears.
+    ///     The block of the dead changes nothing, so the forecast has nothing to say of it.
+    /// </summary>
+    [GameFact]
+    public void TheBlockOfADeadSegmentIsLeftOut()
+    {
+        using Fight fight = new(typeof(DecimillipedeElite));
+        Creature segment = fight.Enemies[0];
+        Fight.SetHp(segment, 1, 40);
+        fight.PlayNow(fight.Add(PileType.Hand, typeof(StrikeIronclad)), segment);
+        segment.GainBlockInternal(2);
+
+        Assert.Equal((0, 2), (segment.CurrentHp, segment.Block));
+        Assert.Empty(fight.Play().Differences);
+    }
+
+    /// <summary>
     ///     The Gambit is gone once it has killed you, so the second hit doesn't kill you again.
     /// </summary>
     [GameFact]

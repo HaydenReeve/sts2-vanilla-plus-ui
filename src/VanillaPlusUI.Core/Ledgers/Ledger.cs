@@ -58,8 +58,8 @@ public sealed class Ledger : IEquatable<Ledger>
     }
 
     /// <summary>
-    ///     Whether any creature on <paramref name="side"/> lives. Every step asks this, so it
-    ///     doesn't allocate.
+    ///     Whether any creature on <paramref name="side"/> lives. Every step asks this, so it doesn't
+    ///     allocate.
     /// </summary>
     public bool HasAlive(Side side)
     {
@@ -94,6 +94,23 @@ public sealed class Ledger : IEquatable<Ledger>
             ],
             JoinedBy
         );
+    }
+
+    /// <summary>
+    ///     Returns this ledger as a new step begins, when what <see cref="CreatureState.Removed"/> holds
+    ///     no longer acts.
+    /// </summary>
+    internal Ledger WithoutRemoved()
+    {
+        Ledger cleared = this;
+
+        foreach (CreatureState creature in Creatures)
+        {
+            if (creature.Removed.Count > 0)
+                cleared = cleared.With(creature with { Removed = creature.Removed.Clear() });
+        }
+
+        return cleared;
     }
 
     /// <summary>

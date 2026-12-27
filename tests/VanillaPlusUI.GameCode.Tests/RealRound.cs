@@ -99,7 +99,9 @@ internal sealed class RealRound : IDisposable
             }
         }
 
-        return at == states.Count - 1 ? null : $"ends, and the game goes on to {states[at + 1]}";
+        // Something can still take the block of a creature that lies dead until it comes back.
+        int next = states.FindIndex(at, s => s != states[at] && (s.Hp > 0 || states[at].Hp > 0));
+        return next < 0 ? null : $"ends, and the game goes on to {states[next]}";
     }
 
     private string Wrong(string difference)
@@ -134,8 +136,7 @@ internal sealed class RealRound : IDisposable
     private State Now()
     {
         ReceiptMoment moment = combat.CurrentSide == CombatSide.Enemy
-            ?
-            CombatManager.Instance.IsEnemyTurnStarted ? ReceiptMoment.EnemyTurnEnd : ReceiptMoment.EnemyTurnStart
+            ? CombatManager.Instance.IsEnemyTurnStarted ? ReceiptMoment.EnemyTurnEnd : ReceiptMoment.EnemyTurnStart
             : ReceiptMoment.PlayerTurnEnd;
         return new State(moment, creature.CurrentHp, creature.Block);
     }

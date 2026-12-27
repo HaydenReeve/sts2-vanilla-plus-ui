@@ -189,7 +189,7 @@ internal sealed class TurnReaders
 
     private IReadOnlyList<CardModel> HandOf(Player player)
     {
-        return PileType.Hand.GetPile(player).Cards.Where(c => c != played?.Card).ToList();
+        return PileType.Hand.GetPile(player).Cards.Where(c => c != played?.Card || played.Returns).ToList();
     }
 
     private int HandCount(Player player)

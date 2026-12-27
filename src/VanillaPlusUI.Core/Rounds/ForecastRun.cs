@@ -194,6 +194,13 @@ public sealed class ForecastRun
 
         foreach (RoundStep step in steps)
         {
+            for (int i = 0; i < branches.Count; i++)
+            {
+                Ledger cleared = branches[i].Ledger.WithoutRemoved();
+                if (!ReferenceEquals(cleared, branches[i].Ledger))
+                    branches[i] = branches[i] with { Ledger = cleared };
+            }
+
             // The game visits creatures in combat order, and each reader reads the state the ones before it left.
             foreach (CreatureId actor in start.Creatures.Select(c => c.Id))
             {
@@ -583,8 +590,21 @@ public sealed class ForecastRun
                 return;
 
             case Hit hit:
-                foreach (DamageRequest request in hit.Requests)
+                events.AddRange(hit.Earlier);
+
+                // The game leaves a dealer that dies partway through with all its powers until the attack is over.
+                CreatureState? spent = hit.Earlier.Count > 0
+                    && hit.Requests[0].Dealer is
+                        { } dealer
+                    && ledger[dealer].Hp == 0
+                        ? ledger[dealer]
+                        : null;
+                if (spent is not null)
+                    ledger = ledger.With(spent with { Hp = 1 });
+
+                for (int i = 0; i < hit.Requests.Count; i++)
                 {
+                    DamageRequest request = hit.Requests[i];
                     Ledger before = ledger;
 
                     if (HasFallen(request.Target, ledger))
@@ -602,7 +622,25 @@ public sealed class ForecastRun
 
                     ledger = resolver.Resolve(ledger, request, ledger[request.Target].IsAlive ? events : []);
                     trails = recorder?.Record(trails!, request, step, before, ledger);
+
+                    if (i < hit.Requests.Count - 1 && AnswersAhead(ledger) is { Count: > 0 } ahead)
+                    {
+                        Hit rest = new(hit.Requests.Skip(i + 1).ToList()) { Earlier = [.. events] };
+                        work.Push(
+                            ApplyAll(
+                                branch with { Ledger = Settled(ledger), Trails = trails },
+                                [.. ahead, rest],
+                                step,
+                                depth + 1,
+                                output,
+                                actor
+                            )
+                        );
+                        return;
+                    }
                 }
+
+                ledger = Settled(ledger);
 
                 // The game takes the dead away last, once everything has answered the hit itself.
                 List<LedgerEvent> deaths = events.FindAll(e => e is Died);
@@ -614,6 +652,11 @@ public sealed class ForecastRun
                 }
 
                 break;
+
+                Ledger Settled(Ledger after)
+                {
+                    return spent is null ? after : after.With(after[spent.Id] with { Hp = 0 });
+                }
 
             case GainBlock gain:
                 if (gain.Amount > 0 && ledger[gain.Target].IsAlive)
@@ -662,7 +705,16 @@ public sealed class ForecastRun
             case ChangePower change:
                 if (change.Delta != 0 && ledger[change.Target].IsAlive)
                 {
-                    ledger = ledger.With(ledger[change.Target].WithPowerDelta(change.PowerId, change.Delta));
+                    CreatureState changed = ledger[change.Target];
+                    if (change.Removes)
+                    {
+                        changed = changed with
+                        {
+                            Removed = changed.Removed.SetItem(change.PowerId, changed.PowerAmount(change.PowerId)),
+                        };
+                    }
+
+                    ledger = ledger.With(changed.WithPowerDelta(change.PowerId, change.Delta));
                     events.Add(
                         new PowerChanged(change.Target, change.PowerId, change.Delta, change.Applier, change.Removes)
                     );
@@ -776,6 +828,23 @@ public sealed class ForecastRun
             output.Add(applied);
         else
             work.Push(ApplyAll(applied, reactions, step, depth + 1, output));
+    }
+
+    /// <summary>
+    ///     Returns what answers the last hit in <see cref="events"/> before the next creature is hit, and
+    ///     marks that hit when anything does.
+    /// </summary>
+    private List<ForecastEffect> AnswersAhead(Ledger ledger)
+    {
+        int at = events.FindLastIndex(e => e is HitLanded);
+        if (at < 0 || events[at] is not HitLanded { IsAnsweredAhead: false } hit)
+            return [];
+
+        List<ForecastEffect> answers = reactors.SelectMany(r => Listed(r.ReactAhead(hit, ledger))).ToList();
+        if (answers.Count > 0)
+            events[at] = hit with { IsAnsweredAhead = true };
+
+        return answers;
     }
 
     /// <summary>

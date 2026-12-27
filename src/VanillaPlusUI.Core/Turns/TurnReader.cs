@@ -42,8 +42,8 @@ public sealed class TurnReader : IEffectReader
     /// <summary>
     ///     Creates a reader for <paramref name="powers"/> and <paramref name="owned"/>.
     ///     <paramref name="held"/> lists the powers each creature has as the round begins, in the order it
-    ///     gained them. The rest act after those, in the order given here. <paramref name="gained"/> returns
-    ///     what the powers do that a creature has gained since.
+    ///     gained them. The rest act after those, in the order given here. <paramref name="gained"/>
+    ///     returns what the powers do that a creature has gained since.
     /// </summary>
     public TurnReader(
         IEnumerable<PowerEffect> powers,
@@ -74,7 +74,11 @@ public sealed class TurnReader : IEffectReader
 
             foreach (PowerEffect power in effects)
             {
-                if (owner.PowerAmount(power.Power) is var amount and > 0)
+                int amount = owner.PowerAmount(power.Power);
+                if (amount == 0 && point.IsSideWide())
+                    amount = owner.Removed.GetValueOrDefault(power.Power);
+
+                if (amount > 0)
                     Add(power.Power, point.Pass(owner.Side), power.Effects(owner, amount));
             }
         }

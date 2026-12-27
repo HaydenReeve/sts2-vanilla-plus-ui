@@ -19,17 +19,23 @@ public abstract record ForecastEffect
 
 /// <summary>
 ///     One hit of damage, resolved through the game's damage stages. A hit can land on several
-///     creatures at once, and nothing answers it before it has landed on them all.
+///     creatures at once. Little answers it before it has landed on them all. See
+///     <see cref="IReactiveReader.ReactAhead"/>.
 /// </summary>
 public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
 {
+    /// <summary>
+    ///     What the same hit has done to the creatures before these, which is still to be answered.
+    /// </summary>
+    internal IReadOnlyList<LedgerEvent> Earlier { get; init; } = [];
+
     /// <summary>Creates a hit on one creature.</summary>
     public Hit(DamageRequest request) : this([request]) { }
 
     /// <inheritdoc/>
     public bool Equals(Hit? other)
     {
-        return other is not null && Requests.SequenceEqual(other.Requests);
+        return other is not null && Requests.SequenceEqual(other.Requests) && Earlier.SequenceEqual(other.Earlier);
     }
 
     /// <inheritdoc/>
@@ -99,8 +105,8 @@ public sealed record Kill(CreatureId Target, string? Source = null, bool Forced 
 
 /// <summary>
 ///     An effect that kills, such as Doom, comes due, and leaves the target alive. It would have
-///     killed it on <paramref name="Amount"/> HP or less. The target doesn't change, and the
-///     receipt has it.
+///     killed it on <paramref name="Amount"/> HP or less. The target doesn't change, and the receipt
+///     has it.
 /// </summary>
 public sealed record Spare(CreatureId Target, string Source, int Amount) : ForecastEffect;
 

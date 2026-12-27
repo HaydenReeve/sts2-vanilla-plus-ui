@@ -240,12 +240,11 @@ public class CoopTests
     }
 
     /// <summary>
-    ///     A known gap. An attack works out each player's damage in turn, so Thorns on the first can take
-    ///     the Ceremonial Beast's Strength before it hits the second. The forecast works out both hits
-    ///     first.
+    ///     An attack works out each player's damage in turn, so Thorns on the first can take the
+    ///     Ceremonial Beast's Strength before it hits the second.
     /// </summary>
     [GameFact]
-    public void ThornsThatWeakensAnAttackBetweenPlayersIsNotForecast()
+    public void ThornsWeakensAnAttackBetweenPlayers()
     {
         using Fight fight = new(typeof(CeremonialBeastBoss), 2);
         fight.EndTurn();
@@ -253,9 +252,7 @@ public class CoopTests
         Fight.SetHp(beast, 53, 554);
         fight.Give<StrengthPower>(beast, 4).Give<ThornsPower>(fight.You, 3);
 
-        string difference = fight.Play().Differences[0];
-
-        Assert.Contains("forecast 58/80 HP 0 block, 58/80 HP 0 block", difference);
+        Assert.Empty(fight.Play().Differences);
         Assert.Equal((58, 62), (fight.You.CurrentHp, fight.Others.Single().CurrentHp));
     }
 }

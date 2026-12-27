@@ -74,8 +74,32 @@ public class CardTests
     }
 
     /// <summary>
-    ///     Pen Nib counts your attacks, and doubles only the tenth. The attacks on either side of
-    ///     it change what it says of a later hit.
+    ///     Particle Wall gives 9 block and comes back to your hand. As the turn ends, Cloak Clasp gives 1
+    ///     block for each card there, and Regret takes 1 HP for each.
+    /// </summary>
+    [GameTheory]
+    [InlineData(true, 80)]
+    [InlineData(false, 77)]
+    public void ACardThatComesBackCountsAsPartOfTheHand(bool hasClasp, int hp)
+    {
+        using Fight fight = new();
+        fight.Me.PlayerCombatState!.GainStars(2);
+        CardModel card = fight.Add(PileType.Hand, typeof(ParticleWall));
+        if (hasClasp)
+            fight.GiveRelic(typeof(CloakClasp));
+        else
+            fight.Add(PileType.Hand, typeof(Regret));
+
+        Comparison comparison = fight.TryPlay(card)!;
+
+        Assert.Null(comparison.Refused);
+        Assert.Empty(comparison.Differences);
+        Assert.Equal(hp, fight.You.CurrentHp);
+    }
+
+    /// <summary>
+    ///     Pen Nib counts your attacks, and doubles only the tenth. The attacks on either side of it
+    ///     change what it says of a later hit.
     /// </summary>
     [GameTheory]
     [InlineData(0, 34, false)]
