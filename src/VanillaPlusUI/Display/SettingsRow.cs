@@ -52,6 +52,7 @@ internal static class SettingsRow
             tickbox.IsTicked = ForecastDisplay.IsOn;
     }
 
+    // Harmony needs this name.
     // ReSharper disable once InconsistentNaming
     private static void AfterReady(NSettingsScreen __instance)
     {
