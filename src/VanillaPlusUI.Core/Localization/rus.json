@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "Конец вашего хода",
+  "EnemyTurnStarts": "Начало хода врагов",
+  "EnemiesAct": "Враги действуют",
+  "EnemyTurnEnds": "Конец хода врагов",
+  "YourTurnStarts": "Начало вашего хода",
+  "Chance": "Шанс {0}",
+  "DueNextRound": "сработает в следующем раунде",
+  "AfterDamage": "через {0} урона",
+  "Or": "или",
+  "NotCounted": "Не учтено",
+  "AnotherMod": "Другой мод может это изменить"
+}

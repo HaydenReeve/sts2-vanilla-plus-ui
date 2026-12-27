@@ -10,6 +10,7 @@ using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
@@ -219,7 +220,7 @@ internal static class ForecastDisplay
         if (refused is not null)
             MarkCard("?", 48, 128f, -192f);
         else if (random?.Text is
-            { } total)
+                 { } total)
             MarkCard(total, 30, null, 156f);
 
         foreach (Control badge in lastBadges.Values.Where(GodotObject.IsInstanceValid))
@@ -500,7 +501,7 @@ internal static class ForecastDisplay
             () => left is null ? Digits.Add(holder, like, font) : Digits.AddMark(holder, like, font)
         );
         mark.Text = text;
-        Digits.Place(mark, left ?? (-Digits.WidthOf(mark, text, font) / 2f), down, font);
+        Digits.Place(mark, left ?? -Digits.WidthOf(mark, text, font) / 2f, down, font);
         if (left is not null)
             ForecastLog.FollowsMark(hovered, mark);
     }
@@ -623,7 +624,8 @@ internal static class ForecastDisplay
             WorstOf(marks.Creature, shown) ?? TipText.WithoutLoss(shown!.Receipts.GetValueOrDefault(id)),
             marks.Creature.CurrentHp,
             card is null ? null : (card, Art.NameOf(card)),
-            (doom, ahead)
+            (doom, ahead),
+            TipPhrases.In(LocManager.Instance.Language)
         );
     }
 
@@ -690,8 +692,8 @@ internal static class ForecastDisplay
     /// <summary>
     ///     Writes what the hovered card's random hits are likely to do to <paramref name="creature"/>: the
     ///     chance that it dies, or the HP that it is likely to lose. What <paramref name="sum"/> has from
-    ///     other causes stays on the line. Returns <see langword="null"/> when chance doesn't
-    ///     decide anything.
+    ///     other causes stays on the line. Returns <see langword="null"/> when chance doesn't decide
+    ///     anything.
     /// </summary>
     private static LineText? OddsOf(Creature creature, Sum sum)
     {
@@ -701,6 +703,7 @@ internal static class ForecastDisplay
             return null;
 
         List<(Term, Change)> terms = sum.Terms.Where(t => t.Source != card).Select(t => (t, Change.None)).ToList();
+
         if (MayDie(forecast))
         {
             terms.Add((new Term { DeathOdds = forecast.Death!.Odds }, Change.None));
@@ -729,9 +732,7 @@ internal static class ForecastDisplay
     /// </summary>
     private static bool IsLeftToChance(Creature creature)
     {
-        return random is not null
-            && creature.Side == CombatSide.Enemy
-            && ForecastOf(creature)?.Outcomes.Count > 1;
+        return random is not null && creature.Side == CombatSide.Enemy && ForecastOf(creature)?.Outcomes.Count > 1;
     }
 
     /// <summary>
@@ -741,7 +742,7 @@ internal static class ForecastDisplay
     private static bool MayDie(CreatureForecast forecast)
     {
         return forecast.Death is
-            { } death
+                { } death
             && (death.Chance >= 0.01d || forecast.Likely.Contains(death));
     }
 
@@ -801,8 +802,8 @@ internal static class ForecastDisplay
 
     /// <summary>
     ///     Adds up the worst way the round of <paramref name="result"/> can go for
-    ///     <paramref name="creature"/>, or returns <see langword="null"/> when nothing in it needs
-    ///     to be told. Without a receipt, it gives the loss alone.
+    ///     <paramref name="creature"/>, or returns <see langword="null"/> when nothing in it needs to be
+    ///     told. Without a receipt, it gives the loss alone.
     /// </summary>
     private static Sum? SumOf(Creature creature, ForecastResult? result, string? cardId)
     {

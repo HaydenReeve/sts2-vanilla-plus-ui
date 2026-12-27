@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using VanillaPlusUI.Core.Display;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Lethal;
 using VanillaPlusUI.Core.Odds;
@@ -109,17 +110,24 @@ internal sealed record TipText
     ///     The identifier of Doom and how far the creature is from it, or <see langword="null"/> when it
     ///     has none.
     /// </param>
+    /// <param name="phrases">
+    ///     The words of the player's language, or <see langword="null"/> for English.
+    /// </param>
     public static TipText? Of(
         CreatureForecast forecast,
         Receipt? worst,
         int hp,
         (string Id, string Name)? card,
-        (string Id, DoomAhead Ahead)? doom = null
+        (string Id, DoomAhead Ahead)? doom = null,
+        TipPhrases? phrases = null
     )
     {
+        phrases ??= TipPhrases.In("eng");
         IReadOnlyList<ReceiptLine> lines = worst?.Lines ?? [];
-        TipPart? next = doom is ({ } id, { IsDueNext: true } ahead)
-            ? new TipPart(new Term(id, 0), $"due next round{(ahead.NextInDoubt ? "?" : "")}", TipColor.None)
+        TipPart? next = doom is ({ } id, {
+            IsDueNext: true,
+        } ahead)
+            ? new TipPart(new Term(id, 0), phrases.DueNextRound + (ahead.NextInDoubt ? "?" : ""), TipColor.None)
             {
                 Count = 1,
             }
@@ -133,16 +141,15 @@ internal sealed record TipText
             forecast.WorstHp,
             others.Count == 0 ? null : forecast.Outcomes.First(o => o.Hp == forecast.WorstHp).Odds,
             others.Count == 0 ? null : (others.Min(o => o.Hp), others.Max(o => o.Hp)),
-            MomentsOf(lines, card, doom?.Ahead),
+            MomentsOf(lines, card, doom?.Ahead, phrases),
             forecast.NotPreviewed,
             next
         );
     }
 
     /// <summary>
-    ///     Returns what the tooltip tells of <paramref name="receipt"/> for a creature that doesn't
-    ///     lose HP or get block: everything when its HP changes, and otherwise only the Doom that
-    ///     spares it.
+    ///     Returns what the tooltip tells of <paramref name="receipt"/> for a creature that doesn't lose
+    ///     HP or get block: everything when its HP changes, and otherwise only the Doom that spares it.
     /// </summary>
     public static Receipt? WithoutLoss(Receipt? receipt)
     {
@@ -162,7 +169,8 @@ internal sealed record TipText
     private static List<TipMoment> MomentsOf(
         IReadOnlyList<ReceiptLine> lines,
         (string Id, string Name)? card,
-        DoomAhead? doom
+        DoomAhead? doom,
+        TipPhrases phrases
     )
     {
         List<TipMoment> moments = [];
@@ -175,7 +183,7 @@ internal sealed record TipText
             ReceiptLine line = lines[i];
             effects.Add(
                 line.Event == ReceiptEvent.Spared
-                    ? [PartOf(line, doom)]
+                    ? [PartOf(line, doom, phrases)]
                     : PartsOf(line, line.Source != HpLoss.ATTACK && line.Source != card?.Id)
             );
             missing += line.Overkill;
@@ -195,20 +203,21 @@ internal sealed record TipText
         (ReceiptMoment, bool, string Name) KeyOf(ReceiptLine line)
         {
             string name = card?.Id == line.Source && line.Source is not null ? card!.Value.Name :
-                line.Certain || line.Event == ReceiptEvent.Spared ? NameOf(line.Moment) : $"{HpOutcome.OddsOf(line.Chance)} chance";
+                line.Certain || line.Event == ReceiptEvent.Spared ? NameOf(line.Moment, phrases) :
+                string.Format(phrases.Chance, HpOutcome.OddsOf(line.Chance));
             return (line.Moment, line.Event == ReceiptEvent.BlockCleared, name);
         }
     }
 
-    private static string NameOf(ReceiptMoment moment)
+    private static string NameOf(ReceiptMoment moment, TipPhrases phrases)
     {
         return moment switch
         {
-            ReceiptMoment.PlayerTurnEnd => "Your turn ends",
-            ReceiptMoment.EnemyTurnStart => "Enemies\u2019 turn starts",
-            ReceiptMoment.EnemyActions => "Enemies act",
-            ReceiptMoment.EnemyTurnEnd => "Enemies\u2019 turn ends",
-            _ => "Your turn starts",
+            ReceiptMoment.PlayerTurnEnd => phrases.YourTurnEnds,
+            ReceiptMoment.EnemyTurnStart => phrases.EnemyTurnStarts,
+            ReceiptMoment.EnemyActions => phrases.EnemiesAct,
+            ReceiptMoment.EnemyTurnEnd => phrases.EnemyTurnEnds,
+            _ => phrases.YourTurnStarts,
         };
     }
 
@@ -216,11 +225,15 @@ internal sealed record TipText
     ///     Returns what Doom says as it comes due and leaves the creature alive: how much more damage it
     ///     would have taken.
     /// </summary>
-    private static TipPart PartOf(ReceiptLine line, DoomAhead? doom)
+    private static TipPart PartOf(ReceiptLine line, DoomAhead? doom, TipPhrases phrases)
     {
-        int damage = doom?.Damage ?? (line.HpAfter - line.Amount);
+        int damage = doom?.Damage ?? line.HpAfter - line.Amount;
         string mark = doom?.DamageInDoubt == true ? "?" : "";
-        return new TipPart(new Term(line.Source, 0), $"in {damage}{mark} damage", TipColor.None) { Count = 1 };
+        return new TipPart(
+            new Term(line.Source, 0),
+            string.Format(phrases.AfterDamage, $"{damage}{mark}"),
+            TipColor.None
+        ) { Count = 1 };
     }
 
     /// <summary>
@@ -233,6 +246,7 @@ internal sealed record TipText
     {
         if (line.Event == ReceiptEvent.BlockCleared)
             return [new TipPart(null, Signed(line.BlockChange), TipColor.Block)];
+
         if (line.Event == ReceiptEvent.Killed)
         {
             return

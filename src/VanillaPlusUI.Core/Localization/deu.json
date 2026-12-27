@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "Ende deines Zuges",
+  "EnemyTurnStarts": "Beginn des Gegnerzuges",
+  "EnemiesAct": "Gegner handeln",
+  "EnemyTurnEnds": "Ende des Gegnerzuges",
+  "YourTurnStarts": "Beginn deines Zuges",
+  "Chance": "{0} Chance",
+  "DueNextRound": "wirkt nächste Runde",
+  "AfterDamage": "noch {0} Schaden",
+  "Or": "oder",
+  "NotCounted": "Nicht berücksichtigt",
+  "AnotherMod": "Eine andere Mod könnte dies ändern"
+}

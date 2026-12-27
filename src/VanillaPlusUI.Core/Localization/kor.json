@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "내 턴 종료 시",
+  "EnemyTurnStarts": "적 턴 시작 시",
+  "EnemiesAct": "적 행동",
+  "EnemyTurnEnds": "적 턴 종료 시",
+  "YourTurnStarts": "내 턴 시작 시",
+  "Chance": "{0} 확률",
+  "DueNextRound": "다음 라운드에 발동",
+  "AfterDamage": "발동까지 피해 {0}",
+  "Or": "또는",
+  "NotCounted": "계산되지 않음",
+  "AnotherMod": "다른 모드가 바꿀 수 있음"
+}

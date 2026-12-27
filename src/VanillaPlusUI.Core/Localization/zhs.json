@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "你的回合结束时",
+  "EnemyTurnStarts": "敌方回合开始时",
+  "EnemiesAct": "敌人行动",
+  "EnemyTurnEnds": "敌方回合结束时",
+  "YourTurnStarts": "你的回合开始时",
+  "Chance": "{0}几率",
+  "DueNextRound": "下一轮生效",
+  "AfterDamage": "再受到{0}点伤害后生效",
+  "Or": "或",
+  "NotCounted": "未计入",
+  "AnotherMod": "其他模组可能会改变此项"
+}

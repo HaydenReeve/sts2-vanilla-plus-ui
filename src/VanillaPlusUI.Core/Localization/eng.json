@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "Your turn ends",
+  "EnemyTurnStarts": "Enemies’ turn starts",
+  "EnemiesAct": "Enemies act",
+  "EnemyTurnEnds": "Enemies’ turn ends",
+  "YourTurnStarts": "Your turn starts",
+  "Chance": "{0} chance",
+  "DueNextRound": "due next round",
+  "AfterDamage": "in {0} damage",
+  "Or": "or",
+  "NotCounted": "Not counted",
+  "AnotherMod": "Another mod may change this"
+}

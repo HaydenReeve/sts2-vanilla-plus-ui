@@ -59,11 +59,6 @@ internal sealed class ForecastTip
 
     private const float COLUMN_GAP = 10f;
 
-    /// <summary>
-    ///     What stands for all that has no name a player would know, which is code of another mod's.
-    /// </summary>
-    private const string UNNAMED = "Another mod may change this";
-
     private static readonly Color grey = new("A9B4BA");
 
     private static readonly AccessTools.FieldRef<Dictionary<Control, NHoverTipSet>> gameTips
@@ -94,6 +89,7 @@ internal sealed class ForecastTip
         Width = 1f, BreakFlags = TextServer.LineBreakFlag.Mandatory | TextServer.LineBreakFlag.WordBound,
     };
 
+    private readonly TipPhrases phrases = TipPhrases.In(LocManager.Instance.Language);
     private readonly Reused<TextureRect> pictures;
     private readonly Font plain;
     private readonly Control root;
@@ -130,7 +126,7 @@ internal sealed class ForecastTip
         named = new TipLines(float.PositiveInfinity, text => WidthOf(text), BreaksOf);
 
         // This is wider than a row, so the code that breaks one is compiled now.
-        AddInDoubt(UNNAMED);
+        AddInDoubt(phrases.AnotherMod);
     }
 
     /// <summary>
@@ -270,7 +266,7 @@ internal sealed class ForecastTip
         if (text.Others is var (least, most))
         {
             string others = least == most ? $"{most}" : $"{least}\u2013{most}";
-            lines.Add(TextOf("or", grey, SPACE) with { CanStart = true });
+            lines.Add(TextOf(phrases.Or, grey, SPACE) with { CanStart = true });
             lines.Add(PictureOf(Art.HeartIcon, PICTURE, PAST_PICTURE) with { Before = SPACE });
             lines.Add(TextOf(others, StsColors.cream, isBold: true));
         }
@@ -371,7 +367,7 @@ internal sealed class ForecastTip
 
         if (titles.Exists(t => t is not null))
         {
-            y = WriteName("Not counted", y, top);
+            y = WriteName(phrases.NotCounted, y, top);
             lines.Clear();
             foreach (string name in titles.OfType<string>())
                 AddInDoubt(name);
@@ -383,7 +379,7 @@ internal sealed class ForecastTip
             return y;
 
         lines.Clear();
-        AddInDoubt(UNNAMED);
+        AddInDoubt(phrases.AnotherMod);
         return WriteRows(y + NAME_GAP, ROW);
     }
 

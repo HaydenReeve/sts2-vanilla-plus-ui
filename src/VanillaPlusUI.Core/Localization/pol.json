@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "Koniec twojej tury",
+  "EnemyTurnStarts": "Początek tury przeciwnika",
+  "EnemiesAct": "Przeciwnicy działają",
+  "EnemyTurnEnds": "Koniec tury przeciwnika",
+  "YourTurnStarts": "Początek twojej tury",
+  "Chance": "Szansa: {0}",
+  "DueNextRound": "zadziała w następnej rundzie",
+  "AfterDamage": "jeszcze {0} pkt. obrażeń",
+  "Or": "lub",
+  "NotCounted": "Nieuwzględnione",
+  "AnotherMod": "Inny mod może to zmienić"
+}

@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "จบเทิร์นของคุณ",
+  "EnemyTurnStarts": "เริ่มเทิร์นศัตรู",
+  "EnemiesAct": "ศัตรูลงมือ",
+  "EnemyTurnEnds": "จบเทิร์นศัตรู",
+  "YourTurnStarts": "เริ่มเทิร์นของคุณ",
+  "Chance": "โอกาส {0}",
+  "DueNextRound": "มีผลในรอบถัดไป",
+  "AfterDamage": "เมื่อได้รับความเสียหายอีก {0}",
+  "Or": "หรือ",
+  "NotCounted": "ไม่ได้นับรวม",
+  "AnotherMod": "ม็อดอื่นอาจเปลี่ยนสิ่งนี้"
+}

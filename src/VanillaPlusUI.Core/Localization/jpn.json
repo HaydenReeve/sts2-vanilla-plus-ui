@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "自分のターン終了時",
+  "EnemyTurnStarts": "敵のターン開始時",
+  "EnemiesAct": "敵の行動",
+  "EnemyTurnEnds": "敵のターン終了時",
+  "YourTurnStarts": "自分のターン開始時",
+  "Chance": "確率{0}",
+  "DueNextRound": "次のラウンドに発動",
+  "AfterDamage": "あと{0}ダメージで発動",
+  "Or": "または",
+  "NotCounted": "計算対象外",
+  "AnotherMod": "他のMODにより変わる可能性あり"
+}

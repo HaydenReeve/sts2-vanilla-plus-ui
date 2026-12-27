@@ -1,0 +1,13 @@
+{
+  "YourTurnEnds": "Turunun sonu",
+  "EnemyTurnStarts": "Düşman turunun başı",
+  "EnemiesAct": "Düşmanlar hamle yapar",
+  "EnemyTurnEnds": "Düşman turunun sonu",
+  "YourTurnStarts": "Turunun başı",
+  "Chance": "{0} ihtimal",
+  "DueNextRound": "sonraki rauntta etkili",
+  "AfterDamage": "{0} hasar sonra",
+  "Or": "veya",
+  "NotCounted": "Hesaba katılmadı",
+  "AnotherMod": "Başka bir mod bunu değiştirebilir"
+}

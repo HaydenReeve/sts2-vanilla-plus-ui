@@ -1,13 +1,14 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Shouldly;
+
+using VanillaPlusUI.Core.Display;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Lethal;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Display;
-
-using Shouldly;
 
 using Xunit;
 
@@ -181,9 +182,8 @@ public class TipTests
             Times = 2, HpChange = -12, HpAfter = 31,
         };
         CreatureForecast forecast = new([new HpOutcome(31, 1d, [])]);
-        TipPart part = TipText
-            .Of(forecast, new Receipt(43, 0, [beckons]), 43, null)!.Moments
-            .ShouldHaveSingleItem()
+        TipPart part = TipText.Of(forecast, new Receipt(43, 0, [beckons]), 43, null)!
+            .Moments.ShouldHaveSingleItem()
             .Effects.ShouldHaveSingleItem()
             .ShouldHaveSingleItem();
 
@@ -228,6 +228,27 @@ public class TipTests
         tip.Moments[0].Effects.ShouldHaveSingleItem().ShouldHaveSingleItem().Figure.ShouldBe(damage);
         tip.Next!.Figure.ShouldBe(next);
         TipText.Of(forecast, null, 249, null, (DOOM, ahead with { IsDueNext = false })).ShouldBeNull();
+    }
+
+    /// <summary>
+    ///     The names of the moments, the odds, and what Doom says follow the game's language.
+    /// </summary>
+    [Fact]
+    public void TheWordsAreInTheLanguageOfTheGame()
+    {
+        CreatureForecast forecast = new([new HpOutcome(249, 1d, [])]);
+        ReceiptLine[] lines =
+        [
+            plating, Attack(3, 1) with { Chance = 0.64 },
+            new(ReceiptMoment.EnemyTurnEnd, ReceiptEvent.Spared, DOOM, 234) { HpAfter = 249 },
+        ];
+        DoomAhead ahead = new(15, true, true, true);
+
+        TipText tip = TipText.Of(forecast, new Receipt(249, 0, lines), 249, null, (DOOM, ahead), TipPhrases.In("deu"))!;
+
+        tip.Moments.Select(m => m.Name).ShouldBe(["Ende deines Zuges", "64% Chance", "Ende des Gegnerzuges"]);
+        tip.Moments[^1].Effects[0][0].Figure.ShouldBe("noch 15? Schaden");
+        tip.Next!.Figure.ShouldBe("wirkt n\u00e4chste Runde?");
     }
 
     /// <summary>
