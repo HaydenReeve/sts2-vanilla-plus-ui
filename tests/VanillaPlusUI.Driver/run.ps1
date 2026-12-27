@@ -64,6 +64,8 @@ function Start-Game([string] $AppData, [int] $NetId, [bool] $WithMod, [string[]]
             )
         }
     } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $account 'settings.save')
+    # The mod remembers how the last run left its switch.
+    Remove-Item (Join-Path $account 'mod_data/vanillaplusui*/data/switch.txt') -ErrorAction Ignore
 
     $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $game 'SlayTheSpire2.exe'))
     $start.WorkingDirectory = $game

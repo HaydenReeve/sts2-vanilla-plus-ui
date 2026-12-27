@@ -1,0 +1,68 @@
+using MegaCrit.Sts2.Core.ControllerInput;
+using MegaCrit.Sts2.Core.DevConsole;
+using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Screens;
+using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
+
+namespace VanillaPlusUI.Driver;
+
+/// <summary>
+///     Opens the game's settings during a run and presses the mod's tickbox in them. The game makes
+///     that screen from its own scenes, so only a running game can show whether the row still fits in
+///     it.
+/// </summary>
+public sealed class SettingsConsoleCmd : AbstractConsoleCmd
+{
+    /// <inheritdoc/>
+    public override string CmdName => "settings";
+
+    /// <inheritdoc/>
+    public override string Args => "<open|row|press|close>";
+
+    /// <inheritdoc/>
+    public override string Description =>
+        "Opens or closes the settings, or goes to the Vanilla+ UI tickbox in them or presses it.";
+
+    /// <inheritdoc/>
+    public override bool IsNetworked => false;
+
+    /// <inheritdoc/>
+    public override CmdResult Process(Player? issuingPlayer, string[] args)
+    {
+        if (NRun.Instance is not
+            { } run)
+            return new CmdResult(false, "This needs a run.");
+
+        NTickbox? tickbox = run.FindChild("VanillaPlusUI", owned: false)?.GetNode<NTickbox>("SettingsTickbox");
+
+        switch (args)
+        {
+            case ["open"]:
+                _ = run.GlobalUi.SubmenuStack.ShowScreen(CapstoneSubmenuType.Settings);
+                return new CmdResult(true, "Opened the settings.");
+
+            case ["row"] when tickbox is not null:
+                // The page scrolls to whatever a controller goes to.
+                PointConsoleCmd.SetInput(InputType.Controller);
+                tickbox.GrabFocus();
+                return new CmdResult(true, "Went to the tickbox.");
+
+            case ["press"] when tickbox is not null:
+                tickbox.ForceToggleTick();
+                return new CmdResult(true, $"The tickbox is {(tickbox.IsTicked ? "ticked" : "empty")}.");
+
+            case ["row" or "press"]:
+                return new CmdResult(false, "The settings have no Vanilla+ UI row.");
+
+            case ["close"]:
+                NCapstoneContainer.Instance?.Close();
+                return new CmdResult(true, "Closed the settings.");
+
+            default:
+                return new CmdResult(false, $"Usage: {CmdName} {Args}");
+        }
+    }
+}

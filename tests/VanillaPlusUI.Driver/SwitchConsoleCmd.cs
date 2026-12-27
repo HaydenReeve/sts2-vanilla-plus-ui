@@ -16,7 +16,7 @@ public sealed class SwitchConsoleCmd : AbstractConsoleCmd
     public override string Args => "";
 
     /// <inheritdoc/>
-    public override string Description => "Switches the forecast off or on, as the key does.";
+    public override string Description => "Switches the forecast off or on, as the key and the tickbox do.";
 
     /// <inheritdoc/>
     public override bool IsNetworked => true;

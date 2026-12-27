@@ -133,7 +133,7 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
         return NRun.Instance!.GlobalUi.MultiplayerPlayerContainer.GetChildren().OfType<NMultiplayerPlayerState>();
     }
 
-    private static void SetInput(InputType type)
+    internal static void SetInput(InputType type)
     {
         Traverse.Create(NControllerManager.Instance).Property("InputType").SetValue(type);
     }
