@@ -138,7 +138,7 @@ The tests run at three levels, from the engine alone to the running game.
 
 | Kind | What it does | Needs the game |
 | --- | --- | --- |
-| Unit tests | Test the forecast engine. | No |
+| Unit tests | Test the forecast engine, and check the mod against the first three of Mega Crit's [Workshop rules](https://megacrit.com/sts2-mod-rules/). | No |
 | Fight tests | Play rounds in the game's own code, with no window, and compare them with the forecast. | Yes |
 | In-game tests | A driver mod plays scripted fights in a copy of the game. | Yes |
 

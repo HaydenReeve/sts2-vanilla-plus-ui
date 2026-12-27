@@ -138,6 +138,12 @@
           "xunit.extensibility.core": "[2.9.2]"
         }
       },
+      "vanillaplusui": {
+        "type": "Project",
+        "dependencies": {
+          "VanillaPlusUI.Core": "[1.0.0, )"
+        }
+      },
       "vanillaplusui.core": {
         "type": "Project"
       }
