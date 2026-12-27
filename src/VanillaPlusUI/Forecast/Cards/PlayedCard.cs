@@ -17,4 +17,9 @@ internal sealed record PlayedCard(CardModel Card, CardPlay Play)
     ///     of its steps can come before or after that. They are in its <see cref="Trace.Memory"/>.
     /// </summary>
     public Trace InDoubt { get; init; } = Trace.Empty;
+
+    /// <summary>
+    ///     Whether the card comes back to its owner's hand, as Particle Wall does.
+    /// </summary>
+    public bool Returns { get; init; }
 }

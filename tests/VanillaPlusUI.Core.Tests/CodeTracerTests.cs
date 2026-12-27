@@ -92,6 +92,17 @@ public class CodeTracerTests
         new CodeTracer(new LoopingReader()).Trace(method, [CodeTracer.Unknown]).ShouldBeNull();
     }
 
+    /// <summary>
+    ///     A cast to a type that the object isn't of throws, so nothing after it runs.
+    /// </summary>
+    [Fact]
+    public void ACastIsOnlyFollowedForAnObjectOfTheType()
+    {
+        Trace(nameof(Cards.HitsForAMemo), new Memo { Kept = 6 }).ShouldBe(["Hit 6"]);
+        Trace(nameof(Cards.HitsForAMemo), new Counter()).ShouldBeNull();
+        Trace(nameof(Cards.HitsForAMemo)).ShouldBe([$"Hit {CodeTracer.Unknown}"]);
+    }
+
     [Fact]
     public void AnUnknownCallCannotBeRead()
     {
@@ -547,6 +558,11 @@ public class CodeTracerTests
         {
             await Hit(6);
             await Hit(3);
+        }
+
+        public static async Task HitsForAMemo(object memo)
+        {
+            await Hit(((Memo)memo).Kept);
         }
 
         public static async Task ThreeHits()

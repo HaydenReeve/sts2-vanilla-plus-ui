@@ -14,4 +14,14 @@ public interface IReactiveReader
     ///     Returns the effects this reader forecasts in response to <paramref name="change"/>.
     /// </summary>
     IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger);
+
+    /// <summary>
+    ///     Returns what answers <paramref name="hit"/> before the same hit reaches the next creature. The
+    ///     hit comes to <see cref="React"/> as well once it has landed on them all, marked as
+    ///     <see cref="HitLanded.IsAnsweredAhead"/> when anything did.
+    /// </summary>
+    IEnumerable<ForecastEffect> ReactAhead(HitLanded hit, Ledger ledger)
+    {
+        return [];
+    }
 }

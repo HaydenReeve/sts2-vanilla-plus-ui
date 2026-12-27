@@ -19,16 +19,21 @@ namespace VanillaPlusUI.Forecast;
 
 /// <summary>
 ///     Whom the code of a model can change: the creature that holds it, that creature's foes, and the
-///     others on its side.
+///     others on its side. <paramref name="Blocks"/> says that it may give any of them block.
 /// </summary>
-internal readonly record struct Reach(bool Holder, bool Foes, bool Friends)
+internal readonly record struct Reach(bool Holder, bool Foes, bool Friends, bool Blocks = false)
 {
     /// <summary>Everyone in the fight.</summary>
-    public static readonly Reach All = new(true, true, true);
+    public static readonly Reach All = new(true, true, true, true);
 
     public static Reach operator |(Reach one, Reach other)
     {
-        return new Reach(one.Holder || other.Holder, one.Foes || other.Foes, one.Friends || other.Friends);
+        return new Reach(
+            one.Holder || other.Holder,
+            one.Foes || other.Foes,
+            one.Friends || other.Friends,
+            one.Blocks || other.Blocks
+        );
     }
 }
 
@@ -186,7 +191,7 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
                 : !Equals(arguments[target.Position], owner))
             Note(method);
         else
-            found |= new Reach(true, false, false);
+            found |= new Reach(true, false, false, method.Name == nameof(CreatureCmd.GainBlock));
 
         return new Call(CodeTracer.Unknown);
     }
@@ -254,7 +259,12 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
     {
         bool helps = helping.Contains(method.Name);
         // A power can be good or bad for whoever gets it.
-        found |= new Reach(true, !helps, helps || method.DeclaringType == typeof(PowerCmd));
+        found |= new Reach(
+            true,
+            !helps,
+            helps || method.DeclaringType == typeof(PowerCmd),
+            method.Name == nameof(CreatureCmd.GainBlock)
+        );
     }
 
     private void NotePatches(MethodBase method)

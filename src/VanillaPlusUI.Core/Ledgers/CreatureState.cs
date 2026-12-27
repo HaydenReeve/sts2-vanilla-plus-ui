@@ -24,13 +24,21 @@ namespace VanillaPlusUI.Core.Ledgers;
 public sealed record CreatureState
     (CreatureId Id, Side Side, int Hp, int MaxHp, int Block = 0, CreatureId? OwnerId = null)
 {
+    private static readonly ImmutableSortedDictionary<string, int> none
+        = ImmutableSortedDictionary<string, int>.Empty.WithComparers(StringComparer.Ordinal);
+
     private static readonly ImmutableArray<History> untouched = [new([], 0, default(Aftermath), 1d)];
 
     /// <summary>
     ///     Power amounts keyed by the adapter's power identifier, in ordinal order.
     /// </summary>
-    public ImmutableSortedDictionary<string, int> Powers { get; private init; }
-        = ImmutableSortedDictionary<string, int>.Empty.WithComparers(StringComparer.Ordinal);
+    public ImmutableSortedDictionary<string, int> Powers { get; private init; } = none;
+
+    /// <summary>
+    ///     The amounts of the powers that the game has taken away since the step began. It lists what acts
+    ///     before the first of them does, so a power that goes partway through still has its turn.
+    /// </summary>
+    public ImmutableSortedDictionary<string, int> Removed { get; internal init; } = none;
 
     /// <summary>
     ///     What the creature does in place of the move it planned, in the adapter's terms, or
@@ -85,7 +93,8 @@ public sealed record CreatureState
             && HasLeft == other.HasLeft
             && Equals(NewMove, other.NewMove)
             && Equals(Orbs, other.Orbs)
-            && HasPowersOf(other);
+            && Has(other.Powers, Powers)
+            && Has(other.Removed, Removed);
     }
 
     /// <summary>
@@ -162,18 +171,18 @@ public sealed record CreatureState
             : this with { Histories = histories, DeathBeforeActingChance = death };
     }
 
-    // Merging compares powers often, so this avoids the allocations LINQ would make.
-    private bool HasPowersOf(CreatureState other)
+    // Merging compares powers often, and LINQ would allocate each time.
+    private static bool Has(ImmutableSortedDictionary<string, int> others, ImmutableSortedDictionary<string, int> mine)
     {
-        if (ReferenceEquals(Powers, other.Powers))
+        if (ReferenceEquals(mine, others))
             return true;
 
-        if (Powers.Count != other.Powers.Count)
+        if (mine.Count != others.Count)
             return false;
 
-        foreach ((string key, int value) in Powers)
+        foreach ((string key, int value) in mine)
         {
-            if (other.PowerAmount(key) != value)
+            if (others.GetValueOrDefault(key) != value)
                 return false;
         }
 

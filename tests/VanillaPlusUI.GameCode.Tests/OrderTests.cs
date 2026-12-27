@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
@@ -67,6 +69,24 @@ public class OrderTests
 
         Assert.Empty(fight.Play().Differences);
         Assert.Equal(80, fight.You.CurrentHp);
+    }
+
+    /// <summary>
+    ///     The Dark that you evoke kills the giver after the game has listed what acts as the turn ends.
+    ///     Each Constrict then still acts once, though it is gone.
+    /// </summary>
+    [GameFact]
+    public void ConstrictActsOnceMoreWhenItsGiverDiesAsTheTurnEnds()
+    {
+        using Fight fight = new(2, 0, 2);
+        Creature other = fight.Others.Single();
+        Fight.SetHp(fight.Enemies[0], 3, 40);
+        _ = fight.AddOrb(typeof(DarkOrb), 1).Give<ConsumingShadowPower>(fight.You, 1);
+        _ = fight.Give<ConstrictPower>(fight.You, 3).Give<ConstrictPower>(other, 4);
+
+        Assert.Empty(fight.Play().Differences);
+        Assert.True(fight.Enemies.Count == 1 || fight.Enemies[0].IsDead);
+        Assert.Equal((77, 76), (fight.You.CurrentHp, other.CurrentHp));
     }
 
     [GameFact]

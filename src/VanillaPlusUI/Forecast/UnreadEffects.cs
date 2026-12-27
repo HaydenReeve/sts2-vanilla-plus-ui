@@ -58,6 +58,12 @@ internal static class UnreadEffects
     ];
 
     /// <summary>
+    ///     The hooks that answer block, as Juggernaut does with damage.
+    /// </summary>
+    private static readonly string[] blocked =
+        [nameof(AbstractModel.BeforeBlockGained), nameof(AbstractModel.AfterBlockGained)];
+
+    /// <summary>
     ///     The hooks above, and those that answer what one of them starts.
     /// </summary>
     public static IReadOnlyCollection<string> Acting => acting;
@@ -209,6 +215,7 @@ internal static class UnreadEffects
         Acts(type);
         ActsOnOrbsAlone(type);
         EffectReach.Of(type, Acting);
+        _ = EffectReach.Of(type, blocked);
         Draws.ReadAhead(type);
 
         foreach ((OverrideFinder starts, OverrideFinder answers) in chains)
@@ -275,13 +282,29 @@ internal static class UnreadEffects
                 Reach reach = WithMoves(EffectReach.Of(model.GetType(), Acting), creature);
                 // An orb that a mod adds may only write something down for when it is evoked.
                 bool isIdle = model is OrbModel && reach == default(Reach);
-                foreach (Creature reached in living.Where(c =>
-                             c == creature ? !isIdle : c.Side == creature.Side ? reach.Friends : reach.Foes
-                         ))
-                    found[reached].Add(model.Id.ToString());
+                Mark(creature, reach, !isIdle, model.Id.ToString());
             }
 
             continue;
+
+            // A reader forecasts what answers block, but only the block that the forecast knows of.
+            void Mark(Creature holder, Reach reach, bool itself, string source)
+            {
+                foreach (Creature reached in living.Where(c =>
+                             c == holder ? itself : c.Side == holder.Side ? reach.Friends : reach.Foes
+                         ))
+                {
+                    if (found[reached].Contains(source))
+                        continue;
+
+                    found[reached].Add(source);
+                    if (!reach.Blocks)
+                        continue;
+
+                    foreach (PowerModel power in reached.Powers)
+                        Mark(reached, WithMoves(EffectReach.Of(power.GetType(), blocked), reached), false, source);
+                }
+            }
 
             bool MayAct(AbstractModel model)
             {

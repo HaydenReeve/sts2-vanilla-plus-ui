@@ -87,6 +87,11 @@ internal sealed class CardPlays
     /// </summary>
     private const string HOW_IT_PLAYS = "how the game plays any card";
 
+    /// <summary>
+    ///     The method that says where a card goes once it is played.
+    /// </summary>
+    private const string HOW_IT_ENDS = "GetResultLocationForCardPlay";
+
     private readonly CardModel card;
     private readonly ICombatState combat;
     private readonly bool exhausts;
@@ -129,6 +134,12 @@ internal sealed class CardPlays
     /// </summary>
     private Creature? struck;
 
+    /// <summary>
+    ///     Where the card goes once it is played, unless something redirects it, or
+    ///     <see langword="null"/> when that can't be read.
+    /// </summary>
+    private PileType? pile;
+
     private CodeTracer tracer;
 
     /// <summary>
@@ -140,7 +151,7 @@ internal sealed class CardPlays
         this.combat = combat;
         CardVocabulary.NoteKeywords(card);
         exhausts = card.Keywords.Contains(CardKeyword.Exhaust);
-        usual = AccessTools.Method(card.GetType(), "GetResultLocationForCardPlay").DeclaringType == typeof(CardModel)
+        usual = AccessTools.Method(card.GetType(), HOW_IT_ENDS).DeclaringType == typeof(CardModel)
             ? new CardLocation(card.Owner, UsualPile(), CardPilePosition.Bottom)
             : null;
         vocabulary = new CardVocabulary(card) { Notes = notes };
@@ -196,7 +207,11 @@ internal sealed class CardPlays
                 CreatureMap.IdOf(card.Owner.Creature),
                 trace?.Steps.Cast<CardStep>().ToList()
             )
-        ) { InDoubt = trace is null ? Trace.Empty : read!.DoubtsOf(trace) };
+        )
+        {
+            InDoubt = trace is null ? Trace.Empty : read!.DoubtsOf(trace),
+            Returns = read?.pile == PileType.Hand,
+        };
     }
 
     /// <summary>
@@ -261,6 +276,22 @@ internal sealed class CardPlays
         return null;
     }
 
+    /// <summary>
+    ///     Returns the pile that the card goes to by its own rule, or by the game's when it has none. This
+    ///     is <see langword="null"/> when that can't be read.
+    /// </summary>
+    private PileType? OwnPile()
+    {
+        return usual?.pileType
+            ?? (tracer.FieldOfResult(
+                AccessTools.Method(card.GetType(), HOW_IT_ENDS),
+                [card],
+                AccessTools.Field(typeof(CardLocation), nameof(CardLocation.pileType))
+            ) is int known
+                ? (PileType)known
+                : null);
+    }
+
     private Trace? Follow()
     {
         if (GameplayMods.Any && IsPlayChanged())
@@ -270,6 +301,7 @@ internal sealed class CardPlays
         }
 
         ForecastLog.ReadsCard();
+        pile = OwnPile();
         vocabulary.Started = true;
         redirecting.AddRange(listeners.Where(Redirects));
         Trace? trace = OtherMods.NotesOnPlay(card, ArgumentsFor, tracer.GoOn(Trace.Empty));
@@ -426,7 +458,7 @@ internal sealed class CardPlays
                 ? [card]
                 : [];
         return combat.Creatures.Any(c => StartsAChain(c, trace)) ? "what may answer a power or a card it gives" :
-            (movesCards || MovesResult()) && TurnReaders.ReadsHand(card.Owner, AnswersExhaust) ? "the hand it leaves" :
+            (movesCards || MovesResult() || pile is null) && TurnReaders.ReadsHand(card.Owner, AnswersExhaust) ? "the hand it leaves" :
             exhausted.Any(c => !c.HasTurnEndInHandEffect && UnreadEffects.MayChangeHpOrBlock(c.GetType()))
                 ? "a card it may exhaust" :
             movesCards && MayLeaveEtherealCards() ? "an Ethereal card it may leave in the hand" :
