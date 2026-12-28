@@ -28,7 +28,7 @@ internal static class CardPicture
     /// </summary>
     public static void Prepare()
     {
-        CardShader.Shader.GetRid();
+        _ = CardShader.Shader.GetRid();
     }
 
     /// <summary>

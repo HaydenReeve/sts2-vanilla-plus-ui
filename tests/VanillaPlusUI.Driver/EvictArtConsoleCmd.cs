@@ -11,9 +11,9 @@ using VanillaPlusUI.Display;
 namespace VanillaPlusUI.Driver;
 
 /// <summary>
-///     Loads and evicts <c>skull.png</c> from <see cref="AssetCache"/>. Verifies that the cache disposes
-///     its copy while <see cref="Art.SkullIcon"/> and <see cref="Art.ArrowIcon"/> stay usable and
-///     <see cref="ModEntry.Failsafe"/> stays armed.
+///     Loads and evicts <c>skull.png</c> from <see cref="AssetCache"/>. Verifies that the cache
+///     disposes its copy while <see cref="Art.SkullIcon"/> and <see cref="Art.ArrowIcon"/> stay usable
+///     and <see cref="ModEntry.Failsafe"/> stays armed.
 /// </summary>
 public sealed class EvictArtConsoleCmd : AbstractConsoleCmd
 {
