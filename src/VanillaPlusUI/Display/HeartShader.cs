@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 using Godot;
 
+using MegaCrit.Sts2.Core.Logging;
+
 namespace VanillaPlusUI.Display;
 
 /// <summary>
@@ -331,7 +333,26 @@ internal static class HeartShader
                """,
     };
 
-    private static readonly ImageTexture field = ImageTexture.CreateFromImage(Field(Art.HeartIcon.Texture.GetImage()));
+    private static readonly ImageTexture field = BuildField();
+
+    private static ImageTexture BuildField()
+    {
+        if (ReferenceEquals(Art.HeartIcon.Texture, Art.Missing))
+            return Art.Missing;
+
+        Image? image = Art.HeartIcon.Texture.GetImage();
+
+        if (image is null
+            || !GodotObject.IsInstanceValid(image)
+            || image.GetWidth() < picture.End.X
+            || image.GetHeight() < picture.End.Y)
+        {
+            Log.Warn("[VanillaPlusUI] Heart texture image is missing or too small.");
+            return Art.Missing;
+        }
+
+        return ImageTexture.CreateFromImage(Field(image));
+    }
 
     /// <summary>
     ///     The paint for one heart. Its node sets where the heart is and what it shows.

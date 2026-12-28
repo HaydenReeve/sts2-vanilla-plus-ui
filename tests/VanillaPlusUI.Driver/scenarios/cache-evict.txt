@@ -1,0 +1,13 @@
+# Loads skull.png via AssetCache, evicts missed cache assets, then enters a second fight with 200 Poison on an Exoskeleton (capped at 9 by Hard to Kill).
+fight NIBBITS_WEAK 7
+wait combat-started
+wait 3
+evictart stage
+wait 1
+evictart check
+fight EXOSKELETONS_WEAK 7
+wait combat-started
+power POISON_POWER 200 1
+wait 4
+evictart check
+screenshot cache-evict-skull-alive
