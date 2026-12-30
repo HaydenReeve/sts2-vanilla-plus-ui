@@ -190,6 +190,6 @@ For a dry run, start the release workflow by hand from the Actions tab. It build
 
 ## Licence
 
-GPL-3.0. See [LICENSE](LICENSE).
+The mod uses the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
 
-Vanilla+ UI is an unofficial fan mod. Mega Crit doesn't endorse or support it. Mega Crit owns the game art in the images under `assets/`, and the GPL-3.0 licence doesn't cover that art.
+Vanilla+ UI is an unofficial fan mod. Mega Crit doesn't endorse or support it. Mega Crit owns the game art in the images under `assets/`, and the AGPL-3.0 licence doesn't cover that art.
