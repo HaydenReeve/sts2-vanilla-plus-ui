@@ -29,6 +29,8 @@ public static class ModEntry
     /// </summary>
     private const Key SWITCH = Key.F9;
 
+    private static readonly SavedSwitch saved = new("switch.txt");
+
     /// <summary>
     ///     Everything of the mod's that the game calls runs through this.
     /// </summary>
@@ -88,12 +90,12 @@ public static class ModEntry
             Failsafe.Run(ForecastDisplay.Toggle);
 
         Failsafe.Attempt(SettingsRow.Refresh);
-        Failsafe.Attempt(() => SavedSwitch.Save(isOn));
+        Failsafe.Attempt(() => saved.Save(isOn));
     }
 
     private static void RestoreSwitch()
     {
-        if (SavedSwitch.IsOff)
+        if (saved.IsOn == false)
             ForecastDisplay.StartOff();
     }
 
