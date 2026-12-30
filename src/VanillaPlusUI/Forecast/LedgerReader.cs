@@ -21,11 +21,14 @@ internal static class LedgerReader
     public static (Ledger Ledger, CreatureMap Map) Read(ICombatState combat)
     {
         List<Creature> creatures = combat.Creatures.ToList();
-        Ledger ledger = new(creatures.Select(ToState));
+        Ledger ledger = new(creatures.Select(StateOf));
         return (ledger, new CreatureMap(creatures));
     }
 
-    private static CreatureState ToState(Creature creature)
+    /// <summary>
+    ///     Returns <paramref name="creature"/> as it is now.
+    /// </summary>
+    public static CreatureState StateOf(Creature creature)
     {
         CreatureState state = new(
             CreatureMap.IdOf(creature),

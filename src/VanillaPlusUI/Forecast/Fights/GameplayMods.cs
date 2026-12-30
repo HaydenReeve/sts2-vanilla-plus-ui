@@ -41,6 +41,9 @@ internal static class GameplayMods
     /// </summary>
     public static bool Any { get; private set; }
 
+    /// <summary>The mods that say they change gameplay, or don't say.</summary>
+    public static IEnumerable<Mod> Changing => mods.Where(m => m.ChangesGameplay).Select(m => m.Mod);
+
     private static bool AnyListed => mods.Any(m => m.ChangesGameplay);
 
     /// <summary>
@@ -84,7 +87,7 @@ internal static class GameplayMods
     /// </summary>
     public static void Announce()
     {
-        string names = string.Join(", ", mods.Where(m => m.ChangesGameplay).Select(m => NameOf(m.Mod)));
+        string names = string.Join(", ", Changing.Select(NameOf));
         Log.Info(
             $"[VanillaPlusUI] {(names.Length > 0 ? $"Mods that change gameplay: {names}." : search.Result ? "No loaded mod says it changes gameplay, but a patch that belongs to no mod counts as one that does." : "No mod that changes gameplay is loaded, so no patch is checked.")}"
         );

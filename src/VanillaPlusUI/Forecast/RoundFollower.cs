@@ -151,9 +151,12 @@ internal static class RoundFollower
         moment = ReceiptMoment.PlayerTurnEnd;
         isShown = false;
         combat = RunManager.Instance.DebugOnlyGetState()?.Players.FirstOrDefault()?.Creature.CombatState;
-        if (combat is null
-            || ForecastFeed.EndTurn() is not
-                { } forecast)
+        if (combat is null)
+            return;
+
+        ForecastResult? forecast = ForecastFeed.EndTurn();
+        ForecastLog.EndTurn(combat, forecast);
+        if (forecast is null)
             return;
 
         round = new RoundInPlay(forecast);

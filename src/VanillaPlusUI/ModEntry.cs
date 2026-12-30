@@ -53,7 +53,9 @@ public static class ModEntry
 #endif
             harmony.PatchAll(typeof(ModEntry).Assembly);
             ForecastFeed.Attach();
+#if DEBUG || UAT
             ForecastLog.Attach();
+#endif
             RunManager.Instance.RunStarted += _ => Failsafe.Run(OtherMods.StartRun);
             // The key can bring the mod back later in the run, so this happens even while it is off.
             RunManager.Instance.RunStarted += _ => Failsafe.Attempt(HoveredCard.Follow);
