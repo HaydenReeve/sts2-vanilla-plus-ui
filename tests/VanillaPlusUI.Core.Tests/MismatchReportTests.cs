@@ -76,8 +76,8 @@ public class MismatchReportTests
     }
 
     /// <summary>
-    ///     Each letter is a creature. One in capitals doesn't fit, one with a <c>?</c> is marked, and one
-    ///     in brackets wasn't compared.
+    ///     Each letter is a creature. A capital doesn't fit, a <c>?</c> marks it, and brackets mean that
+    ///     nothing compared it.
     /// </summary>
     [Theory]
     [InlineData("A b", true)]

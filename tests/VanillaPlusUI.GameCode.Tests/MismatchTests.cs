@@ -186,7 +186,7 @@ public sealed class MismatchTests : IDisposable
     }
 
     /// <summary>
-    ///     The first enemy's attack ends the fight, so the second never gets the block of its Plating.
+    ///     The first enemy's attack ends the fight before the second gets the block of its Plating.
     /// </summary>
     [GameFact]
     public void ALostFightDoesNotCompareTheEnemiesThatNeverActed()
