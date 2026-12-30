@@ -7,6 +7,7 @@ using VanillaPlusUI.Core.Odds;
 
 // Only the serializer reads some of these properties.
 // ReSharper disable NotAccessedPositionalProperty.Global
+// Only the serializer calls some of these getters.
 // ReSharper disable UnusedAutoPropertyAccessor.Global
 
 namespace VanillaPlusUI.Core.Reports;
