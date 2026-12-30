@@ -171,7 +171,10 @@ internal sealed class IntentReader : IEffectReader
         return Shown(monster).Concat(Planned(monster)).OfType<T>().Any();
     }
 
-    private static IEnumerable<AbstractIntent?> Shown(Creature monster)
+    /// <summary>
+    ///     Returns the intents that the game has on the screen for <paramref name="monster"/>.
+    /// </summary>
+    public static IEnumerable<AbstractIntent?> Shown(Creature monster)
     {
         // A creature has a node before that node is ready while its room loads.
         return NCombatRoom.Instance?.GetCreatureNode(monster) is
@@ -181,7 +184,10 @@ internal sealed class IntentReader : IEffectReader
                 : [];
     }
 
-    private static IEnumerable<AbstractIntent?> Planned(Creature monster)
+    /// <summary>
+    ///     Returns the intents of the move that <paramref name="monster"/> plans.
+    /// </summary>
+    public static IEnumerable<AbstractIntent?> Planned(Creature monster)
     {
         return monster.Monster?.NextMove?.Intents ?? [];
     }

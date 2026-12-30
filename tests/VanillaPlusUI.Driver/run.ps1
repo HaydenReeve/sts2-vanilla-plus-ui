@@ -75,6 +75,8 @@ function Start-Game([string] $AppData, [int] $NetId, [bool] $WithMod, [string[]]
     $start.Environment['APPDATA'] = $AppData
     @(
         '--force-steam=off', "--clientId=$NetId", "--scenario=$scenarioPath", '--fast-mode=Fast', '--seed=VANILLAPLUS'
+        # The mod logs the forecast and the rounds that match at the debug level.
+        '-log', 'Generic', 'Debug'
     ) + $Arguments | ForEach-Object { $start.ArgumentList.Add($_) }
 
     $process = [Diagnostics.Process]::Start($start)

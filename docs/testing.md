@@ -28,16 +28,23 @@ The test driver plays a scripted fight in a copy of the game.
 
 ### Results
 
-A debug build logs the forecast when the turn ends, then the result of the round.
+Debug and play-test builds compare each round with its forecast. Other builds don't listen for the rounds.
 
-| Result | Meaning |
-| --- | --- |
-| `MATCH` | The round matches the forecast. The result gives the chance the forecast gave it. |
-| `MISMATCH` | The round differs. |
-| `BLOCK MISMATCH` | The fight ended, and only the HP matches. |
-| `PARTIAL` | A creature can't be compared, or one joined that the forecast didn't hold. |
+Each round's forecast is the last one of the players' turn, taken once every player has ended their turn.
+
+| Result | Level | Meaning |
+| --- | --- | --- |
+| `MATCH` | Debug | The round matches the forecast. The result gives the chance the forecast gave it. |
+| `MISMATCH` | Info | The round differs. |
+| `BLOCK MISMATCH` | Info | The fight ended, and only the HP matches. |
+| `PARTIAL` | Debug | A creature can't be compared, or one joined that the forecast didn't hold. |
 
 A round that ends the fight still compares block. When only the HP fits, the result is `BLOCK MISMATCH`.
+
+- **After a wrong round**, a `Mismatch report` line holds the round as JSON. `MismatchReport` lists its fields. The report names creatures and cards by the game's identifiers, and mods by their manifest IDs. It never names a player.
+- **As the fight ends**, the log counts its right, wrong, and unforecast rounds. A `PARTIAL` round counts as right.
+- **After a lost fight**, the log leaves out the living enemies. It doesn't judge the round of an abandoned run.
+- **At the debug level**, the log also has the forecast. The game shows that level only when it starts with `-log Generic Debug`, which `run.ps1` adds.
 
 `run.ps1` exits with 1 when a copy of the game fails, or when Vanilla+ UI logs an error or a warning. `MISMATCH` and `PARTIAL` don't change the exit code, so read the results.
 

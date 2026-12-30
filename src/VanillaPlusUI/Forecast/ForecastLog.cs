@@ -5,20 +5,22 @@ using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 using Godot;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves.Runs;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Reports;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast.Fights;
@@ -26,9 +28,10 @@ using VanillaPlusUI.Forecast.Fights;
 namespace VanillaPlusUI.Forecast;
 
 /// <summary>
-///     Logs what goes wrong inside a forecast. Debug and play-test builds also log the forecast as the
-///     players' turn ends, then whether the game did what it said. They also log why a card has no
-///     preview, once for each reason in a fight.
+///     Logs what goes wrong inside a forecast. Once <see cref="Attach"/> has run, it also compares
+///     each round with its forecast and logs the ones that differ. Debug and play-test builds also
+///     log what changed the creatures, and count the rounds as the fight ends. They log why a card has
+///     no preview, once in a fight for each reason.
 /// </summary>
 internal static class ForecastLog
 {
@@ -56,7 +59,13 @@ internal static class ForecastLog
     /// </summary>
     private static readonly List<(Creature Who, string What)> changes = [];
 
+    private static bool isAttached;
     private static PendingForecast? pending;
+
+    /// <summary>
+    ///     How many rounds of this fight were right, wrong, and without a forecast.
+    /// </summary>
+    private static (int Right, int Wrong, int Missing) rounds;
 
     /// <summary>
     ///     Stops following the creatures for <see cref="changes"/>.
@@ -110,23 +119,44 @@ internal static class ForecastLog
             Log.Warn($"[VanillaPlusUI] A forecast goes on without a part that failed: {text}");
     }
 
-    /// <summary>Starts to listen for the turns to log.</summary>
-    [Conditional("DEBUG")]
-    [Conditional("UAT")]
+    /// <summary>
+    ///     Starts to compare each round with its forecast, unless it already does.
+    /// </summary>
     public static void Attach()
     {
-        CombatManager.Instance.CombatSetUp += combat =>
-        {
-            told.Clear();
-            placed.Clear();
-            reasons.Clear();
-            Guard(() => LogRules(combat));
-        };
-        CombatManager.Instance.PlayerEndedTurn += (player, _) => Guard(() => OnPlayerEndedTurn(player));
-        CombatManager.Instance.PlayerUnendedTurn += _ => pending = null;
-        CombatManager.Instance.TurnEnded += combat => Guard(() => OnTurnEnded(combat));
-        CombatManager.Instance.PlayerActionsDisabledChanged += combat => Guard(() => OnPlayerActionsChanged(combat));
-        CombatManager.Instance.CombatEnded += room => Guard(() => OnCombatEnded(room));
+        if (isAttached)
+            return;
+
+        isAttached = true;
+        CombatManager.Instance.CombatSetUp += OnSetUp;
+        CombatManager.Instance.TurnEnded += OnTurnEnded;
+        CombatManager.Instance.PlayerActionsDisabledChanged += OnPlayerActionsChanged;
+        CombatManager.Instance.CombatEnded += OnCombatEnded;
+        Log.Info("[VanillaPlusUI] Logging every round that differs from its forecast.");
+    }
+
+    /// <summary>
+    ///     Stops comparing, and drops the round in progress.
+    /// </summary>
+    public static void Detach()
+    {
+        isAttached = false;
+        CombatManager.Instance.CombatSetUp -= OnSetUp;
+        CombatManager.Instance.TurnEnded -= OnTurnEnded;
+        CombatManager.Instance.PlayerActionsDisabledChanged -= OnPlayerActionsChanged;
+        CombatManager.Instance.CombatEnded -= OnCombatEnded;
+        Drop();
+    }
+
+    /// <summary>
+    ///     Receives the last forecast of the players' turn in <paramref name="combat"/>, once every player
+    ///     has ended it and before any end-of-turn effect has run. <paramref name="forecast"/> is
+    ///     <see langword="null"/> when there is none to compare the round with.
+    /// </summary>
+    public static void EndTurn(ICombatState combat, ForecastResult? forecast)
+    {
+        if (isAttached)
+            Guard(() => Follow(combat, forecast));
     }
 
     /// <summary>
@@ -311,45 +341,40 @@ internal static class ForecastLog
     private static void Guard(Action handler)
     {
         // The game raises these events inside its turn loop, so nothing may escape a handler. A lost log
-        // line doesn't switch the display off. No other build does this work, so it goes without a name.
+        // line doesn't switch the display off. Only a build that compares rounds does this work, so this
+        // passes no name to Attempt.
         if (!ModEntry.Failsafe.Tripped)
             ModEntry.Failsafe.Attempt(handler, null);
+        else
+            Drop();
     }
 
-    private static void OnPlayerEndedTurn(Player player)
+    private static void Drop()
     {
-        // The game readies a dead player as the turn starts, before the last round's result is logged.
-        if (player.Creature is not
-            {
-                IsAlive: true,
-                CombatState:
-                { } combat,
-            })
-            return;
-
         pending = null;
+        unfollow?.Invoke();
+        unfollow = null;
+    }
+
+    private static void Follow(ICombatState combat, ForecastResult? forecast)
+    {
+        Drop();
 
         if (!ForecastDisplay.IsOn)
             return;
 
-        // The game is partway through an action here, so this takes what the feed has and starts nothing.
-        if (ForecastFeed.Last is not
-            { } forecast)
+        if (forecast is null)
         {
+            rounds.Missing++;
             Log.Warn($"[VanillaPlusUI] No forecast for round {combat.RoundNumber}.");
             return;
         }
 
-        // In co-op, the last player to end their turn sets the forecast that counts. Until then the
-        // others can still play cards, which can win the fight.
         List<Creature> creatures = combat.Creatures.ToList();
-        if (CombatManager.Instance.AllPlayersReadyToEndTurn())
-        {
-            pending = new PendingForecast(combat, combat.RoundNumber, forecast, creatures);
-            FollowChanges(creatures);
-        }
+        pending = new PendingForecast(combat, combat.RoundNumber, forecast, creatures, new MismatchReader(creatures));
+        FollowChanges(creatures);
 
-        Log.Info(
+        Log.Debug(
             $"[VanillaPlusUI] Forecast as round {combat.RoundNumber} ends (truncated {forecast.Truncated}):\n{Lines(creatures, c => $"{State(c)} -> {Describe(forecast, c)}")}"
         );
 
@@ -358,8 +383,19 @@ internal static class ForecastLog
             .Select(c => $"#{c.Key.Value} {string.Join(", ", c.Value.NotPreviewed)}")
             .ToList();
         if (notPreviewed.Count > 0)
-            Log.Info($"[VanillaPlusUI] Not previewed: {string.Join("; ", notPreviewed)}");
+            Log.Debug($"[VanillaPlusUI] Not previewed: {string.Join("; ", notPreviewed)}");
 
+        TellReasons(forecast);
+    }
+
+    /// <summary>
+    ///     Logs why each rule or relic of another mod puts a <c>?</c> in <paramref name="forecast"/>, once
+    ///     in a fight.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    private static void TellReasons(ForecastResult forecast)
+    {
         HashSet<string> marking = [.. forecast.Creatures.SelectMany(c => c.Value.NotPreviewed)];
         foreach ((AbstractModel model, string reason) in reasons)
         {
@@ -373,6 +409,8 @@ internal static class ForecastLog
     ///     Logs what other mods' rules of the run are set to, as the game saves it. It leaves out what is
     ///     long, which is a history, and what may name a player.
     /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
     private static void LogRules(CombatState combat)
     {
         foreach (ModifierModel rule in combat.RunState.Modifiers.Where(m => !LedgerListeners.IsFromGame(m)))
@@ -387,25 +425,54 @@ internal static class ForecastLog
         }
     }
 
+    private static void OnSetUp(CombatState combat)
+    {
+        told.Clear();
+        placed.Clear();
+        reasons.Clear();
+        rounds = default((int, int, int));
+        Guard(() => LogRules(combat));
+    }
+
     private static void OnTurnEnded(CombatState combat)
     {
         // The players' next turn is up, and nothing of it has run. The forecast ends here.
         if (combat.CurrentSide == CombatSide.Player)
-            LogResult(combat, _ => true);
+            Guard(() => LogResult(combat, _ => true));
     }
 
     private static void OnPlayerActionsChanged(CombatState combat)
     {
         // The game raises this as a won fight ends, before it revives dead players and relics heal the living ones.
         if (!CombatManager.Instance.IsInProgress)
-            LogResult(combat, _ => true);
+            Guard(() => LogResult(combat, _ => true));
     }
 
     private static void OnCombatEnded(CombatRoom room)
     {
         // Still pending here after a loss, or a win while the local player could act. After a win, revives and relics
-        // such as Burning Blood have already changed the players' HP.
-        LogResult(room.CombatState, c => c.Side == CombatSide.Enemy || c.IsDead);
+        // such as Burning Blood have already changed the players' HP. A loss stops the round partway, so the enemies
+        // haven't had the rest of it.
+        Guard(() =>
+            {
+                bool isLost = room.CombatState.Players.All(p => p.Creature.IsDead);
+                LogResult(room.CombatState, c => c.IsDead || (c.Side == CombatSide.Enemy && !isLost));
+            }
+        );
+        LogCount();
+    }
+
+    /// <summary>
+    ///     Logs how many rounds of the fight were right, wrong, and without a forecast. A play-test with
+    ///     no wrong round then still shows that the comparison ran.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    private static void LogCount()
+    {
+        Log.Info(
+            $"[VanillaPlusUI] Fight over: {rounds.Right} rounds right, {rounds.Wrong} wrong, {rounds.Missing} without a forecast."
+        );
     }
 
     private static void LogResult(ICombatState combat, Func<Creature, bool> comparable)
@@ -414,10 +481,10 @@ internal static class ForecastLog
             { } round)
             return;
 
-        pending = null;
-        unfollow?.Invoke();
+        Drop();
 
-        if (!ReferenceEquals(round.Combat, combat))
+        // The game kills every player of a run that is abandoned.
+        if (!ReferenceEquals(round.Combat, combat) || RunManager.Instance.IsAbandoned)
         {
             Log.Info($"[VanillaPlusUI] Round {round.Number} has no result, because its fight was abandoned.");
             return;
@@ -428,43 +495,67 @@ internal static class ForecastLog
         List<Creature> joined = combat.Creatures.Except(round.Creatures).ToList();
         double chance = Chance(round.Forecast, creatures);
         bool hasEnded = !CombatManager.Instance.IsInProgress;
+        double hpChance = chance > 0d || !hasEnded ? 0d : Chance(round.Forecast, creatures, false);
+        bool onlyHpFits = hpChance > 0d;
         string verdict = (chance > 0d, joined.Count + skipped.Count > 0) switch
         {
-            (false, _) when hasEnded && Chance(round.Forecast, creatures, false) is > 0d and var hp =>
-                $"BLOCK MISMATCH, only the HP fits, at {hp:0.##%}",
+            (false, _) when onlyHpFits => $"BLOCK MISMATCH, only the HP fits, at {hpChance:0.##%}",
             (false, _) => "MISMATCH, no forecast outcome fits every creature",
             (true, true) =>
                 $"PARTIAL, the compared creatures fit at {chance:0.##%} but others joined or weren't compared",
             (true, false) => $"MATCH at {chance:0.##%}",
         };
         string scope = hasEnded ? " (the fight ended)" : "";
+        if (chance == 0d && round.Forecast.Truncated)
+            scope += " (the forecast left out unlikely outcomes)";
+
         IEnumerable<string> lines =
         [
             Lines(creatures, c => Compare(round.Forecast, c)),
             Lines(skipped, c => $"forecast {Describe(round.Forecast, c)}, not compared because the fight ended"),
             Lines(joined, c => $"{State(c)}, joined, not forecast"),
         ];
-        Log.Info(
+        Log.LogMessage(
+            chance > 0d ? LogLevel.Debug : LogLevel.Info,
+            LogType.Generic,
             $"[VanillaPlusUI] Result of round {round.Number}: {verdict}{scope}\n{string.Join("\n", lines.Where(l => l.Length > 0))}"
         );
         if (chance > 0d)
+        {
+            rounds.Right++;
             return;
+        }
 
+        rounds.Wrong++;
         List<string> causes = changes
             .Where(c => creatures.Contains(c.Who) && Chance(round.Forecast, [c.Who]) == 0d)
             .Select(c => $"  #{c.Who.CombatId} {c.What}")
             .ToList();
         if (causes.Count > 0)
             Log.Info($"[VanillaPlusUI] What changed the creatures that don't fit:\n{string.Join("\n", causes)}");
+
+        MismatchReport report = round.AtTurnEnd.Read(
+            round,
+            onlyHpFits ? MismatchVerdict.BlockMismatch : MismatchVerdict.Mismatch,
+            c => comparable(c) ? Chance(round.Forecast, [c]) > 0d : null
+        );
+        // The first report of a session needs longer than a frame to write, so this runs on a background thread.
+        _ = Task.Run(() => ModEntry.Failsafe.Attempt(
+                () => Log.Info($"[VanillaPlusUI] Mismatch report: {report.ToJson()}"),
+                null
+            )
+        );
     }
 
     /// <summary>
-    ///     Notes each change to the HP and the block of <paramref name="creatures"/> until the round has its
-    ///     result, with the code behind it.
+    ///     Notes each change to the HP and the block of <paramref name="creatures"/> until the round has
+    ///     its result, with the code behind it. To capture the stack for this costs too much for a released
+    ///     build.
     /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
     private static void FollowChanges(IReadOnlyList<Creature> creatures)
     {
-        unfollow?.Invoke();
         changes.Clear();
         Action? undo = null;
 
@@ -522,9 +613,10 @@ internal static class ForecastLog
     private static string Compare(ForecastResult forecast, Creature creature)
     {
         double chance = Chance(forecast, [creature]);
+        bool isMarked = forecast.For(CreatureMap.IdOf(creature)).NotPreviewed.Count > 0;
         return chance > 0d
             ? $"{State(creature)}, match at {chance:P0}"
-            : $"{State(creature)}, MISMATCH, forecast {Describe(forecast, creature)}";
+            : $"{State(creature)}, MISMATCH{(isMarked ? " beside a ?" : "")}, forecast {Describe(forecast, creature)}";
     }
 
     /// <summary>
@@ -548,9 +640,7 @@ internal static class ForecastLog
         CreatureId id = CreatureMap.IdOf(creature);
         return string.Join(
             " or ",
-            forecast
-                .Outcomes.GroupBy(b => (b.Ledger[id].Hp, b.Ledger[id].Block))
-                .Select(g => $"{g.Key.Hp} HP {g.Key.Block} block ({g.Sum(b => b.Probability):P0})")
+            ReportedOutcome.All(forecast, id).Select(o => $"{o.Hp} HP {o.Block} block ({o.Chance:P0})")
         );
     }
 
@@ -561,9 +651,29 @@ internal static class ForecastLog
 
     private static string Lines(IEnumerable<Creature> creatures, Func<Creature, string> describe)
     {
-        return string.Join("\n", creatures.Select(c => $"  {c.Name} #{c.CombatId}: {describe(c)}"));
+        return string.Join("\n", creatures.Select(c => $"  {NameOf(c)} #{c.CombatId}: {describe(c)}"));
+
+        // The game names a player in co-op by their account, which has no place in a log that people share.
+        static string NameOf(Creature creature)
+        {
+            return creature.Player?.Character.Title.GetFormattedText() ?? creature.Name;
+        }
     }
 
-    private sealed record PendingForecast
-        (ICombatState Combat, int Number, ForecastResult Forecast, IReadOnlyList<Creature> Creatures);
+    /// <summary>A round that is under way.</summary>
+    /// <param name="Combat">The fight it is in.</param>
+    /// <param name="Number">The number of the round.</param>
+    /// <param name="Forecast">What it is compared with.</param>
+    /// <param name="Creatures">
+    ///     Everyone in the fight as the players' turn ended.
+    /// </param>
+    /// <param name="AtTurnEnd">How they were at that moment.</param>
+    internal sealed record PendingForecast
+    (
+        ICombatState Combat,
+        int Number,
+        ForecastResult Forecast,
+        IReadOnlyList<Creature> Creatures,
+        MismatchReader AtTurnEnd
+    );
 }
