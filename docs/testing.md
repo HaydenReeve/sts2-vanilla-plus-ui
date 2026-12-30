@@ -28,7 +28,7 @@ The test driver plays a scripted fight in a copy of the game.
 
 ### Results
 
-Debug and play-test builds compare each round with its forecast. Other builds don't listen for the rounds.
+Debug and play-test builds compare each round with its forecast. Other builds do so only while **Send Wrong Forecasts** is ticked.
 
 Each round's forecast is the last one of the players' turn, taken once every player has ended their turn.
 
@@ -42,13 +42,22 @@ Each round's forecast is the last one of the players' turn, taken once every pla
 A round that ends the fight still compares block. When only the HP fits, the result is `BLOCK MISMATCH`.
 
 - **After a wrong round**, a `Mismatch report` line holds the round as JSON. `MismatchReport` lists its fields. The report names creatures and cards by the game's identifiers, and mods by their manifest IDs. It never names a player.
-- **As the fight ends**, the log counts its right, wrong, and unforecast rounds. A `PARTIAL` round counts as right.
+- **As the fight ends**, debug and play-test builds log how many rounds were right, wrong, and without a forecast. A `PARTIAL` round counts as right.
+- **After a fight with a compared round**, a `Fight count` line holds the count as JSON. `FightCount` lists its fields.
 - **After a lost fight**, the log leaves out the living enemies. It doesn't judge the round of an abandoned run.
 - **At the debug level**, the log also has the forecast. The game shows that level only when it starts with `-log Generic Debug`, which `run.ps1` adds.
 
 `run.ps1` exits with 1 when a copy of the game fails, or when Vanilla+ UI logs an error or a warning. `MISMATCH` and `PARTIAL` don't change the exit code, so read the results.
 
 For a play test, `dotnet build src/VanillaPlusUI -c Release -p:Uat=true` keeps the forecast log and logs what the mod costs each frame.
+
+### Reports
+
+The settings show the **Send Wrong Forecasts** tickbox only when `ReportSwitch.SERVICE` has the address of a service.
+
+The service keeps its own copies of `every-field.json` and `every-count.json` from `tests/VanillaPlusUI.Core.Tests/Reports/`. It drops any field that they don't have. Add a new field to the service first, and then to the mod and the matching file here.
+
+When a report gets data that the README doesn't list, give `ReportSwitch.saved` a new file name. The box is then empty again for everyone, so players choose with the new facts in front of them.
 
 ### Scenarios
 

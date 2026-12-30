@@ -9,5 +9,7 @@
   "AfterDamage": "noch {0} Schaden",
   "Or": "oder",
   "NotCounted": "Nicht berücksichtigt",
-  "AnotherMod": "Eine andere Mod könnte dies ändern"
+  "AnotherMod": "Eine andere Mod könnte dies ändern",
+  "SendReports": "Falsche Vorhersagen senden",
+  "SendReportsDetails": "Endet eine Runde anders als vorhergesagt, werden die Details dieses Kampfes an den Autor der Mod gesendet: TP, Buffs und Debuffs, Relikte, Gegner und die Mods, die das Gameplay verändern. Nach jedem Kampf wird außerdem gesendet, in wie vielen Runden ein ? angezeigt wurde und was der Grund dafür war. Dein Name, deine Steam-ID und deine Dateien werden niemals gesendet."
 }

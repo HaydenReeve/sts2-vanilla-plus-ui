@@ -9,5 +9,7 @@
   "AfterDamage": "in {0} damage",
   "Or": "or",
   "NotCounted": "Not counted",
-  "AnotherMod": "Another mod may change this"
+  "AnotherMod": "Another mod may change this",
+  "SendReports": "Send Wrong Forecasts",
+  "SendReportsDetails": "When a round doesn’t end as the forecast said, send the details of that fight to the mod’s author: HP, powers, relics, enemies, and the mods that change gameplay. After each fight, also send how many rounds showed a ?, and what caused it. Your name, your Steam ID, and your files are never sent."
 }

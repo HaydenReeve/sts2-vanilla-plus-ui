@@ -9,5 +9,7 @@
   "AfterDamage": "jeszcze {0} pkt. obrażeń",
   "Or": "lub",
   "NotCounted": "Nieuwzględnione",
-  "AnotherMod": "Inny mod może to zmienić"
+  "AnotherMod": "Inny mod może to zmienić",
+  "SendReports": "Wysyłaj błędne prognozy",
+  "SendReportsDetails": "Gdy runda nie skończy się zgodnie z prognozą, do autora moda wysyłane są szczegóły tej walki: PŻ, wzmocnienia i osłabienia, artefakty, przeciwnicy oraz mody zmieniające rozgrywkę. Po każdej walce wysyłana jest też liczba rund, w których pojawił się ?, i przyczyna jego pojawienia się. Twoje imię, nazwa gracza, Steam ID i pliki nigdy nie są wysyłane."
 }

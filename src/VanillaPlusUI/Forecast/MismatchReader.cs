@@ -27,6 +27,13 @@ internal sealed class MismatchReader
     private readonly int noted;
 
     /// <summary>
+    ///     The version of this mod, from its manifest.
+    /// </summary>
+    public static string? ModVersion => ModManager.Mods
+        .FirstOrDefault(m => m.assemblies.Contains(typeof(MismatchReader).Assembly))
+        ?.manifest?.version;
+
+    /// <summary>
     ///     Notes how <paramref name="creatures"/> are as the players' turn ends.
     /// </summary>
     public MismatchReader(IEnumerable<Creature> creatures)
@@ -52,9 +59,7 @@ internal sealed class MismatchReader
             .Select(c => Named(c, StateOf(c)));
         return new MismatchReport
         {
-            ModVersion
-                = ModManager.Mods.FirstOrDefault(m => m.assemblies.Contains(typeof(MismatchReader).Assembly))
-                    ?.manifest?.version,
+            ModVersion = ModVersion,
             GameVersion = ModHelper.GetGameVersion(),
             Verdict = verdict,
             Truncated = round.Forecast.Truncated,

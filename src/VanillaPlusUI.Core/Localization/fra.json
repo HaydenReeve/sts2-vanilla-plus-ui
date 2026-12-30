@@ -9,5 +9,7 @@
   "AfterDamage": "dans {0} dégâts",
   "Or": "ou",
   "NotCounted": "Non pris en compte",
-  "AnotherMod": "Un autre mod peut modifier ceci"
+  "AnotherMod": "Un autre mod peut modifier ceci",
+  "SendReports": "Envoyer les prévisions erronées",
+  "SendReportsDetails": "Quand un tour ne finit pas comme le disait la prévision, les détails de ce combat sont envoyés à l’auteur du mod : PV, effets, reliques, ennemis et les mods qui modifient le gameplay. Après chaque combat, le nombre de tours ayant affiché un ? et ce qui l’a provoqué sont aussi envoyés. Votre nom, votre identifiant Steam et vos fichiers ne sont jamais envoyés."
 }

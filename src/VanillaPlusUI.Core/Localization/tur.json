@@ -9,5 +9,7 @@
   "AfterDamage": "{0} hasar sonra",
   "Or": "veya",
   "NotCounted": "Hesaba katılmadı",
-  "AnotherMod": "Başka bir mod bunu değiştirebilir"
+  "AnotherMod": "Başka bir mod bunu değiştirebilir",
+  "SendReports": "Yanlış Tahminleri Gönder",
+  "SendReportsDetails": "Bir raunt tahmin edildiği gibi bitmezse o savaşın ayrıntıları modun yapımcısına gönderilir: CP, güçlendirmeler ve güçsüzleştirmeler, kalıntılar, düşmanlar ve oynanışı değiştiren modlar. Her savaştan sonra ayrıca kaç rauntta ? görüldüğü ve buna neyin yol açtığı gönderilir. Adın, Steam ID’n ve dosyaların asla gönderilmez."
 }

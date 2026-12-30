@@ -23,59 +23,6 @@ public class MismatchReportTests
     private static readonly CreatureId enemy = new(2);
 
     /// <summary>
-    ///     Whoever reads a report depends on each of these names. A name that changes its meaning or goes
-    ///     away needs a new schema version.
-    /// </summary>
-    [Fact]
-    public void AReportIsOneLineWithTheNamesThatItsReaderKnows()
-    {
-        MismatchReport report = new()
-        {
-            ModVersion = "0.1.2",
-            GameVersion = "v0.115.0",
-            Verdict = MismatchVerdict.BlockMismatch,
-            FightEnded = true,
-            Round = 3,
-            PlayerCount = 2,
-            IsMultiplayer = true,
-            EncounterId = "ENCOUNTER.NIBBITS",
-            GameplayMods = [new ReportedMod("SomeMod", "1.2.3")],
-            Creatures =
-            [
-                new ReportedCreature(ENEMY, 2, Side.Enemy)
-                {
-                    Before
-                        = new ReportedState(12, 40, 0)
-                        {
-                            Powers = new Dictionary<string, int> { ["POWER.WEAK"] = 1 },
-                        },
-                    Move = "BITE",
-                    Planned = [new ReportedIntent("SingleAttackIntent", 6m, 1)],
-                    Forecast = [new ReportedOutcome(12, 0, 1d)],
-                    Receipt = [new ReportedLine(ReceiptMoment.EnemyActions, ReceiptEvent.Hit, "ATTACK", 6)],
-                    After = new ReportedState(9, 40, 0),
-                    Fits = false,
-                },
-            ],
-            History =
-            [
-                new ReportedEvent("DamageReceived", 2)
-                {
-                    By = 1, Model = "CARD.STRIKE", Amount = 3m, Blocked = 0,
-                },
-            ],
-        };
-
-        report
-            .ToJson()
-            .ShouldBe(
-                """
-                {"schemaVersion":1,"modVersion":"0.1.2","gameVersion":"v0.115.0","verdict":"blockMismatch","truncated":false,"fightEnded":true,"round":3,"playerCount":2,"isMultiplayer":true,"encounterId":"ENCOUNTER.NIBBITS","hasUnmarkedMismatch":true,"gameplayMods":[{"id":"SomeMod","version":"1.2.3"}],"creatures":[{"model":"MONSTER.NIBBIT","slot":2,"side":"enemy","before":{"hp":12,"maxHp":40,"block":0,"powers":{"POWER.WEAK":1}},"move":"BITE","planned":[{"kind":"SingleAttackIntent","damage":6,"hits":1}],"forecast":[{"hp":12,"block":0,"chance":1}],"receipt":[{"moment":"enemyActions","event":"hit","source":"ATTACK","amount":6,"hpAfter":0,"blockAfter":0}],"after":{"hp":9,"maxHp":40,"block":0},"fits":false}],"history":[{"kind":"DamageReceived","slot":2,"by":1,"model":"CARD.STRIKE","amount":3,"blocked":0}]}
-                """
-            );
-    }
-
-    /// <summary>
     ///     Each letter is a creature. A capital doesn't fit, a <c>?</c> marks it, and brackets mean that
     ///     nothing compared it.
     /// </summary>

@@ -41,6 +41,16 @@ public static class ModEntry
     );
 
     /// <summary>
+    ///     Whether the mod sends its wrong forecasts. Only tests replace it.
+    /// </summary>
+    internal static ReportSwitch Reports { get; set; } = new(ReportSwitch.SERVICE)
+    {
+#if DEBUG || UAT
+        AlwaysLogs = true,
+#endif
+    };
+
+    /// <summary>
     ///     Runs once during Slay the Spire 2 mod initialization.
     /// </summary>
     public static void Initialize()
@@ -55,9 +65,7 @@ public static class ModEntry
 #endif
             harmony.PatchAll(typeof(ModEntry).Assembly);
             ForecastFeed.Attach();
-#if DEBUG || UAT
-            ForecastLog.Attach();
-#endif
+            Failsafe.Attempt(() => Reports.Set(false));
             RunManager.Instance.RunStarted += _ => Failsafe.Run(OtherMods.StartRun);
             // The key can bring the mod back later in the run, so this happens even while it is off.
             RunManager.Instance.RunStarted += _ => Failsafe.Attempt(HoveredCard.Follow);

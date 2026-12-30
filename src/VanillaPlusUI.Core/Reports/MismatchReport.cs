@@ -1,7 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 
 using VanillaPlusUI.Core.Odds;
 
@@ -35,12 +33,6 @@ public enum MismatchVerdict
 /// </summary>
 public sealed record MismatchReport
 {
-    private static readonly JsonSerializerOptions json = new(JsonSerializerDefaults.Web)
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
-    };
-
     /// <summary>
     ///     The version of this format. It goes up when a field changes its meaning or goes away.
     /// </summary>
@@ -110,7 +102,7 @@ public sealed record MismatchReport
     /// </summary>
     public string ToJson()
     {
-        return JsonSerializer.Serialize(this, json);
+        return ReportJson.Write(this);
     }
 }
 

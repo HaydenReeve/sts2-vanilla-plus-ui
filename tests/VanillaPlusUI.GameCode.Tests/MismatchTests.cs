@@ -1,14 +1,17 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 
 using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Platform;
@@ -17,6 +20,8 @@ using MegaCrit.Sts2.Core.Runs;
 
 using Shouldly;
 
+using VanillaPlusUI.Core.Display;
+using VanillaPlusUI.Core.Tests;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast;
 
@@ -33,6 +38,7 @@ public sealed class MismatchTests : IDisposable
 
     private readonly Harmony harmony = new("VanillaPlusUI.MismatchTests");
     private readonly ConcurrentQueue<(LogLevel Level, string Text)> lines = [];
+    private readonly ReportSwitch real = ModEntry.Reports;
 
     /// <summary>
     ///     Puts the patch on that tells the forecast when a turn ends, and lets the log hear everything.
@@ -54,6 +60,8 @@ public sealed class MismatchTests : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        ModEntry.Reports.Set(false);
+        ModEntry.Reports = real;
         ForecastLog.Detach();
         Log.LogCallback -= Listen;
         Logger.SetLogLevelForType(LogType.Generic, LogLevel.Info);
@@ -246,8 +254,147 @@ public sealed class MismatchTests : IDisposable
         lines.ShouldNotContain(l => l.Text.Contains("round 1", StringComparison.Ordinal));
     }
 
+    [GameFact]
+    public void ABoxLeftEmptyListensToNothingAndSendsNothing()
+    {
+        using FakeService service = new();
+        ModEntry.Reports = new ReportSwitch(service.Address);
+        Changes().Clear();
+
+        ModEntry.Reports.Set(false);
+        using Fight fight = new();
+        PlayWithUnseenPoison(fight, fight.Enemies[0]);
+
+        Listeners().ShouldBe(0);
+        // Only code that captures a stack trace adds to this list.
+        Changes().Count.ShouldBe(0);
+        ModEntry.Reports.Sender.ShouldBeNull();
+        lines.ShouldNotContain(l => l.Text.Contains("round 1", StringComparison.Ordinal));
+        service.Requests.ShouldBeEmpty();
+    }
+
+    [GameFact]
+    public void ATickedBoxSendsTheWrongRoundAndTheCountThatTheLogShows()
+    {
+        using FakeService service = new();
+        ModEntry.Reports = new ReportSwitch(service.Address);
+        Changes().Clear();
+
+        ModEntry.Reports.Set(true);
+        using Fight fight = new();
+        PlayWithUnseenPoison(fight, fight.Enemies[0]);
+        WaitFor(service, 1);
+        EndFight(fight);
+        WaitFor(service, 2);
+
+        (string Head, string Body)[] requests = [.. service.Requests];
+        requests[0].Head.ShouldStartWith("POST /v1/vanilla-plus-ui/mismatch ");
+        Report().ShouldEndWith(requests[0].Body);
+        requests[1].Head.ShouldStartWith("POST /v1/vanilla-plus-ui/marks ");
+        Text("Fight count: ").ShouldEndWith(requests[1].Body);
+        requests[1].Body.ShouldContain("\"rounds\":1,\"wrongRounds\":1,\"markedRounds\":0,\"causes\":{}");
+#if !DEBUG
+        Changes().Count.ShouldBe(0);
+#endif
+    }
+
+    [GameFact]
+    public void AnUntickedBoxDropsWhatWaitsAndTheCountOfTheFight()
+    {
+        using FakeService service = new(null);
+        ModEntry.Reports = new ReportSwitch(service.Address);
+        ModEntry.Reports.Set(true);
+        using Fight fight = new();
+        PlayWithUnseenPoison(fight, fight.Enemies[0]);
+        WaitFor(service, 1);
+        Task waiting = ModEntry.Reports.Sender!.SendMismatch("{}", true);
+
+        ModEntry.Reports.Set(false);
+
+        waiting.Wait(TimeSpan.FromSeconds(3)).ShouldBeTrue();
+        Listeners().ShouldBe(0);
+        ModEntry.Reports.Set(true);
+        EndFight(fight);
+        lines.ShouldNotContain(l => l.Text.Contains("Fight count", StringComparison.Ordinal));
+        service.Requests.Count.ShouldBe(1);
+    }
+
     /// <summary>
-    ///     A player's build never attaches the log, and one that does attaches it once.
+    ///     A play-test build logs before the player agrees to anything, and that must not go out later.
+    /// </summary>
+    [GameFact]
+    public void ARoundFromBeforeTheTickIsLoggedAndNeverSent()
+    {
+        using FakeService service = new();
+        ModEntry.Reports = new ReportSwitch(service.Address) { AlwaysLogs = true };
+        ModEntry.Reports.Set(false);
+        using Fight fight = new();
+        PlayWithUnseenPoison(fight, fight.Enemies[0]);
+        Report().ShouldNotBeEmpty();
+
+        ModEntry.Reports.Set(true);
+        EndFight(fight);
+
+        lines.ShouldNotContain(l => l.Text.Contains("Fight count", StringComparison.Ordinal));
+        service.Requests.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     The file of an earlier version can still say that the box is ticked.
+    /// </summary>
+    [GameFact]
+    public void ABuildWithNoAddressHasNothingToTick()
+    {
+        ModEntry.Reports = new ReportSwitch("");
+
+        ModEntry.Reports.Set(true);
+
+        (ModEntry.Reports.IsOffered, ModEntry.Reports.IsOn).ShouldBe((false, false));
+        ModEntry.Reports.Sender.ShouldBeNull();
+        Listeners().ShouldBe(0);
+    }
+
+    [GameFact]
+    public void TheAddressIsEmptyOrSecure()
+    {
+        (ReportSwitch.SERVICE.Length == 0 || ReportSwitch.SERVICE.StartsWith("https://", StringComparison.Ordinal))
+            .ShouldBeTrue();
+    }
+
+    /// <summary>
+    ///     Each settings screen makes a box, and only the first may bring back the tick of the last launch.
+    /// </summary>
+    [GameFact]
+    public void ASavedTickComesBackOnce()
+    {
+        using FakeService service = new();
+        ModEntry.Reports = new ReportSwitch(service.Address);
+        _ = harmony.Patch(
+            AccessTools.PropertyGetter(typeof(SavedSwitch), nameof(SavedSwitch.IsOn)),
+            new HarmonyMethod(typeof(MismatchTests), nameof(ReadTick))
+        );
+
+        ModEntry.Reports.Restore();
+        ModEntry.Reports.IsOn.ShouldBeTrue();
+        ModEntry.Reports.Set(false);
+        ModEntry.Reports.Restore();
+
+        ModEntry.Reports.IsOn.ShouldBeFalse();
+    }
+
+    [GameFact]
+    public void TheTooltipOfTheBoxSaysWhatItSends()
+    {
+        TipPhrases phrases = TipPhrases.In("eng");
+
+        HoverTip tip = SettingsRow.TipOf(phrases);
+
+        (tip.Title, tip.Description).ShouldBe((phrases.SendReports, phrases.SendReportsDetails));
+    }
+
+    /// <summary>
+    ///     A player's build doesn't attach the log until they tick the box, and one that does attaches it
+    ///     once.
     /// </summary>
     [GameFact]
     public void ALogThatIsNotAttachedListensToNothing()
@@ -263,6 +410,31 @@ public sealed class MismatchTests : IDisposable
 
         Listeners().ShouldBe(0);
         lines.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     Returns the log's list of what changed the creatures, and what code did it.
+    /// </summary>
+    private static IList Changes()
+    {
+        return (IList)AccessTools.Field(typeof(ForecastLog), "changes").GetValue(null)!;
+    }
+
+    // ReSharper disable once InconsistentNaming
+    private static bool ReadTick(out bool? __result)
+    {
+        __result = true;
+        return false;
+    }
+
+    private static void WaitFor(FakeService service, int requests)
+    {
+        SpinUntil(() => service.Requests.Count == requests);
+    }
+
+    private static void SpinUntil(Func<bool> condition)
+    {
+        SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(30)).ShouldBeTrue();
     }
 
     /// <summary>
@@ -331,12 +503,7 @@ public sealed class MismatchTests : IDisposable
     private string Report()
     {
         const string START = "[VanillaPlusUI] Mismatch report: {";
-        SpinWait
-            .SpinUntil(
-                () => lines.Any(l => l.Text.StartsWith(START, StringComparison.Ordinal)),
-                TimeSpan.FromSeconds(30)
-            )
-            .ShouldBeTrue();
+        SpinUntil(() => lines.Any(l => l.Text.StartsWith(START, StringComparison.Ordinal)));
         return Text(START);
     }
 

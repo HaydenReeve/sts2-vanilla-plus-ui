@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -29,9 +30,10 @@ namespace VanillaPlusUI.Forecast;
 
 /// <summary>
 ///     Logs what goes wrong inside a forecast. Once <see cref="Attach"/> has run, it also compares
-///     each round with its forecast and logs the ones that differ. Debug and play-test builds also
-///     log what changed the creatures, and count the rounds as the fight ends. They log why a card has
-///     no preview, once in a fight for each reason.
+///     each round with its forecast, logs the ones that differ and the count of each fight, and hands
+///     both to <see cref="ModEntry.Reports"/>. Debug and play-test builds also log what changed the
+///     creatures, and how many rounds were right, wrong, and without a forecast as the fight ends. They
+///     log why a card has no preview, once in a fight for each reason.
 /// </summary>
 internal static class ForecastLog
 {
@@ -63,9 +65,14 @@ internal static class ForecastLog
     private static PendingForecast? pending;
 
     /// <summary>
-    ///     How many rounds of this fight were right, wrong, and without a forecast.
+    ///     How many rounds of this fight had no forecast.
     /// </summary>
-    private static (int Right, int Wrong, int Missing) rounds;
+    private static int missing;
+
+    /// <summary>
+    ///     How the rounds of this fight that had a forecast came out.
+    /// </summary>
+    private static FightCount count = new();
 
     /// <summary>
     ///     Stops following the creatures for <see cref="changes"/>.
@@ -136,7 +143,7 @@ internal static class ForecastLog
     }
 
     /// <summary>
-    ///     Stops comparing, and drops the round in progress.
+    ///     Stops comparing, and drops the round in progress and the count of the fight.
     /// </summary>
     public static void Detach()
     {
@@ -146,6 +153,7 @@ internal static class ForecastLog
         CombatManager.Instance.PlayerActionsDisabledChanged -= OnPlayerActionsChanged;
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         Drop();
+        StartCount();
     }
 
     /// <summary>
@@ -356,6 +364,12 @@ internal static class ForecastLog
         unfollow = null;
     }
 
+    private static void StartCount()
+    {
+        count = new FightCount();
+        missing = 0;
+    }
+
     private static void Follow(ICombatState combat, ForecastResult? forecast)
     {
         Drop();
@@ -365,7 +379,7 @@ internal static class ForecastLog
 
         if (forecast is null)
         {
-            rounds.Missing++;
+            missing++;
             Log.Warn($"[VanillaPlusUI] No forecast for round {combat.RoundNumber}.");
             return;
         }
@@ -430,7 +444,7 @@ internal static class ForecastLog
         told.Clear();
         placed.Clear();
         reasons.Clear();
-        rounds = default((int, int, int));
+        StartCount();
         Guard(() => LogRules(combat));
     }
 
@@ -460,6 +474,7 @@ internal static class ForecastLog
             }
         );
         LogCount();
+        Guard(SendCount);
     }
 
     /// <summary>
@@ -471,7 +486,42 @@ internal static class ForecastLog
     private static void LogCount()
     {
         Log.Info(
-            $"[VanillaPlusUI] Fight over: {rounds.Right} rounds right, {rounds.Wrong} wrong, {rounds.Missing} without a forecast."
+            $"[VanillaPlusUI] Fight over: {count.Rounds - count.WrongRounds} rounds right, {count.WrongRounds} wrong, {missing} without a forecast."
+        );
+    }
+
+    /// <summary>
+    ///     Logs the count of the fight and hands it over, unless no round was compared.
+    /// </summary>
+    private static void SendCount()
+    {
+        FightCount done = count with
+        {
+            ModVersion = MismatchReader.ModVersion, GameVersion = ModHelper.GetGameVersion(),
+        };
+        StartCount();
+        if (done.Rounds > 0)
+            Write("Fight count", done.ToJson, (sender, json) => sender.SendCount(json));
+    }
+
+    /// <summary>
+    ///     Logs <paramref name="title"/> and the JSON that <paramref name="toJson"/> returns, and hands
+    ///     the JSON to <paramref name="send"/> if the box is ticked now. The first report of a session
+    ///     needs longer than a frame to write, so this runs on a background thread.
+    /// </summary>
+    private static void Write(string title, Func<string> toJson, Action<ReportSender, string> send)
+    {
+        ReportSender? sender = ModEntry.Reports.IsOn ? ModEntry.Reports.Sender : null;
+        _ = Task.Run(() => ModEntry.Failsafe.Attempt(
+                () =>
+                {
+                    string json = toJson();
+                    Log.Info($"[VanillaPlusUI] {title}: {json}");
+                    if (sender is not null)
+                        send(sender, json);
+                },
+                null
+            )
         );
     }
 
@@ -520,13 +570,10 @@ internal static class ForecastLog
             LogType.Generic,
             $"[VanillaPlusUI] Result of round {round.Number}: {verdict}{scope}\n{string.Join("\n", lines.Where(l => l.Length > 0))}"
         );
+        count = count.With(chance > 0d, round.Forecast.Creatures.Values.SelectMany(c => c.NotPreviewed));
         if (chance > 0d)
-        {
-            rounds.Right++;
             return;
-        }
 
-        rounds.Wrong++;
         List<string> causes = changes
             .Where(c => creatures.Contains(c.Who) && Chance(round.Forecast, [c.Who]) == 0d)
             .Select(c => $"  #{c.Who.CombatId} {c.What}")
@@ -539,11 +586,10 @@ internal static class ForecastLog
             onlyHpFits ? MismatchVerdict.BlockMismatch : MismatchVerdict.Mismatch,
             c => comparable(c) ? Chance(round.Forecast, [c]) > 0d : null
         );
-        // The first report of a session needs longer than a frame to write, so this runs on a background thread.
-        _ = Task.Run(() => ModEntry.Failsafe.Attempt(
-                () => Log.Info($"[VanillaPlusUI] Mismatch report: {report.ToJson()}"),
-                null
-            )
+        Write(
+            "Mismatch report",
+            report.ToJson,
+            (sender, json) => sender.SendMismatch(json, report.HasUnmarkedMismatch)
         );
     }
 

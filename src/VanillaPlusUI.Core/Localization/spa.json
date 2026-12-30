@@ -9,5 +9,7 @@
   "AfterDamage": "tras {0} más de daño",
   "Or": "o",
   "NotCounted": "No contabilizado",
-  "AnotherMod": "Otro mod podría cambiar esto"
+  "AnotherMod": "Otro mod podría cambiar esto",
+  "SendReports": "Enviar predicciones erróneas",
+  "SendReportsDetails": "Cuando una ronda no acaba como decía la predicción, se envían al autor del mod los detalles de ese combate: PV, efectos, reliquias, enemigos y los mods que cambian la jugabilidad. Después de cada combate, se envía además en cuántas rondas apareció un ? y qué lo provocó. Tu nombre, tu ID de Steam y tus archivos no se envían nunca."
 }
