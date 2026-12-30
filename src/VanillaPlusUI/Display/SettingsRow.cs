@@ -28,9 +28,7 @@ internal static class SettingsRow
     /// </summary>
     private const string LABEL = "Vanilla+ UI";
 
-    /// <summary>
-    ///     The node name of the switch's row.
-    /// </summary>
+    /// <summary>The node name of the switch's row.</summary>
     private const string SWITCH = "VanillaPlusUI";
 
     /// <summary>

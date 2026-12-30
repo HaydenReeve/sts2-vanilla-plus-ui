@@ -362,7 +362,8 @@ public sealed class MismatchTests : IDisposable
     }
 
     /// <summary>
-    ///     Each settings screen makes a box, and only the first may bring back the tick of the last launch.
+    ///     Each settings screen makes a box, and only the first may bring back the tick of the last
+    ///     launch.
     /// </summary>
     [GameFact]
     public void ASavedTickComesBackOnce()
@@ -420,7 +421,6 @@ public sealed class MismatchTests : IDisposable
         return (IList)AccessTools.Field(typeof(ForecastLog), "changes").GetValue(null)!;
     }
 
-    // ReSharper disable once InconsistentNaming
     private static bool ReadTick(out bool? __result)
     {
         __result = true;

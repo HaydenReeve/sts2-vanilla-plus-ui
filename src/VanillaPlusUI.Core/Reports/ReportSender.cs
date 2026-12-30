@@ -17,8 +17,8 @@ namespace VanillaPlusUI.Core.Reports;
 public sealed class ReportSender
 {
     /// <summary>
-    ///     The most counts in one launch. By a rough estimate, a full run has 25 fights, so this
-    ///     covers two runs in one sitting. It also stops a faulty release from flooding the service.
+    ///     The most counts in one launch. By a rough estimate, a full run has 25 fights, so this covers
+    ///     two runs in one sitting. It also stops a faulty release from flooding the service.
     /// </summary>
     public const int MOST_COUNTS = 50;
 
@@ -58,8 +58,8 @@ public sealed class ReportSender
     private CancellationTokenSource? wanted;
 
     /// <summary>
-    ///     Creates a stopped sender to <paramref name="service"/>. It tells <paramref name="log"/>
-    ///     why it sends nothing more after a failure.
+    ///     Creates a stopped sender to <paramref name="service"/>. It tells <paramref name="log"/> why it
+    ///     sends nothing more after a failure.
     /// </summary>
     public ReportSender(Uri service, Action<string> log)
     {
