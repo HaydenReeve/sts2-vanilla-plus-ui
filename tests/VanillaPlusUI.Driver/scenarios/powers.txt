@@ -1,4 +1,4 @@
-# The power icons, in the rows and on the line, as the game adds, changes, and removes the powers. Every power must be
+# The power icons, in the rows below the bars, as the game adds, changes, and removes the powers. Every power must be
 # on the screen once. The first card of the hand is a Defend.
 fight MAWLER_NORMAL 7
 wait combat-started
@@ -9,7 +9,7 @@ power STRENGTH_POWER 3 0
 power POISON_POWER 9 1
 power ARTIFACT_POWER 2 1
 wait 5
-screenshot powers-1-plating-and-poison-on-the-line
+screenshot powers-1-plating-and-poison
 power POISON_POWER 2 0
 wait 2
 screenshot powers-2-poison-is-5

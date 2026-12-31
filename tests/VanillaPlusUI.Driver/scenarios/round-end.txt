@@ -1,0 +1,90 @@
+# Every way the round can end for you, with real forecasts. The Mawler's first attack hits twice for 4. A Strength of -50
+# makes that 0. Run it with -Scale 2 for pictures.
+fight MAWLER_NORMAL 7
+wait combat-started
+damage 38 0
+power REGEN_POWER 8 0
+block 10
+wait 5
+screenshot round-end-01-gain-8-and-2-block-left
+# The light in the gain moves over two seconds.
+wait 0.5
+screenshot round-end-02-the-same-half-a-second-later
+point at 0 -100 8
+wait 1
+screenshot round-end-03-its-tooltip
+point away
+endturn
+wait 1
+screenshot round-end-04-the-enemy-acts
+wait turn-started
+wait 2
+screenshot round-end-05-next-turn
+
+fight MAWLER_NORMAL 7
+wait combat-started
+power REGEN_POWER 8 0
+power STRENGTH_POWER -50 1
+wait 5
+screenshot round-end-06-gain-8-without-block
+
+fight MAWLER_NORMAL 7
+wait combat-started
+block 8
+wait 5
+screenshot round-end-07-fully-blocked-0-left
+
+fight MAWLER_NORMAL 7
+wait combat-started
+block 8
+power STRENGTH_POWER -50 1
+wait 5
+screenshot round-end-08-quiet-round
+
+fight MAWLER_NORMAL 7
+wait combat-started
+block 3
+wait 5
+screenshot round-end-09-lose-5
+
+fight MAWLER_NORMAL 7
+wait combat-started
+card BECKON
+block 12
+wait 5
+screenshot round-end-10-lose-6-past-block-and-4-left
+point at 0 -100 8
+wait 1
+screenshot round-end-11-its-tooltip
+point away
+endturn
+wait turn-started
+
+fight MAWLER_NORMAL 7
+wait combat-started
+card SHRUG_IT_OFF
+block 4
+power REGEN_POWER 8 0
+wait 5
+screenshot round-end-12-gain-4
+point card 5
+wait 1.5
+screenshot round-end-13-a-card-makes-it-8-and-4-block-left
+point away
+
+fight MAWLER_NORMAL 7
+wait combat-started
+block 10
+power REGEN_POWER 1 0
+power REGEN_POWER 5 1
+power STAMPEDE_POWER 1 0
+damage 10 1
+wait 5
+screenshot round-end-14-gain-1-not-sure-and-the-enemy-heals
+
+fight MAWLER_NORMAL 7
+wait combat-started
+heal 80 0
+damage 77 0
+wait 5
+screenshot round-end-15-you-die

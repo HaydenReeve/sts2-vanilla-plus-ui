@@ -1,0 +1,35 @@
+# The ends of a round in co-op: ten health bars and a summon's. One teammate gains HP and the other loses some.
+players IRONCLAD NECROBINDER REGENT
+host: fight EXOSKELETONS_NORMAL 7
+all: wait combat-started
+host: damage 30 0
+host: damage 20 1
+host: power REGEN_POWER 8 0
+host: power REGEN_POWER 6 1
+host: block 40 0
+host: block 40 1
+host: block 11 2
+host: wait 7
+host: screenshot coop-round-end-1-everyone
+host: point player 1
+host: wait 1
+host: screenshot coop-round-end-2-tooltip-of-a-teammate
+host: point away
+host: cost start
+host: wait 10
+host: cost on-ten-bars
+host: switch
+host: wait 1
+host: cost switching-off
+host: wait 10
+host: cost off
+host: switch
+all: endturn
+host: wait 1
+host: screenshot coop-round-end-3-the-enemies-act
+all: wait turn-started
+host: wait 2
+host: screenshot coop-round-end-4-next-turn
+all: endturn
+all: wait turn-started
+all: expect in-sync
