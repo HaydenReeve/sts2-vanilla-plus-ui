@@ -95,7 +95,7 @@ public class ModdedPowerTests
 
     /// <summary>
     ///     A start of a forecast has no time limit, so its work can't go up with every pair of cards. It
-    ///     counts who listens in the fight, because each count of the draws goes through all of them. A
+    ///     counts who listens in the fight, because each count of the draws goes through everyone. A
     ///     forecast that has waited for too long starts without what is kept.
     /// </summary>
     [GameTheory]
