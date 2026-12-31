@@ -51,15 +51,9 @@ internal sealed class BufferReader : IReactiveReader
 internal sealed class NewDebuffReader : IReactiveReader
 {
     private static readonly HashSet<string> debuffs =
-        [PowerKeys.Of<WeakPower>(), PowerKeys.Of<VulnerablePower>(), PowerKeys.Of<FrailPower>()];
-
-    /// <summary>
-    ///     Returns the ledger's key for whether <paramref name="power"/> skips a turn.
-    /// </summary>
-    public static string SkipOf(string power)
-    {
-        return PowerKeys.Note(PowerKeys.ModelOf(power), "_skipNextDurationTick");
-    }
+    [
+        PowerKeys.Of<WeakPower>(), PowerKeys.Of<VulnerablePower>(), PowerKeys.Of<FrailPower>(),
+    ];
 
     /// <inheritdoc/>
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
@@ -67,9 +61,20 @@ internal sealed class NewDebuffReader : IReactiveReader
         return change is PowerChanged given
             && debuffs.Contains(given.PowerId)
             && step.IsTurnOf(Side.Enemy)
-            && ledger[given.Creature] is { Side: Side.Player } player
+            && ledger[given.Creature] is
+            {
+                Side: Side.Player,
+            } player
             && player.PowerAmount(given.PowerId) == given.Delta
                 ? [new ChangePower(given.Creature, SkipOf(given.PowerId), 1)]
                 : [];
+    }
+
+    /// <summary>
+    ///     Returns the ledger's key for whether <paramref name="power"/> skips a turn.
+    /// </summary>
+    public static string SkipOf(string power)
+    {
+        return PowerKeys.Note(PowerKeys.ModelOf(power), "_skipNextDurationTick");
     }
 }

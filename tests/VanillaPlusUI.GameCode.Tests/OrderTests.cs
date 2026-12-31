@@ -181,6 +181,7 @@ public class OrderTests
 
         Assert.Equal(hp, enemy.CurrentHp);
     }
+
     /// <summary>
     ///     Relics act after every power. A mod's relic therefore hits you for 10 once your Vulnerable has
     ///     worn off. One that the enemy only gives you this turn stays, and adds half.
