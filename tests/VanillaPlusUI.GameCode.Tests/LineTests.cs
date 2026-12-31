@@ -11,13 +11,13 @@ using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 
+using Shouldly;
+
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast;
-
-using Shouldly;
 
 using Xunit;
 
@@ -86,8 +86,8 @@ public class LineTests
     }
 
     /// <summary>
-    ///     In the game's own round, 8 block and 2 from Frost stop a Burn for 2 and an attack for 5. Nothing
-    ///     else has to happen for a player to have a line.
+    ///     In the game's own round, 8 block and 2 from Frost stop a Burn for 2 and an attack for 5.
+    ///     Nothing else has to happen for a player to have a line.
     /// </summary>
     [GameFact]
     public void APlayerSeesTheBlockLeftEveryRound()
@@ -163,8 +163,8 @@ public class LineTests
 
         (int, int?, Change) Hovered()
         {
-            LineText line = GainTests.LineOf(fight.You, fight.Preview(defend).Result!, fight.Forecast(), defend)!;
-            return (line.Loss, line.BlockLeft, line.BlockChange);
+            LineText text = GainTests.LineOf(fight.You, fight.Preview(defend).Result!, fight.Forecast(), defend)!;
+            return (text.Loss, text.BlockLeft, text.BlockChange);
         }
     }
 
@@ -285,7 +285,11 @@ public class LineTests
                     ((creature.CurrentHp - last.Hp) + last.Missing).ShouldBe(end.Loss);
                 }
 
-                List<string?> told = tip?.Moments.SelectMany(m => m.Effects).SelectMany(e => e).Select(p => p.Cause?.Source).ToList() ?? [];
+                IReadOnlyList<TipMoment> moments = tip?.Moments ?? [];
+                List<string?> told = moments.SelectMany(m => m.Effects.SelectMany(e => e))
+                    .Select(p => p.Cause?.Source)
+                    .ToList();
+
                 foreach (ReceiptLine line in worst.Lines.Where(l => l.Event != ReceiptEvent.BlockCleared))
                 {
                     told.ShouldContain(line.Source);
@@ -344,15 +348,10 @@ public class LineTests
     }
 
     /// <summary>
-    ///     A hit of <paramref name="amount"/>, <paramref name="times"/> over, that cost <paramref name="block"/> and <paramref name="hp"/> in all.
+    ///     A hit of <paramref name="amount"/>, <paramref name="times"/> over, that cost
+    ///     <paramref name="block"/> and <paramref name="hp"/> in all.
     /// </summary>
-    private static ReceiptLine Hit(
-        string source,
-        int amount,
-        int block,
-        int hp,
-        int times = 1
-    )
+    private static ReceiptLine Hit(string source, int amount, int block, int hp, int times = 1)
     {
         return new ReceiptLine(ReceiptMoment.EnemyActions, ReceiptEvent.Hit, source, amount)
         {

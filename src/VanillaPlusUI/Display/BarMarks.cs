@@ -139,9 +139,7 @@ internal sealed class BarMarks
         if (!Listed)
             Stretch(TALLER);
 
-        drained.Show(
-            Forecast is not null && Forecast.WorstHp != Creature.CurrentHp ? StateOf(Forecast, before) : null
-        );
+        drained.Show(Forecast is not null && Forecast.WorstHp != Creature.CurrentHp ? StateOf(Forecast, before) : null);
     }
 
     /// <summary>
@@ -198,8 +196,8 @@ internal sealed class BarMarks
     {
         Action[] parts =
         [
-            () => Stretch(1f), () => powers?.PutBack(), () => hitArea?.PutBack(), shield.PutBack,
-            hpNumber.PutBack, () => drained.Show(null), () => line.Show(null, Vector2.Zero, false, 0f),
+            () => Stretch(1f), () => powers?.PutBack(), () => hitArea?.PutBack(), shield.PutBack, hpNumber.PutBack,
+            () => drained.Show(null), () => line.Show(null, Vector2.Zero, false, 0f),
         ];
         foreach (Action part in parts)
             ModEntry.Failsafe.Attempt(part);

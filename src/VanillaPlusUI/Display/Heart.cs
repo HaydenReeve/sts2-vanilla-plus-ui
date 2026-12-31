@@ -75,10 +75,7 @@ internal sealed class Heart
         node.Position = new Vector2(slot.Position.X - (MARGIN * scale), slot.GetCenter().Y - (ABOVE * scale));
         node.Size = new Vector2(slot.Size.X + (2f * MARGIN * scale), (ABOVE + BELOW) * scale);
         // The middle of the heart is a little below the middle of its number.
-        material.SetShaderParameter(
-            "heart",
-            HeartShader.BoxOf(MARGIN * scale, (ABOVE + 1.5f) * scale, slot.Size.Y)
-        );
+        material.SetShaderParameter("heart", HeartShader.BoxOf(MARGIN * scale, (ABOVE + 1.5f) * scale, slot.Size.Y));
         material.SetShaderParameter("face", new Vector2((MARGIN * scale) + (slot.Size.X / 2f), ABOVE * scale));
     }
 

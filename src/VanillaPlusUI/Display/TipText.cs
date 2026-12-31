@@ -296,11 +296,7 @@ internal sealed record TipText
 
         TipPart Change(Modifier modifier, string suffix)
         {
-            return new TipPart(
-                new Term(modifier.Source, 0),
-                Signed(sign * modifier.Share) + suffix,
-                color
-            );
+            return new TipPart(new Term(modifier.Source, 0), Signed(sign * modifier.Share) + suffix, color);
         }
     }
 }

@@ -91,6 +91,7 @@ internal sealed class Line
     private readonly MegaLabel hp;
     private readonly MegaLabel mark;
     private readonly Control root = new() { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+
     private readonly TextureRect shield = new()
     {
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore,

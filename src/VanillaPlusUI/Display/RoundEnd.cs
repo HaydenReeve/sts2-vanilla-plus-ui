@@ -26,9 +26,7 @@ namespace VanillaPlusUI.Display;
 /// </param>
 internal sealed record RoundEnd(int Block, int Loss, int PoisonLoss, int? BlockLeft, bool InDoubt)
 {
-    /// <summary>
-    ///     Adds up <paramref name="worst"/>.
-    /// </summary>
+    /// <summary>Adds up <paramref name="worst"/>.</summary>
     /// <param name="worst">
     ///     The receipt of the worst way the round can go.
     /// </param>

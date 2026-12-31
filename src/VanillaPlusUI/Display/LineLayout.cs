@@ -146,8 +146,8 @@ internal sealed record LineLayout(float EqualsSign, float Up, Rect2 Heart, Rect2
         bool both = hp is not null && hasBlock;
         float start = pastShield ? size.PastShield : size.PastBar;
         float left = start + size.PastEquals;
-        Rect2 heart = default(Rect2);
-        Rect2 shield = default(Rect2);
+        Rect2 heart = default;
+        Rect2 shield = default;
 
         if (hp is
             { } number)

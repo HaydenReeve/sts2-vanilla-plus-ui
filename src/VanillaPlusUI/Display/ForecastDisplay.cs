@@ -12,7 +12,6 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Logging;
-using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Nodes;
@@ -230,10 +229,8 @@ internal static class ForecastDisplay
         {
             RoundEnd? end = EndOf(creature, shown, card);
             int had = ReceiptOf(creature, shown)?.Block ?? creature.Block;
-            texts[creature] = (
-                new ShieldBlock(end?.Block ?? had, had) { Left = end?.BlockLeft },
-                end is null ? null : LineOf(creature, end, EndOf(creature, shownBefore, null))
-            );
+            texts[creature] = (new ShieldBlock(end?.Block ?? had, had) { Left = end?.BlockLeft },
+                end is null ? null : LineOf(creature, end, EndOf(creature, shownBefore, null)));
         }
 
         foreach (BarMarks marks in bars)
@@ -621,10 +618,10 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Writes the line of <paramref name="creature"/>, which the round leaves as <paramref name="end"/>
-    ///     says, or returns <see langword="null"/> when there is nothing to tell. A player always has a
-    ///     line. A pet has one when something happens to it, and an enemy when its HP changes. While a
-    ///     card is hovered, <paramref name="before"/> is the end without it.
+    ///     Writes the line of <paramref name="creature"/>, which the round leaves as
+    ///     <paramref name="end"/> says, or returns <see langword="null"/> when there is nothing to tell. A
+    ///     player always has a line. A pet has one when something happens to it, and an enemy when its HP
+    ///     changes. While a card is hovered, <paramref name="before"/> is the end without it.
     /// </summary>
     private static LineText? LineOf(Creature creature, RoundEnd end, RoundEnd? before)
     {
@@ -687,9 +684,7 @@ internal static class ForecastDisplay
     /// </summary>
     private static bool IsLeftToChance(Creature creature)
     {
-        return random is not null
-            && creature.Side == CombatSide.Enemy
-            && ForecastOf(creature)?.Outcomes.Count > 1;
+        return random is not null && creature.Side == CombatSide.Enemy && ForecastOf(creature)?.Outcomes.Count > 1;
     }
 
     /// <summary>

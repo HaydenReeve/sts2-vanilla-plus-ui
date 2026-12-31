@@ -6,9 +6,7 @@ using Xunit;
 
 namespace VanillaPlusUI.GameCode.Tests;
 
-/// <summary>
-///     Where the power icons under a bar go.
-/// </summary>
+/// <summary>Where the power icons under a bar go.</summary>
 public class PowerRowsTests
 {
     /// <summary>
