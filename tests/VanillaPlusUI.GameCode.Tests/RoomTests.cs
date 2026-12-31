@@ -34,8 +34,6 @@ public sealed class RoomTests : IDisposable
     private static readonly Dictionary<object, Rect2> areas = new();
     private static readonly HashSet<object> hidden = new();
 
-    private readonly List<BarMarks> added = new();
-
     private static List<BarMarks> Bars =>
         (List<BarMarks>)AccessTools.Field(typeof(ForecastDisplay), "bars").GetValue(null)!;
 
@@ -45,13 +43,14 @@ public sealed class RoomTests : IDisposable
         Patch(AccessTools.PropertyGetter(typeof(Control), nameof(Control.Size)), nameof(Sized));
         Patch(AccessTools.Method(typeof(CanvasItem), nameof(CanvasItem.GetViewportRect)), nameof(Screen));
         Patch(AccessTools.Method(typeof(CanvasItem), nameof(CanvasItem.IsVisibleInTree)), nameof(Visible));
+        // Each stand-in is in the tree, so only what the game shows can set one apart.
         Patch(AccessTools.Method(typeof(Node), nameof(Node.IsInsideTree)), nameof(Inside));
         Patch(AccessTools.PropertyGetter(typeof(Node), nameof(Node.Owner)), nameof(Unowned));
     }
 
     public void Dispose()
     {
-        added.ForEach(b => Bars.Remove(b));
+        Bars.Clear();
         areas.Clear();
         hidden.Clear();
         harmony.UnpatchAll(harmony.Id);
@@ -106,7 +105,6 @@ public sealed class RoomTests : IDisposable
         AccessTools.Field(typeof(BarMarks), "<Bar>k__BackingField").SetValue(marks, bar);
         AccessTools.Field(typeof(BarMarks), "<Creature>k__BackingField").SetValue(marks, creature);
         Bars.Add(marks);
-        added.Add(marks);
         return marks;
     }
 
