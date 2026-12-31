@@ -883,7 +883,7 @@ internal static class ForecastDisplay
 
     /// <summary>
     ///     Returns how far past the bar's right end a line can reach before it comes too close to the next
-    ///     bar that the game shows, or to the edge of the screen.
+    ///     bar that the game hasn't turned off, or to the edge of the screen.
     /// </summary>
     private static float RoomFor(BarMarks marks)
     {

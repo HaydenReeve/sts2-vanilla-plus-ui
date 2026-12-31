@@ -19,13 +19,13 @@ using VanillaPlusUI.Display;
 namespace VanillaPlusUI.GameCode.Tests;
 
 /// <summary>
-///     How far a line reaches before another bar stops it. The bars are stand-ins that sit where a
-///     screenshot of a fight has them, in its pixels.
+///     How far a line reaches before another bar stops it. The bars are stand-ins, placed as a
+///     screenshot of a fight shows them, in that screenshot's pixels.
 /// </summary>
 public sealed class RoomTests : IDisposable
 {
     /// <summary>
-    ///     The screenshot's pixels for one pixel of a bar.
+    ///     How many screenshot pixels make one pixel of a bar.
     /// </summary>
     private const float SCALE = 1.8f;
 
@@ -43,7 +43,7 @@ public sealed class RoomTests : IDisposable
         Patch(AccessTools.PropertyGetter(typeof(Control), nameof(Control.Size)), nameof(Sized));
         Patch(AccessTools.Method(typeof(CanvasItem), nameof(CanvasItem.GetViewportRect)), nameof(Screen));
         Patch(AccessTools.Method(typeof(CanvasItem), nameof(CanvasItem.IsVisibleInTree)), nameof(Visible));
-        // Each stand-in is in the tree, so only what the game shows can set one apart.
+        // Every stand-in is in the tree, so only visibility tells them apart.
         Patch(AccessTools.Method(typeof(Node), nameof(Node.IsInsideTree)), nameof(Inside));
         Patch(AccessTools.PropertyGetter(typeof(Node), nameof(Node.Owner)), nameof(Unowned));
     }
