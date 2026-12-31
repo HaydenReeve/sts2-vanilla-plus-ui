@@ -146,6 +146,44 @@ public sealed class PowerRules
     }
 
     /// <summary>
+    ///     Poison hits its owner for its amount through block as their turn starts, and then drops by one.
+    ///     <paramref name="accelerant"/> on the owner's opponents adds hits.
+    /// </summary>
+    public static PowerEffect Poison(string poison, string accelerant)
+    {
+        return new PowerEffect(TurnPoint.Start, poison, (owner, _) => [new Deferred(now => Ticks(owner, now))]);
+
+        IReadOnlyList<ForecastEffect> Ticks(CreatureState owner, Ledger now)
+        {
+            Side opponents = owner.Side == Side.Enemy ? Side.Player : Side.Enemy;
+            int ticks = Math.Min(
+                now[owner.Id].PowerAmount(poison),
+                1 + now.Alive(opponents).Sum(o => o.PowerAmount(accelerant))
+            );
+            return Enumerable.Repeat(new Deferred(l => Tick(l[owner.Id])), ticks).ToList();
+        }
+
+        IReadOnlyList<ForecastEffect> Tick(CreatureState owner)
+        {
+            int amount = owner.PowerAmount(poison);
+            return owner.IsAlive && amount > 0
+                ?
+                [
+                    new Hit(
+                        new DamageRequest(
+                            owner.Id,
+                            amount,
+                            Flags: DamageFlags.Unblockable | DamageFlags.Unpowered,
+                            Source: poison
+                        )
+                    ),
+                    new ChangePower(owner.Id, poison, -1),
+                ]
+                : [];
+        }
+    }
+
+    /// <summary>
     ///     A power that its owner loses after their turn ends, such as Shadowmeld.
     /// </summary>
     public static PowerEffect EndsWithTurn(string power)
