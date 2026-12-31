@@ -61,14 +61,11 @@ internal static class ForecastDisplay
 
     private static readonly List<BarMarks> bars = new();
 
-    private static readonly IReadOnlySet<PowerModel> noPowers = new HashSet<PowerModel>();
-
     /// <summary>
-    ///     The block on each creature's shield, its line if it has one, and the powers that the line says
-    ///     everything about. They are worked out once for each forecast.
+    ///     The block on each creature's shield, and its line if it has one. They are worked out once for
+    ///     each forecast.
     /// </summary>
-    private static readonly Dictionary<Creature, (ShieldBlock Block, LineText? Line, IReadOnlySet<PowerModel> Said)>
-        texts = new();
+    private static readonly Dictionary<Creature, (ShieldBlock Block, LineText? Line)> texts = new();
 
     /// <summary>
     ///     The question marks on intents, icons, and cards, by the node each marks and its number there.
@@ -231,26 +228,12 @@ internal static class ForecastDisplay
 
         foreach (Creature creature in bars.Select(b => b.Creature).Distinct())
         {
-            Sum? sum = SumOf(creature, shown, card);
-            // The rows don't move for a hovered card, so the round without it decides.
-            Sum? settled = shownBefore is null ? sum : SumOf(creature, shownBefore, null);
-            IReadOnlySet<PowerModel> said = settled?.HasResult == true
-                ? PowerRows.SaidBy(settled.Terms, creature.Powers.Where(p => p.IsVisible))
-                : noPowers;
-            LineText? line = sum?.HasResult == true
-                ? OddsOf(creature, sum)
-                ?? TextOf(
-                    creature,
-                    sum,
-                    shownBefore is null ? null : settled ?? Sum.Nothing with { Block = creature.Block }
-                )
-                : TextWithoutResult(creature, said);
-            int had = WorstOf(creature, shown)?.Block ?? creature.Block;
-            ShieldBlock block = new(sum?.Block ?? had, had)
-            {
-                Left = creature.Side == CombatSide.Player ? sum?.Left : null,
-            };
-            texts[creature] = (block, line, said);
+            RoundEnd? end = EndOf(creature, shown, card);
+            int had = ReceiptOf(creature, shown)?.Block ?? creature.Block;
+            texts[creature] = (
+                new ShieldBlock(end?.Block ?? had, had) { Left = end?.BlockLeft },
+                end is null ? null : LineOf(creature, end, EndOf(creature, shownBefore, null))
+            );
         }
 
         foreach (BarMarks marks in bars)
@@ -364,14 +347,6 @@ internal static class ForecastDisplay
 
         foreach (BarMarks marks in bars)
             marks.Arrange(container);
-    }
-
-    /// <summary>
-    ///     Follows the game as it fades the power icons under <paramref name="bar"/>, or brings them back.
-    /// </summary>
-    public static void FadeRows(NHealthBar bar, bool faded)
-    {
-        bars.Find(b => b.Bar == bar)?.FadeRows(faded);
     }
 
     /// <summary>
@@ -558,15 +533,11 @@ internal static class ForecastDisplay
         Creature creature = marks.Creature;
         marks.Draw(WithoutUnlikely(creature, ForecastOf(creature)), ForecastOf(creature, shownBefore));
 
-        (ShieldBlock block, LineText? line, IReadOnlySet<PowerModel> said) = texts.GetValueOrDefault(
-            creature,
-            (default(ShieldBlock), null, noPowers)
-        );
+        (ShieldBlock block, LineText? line) = texts.GetValueOrDefault(creature);
         block = block.After(creature.Block);
-        texts[creature] = (block, line, said);
+        texts[creature] = (block, line);
         marks.Place(
             HasLine(marks) && marks.Forecast is not null ? line : null,
-            said,
             block.Shown,
             block.FromCard,
             block.Share,
@@ -641,7 +612,7 @@ internal static class ForecastDisplay
 
         Rect2 bar = AreaOf(marks);
         Rect2 line = marks.LineArea;
-        line = new Rect2(bar.End + line.Position, line.Size);
+        line = new Rect2(new Vector2(bar.End.X, bar.GetCenter().Y) + line.Position, line.Size);
         Vector2 corner = marks.Listed
             ? new Vector2(line.End.X + PAST_BAR, bar.Position.Y - ABOVE_BAR)
             : new Vector2(bar.End.X + PAST_BAR, Math.Min(bar.Position.Y - ABOVE_BAR, line.Position.Y - CLEAR) - size.Y);
@@ -650,83 +621,65 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Writes the line of <paramref name="creature"/>, whose HP changes, or whose block stops every
-    ///     hit. While a card is hovered, <paramref name="before"/> is the sum without it.
+    ///     Writes the line of <paramref name="creature"/>, which the round leaves as <paramref name="end"/>
+    ///     says, or returns <see langword="null"/> when there is nothing to tell. A player always has a
+    ///     line. A pet has one when something happens to it, and an enemy when its HP changes. While a
+    ///     card is hovered, <paramref name="before"/> is the end without it.
     /// </summary>
-    private static LineText TextOf(Creature creature, Sum sum, Sum? before)
+    private static LineText? LineOf(Creature creature, RoundEnd end, RoundEnd? before)
     {
         CreatureForecast forecast = ForecastOf(creature)!;
-        IReadOnlyList<Term> stopped = StoppedBy(creature);
-        IEnumerable<Term> terms = [.. sum.Terms, .. stopped];
-
-        // The dimmed term already says what the card does to the attacks, unless it does more.
-        bool sameAttacks = stopped.Count > 0 && sum.Attacks + stopped[0].Amount == before!.Attacks;
+        bool isUnread = forecast.NotPreviewed.Count > 0;
+        bool isTold = creature.IsPlayer || isUnread || WorstOf(creature, shown) is not null;
+        if (end.Loss == 0 && (end.BlockLeft is null || !isTold))
+            return null;
 
         float max = creature.MaxHp;
-        bool inDoubt = !forecast.Likeliest.Certain || forecast.NotPreviewed.Count > 0 || sum.Terms.Any(t => t.InDoubt);
-        return new LineText(
-            terms
-                .Select(t => (t with { ShowsCard = creature.Side == CombatSide.Player },
-                    before is null || t.Stopped || (sameAttacks && t.IsAttack)
-                        ? Change.None
-                        : ChangeFrom(sum.GainOver(before, t)))
-                )
-                .ToList(),
-            sum.Loss,
-            before is null ? Change.None : ChangeFrom(sum.GainOver(before)),
-            inDoubt,
+        // Block that a hit gets past is gone, so a loss with none left says so by itself.
+        bool showsBlock = forecast.WorstHp > 0 && (end.Loss <= 0 || end.BlockLeft > 0);
+        LineText line = new(
+            end.Loss,
+            showsBlock ? end.BlockLeft : null,
+            isUnread || end.InDoubt || !forecast.Likeliest.Certain,
             new HeartState(
                 creature.CurrentHp / max,
                 forecast.WorstHp / max,
                 forecast.BestHp / max,
-                sum.PoisonLoss / max
+                end.PoisonLoss / max
             )
-        ) { BlockLeft = sum.EndsInBlock ? sum.Left : null };
+        );
+        if (IsLeftToChance(creature))
+            return WithOdds(line, forecast, max);
 
-        Change ChangeFrom(int gain)
-        {
-            return ChangeFor(creature, gain);
-        }
+        if (before is null)
+            return line;
+
+        int saved = before.Loss - end.Loss;
+        // A card that stops a loss counts, even when it leaves no more block.
+        int blockGain = end.Loss == 0 && saved != 0 ? saved : (end.BlockLeft - before.BlockLeft) ?? 0;
+        return line with { HpChange = ChangeFor(creature, saved), BlockChange = ChangeFor(creature, blockGain) };
     }
 
     /// <summary>
-    ///     Writes what the hovered card's random hits are likely to do to <paramref name="creature"/>: the
-    ///     chance that it dies, or the HP that it is likely to lose. What <paramref name="sum"/> has from
-    ///     other causes stays on the line. Returns <see langword="null"/> when chance doesn't
-    ///     decide anything, or when a likely outcome is a gain, which a range can't show.
+    ///     Returns <paramref name="line"/> with what the hovered card's random hits are likely to do: the
+    ///     chance that the creature dies, or the HP that it is likely to lose. A likely outcome that is a
+    ///     gain leaves the line as it is, because a range can't show it.
     /// </summary>
-    private static LineText? OddsOf(Creature creature, Sum sum)
+    private static LineText WithOdds(LineText line, CreatureForecast forecast, float max)
     {
-        if (!IsLeftToChance(creature)
-            || ForecastOf(creature) is not
-                { } forecast)
-            return null;
-
-        List<(Term, Change)> terms = sum.Terms.Where(t => t.Source != card).Select(t => (t, Change.None)).ToList();
         if (MayDie(forecast))
-        {
-            terms.Add((new Term { DeathOdds = forecast.Death!.Odds }, Change.None));
-            return new LineText(terms, 0, Change.None, forecast.NotPreviewed.Count > 0, default(HeartState));
-        }
+            return line with { Odds = forecast.Death!.Odds, InDoubt = forecast.NotPreviewed.Count > 0 };
 
         if (MayGain(forecast))
-            return null;
+            return line;
 
         IReadOnlyList<HpOutcome> likely = forecast.Likely;
-        int most = likely.Max(o => o.Loss);
-        float max = creature.MaxHp;
-        return new LineText(
-            terms,
-            most,
-            Change.None,
-            true,
-            new HeartState(
-                creature.CurrentHp / max,
-                likely.Min(o => o.Hp) / max,
-                forecast.BestHp / max,
-                sum.PoisonLoss / max
-            )
-        ) { Range = $"{likely.Min(o => o.Loss)}\u2013{most}" };
+        return line with
+        {
+            Odds = $"{likely.Min(o => o.Loss)}\u2013{likely.Max(o => o.Loss)}",
+            InDoubt = true,
+            Heart = line.Heart with { Worst = likely.Min(o => o.Hp) / max },
+        };
     }
 
     /// <summary>
@@ -786,67 +739,28 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Writes the line of <paramref name="creature"/> when its sum has no result. While a hovered card
-    ///     stops all the damage, the block of the powers in <paramref name="said"/> keeps its place on the
-    ///     line, as far as it still comes, and so do the attacks of the enemies it kills. An effect that
-    ///     the forecast can't tell leaves a question mark, but not on an enemy with no number for it to
-    ///     mark.
+    ///     Returns how the worst way the round of <paramref name="result"/> can go leaves
+    ///     <paramref name="creature"/>, or <see langword="null"/> without a forecast. Without a receipt,
+    ///     it has the change in HP alone.
     /// </summary>
-    private static LineText? TextWithoutResult(Creature creature, IReadOnlySet<PowerModel> said)
-    {
-        IReadOnlyList<ReceiptLine> lines = WorstOf(creature, shown)?.Lines ?? [];
-        List<(Term, Change)> terms = said
-            .Select(p => new Term(
-                    PowerKeys.Of(p),
-                    lines
-                        .Where(l => l.Source == PowerKeys.Of(p) && l.Event == ReceiptEvent.BlockGained)
-                        .Sum(l => l.BlockChange)
-                )
-            )
-            .Where(t => t.Amount > 0)
-            .Concat(StoppedBy(creature))
-            .Select(t => (t, Change.None))
-            .ToList();
-        bool inDoubt = ForecastOf(creature)?.NotPreviewed.Count > 0
-            && (creature.Side == CombatSide.Player || terms.Count > 0);
-        return terms.Count > 0 || inDoubt ? new LineText(terms, 0, Change.None, inDoubt, default(HeartState)) : null;
-    }
-
-    /// <summary>
-    ///     Adds up the worst way the round of <paramref name="result"/> can go for
-    ///     <paramref name="creature"/>, or returns <see langword="null"/> when nothing in it needs
-    ///     to be told. Without a receipt, it gives the change in HP alone.
-    /// </summary>
-    private static Sum? SumOf(Creature creature, ForecastResult? result, string? cardId)
+    private static RoundEnd? EndOf(Creature creature, ForecastResult? result, string? cardId)
     {
         if (ForecastOf(creature, result) is not
             { } forecast)
             return null;
 
-        if (WorstOf(creature, result) is
-            { } worst)
-            return Sum.Of(worst, cardId, poison, Art.StandsApart, creature.Side == CombatSide.Player);
-
-        int loss = forecast.Outcomes.Max(o => o.Loss);
-        return loss != 0 ? new Sum(creature.Block, [], loss, 0) : null;
+        return ReceiptOf(creature, result) is
+            { } worst
+            ? RoundEnd.Of(worst, cardId, poison, creature.Side == CombatSide.Player)
+            : new RoundEnd(creature.Block, forecast.Outcomes.Max(o => o.Loss), 0, null, false);
     }
 
-    /// <summary>
-    ///     Returns the attacks that the hovered card spares <paramref name="creature"/> by killing enemies
-    ///     before they act, as one term, or nothing when there are none.
-    /// </summary>
-    private static IReadOnlyList<Term> StoppedBy(Creature creature)
+    private static Receipt? ReceiptOf(Creature creature, ForecastResult? result)
     {
-        if (WorstOf(creature, shownBefore) is not
-            { } worst)
-            return [];
-
-        int damage = Sum.AttacksBy(
-            worst,
-            dealer => shown?.Creatures.GetValueOrDefault(dealer)?.NeverActs == true
-                && shownBefore!.Creatures.GetValueOrDefault(dealer)?.NeverActs == false
-        );
-        return damage > 0 ? [new Term(HpLoss.ATTACK, -damage) { Stopped = true }] : [];
+        return CreatureMap.TryIdOf(creature) is
+            { } id
+            ? result?.Receipts.GetValueOrDefault(id)
+            : null;
     }
 
     private static CreatureForecast? ForecastOf(Creature creature)
@@ -872,7 +786,7 @@ internal static class ForecastDisplay
             { } forecast)
             return null;
 
-        Receipt? worst = result!.Receipts.GetValueOrDefault(CreatureMap.IdOf(creature));
+        Receipt? worst = ReceiptOf(creature, result);
         return forecast.Outcomes.Any(o => o.Loss != 0 || o.BlockArriving > 0)
             || (creature.Side == CombatSide.Player && worst?.Lines.Any(l => l.MeetsBlock) == true)
                 ? worst

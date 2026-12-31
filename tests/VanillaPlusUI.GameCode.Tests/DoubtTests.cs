@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-using HarmonyLib;
-
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
@@ -39,14 +37,13 @@ public class DoubtTests
             c => c.Value with { NotPreviewed = [SOURCE] }
         );
 
-        ForecastDisplay.Show(result with { Creatures = unread });
+        result = result with { Creatures = unread };
 
-        LineOf(fight.You)!.InDoubt.ShouldBeTrue();
-        LineOf(fight.Others.First())!.InDoubt.ShouldBeTrue();
-        LineOf(fight.Enemies[0]).ShouldBeNull();
+        GainTests.LineOf(fight.You, result)!.InDoubt.ShouldBeTrue();
+        GainTests.LineOf(fight.Others.First(), result)!.InDoubt.ShouldBeTrue();
+        GainTests.LineOf(fight.Enemies[0], result).ShouldBeNull();
         CreatureForecast enemy = unread[CreatureMap.IdOf(fight.Enemies[0])];
         TipText.Of(enemy, null, 40, null)!.NotCounted.ShouldBe([SOURCE]);
-        ForecastDisplay.Show(null);
     }
 
     /// <summary>
@@ -129,12 +126,5 @@ public class DoubtTests
 
         ForecastLog.Faults.ShouldBe(faults);
         result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.ShouldBe(["POWER.RAVENOUS_POWER"]);
-    }
-
-    private static LineText? LineOf(Creature creature)
-    {
-        return (LineText?)AccessTools
-            .Method(typeof(ForecastDisplay), "TextWithoutResult")
-            .Invoke(null, [creature, new HashSet<PowerModel>()]);
     }
 }

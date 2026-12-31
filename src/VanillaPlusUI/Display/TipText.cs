@@ -27,6 +27,17 @@ internal enum TipColor
     None,
 }
 
+/// <summary>
+///     Something that changes a creature's HP or block.
+/// </summary>
+/// <param name="Source">
+///     What it is, named as <see cref="HpLoss.Source"/> names it.
+/// </param>
+/// <param name="Amount">
+///     What it adds to block and HP: above zero for block and healing, and below zero for damage.
+/// </param>
+internal readonly record struct Term(string? Source, int Amount);
+
 /// <summary>One icon of the tooltip and its figure.</summary>
 /// <param name="Cause">
 ///     What the icon stands for, or <see langword="null"/> for block that goes: it clears, or it is
@@ -286,7 +297,7 @@ internal sealed record TipText
         TipPart Change(Modifier modifier, string suffix)
         {
             return new TipPart(
-                new Term(modifier.Source, 0) { Of = line.Source ?? "" },
+                new Term(modifier.Source, 0),
                 Signed(sign * modifier.Share) + suffix,
                 color
             );

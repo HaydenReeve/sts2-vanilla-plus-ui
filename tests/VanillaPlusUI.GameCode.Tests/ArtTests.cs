@@ -134,8 +134,7 @@ public sealed class ArtTests : IDisposable
             (ModelDb.GetId<PoisonPower>().ToString(), new Term(ModelDb.GetId<PoisonPower>().ToString(), -3)),
             (ModelDb.GetId<FrostOrb>().ToString(), new Term(ModelDb.GetId<FrostOrb>().ToString(), 2)),
             (ModelDb.GetId<Anchor>().ToString(), new Term(ModelDb.GetId<Anchor>().ToString(), 10)),
-            (ModelDb.GetId<StrikeIronclad>().ToString(),
-                new Term(ModelDb.GetId<StrikeIronclad>().ToString(), -6) { ShowsCard = true }),
+            (ModelDb.GetId<StrikeIronclad>().ToString(), new Term(ModelDb.GetId<StrikeIronclad>().ToString(), -6)),
         ];
 
         foreach ((string source, Term term) in cases)

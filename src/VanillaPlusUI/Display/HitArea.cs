@@ -6,8 +6,7 @@ namespace VanillaPlusUI.Display;
 
 /// <summary>
 ///     The area of the game's that the mouse points at for a creature's health bar, stretched over the
-///     line beside it. The game's power icons go above it, so one that lies on the line still opens
-///     its own tooltip.
+///     line beside it. The game's power icons go above it, so each still opens its own tooltip.
 /// </summary>
 internal sealed class HitArea
 {

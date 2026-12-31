@@ -31,8 +31,10 @@ internal static class HeartShader
 
     private static readonly Shader shader = new()
     {
-        Code = """
+        Code = $$"""
                shader_type canvas_item;
+
+               {{Pulse.CODE}}
 
                // The game's heart, how far each point is from its edge, and the game's skull.
                uniform sampler2D art : filter_linear;
@@ -48,8 +50,10 @@ internal static class HeartShader
                uniform vec2 share = vec2(1.0);
                uniform vec2 dead = vec2(0.0);
 
-               // The HP now, the part that Poison takes, and the HP left in the best case.
-               uniform float had = 1.0;
+               // The HP now or, for a gain, the HP after it, and whether it is a gain. Then the part that Poison takes,
+               // and the HP left in the best case.
+               uniform float full = 1.0;
+               uniform float gains = 0.0;
                uniform float poison = 0.0;
                uniform float best = 1.0;
 
@@ -77,6 +81,7 @@ internal static class HeartShader
 
                void vertex() {
                    at = VERTEX;
+                   VERTEX.y += gains * bob();
                }
 
                float past(float edge, float value, float soft) {
@@ -170,12 +175,11 @@ internal static class HeartShader
 
                    // The red's surface moves for 0.45 s. The living keep at least 3% of red, and a loss 8% of a band.
                    float go = 1.0 - pow(1.0 - clamp(t / 0.45, 0.0, 1.0), 3.0);
-                   float full = max(had, share.y);
                    float cost = step(0.0005, full - share.y);
                    float y0 = height_of(clamp(share.x, 0.03, share.x < full ? 0.92 : 1.0));
                    float y1 = height_of(clamp(share.y, 0.03, cost > 0.0 ? 0.92 : 1.0));
                    float y = mix(y0, share.y <= 0.0 ? 1.1 : y1, go);
-                   float brim = min(height_of(full), y - mix(0.07, 0.12, smoothstep(0.62, 0.76, y)));
+                   float brim = min(height_of(full), y - mix(mix(0.07, 0.12, smoothstep(0.62, 0.76, y)), 0.17, gains));
                    // Where the part of the loss that Poison takes ends.
                    float mid = brim;
                    if (poison > 0.0) {
@@ -199,8 +203,11 @@ internal static class HeartShader
                        c = mix(c, bevel(green, vec3(0.46, 0.70, 0.24), vec3(0.12, 0.21, 0.07), d, 1.5 * k, soft, facing), past(0.0, (level - brim) * h, soft));
                    }
                    if (cost > 0.0 && mid < y - 0.001) {
-                       vec3 spent = mix(vec3(0.80, 0.27, 0.28), vec3(0.58, 0.135, 0.16) * brush, past(lip, (level - mid) * h, soft));
-                       c = mix(c, bevel(spent, vec3(0.80, 0.27, 0.28), vec3(0.36, 0.07, 0.09), d, 1.5 * k, soft, facing), past(0.0, (level - mid) * h, soft));
+                       vec3 light = mix(vec3(0.80, 0.27, 0.28), vec3(1.0, 0.90, 0.84), gains);
+                       vec3 shade = mix(vec3(0.36, 0.07, 0.09), vec3(0.88, 0.42, 0.42), gains);
+                       vec3 changed = mix(vec3(0.58, 0.135, 0.16), vec3(1.0, 0.66, 0.62), gains) * brush;
+                       changed = bevel(mix(light, changed, past(lip, (level - mid) * h, soft)), light, shade, d, 1.5 * k, soft, facing);
+                       c = mix(c, changed + 0.2 * gains * pulse(), past(0.0, (level - mid) * h, soft));
                    }
 
                    // What may not happen is drained in stripes along the red's surface.

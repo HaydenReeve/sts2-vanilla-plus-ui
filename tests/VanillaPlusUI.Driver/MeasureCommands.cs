@@ -207,7 +207,6 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Arrange)),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Point)),
                      AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.Leave)),
-                     AccessTools.Method(typeof(ForecastDisplay), nameof(ForecastDisplay.FadeRows)),
                  })
         {
             harmony.Patch(

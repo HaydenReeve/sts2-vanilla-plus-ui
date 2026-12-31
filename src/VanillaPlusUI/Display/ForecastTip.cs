@@ -125,6 +125,8 @@ internal sealed class ForecastTip
         lines = new TipLines(WIDTH, text => WidthOf(text), BreaksOf);
         named = new TipLines(float.PositiveInfinity, text => WidthOf(text), BreaksOf);
 
+        CardPicture.Prepare();
+
         // This is wider than a row, so the code that breaks one is compiled now.
         AddInDoubt(phrases.AnotherMod);
     }
@@ -432,7 +434,7 @@ internal sealed class ForecastTip
         const float PAST_LAST = 9f;
 
         (Term? cause, string figure, TipColor tone) = part;
-        Icon? icon = cause is null ? null : Art.TipIconOf(cause.Value);
+        Icon? icon = cause is null ? null : Art.IconOf(cause.Value);
 
         if (cause is null)
             AddEmptyShield(to, before);

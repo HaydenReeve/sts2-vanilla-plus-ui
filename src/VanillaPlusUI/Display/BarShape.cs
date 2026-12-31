@@ -31,6 +31,11 @@ internal readonly record struct BarShape(float Width, int Hp, int MaxHp)
     private const float LEAST_DOUBT = 8f;
 
     /// <summary>
+    ///     The least of the bar that a gain fills.
+    /// </summary>
+    private const float LEAST_GAIN = 7f;
+
+    /// <summary>
     ///     Where the HP the creature has now ends.
     /// </summary>
     public float End => EndOfFill(Hp);
@@ -57,6 +62,14 @@ internal readonly record struct BarShape(float Width, int Hp, int MaxHp)
 
         float left = LEFT + (((Width - (2f * LEFT)) * hp) / MaxHp);
         return Math.Min(Math.Max(left, Math.Min(ALIVE, End - LEFT)), End - LEAST_LOSS);
+    }
+
+    /// <summary>
+    ///     Returns where a gain up to <paramref name="hp"/> ends, which is never past the end of the bar.
+    /// </summary>
+    public float EndOfGain(int hp)
+    {
+        return Math.Min(Math.Max(EndOfFill(hp), End + LEAST_GAIN), Width - LEFT);
     }
 
     /// <summary>

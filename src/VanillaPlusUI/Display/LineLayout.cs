@@ -1,5 +1,6 @@
 using System;
-using System.Collections.Generic;
+
+using Godot;
 
 namespace VanillaPlusUI.Display;
 
@@ -18,8 +19,7 @@ internal sealed record LineSize
     public static readonly LineSize Listed = new()
     {
         Scale = 0.72f,
-        ResultFont = 16,
-        TermFont = 16,
+        Font = 16,
         ShieldOut = 2f,
         PastShield = 26f,
         PastBar = 8f,
@@ -31,13 +31,8 @@ internal sealed record LineSize
     /// </summary>
     public float Scale { get; private init; } = 1f;
 
-    /// <summary>
-    ///     The size of the number that the line ends in.
-    /// </summary>
-    public int ResultFont { get; private init; } = 24;
-
-    /// <summary>The size of the number under each icon.</summary>
-    public int TermFont { get; private init; } = 18;
+    /// <summary>The size of a number.</summary>
+    public int Font { get; private init; } = 24;
 
     /// <summary>
     ///     How far past the bar's end the middle of the shield is.
@@ -45,83 +40,37 @@ internal sealed record LineSize
     public float ShieldOut { get; private init; } = 7f;
 
     /// <summary>
-    ///     How far past the bar's end the first term starts, when there is a shield.
+    ///     How far past the bar's end the line starts, when there is a shield.
     /// </summary>
     public float PastShield { get; private init; } = 38f;
 
     /// <summary>
-    ///     How far past the bar's end the first term starts, without a shield.
+    ///     How far past the bar's end the line starts, without a shield.
     /// </summary>
     public float PastBar { get; private init; } = 7f;
 
     /// <summary>
-    ///     How far the heart's left edge is from that of the equals sign.
+    ///     How far the icon's left edge is from that of the equals sign.
     /// </summary>
     public float PastEquals { get; private init; } = 17f;
 }
 
-/// <summary>How wide the parts of one term are.</summary>
-/// <param name="Icon">The width of its icon.</param>
-/// <param name="Number">The width of its number.</param>
-/// <param name="Mark">
-///     The width of its question mark. It is 0 when it has none.
-/// </param>
-internal readonly record struct TermWidth(float Icon, float Number, float Mark);
-
-/// <summary>
-///     Where the parts of one term start, from the bar's right end.
-/// </summary>
-/// <param name="Icon">Where its icon starts.</param>
-/// <param name="Number">Where its number starts.</param>
-/// <param name="Mark">Where its question mark starts.</param>
-internal readonly record struct TermPlace(float Icon, float Number, float Mark);
-
-/// <summary>
-///     How wide the parts of the result that a line ends in are.
-/// </summary>
-/// <param name="Number">The width of the number.</param>
-/// <param name="Mark">
-///     The width of its question mark. It is 0 when it has none.
-/// </param>
-/// <param name="HasEquals">
-///     Whether an equals sign stands before it.
-/// </param>
-/// <param name="Shape">
-///     How wide the picture behind the number is for each pixel of its height.
-/// </param>
-internal readonly record struct ResultWidth
-    (float Number, float Mark, bool HasEquals = true, float Shape = LineLayout.HEART_SHAPE);
-
 /// <summary>
 ///     Where everything on a line is, from the bar's right end and its middle line.
 /// </summary>
-/// <param name="Terms">Each term, from left to right.</param>
-/// <param name="TermsUp">
-///     How far above the middle line the terms are, which is 0 when they are on it.
-/// </param>
-/// <param name="ResultUp">
-///     How far above it everything after them is.
-/// </param>
-/// <param name="TermsEnd">Where the last term ends.</param>
 /// <param name="EqualsSign">Where the equals sign starts.</param>
-/// <param name="Slot">Where the heart, the skull, or the shield starts.</param>
-/// <param name="SlotWidth">Its width.</param>
-/// <param name="SlotHeight">Its height.</param>
-/// <param name="Number">Where the number starts.</param>
-/// <param name="Mark">Where its question mark starts.</param>
-internal sealed record LineLayout
-(
-    IReadOnlyList<TermPlace> Terms,
-    float TermsUp,
-    float ResultUp,
-    float TermsEnd,
-    float EqualsSign,
-    float Slot,
-    float SlotWidth,
-    float SlotHeight,
-    float Number,
-    float Mark
-)
+/// <param name="Up">
+///     How far above the middle line the equals sign is, which is 0 when it is on it.
+/// </param>
+/// <param name="Heart">
+///     The heart or the skull, which is empty when the line has neither.
+/// </param>
+/// <param name="Shield">
+///     The shield, which is empty when the line has none.
+/// </param>
+/// <param name="Mark">Where the question mark starts.</param>
+/// <param name="Area">All that the line covers.</param>
+internal sealed record LineLayout(float EqualsSign, float Up, Rect2 Heart, Rect2 Shield, float Mark, Rect2 Area)
 {
     /// <summary>
     ///     How far a line stays from the next creature's bar. At 1, readers paused over whose skull it
@@ -135,110 +84,105 @@ internal sealed record LineLayout
     public const float HEART_SHAPE = 85f / 69f;
 
     /// <summary>
-    ///     How far above the middle line the terms go when the line has no room for them.
+    ///     The heart's height when it stands alone on a line at full size, and when it is on the corner of
+    ///     the shield.
     /// </summary>
-    private const float RISE = 42f;
+    public const float HEART = 38f;
+
+    /// <inheritdoc cref="HEART"/>
+    private const float SMALL_HEART = 29f;
 
     /// <summary>
-    ///     How far above the middle line all of it goes, which clears the HP number over the bar.
+    ///     The shield's height when it stands alone, and when the heart is on its corner.
     /// </summary>
-    private const float RISE_OVER_BAR = 56f;
+    private const float SHIELD = 42f;
+
+    /// <inheritdoc cref="SHIELD"/>
+    private const float LARGE_SHIELD = 46f;
 
     /// <summary>
-    ///     The heart's height on a line at full size.
+    ///     How wide the shield is for each pixel of its height.
     /// </summary>
-    private const float HEART = 38f;
+    private const float SHIELD_SHAPE = 0.948f;
 
     /// <summary>
-    ///     How far past the bar's end, or the shield, a heart is that no equals sign stands before.
+    ///     How far above the middle line the heart on the shield's corner is, and how much of its width is
+    ///     past the shield.
     /// </summary>
-    private const float ALONE = 6f;
+    private const float HEART_UP = 13f;
 
-    private const float GAP = 8f;
+    /// <inheritdoc cref="HEART_UP"/>
+    private const float HEART_OUT = 0.62f;
+
+    /// <summary>
+    ///     How far up a line goes when it has no room beside the bar, which clears the HP number over it.
+    /// </summary>
+    private const float RISE = 67f;
+
     private const float MARK_GAP = 1f;
 
     /// <summary>
-    ///     How wide an icon can count as when its number tucks under it.
+    ///     Sets out a line. When it would end past <paramref name="room"/>, all of it goes above, and back
+    ///     over the creature's own bar.
     /// </summary>
-    private const float TUCK = 38f;
-
-    /// <summary>
-    ///     How large the heart or the skull is, next to one beside a creature.
-    /// </summary>
-    public float SlotScale => SlotHeight / HEART;
-
-    /// <summary>
-    ///     Sets out a line. It goes on one row while it ends within <paramref name="room"/>. Otherwise its
-    ///     terms go above, and the equals sign and the result take their place. When the next bar is too
-    ///     close for those too, all of it goes above, and back over the creature's own bar.
-    /// </summary>
-    /// <param name="terms">The widths of each term.</param>
-    /// <param name="result">The widths of the result.</param>
-    /// <param name="hasShield">Whether the shield is at the bar's end.</param>
+    /// <param name="hp">
+    ///     How wide the number in the heart or the skull is, or <see langword="null"/> when the line has
+    ///     neither.
+    /// </param>
+    /// <param name="hasBlock">Whether the line has the shield.</param>
+    /// <param name="mark">
+    ///     How wide the question mark is. It is 0 when there is none.
+    /// </param>
+    /// <param name="pastShield">
+    ///     Whether the bar's own shield is at its end.
+    /// </param>
     /// <param name="room">
     ///     The distance past the bar's right end. The line can reach that far.
     /// </param>
     /// <param name="size">The line's sizes.</param>
-    public static LineLayout Of(
-        IReadOnlyList<TermWidth> terms,
-        ResultWidth result,
-        bool hasShield,
-        float room,
-        LineSize size
-    )
+    public static LineLayout Of(float? hp, bool hasBlock, float mark, bool pastShield, float room, LineSize size)
     {
-        float start = hasShield ? size.PastShield : size.PastBar;
-        TermPlace[] places = new TermPlace[terms.Count];
-        float x = start;
+        float scale = size.Scale;
+        bool both = hp is not null && hasBlock;
+        float start = pastShield ? size.PastShield : size.PastBar;
+        float left = start + size.PastEquals;
+        Rect2 heart = default(Rect2);
+        Rect2 shield = default(Rect2);
 
-        for (int i = 0; i < places.Length; i++)
+        if (hp is
+            { } number)
         {
-            (float icon, float number, float mark) = terms[i];
-            // The number is at the icon's lower right corner, as a power's is.
-            float tucked = Math.Max(icon * 0.42f, (Math.Min(icon, TUCK * size.Scale) + (6f * size.Scale)) - number);
-            float end = x + Math.Max(icon, tucked + number);
-            places[i] = new TermPlace(x, x + tucked, end + (MARK_GAP * size.Scale));
-            x = end + mark + (GAP * size.Scale);
+            float least = (both ? SMALL_HEART : HEART) * scale;
+            // A number of three digits widens the heart behind it.
+            float height = Math.Max(least, (number - (0.02f * least)) / HEART_SHAPE);
+            heart = Slot(left, both ? -HEART_UP * scale : 0f, height * HEART_SHAPE, height);
         }
 
-        // A number of three digits widens the picture behind it.
-        float height = Math.Max(HEART * size.Scale, (result.Number - (0.02f * HEART * size.Scale)) / result.Shape);
-        float width = height * result.Shape;
-        LineLayout line = End(x, 0f, 0f);
-        if (EndOf(line) <= room)
-            return line;
-
-        LineLayout two = End(start, RISE, 0f);
-        if (EndOf(two) <= room)
-            return two;
-
-        float back = room - EndOf(line);
-        for (int i = 0; i < places.Length; i++)
-            places[i] = new TermPlace(places[i].Icon + back, places[i].Number + back, places[i].Mark + back);
-
-        x += back;
-        return End(x, RISE_OVER_BAR, RISE_OVER_BAR);
-
-        float EndOf(LineLayout set)
+        if (hasBlock)
         {
-            return set.Slot + width + result.Mark;
+            float height = (both ? LARGE_SHIELD : SHIELD) * scale;
+            shield = Slot(left + (HEART_OUT * heart.Size.X), 0.5f, height * SHIELD_SHAPE, height);
         }
 
-        LineLayout End(float from, float rise, float resultRise)
+        float markAt = Math.Max(heart.End.X, shield.End.X) + (MARK_GAP * scale);
+        float past = Math.Min(0f, room - markAt - mark);
+        Vector2 move = new(past, past < 0f ? -RISE * scale : 0f);
+        heart.Position += move;
+        shield.Position += move;
+        Rect2 icon = both ? heart.Merge(shield) : hasBlock ? shield : heart;
+        float from = Math.Min(0f, start + move.X);
+        return new LineLayout(
+            start + move.X,
+            -move.Y,
+            heart,
+            shield,
+            markAt + move.X,
+            new Rect2(from, icon.Position.Y, (markAt + move.X + mark) - from, icon.Size.Y)
+        );
+
+        static Rect2 Slot(float left, float middle, float width, float height)
         {
-            float slot = from + (result.HasEquals ? size.PastEquals : ALONE * size.Scale);
-            return new LineLayout(
-                places,
-                rise * size.Scale,
-                resultRise * size.Scale,
-                x - (GAP * size.Scale),
-                from,
-                slot,
-                width,
-                height,
-                slot + ((width - result.Number) / 2f),
-                slot + width + (MARK_GAP * size.Scale)
-            );
+            return new Rect2(left, middle - (height / 2f), width, height);
         }
     }
 }

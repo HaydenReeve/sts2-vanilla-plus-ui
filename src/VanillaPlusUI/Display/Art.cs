@@ -5,7 +5,6 @@ using System.Linq;
 
 using Godot;
 
-using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Logging;
@@ -22,11 +21,6 @@ namespace VanillaPlusUI.Display;
 /// </summary>
 internal readonly record struct Icon(Texture2D Texture, Rect2 Ink)
 {
-    /// <summary>
-    ///     Whether it is drawn as in a mirror, which turns an enemy's sword towards your heart.
-    /// </summary>
-    public bool Mirrored { get; init; }
-
     /// <summary>
     ///     What draws the picture, or <see langword="null"/> when it is drawn as it is.
     /// </summary>
@@ -63,10 +57,8 @@ internal readonly record struct Icon(Texture2D Texture, Rect2 Ink)
         node.Texture = Texture;
         node.Material = Paint;
         node.Modulate = Tint;
-        node.FlipH = Mirrored;
         node.Size = full;
-        Rect2 ink = new(Ink.Position * full, Ink.Size * full);
-        return Mirrored ? ink with { Position = ink.Position with { X = full.X - ink.End.X } } : ink;
+        return new Rect2(Ink.Position * full, Ink.Size * full);
     }
 
     /// <summary>
@@ -186,15 +178,11 @@ internal static class Art
 
     /// <summary>
     ///     Returns the game's own icon for <paramref name="term"/>, or <see langword="null"/> when it has
-    ///     none. An attack has the sword that the game's intent shows for that much damage. Of the
-    ///     cards, one that hurts your side is a small card, and one that hurts an enemy has the
-    ///     sword.
+    ///     none. An attack has the sword that the game's intent shows for that much damage, and a card is
+    ///     a small card.
     /// </summary>
     public static Icon? IconOf(Term term)
     {
-        if (term.DeathOdds is not null)
-            return SkullIcon;
-
         if (term.Source == HpLoss.ATTACK)
             return SwordFor(-term.Amount);
 
@@ -207,36 +195,9 @@ internal static class Art
             PowerModel power => ModelIcon(source, () => power.Icon, powerInk),
             OrbModel orb => ModelIcon(source, () => orb.Icon, new Rect2(0.06f, 0.06f, 0.89f, 0.9f)),
             RelicModel relic => ModelIcon(source, () => relic.Icon, powerInk),
-            CardModel card when term.ShowsCard => CardPicture.Of(card),
-            CardModel => SwordFor(-term.Amount),
+            CardModel card => CardPicture.Of(card),
             _ => null,
         };
-    }
-
-    /// <summary>
-    ///     Whether the modifier that <paramref name="source"/> names has a term of its own. A debuff such
-    ///     as Vulnerable or Weak has, because a card gave it. An enemy's own Strength is part of its
-    ///     attack.
-    /// </summary>
-    public static bool StandsApart(string source)
-    {
-        return ModelOf(source) is PowerModel
-        {
-            Type: PowerType.Debuff,
-        };
-    }
-
-    /// <summary>
-    ///     Returns the icon of what <paramref name="cause"/> names in the tooltip. It is as
-    ///     <see cref="IconOf"/> gives it, but a sword points as it does in the game, and every card is a
-    ///     small card.
-    /// </summary>
-    public static Icon? TipIconOf(Term cause)
-    {
-        return IconOf(cause with { ShowsCard = true }) is
-            { } icon
-            ? icon with { Mirrored = false }
-            : null;
     }
 
     /// <summary>
@@ -318,7 +279,7 @@ internal static class Art
         return new Icon(
             Load($"atlases/intent_atlas.sprites/attack/intent_attack_{size}.tres"),
             new Rect2(new Vector2(left, top) / SIDE, new Vector2(right - left, bottom - top) / SIDE)
-        ) { Mirrored = true };
+        );
     }
 
     /// <summary>
@@ -334,8 +295,8 @@ internal static class Art
     }
 
     /// <summary>
-    ///     Loads built-in textures on first access. Headless callers of <see cref="TitleOf"/> and
-    ///     <see cref="StandsApart"/> avoid loading Godot resources.
+    ///     Loads built-in textures on first access. Headless callers of <see cref="TitleOf"/> avoid loading
+    ///     Godot resources.
     /// </summary>
     private static class BuiltIn
     {

@@ -1,12 +1,10 @@
 using System;
-using System.Collections.Generic;
 
 using Godot;
 
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
@@ -31,18 +29,31 @@ internal sealed class BarMarks
     /// </summary>
     private const float SHIELD = 30f;
 
+    /// <summary>
+    ///     How tall the game's bar is, and its border above the fill and below it.
+    /// </summary>
+    private const float HIGH = 16f;
+
+    /// <inheritdoc cref="HIGH"/>
+    private const float BORDER = 3f;
+
+    /// <summary>
+    ///     How much taller than the game's a bar beside a creature is, so that a change in HP is easy to
+    ///     see. The rows of the co-op list have no room for it.
+    /// </summary>
+    private const float TALLER = 1.9f;
+
     private readonly Control blockOutline;
     private readonly Control doom;
     private readonly DrainedBar drained;
     private readonly Control fill;
+    private readonly Control fillArea;
     private readonly HitArea? hitArea;
     private readonly HpNumber hpNumber;
     private readonly Line line;
     private readonly PowerRows? powers;
     private readonly Shield shield;
     private readonly LineSize size;
-
-    private IReadOnlySet<PowerModel> said = new HashSet<PowerModel>();
 
     private BarShape Shape => new(Bar.HpBarContainer.Size.X, Creature.CurrentHp, Creature.MaxHp);
 
@@ -91,10 +102,11 @@ internal sealed class BarMarks
         blockOutline = bar.GetNode<Control>("%BlockOutline");
         doom = bar.GetNode<Control>("%DoomForeground");
         fill = bar.GetNode<Control>("%HpForeground");
+        fillArea = bar.GetNode<Control>("%HpForegroundContainer");
 
         size = Listed ? LineSize.Listed : LineSize.Beside;
         HpLabel = bar.GetNode<MegaLabel>("%HpLabel");
-        drained = new DrainedBar(bar.HpBarContainer, HpLabel);
+        drained = new DrainedBar(bar.HpBarContainer, fillArea, HpLabel);
         hpNumber = new HpNumber(HpLabel, Listed);
         shield = new Shield(bar, creature);
         line = new Line(bar.HpBarContainer, HpLabel, size);
@@ -124,24 +136,21 @@ internal sealed class BarMarks
     public void Draw(CreatureForecast? forecast, CreatureForecast? before)
     {
         Forecast = Creature.IsAlive && !Creature.HpDisplay.IsInfinite() ? forecast : null;
+        if (!Listed)
+            Stretch(TALLER);
 
-        drained.Show(Forecast is not null && Forecast.WorstHp < Creature.CurrentHp ? StateOf(Forecast, before) : null);
+        drained.Show(
+            Forecast is not null && Forecast.WorstHp != Creature.CurrentHp ? StateOf(Forecast, before) : null
+        );
     }
 
     /// <summary>
     ///     Sets out everything beside the bar and under it, after <see cref="Draw"/>.
     ///     <paramref name="block"/> is what the shield says, <paramref name="hold"/> is the share of it
     ///     that keeps its colours, and <paramref name="room"/> is how far past the bar's right end the
-    ///     line can reach. The icons of <paramref name="saidPowers"/> lie on the line.
+    ///     line can reach.
     /// </summary>
-    public void Place(
-        LineText? text,
-        IReadOnlySet<PowerModel> saidPowers,
-        int block,
-        bool blockFromCard,
-        float hold,
-        float room
-    )
+    public void Place(LineText? text, int block, bool blockFromCard, float hold, float room)
     {
         Control bar = Bar.HpBarContainer;
         float middle = bar.Size.Y / 2f;
@@ -162,8 +171,7 @@ internal sealed class BarMarks
         );
         Vector2 end = new(bar.Size.X, middle);
         line.Show(text, end, hasShield, room);
-        said = saidPowers;
-        powers?.Arrange(said, line);
+        powers?.Arrange();
 
         // Without a line, its area is a point on the bar.
         hitArea?.Show(
@@ -174,20 +182,12 @@ internal sealed class BarMarks
     }
 
     /// <summary>
-    ///     Follows the game as it fades the power icons, or brings them back.
-    /// </summary>
-    public void FadeRows(bool faded)
-    {
-        line.FadeRows(faded);
-    }
-
-    /// <summary>
     ///     Sets the power icons out again if they are in <paramref name="container"/>.
     /// </summary>
     public void Arrange(NPowerContainer container)
     {
         if (powers?.Container == container)
-            powers.Arrange(said, line);
+            powers.Arrange();
     }
 
     /// <summary>
@@ -198,11 +198,23 @@ internal sealed class BarMarks
     {
         Action[] parts =
         [
-            () => powers?.PutBack(), () => hitArea?.PutBack(), shield.PutBack, hpNumber.PutBack,
-            () => drained.Show(null), () => line.Show(null, Vector2.Zero, false, 0f),
+            () => Stretch(1f), () => powers?.PutBack(), () => hitArea?.PutBack(), shield.PutBack,
+            hpNumber.PutBack, () => drained.Show(null), () => line.Show(null, Vector2.Zero, false, 0f),
         ];
         foreach (Action part in parts)
             ModEntry.Failsafe.Attempt(part);
+    }
+
+    /// <summary>
+    ///     Makes the bar <paramref name="times"/> as tall as the game's, about its middle line.
+    /// </summary>
+    private void Stretch(float times)
+    {
+        Control bar = Bar.HpBarContainer;
+        bar.Position = bar.Position with { Y = (HIGH * (1f - times)) / 2f };
+        bar.Size = bar.Size with { Y = HIGH * times };
+        fillArea.OffsetTop = BORDER * times;
+        fillArea.OffsetBottom = -BORDER * times;
     }
 
     private DrainedBarState StateOf(CreatureForecast forecast, CreatureForecast? before)

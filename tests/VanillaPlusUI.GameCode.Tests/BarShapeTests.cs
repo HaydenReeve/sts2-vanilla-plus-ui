@@ -1,3 +1,5 @@
+using Shouldly;
+
 using VanillaPlusUI.Display;
 
 using Xunit;
@@ -56,5 +58,18 @@ public class BarShapeTests
         Assert.Equal(bar.EndOf(20) + 8f, bar.EndOfDoubt(20, 21));
         Assert.Equal(bar.EndOf(40), bar.EndOfDoubt(20, 40));
         Assert.Equal(bar.EndOf(20), bar.EndOfDoubt(20, 20));
+    }
+
+    /// <summary>
+    ///     A gain of 1 HP still gets 7 pixels, and no gain goes past the end of the bar.
+    /// </summary>
+    [Theory]
+    [InlineData(60, 70, 208f)]
+    [InlineData(60, 61, 186f)]
+    [InlineData(79, 80, 237f)]
+    [InlineData(1, 2, 24f)]
+    public void AGainIsNeverTooShortToSee(int hp, int after, float end)
+    {
+        new BarShape(242f, hp, 80).EndOfGain(after).ShouldBe(end);
     }
 }

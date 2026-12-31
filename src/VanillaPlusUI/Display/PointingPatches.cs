@@ -75,20 +75,6 @@ internal static class PointingPatches
         ModEntry.Failsafe.Run(() => ForecastDisplay.Leave(____healthBar));
     }
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(NCreatureStateDisplay), nameof(NCreatureStateDisplay.ShowNameplate))]
-    private static void AfterShowNameplate(NHealthBar ____healthBar)
-    {
-        ModEntry.Failsafe.Run(() => ForecastDisplay.FadeRows(____healthBar, true));
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(NCreatureStateDisplay), nameof(NCreatureStateDisplay.HideNameplate))]
-    private static void AfterHideNameplate(NHealthBar ____healthBar)
-    {
-        ModEntry.Failsafe.Run(() => ForecastDisplay.FadeRows(____healthBar, false));
-    }
-
     private static NHealthBar BarOf(NCreature creature)
     {
         return creature.GetNode<NHealthBar>("%HealthBar/%HealthBar");

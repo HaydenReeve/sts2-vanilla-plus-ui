@@ -1,6 +1,3 @@
-using System.Collections.Generic;
-using System.Linq;
-
 using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -33,12 +30,10 @@ public class GainTests
         using Fight fight = Regen(8, 3);
         fight.Attack(fight.Enemies[0], 3, 8).Give<WeakPower>(fight.Enemies[0], 1);
 
-        LineText? line = LineOf(fight.You, fight.Forecast()!);
+        LineText line = LineOf(fight.You, fight.Forecast()!)!;
 
         fight.AssertRight(45);
-        line.ShouldNotBeNull();
-        line.HasResult.ShouldBeTrue();
-        line.Loss.ShouldBe(-3);
+        (line.Loss, line.BlockLeft, line.Heart.Gains).ShouldBe((-3, 0, true));
     }
 
     /// <summary>
@@ -60,7 +55,7 @@ public class GainTests
         (int, Change) Hovered()
         {
             LineText line = LineOf(fight.You, fight.Preview(defend).Result!, fight.Forecast(), defend)!;
-            return (line.Loss, line.ResultChange);
+            return (line.Loss, line.HpChange);
         }
     }
 
@@ -77,9 +72,7 @@ public class GainTests
 
         LineText line = LineOf(enemy, fight.Forecast()!)!;
 
-        line.HasHeart.ShouldBeTrue();
-        line.Loss.ShouldBe(-5);
-        line.Terms.Select(t => t.Term.Amount).ShouldBe([-3, 8]);
+        (line.Loss, line.BlockLeft).ShouldBe((-5, null));
         LineOf(fight.Enemies[1], fight.Forecast()!).ShouldBeNull();
     }
 
@@ -101,8 +94,8 @@ public class GainTests
         LineText healed = LineOf(fight.Enemies[0], run.Result!, fight.Forecast(), stardust, run.RandomHits)!;
         LineText hurt = LineOf(fight.Enemies[1], run.Result!, fight.Forecast(), stardust, run.RandomHits)!;
 
-        (healed.Range, healed.Loss, healed.InDoubt).ShouldBe((null, 17, true));
-        hurt.Range.ShouldBe("5\u201310");
+        (healed.Odds, healed.Loss, healed.InDoubt).ShouldBe((null, 17, true));
+        (hurt.Odds, hurt.HpChange).ShouldBe(("5\u201310", Change.None));
     }
 
     private static Fight Regen(int block, int plating)
@@ -119,7 +112,7 @@ public class GainTests
     ///     Writes the line of <paramref name="creature"/> with the display's own steps, and with
     ///     <paramref name="card"/> hovered when there is one.
     /// </summary>
-    private static LineText? LineOf(
+    internal static LineText? LineOf(
         Creature creature,
         ForecastResult result,
         ForecastResult? before = null,
@@ -132,12 +125,8 @@ public class GainTests
 
         try
         {
-            Sum? sum = (Sum?)Call("SumOf", creature, result, cardId);
-            if (sum?.HasResult != true)
-                return (LineText?)Call("TextWithoutResult", creature, new HashSet<PowerModel>());
-
-            return (LineText?)(Call("OddsOf", creature, sum)
-                ?? Call("TextOf", creature, sum, before is null ? null : Call("SumOf", creature, before, null)));
+            object? end = Call("EndOf", creature, result, cardId);
+            return end is null ? null : (LineText?)Call("LineOf", creature, end, Call("EndOf", creature, before, null));
         }
         finally
         {

@@ -28,7 +28,7 @@ namespace VanillaPlusUI.GameCode.Tests;
 /// </summary>
 public sealed class RoundFollowerTests : IDisposable
 {
-    private const string WHOLE = "3 -6 ATTACK +2 WEAK_POWER = -1";
+    private const string WHOLE = "3 = -1";
 
     private static readonly TimeSpan longEnough = TimeSpan.FromSeconds(30);
 
@@ -68,7 +68,7 @@ public sealed class RoundFollowerTests : IDisposable
         seen.ShouldBe(
             [
                 (nameof(PowerReceivedEntry), WHOLE), (nameof(MonsterPerformedMoveEntry), WHOLE),
-                (nameof(DamageReceivedEntry), "1 -3 ATTACK +1 WEAK_POWER = -1"), (nameof(DamageReceivedEntry), ""),
+                (nameof(DamageReceivedEntry), "1 = -1"), (nameof(DamageReceivedEntry), ""),
                 // Weak wears off by one as the enemies' turn ends.
                 (nameof(PowerReceivedEntry), ""),
             ]
@@ -265,9 +265,8 @@ public sealed class RoundFollowerTests : IDisposable
             { } receipt)
             return "";
 
-        Sum sum = Sum.Of(receipt, null, PowerKeys.Of<PoisonPower>(), Art.StandsApart);
-        return
-            $"{sum.Block} {string.Join(" ", sum.Terms.Select(t => $"{t.Amount:+0;-0} {t.Source!.Split('.')[^1]}"))} = -{sum.Loss}";
+        RoundEnd end = RoundEnd.Of(receipt, null, PowerKeys.Of<PoisonPower>(), true);
+        return $"{end.Block} = -{end.Loss}";
     }
 
     /// <summary>

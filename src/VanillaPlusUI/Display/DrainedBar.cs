@@ -22,7 +22,7 @@ internal enum Lethal
 /// <param name="Worst">The HP left in the worst case.</param>
 /// <param name="Best">The HP left in the best case.</param>
 /// <param name="Unsaved">
-///     The HP that would be left without the hovered card, when the card saves some.
+///     The HP that would be left without the hovered card, when the card saves some or adds to a gain.
 /// </param>
 /// <param name="Poison">
 ///     The HP that the game has coloured as Poison.
@@ -37,19 +37,26 @@ internal readonly record struct DrainedBarState
 /// <summary>
 ///     Paints what the round does over the game's own health bar. The HP that goes drains out of the
 ///     bar and leaves its outline, and a bright point marks where the creature ends. What may not
-///     happen is striped, what a hovered card saves is lit, and a death lights the whole outline.
+///     happen is striped, what a hovered card saves is lit, and a death lights the whole outline. HP
+///     that the round gives glows past the fill, as far as a bright edge.
 /// </summary>
 internal sealed class DrainedBar
 {
     private static readonly Vector3 cream = new(1f, 0.96f, 0.88f);
     private static readonly Vector3 paleBlue = new(0.706f, 0.886f, 1f);
 
+    private static readonly Vector3 freshBlue = new(0.44f, 0.70f, 0.95f);
+    private static readonly Vector3 freshRed = new(1f, 0.50f, 0.47f);
+
     private static readonly Shader shader = new()
     {
-        Code = """
+        Code = $$"""
                shader_type canvas_item;
 
-               // The fill's height, and where the HP that the creature has now ends.
+               {{Pulse.CODE}}
+
+               // How far down the fill starts, its height, and where the HP that the creature has now ends.
+               uniform float top = 3.0;
                uniform float high = 10.0;
                uniform float end;
 
@@ -60,6 +67,10 @@ internal sealed class DrainedBar
 
                // Where the HP left without the hovered card ends, or below zero when the card saves none.
                uniform float unsaved = -1.0;
+
+               // Where the HP that the round gives ends, or below zero when it gives none, and its colour.
+               uniform float gain = -1.0;
+               uniform vec3 fresh;
 
                // Where the game's own green or purple starts.
                uniform float own;
@@ -78,6 +89,7 @@ internal sealed class DrainedBar
 
                const vec3 INK = vec3(0.05, 0.03, 0.035);
                const vec3 WHITE = vec3(1.0, 0.98, 0.93);
+               const vec3 GREEN = vec3(0.498, 1.0, 0.0);
 
                void vertex() {
                    at = VERTEX;
@@ -105,7 +117,7 @@ internal sealed class DrainedBar
                vec4 paint(vec2 p, vec2 scale, vec2 pixel) {
                    float soft = 0.5 / abs(scale.x);
                    float half_high = 0.5 * high;
-                   float down = p.y - 3.0;
+                   float down = p.y - top;
                    float up = abs(down - half_high);
 
                    // Every end in the bar is a point, so each end is one value of x, and the left end is one of left.
@@ -170,7 +182,7 @@ internal sealed class DrainedBar
                            float big = abs(scale.x);
                            float width = max(1.0, floor(1.8 * big + 0.5));
                            float odd = 0.5 * mod(width, 2.0);
-                           vec2 middle = vec2(min((a + b) * 0.5, b - arm - 2.2), 3.0 + half_high);
+                           vec2 middle = vec2(min((a + b) * 0.5, b - arm - 2.2), top + half_high);
                            vec2 z = abs(pixel - floor(pixel + (middle - p) * scale - odd + 0.51) - odd);
                            arm = floor(arm * big - odd + 0.5) + odd;
                            float show = smoothstep(0.2, 0.4, since) * before;
@@ -185,7 +197,20 @@ internal sealed class DrainedBar
                    float last = max(max(keep.x, keep.y), certain_moved ? max(sure.x, sure.y) : 0.0);
                    moved *= past(min(keep.x, keep.y), x, soft) * (1.0 - past(last, x, soft));
                    c = over(c, vec4(shine, moved * mix(0.3, 0.62, step(keep.x, keep.y))));
-                   return vec4(c.rgb, c.a * inside);
+                   c.a *= inside;
+
+                   // The HP that the round gives starts at the fill's point and ends flat. The hovered card's part is green.
+                   if (gain > 0.0) {
+                       float lower = smoothstep(0.50, 0.62, down / high);
+                       vec3 g = fresh * mix(1.06, 0.80, lower) + 0.2 * pulse();
+                       g = mix(g, shine, 0.92 * past(gain - 1.6, p.x, soft));
+                       g = mix(g, INK, 0.9 * (1.0 - past(end + 1.3, x, soft)));
+                       if (unsaved >= 0.0) {
+                           g = mix(g, GREEN * mix(1.0, 0.78, lower), past(clamp(unsaved, end, gain - 4.0), p.x, soft));
+                       }
+                       c = over(c, vec4(g, past(end, x, soft) * (1.0 - past(gain, p.x, soft)) * smoothstep(-soft, soft, half_high - up)));
+                   }
+                   return c;
                }
 
                void fragment() {
@@ -194,8 +219,8 @@ internal sealed class DrainedBar
                """,
     };
 
-    private readonly Control bar;
     private readonly Clock clock;
+    private readonly Control fill;
     private readonly ShaderMaterial material = new() { Shader = shader };
     private readonly ColorRect node = new() { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
 
@@ -203,12 +228,12 @@ internal sealed class DrainedBar
     private (int Worst, int Best) was;
 
     /// <summary>
-    ///     Adds the paint to <paramref name="bar"/>, over the game's fill and under
+    ///     Adds the paint to <paramref name="bar"/>, over the game's <paramref name="fill"/> and under
     ///     <paramref name="number"/>.
     /// </summary>
-    public DrainedBar(Control bar, Control number)
+    public DrainedBar(Control bar, Control fill, Control number)
     {
-        this.bar = bar;
+        this.fill = fill;
         node.Material = material;
         node.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         bar.AddChild(node);
@@ -241,8 +266,8 @@ internal sealed class DrainedBar
             was = (last?.Worst ?? state.Shape.Hp, last?.Best ?? state.Shape.Hp);
 
         BarShape shape = state.Shape;
-        // The game's fill has 3 pixels above it and below it.
-        material.SetShaderParameter("high", bar.Size.Y - 6f);
+        material.SetShaderParameter("top", fill.Position.Y);
+        material.SetShaderParameter("high", fill.Size.Y);
         material.SetShaderParameter("end", shape.End);
         material.SetShaderParameter("keep", new Vector2(shape.EndOf(was.Worst), shape.EndOf(state.Worst)));
         material.SetShaderParameter(
@@ -253,9 +278,11 @@ internal sealed class DrainedBar
             "unsaved",
             state.Unsaved is
                 { } unsaved
-                ? shape.EndOf(unsaved)
+                ? unsaved > shape.Hp ? shape.EndOfGain(unsaved) : shape.EndOf(unsaved)
                 : -1f
         );
+        material.SetShaderParameter("gain", state.Worst > shape.Hp ? shape.EndOfGain(state.Worst) : -1f);
+        material.SetShaderParameter("fresh", state.HasBlock ? freshBlue : freshRed);
         material.SetShaderParameter("own", OwnFrom(state));
         material.SetShaderParameter(
             "drain",
