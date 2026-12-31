@@ -152,6 +152,12 @@
       },
       "vanillaplusui.core": {
         "type": "Project"
+      },
+      "vanillaplusui.driver": {
+        "type": "Project",
+        "dependencies": {
+          "VanillaPlusUI": "[1.0.0, )"
+        }
       }
     }
   }

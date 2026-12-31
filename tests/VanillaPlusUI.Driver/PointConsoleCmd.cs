@@ -6,6 +6,7 @@ using Godot;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.DevConsole;
 using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
@@ -42,11 +43,14 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
         "Points at a place, measured from the right end of a creature's health bar, or at a card in your hand.";
 
     /// <inheritdoc/>
-    public override bool IsNetworked => false;
+    public override bool IsNetworked => true;
 
     /// <inheritdoc/>
     public override CmdResult Process(Player? issuingPlayer, string[] args)
     {
+        if (!LocalContext.IsMe(issuingPlayer))
+            return new CmdResult(true, "Left this copy alone.");
+
         if (NCombatRoom.Instance is not
                 { } room
             || NPlayerHand.Instance is not

@@ -9,6 +9,7 @@ using Godot;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.DevConsole;
 using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -174,11 +175,14 @@ public sealed class CostConsoleCmd : AbstractConsoleCmd
     public override string Description => "Logs what the display cost each frame since the last call.";
 
     /// <inheritdoc/>
-    public override bool IsNetworked => false;
+    public override bool IsNetworked => true;
 
     /// <inheritdoc/>
     public override CmdResult Process(Player? issuingPlayer, string[] args)
     {
+        if (!LocalContext.IsMe(issuingPlayer))
+            return new CmdResult(true, "Left this copy alone.");
+
         if (args.Length != 1)
             return new CmdResult(false, $"Usage: {CmdName} {Args}");
 

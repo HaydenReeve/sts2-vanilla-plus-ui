@@ -103,18 +103,20 @@ public sealed class BoardConsoleCmd : AbstractConsoleCmd
         ForecastFeed.Restart();
         return new CmdResult(true, $"Board {name}.");
 
-        ForecastResult Result(IEnumerable<BoardRound> all)
+        ForecastResult Result(BoardRound[] all)
         {
             Dictionary<CreatureId, BoardRound> named = creatures
                 .Zip(all)
                 .ToDictionary(p => CreatureMap.IdOf(p.First), p => p.Second);
             // The tooltip also reads how each creature ends the round.
             Ledger end = new(
-                named.Select(p => new CreatureState(
-                        p.Key,
-                        combat.Enemies.Any(e => CreatureMap.IdOf(e) == p.Key) ? Side.Enemy : Side.Player,
-                        p.Value.Forecast.WorstHp,
-                        p.Value.MaxHp
+                creatures.Zip(
+                    all,
+                    (creature, round) => new CreatureState(
+                        CreatureMap.IdOf(creature),
+                        combat.Enemies.Contains(creature) ? Side.Enemy : Side.Player,
+                        round.Forecast.WorstHp,
+                        round.MaxHp
                     )
                 )
             );
