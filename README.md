@@ -24,7 +24,7 @@ The game uses a separate `modded` save profile when a mod loads. The first time,
 
 ## The line beside a health bar
 
-The line beside your health bar shows how the round ends. After an `=`, it has the block left and the HP gained or lost. An enemy has a line when its HP will change.
+After an `=`, the line beside your health bar shows the block left and the HP gained or lost when the round ends. An enemy has a line when its HP will change.
 
 <img src="assets/readme/line.webp" width="640" alt="A health bar with 7 block, then 3 more block, 19 damage, 8 damage from Vulnerable, and 3 healing, for a total of 14 HP lost.">
 

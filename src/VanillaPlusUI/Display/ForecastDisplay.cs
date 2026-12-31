@@ -619,8 +619,8 @@ internal static class ForecastDisplay
 
     /// <summary>
     ///     Writes the line of <paramref name="creature"/> from <paramref name="end"/>, or returns
-    ///     <see langword="null"/> when there is nothing to tell. A player always has a line. A pet has one
-    ///     when something happens to it, and an enemy when its HP changes. While a card is hovered,
+    ///     <see langword="null"/> when there is nothing to tell. Players always have a line, pets when
+    ///     something happens to them, and enemies when their HP changes. While a card is hovered,
     ///     <paramref name="before"/> is the end without it.
     /// </summary>
     internal static LineText? LineOf(Creature creature, RoundEnd end, RoundEnd? before)

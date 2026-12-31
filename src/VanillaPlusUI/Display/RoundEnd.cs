@@ -27,11 +27,9 @@ namespace VanillaPlusUI.Display;
 internal sealed record RoundEnd(int Block, int Loss, int PoisonLoss, int? BlockLeft, bool InDoubt)
 {
     /// <summary>Adds up <paramref name="worst"/>.</summary>
-    /// <param name="worst">
-    ///     The receipt of the worst way the round can go.
-    /// </param>
+    /// <param name="worst">The worst way the round can go.</param>
     /// <param name="card">
-    ///     The hovered card's identifier, whose block is in the shield already.
+    ///     The hovered card. Its block is in the shield already.
     /// </param>
     /// <param name="poison">The identifier of the game's Poison.</param>
     /// <param name="hasBlockLeft">

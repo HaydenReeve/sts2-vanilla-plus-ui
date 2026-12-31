@@ -59,9 +59,7 @@ internal sealed record LineSize
 ///     Where everything on a line is, from the bar's right end and its middle line.
 /// </summary>
 /// <param name="EqualsSign">Where the equals sign starts.</param>
-/// <param name="Up">
-///     How far above the middle line the equals sign is, which is 0 when it is on it.
-/// </param>
+/// <param name="Up">How far above the middle line the equals sign is.</param>
 /// <param name="Heart">
 ///     The heart or the skull, which is empty when the line has neither.
 /// </param>
@@ -106,8 +104,8 @@ internal sealed record LineLayout(float EqualsSign, float Up, Rect2 Heart, Rect2
     private const float SHIELD_SHAPE = 0.948f;
 
     /// <summary>
-    ///     How far above the middle line the heart on the shield's corner is, and how much of its width is
-    ///     left of the shield.
+    ///     How far above the middle line the heart on the shield's corner is, and how much of its width
+    ///     sticks out from the shield.
     /// </summary>
     private const float HEART_UP = 13f;
 

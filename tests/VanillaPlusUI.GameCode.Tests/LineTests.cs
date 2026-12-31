@@ -61,7 +61,7 @@ public class LineTests
         // Poison and an attack that a summon takes both go past the block.
         Left(8, [burn, Hit(POISON, 3, 0, 3), Cleared(2)]).ShouldBe(2);
         Left(8, [burn, Hit(HpLoss.ATTACK, 14, 2, 0)]).ShouldBe(0);
-        // Another mod's effect can take some of the block before the hits come.
+        // Another mod's effect can take block before the hits come.
         ReceiptLine taken = Cleared(5) with { Moment = ReceiptMoment.EnemyTurnStart };
         Left(20, [taken, Hit(HpLoss.ATTACK, 10, 10, 0)]).ShouldBe(5);
         // An enemy's block clears before its own turn.
