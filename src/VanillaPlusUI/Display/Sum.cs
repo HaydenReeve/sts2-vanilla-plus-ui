@@ -56,10 +56,10 @@ internal readonly record struct Term(string? Source, int Amount)
 }
 
 /// <summary>
-///     What the worst way the round can go costs a creature, as the sum on the line beside its bar.
-///     The terms add up to the loss, together with <see cref="Block"/> when that is used up. Block
-///     that stops every hit in full isn't part of the sum, because nothing that costs HP met it. When
-///     nothing costs HP, the terms, and the block can add up to <see cref="Left"/>.
+///     What the worst way the round can go costs a creature or gives it, as the sum on the line beside
+///     its bar. The terms add up to the change in HP, together with <see cref="Block"/> when that is
+///     used up. Block that stops every hit in full isn't part of the sum, because nothing that costs HP
+///     met it. When nothing costs HP, the terms, and the block can add up to <see cref="Left"/>.
 /// </summary>
 /// <param name="Block">
 ///     The block the shield shows: what the creature has now, and what the hovered card gives.
@@ -69,7 +69,8 @@ internal readonly record struct Term(string? Source, int Amount)
 ///     doubt, and every other cause. A cause that costs nothing has none.
 /// </param>
 /// <param name="Loss">
-///     The HP lost, plus all that would still have to be stopped after a death.
+///     The HP lost, plus all that would still have to be stopped after a death. It is below zero for a
+///     creature that ends with more.
 /// </param>
 /// <param name="PoisonLoss">
 ///     The part of the HP lost that Poison takes.
@@ -93,14 +94,9 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
     public bool EndsInBlock { get; private init; }
 
     /// <summary>
-    ///     Whether the terms add up to something: a loss, or the block left.
+    ///     Whether the terms add up to something: a change in HP, or the block left.
     /// </summary>
-    public bool HasResult => Loss > 0 || EndsInBlock;
-
-    /// <summary>
-    ///     What the creature is left with, to compare two sums: its block, or the HP lost below zero.
-    /// </summary>
-    public int Balance => Loss > 0 ? -Loss : Left ?? Block;
+    public bool HasResult => Loss != 0 || EndsInBlock;
 
     /// <summary>
     ///     What the attacks do in all, with everything that changes them, and whether block stops
@@ -112,6 +108,17 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
     ///     Every cause in the round with all that it does before anything stops it.
     /// </summary>
     private IReadOnlyList<Term> Whole { get; init; } = [];
+
+    /// <summary>
+    ///     Returns how much more the creature is left with than in <paramref name="before"/>: block when
+    ///     both sums end in it, or when this one does and the HP is the same, and HP otherwise.
+    /// </summary>
+    public int GainOver(Sum before)
+    {
+        return EndsInBlock && (before.EndsInBlock || Loss == before.Loss)
+            ? (Left ?? Block) - (before.Left ?? before.Block)
+            : before.Loss - Loss;
+    }
 
     /// <summary>
     ///     Returns how much more HP and block the cause of <paramref name="term"/> leaves than in

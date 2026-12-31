@@ -156,16 +156,11 @@ public class LineTests
     [Fact]
     public void ARoundWithNoBlockedHitOrOneThatGetsPastHasNoBlockLeft()
     {
-        ReceiptLine healed = new(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.Healed, "POWER.REGEN_POWER", 4)
-        {
-            HpChange = 4,
-        };
-
         Blocked(8, []).ShouldBeNull();
         Blocked(8, [Gain(PLATING, 4), Cleared(12)]).ShouldBeNull();
         Blocked(8, [Hit(BURN, 2, 2, 0), Hit(HpLoss.ATTACK, 14, 6, 0)]).ShouldBeNull();
-        Blocked(8, [Hit(BURN, 2, 2, 0), Hit(POISON, 3, 0, 3), healed]).ShouldBeNull();
-        Blocked(8, [Hit(BURN, 2, 2, 0), healed]).ShouldBe("8 -2 Burn = 6");
+        Blocked(8, [Hit(BURN, 2, 2, 0), Hit(POISON, 3, 0, 3), Healed(4)]).ShouldBeNull();
+        Blocked(8, [Hit(BURN, 2, 2, 0), Healed(4)]).ShouldBe("8 -2 Burn = 6");
     }
 
     /// <summary>
@@ -182,9 +177,31 @@ public class LineTests
         Sum without = Of(8, [Hit(HpLoss.ATTACK, 8, 8, 0)]);
 
         defended.GainOver(behindYou, defended.Terms.Single()).ShouldBe(0);
-        (behindYou.Balance, defended.Balance).ShouldBe((0, 2));
+        defended.GainOver(behindYou).ShouldBe(2);
         without.GainOver(beckoned, without.Terms.Single()).ShouldBe(0);
-        (beckoned.Balance, without.Balance).ShouldBe((-6, 0));
+        without.GainOver(beckoned).ShouldBe(6);
+    }
+
+    /// <summary>
+    ///     Two lines that end in the heart are compared by HP, whatever the block. Two that end in the
+    ///     shield are compared by block, even when the HP differs.
+    /// </summary>
+    [Fact]
+    public void TheHpACardGivesComesBeforeTheBlockItLeaves()
+    {
+        Sum lost = Of(8, [Healed(8), Hit(HpLoss.ATTACK, 20, 8, 12)]);
+        Sum gained = Of(8, [Healed(8), Hit(HpLoss.ATTACK, 13, 8, 5)]);
+        Sum more = Of(0, [Healed(8), Hit(HpLoss.ATTACK, 1, 0, 1)]);
+        Sum untouched = Of(8, [Healed(3)]);
+
+        gained.GainOver(lost).ShouldBe(7);
+        more.GainOver(gained).ShouldBe(4);
+        gained.GainOver(more).ShouldBe(-4);
+        gained.GainOver(untouched).ShouldBe(0);
+
+        Sum blocked = Of(8, [Hit(BURN, 2, 2, 0)]);
+        blocked.GainOver(Of(8, [Hit(BURN, 2, 4, 0, 2)])).ShouldBe(2);
+        Of(8, [Healed(3), Hit(BURN, 2, 2, 0)]).GainOver(blocked).ShouldBe(0);
     }
 
     /// <summary>
@@ -236,11 +253,7 @@ public class LineTests
     [Fact]
     public void HealingIsATerm()
     {
-        ReceiptLine[] lines =
-        [
-            new(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.Healed, "POWER.REGEN_POWER", 4) { HpChange = 4 },
-            Hit(HpLoss.ATTACK, 10, 0, 10),
-        ];
+        ReceiptLine[] lines = [Healed(4), Hit(HpLoss.ATTACK, 10, 0, 10)];
 
         Assert.Equal("(0) -10 ATTACK +4 Regen = -6", Text(0, lines));
     }
@@ -270,26 +283,18 @@ public class LineTests
     }
 
     /// <summary>
-    ///     A line ends in the heart or in the shield, and never in both. Healing after block has stopped
-    ///     every hit leaves you with more HP than before, which isn't a loss for the heart to show.
+    ///     A line ends in the heart or in the shield, and never in both. The shield wins when block stops
+    ///     every hit, and the heart has any other change in HP.
     /// </summary>
     [Theory]
     [InlineData(36, 0, 4, 11, false)]
     [InlineData(36, 0, 0, 11, false)]
     [InlineData(47, 8, 4, null, true)]
-    [InlineData(47, 2, 4, null, false)]
+    [InlineData(47, 2, 4, null, true)]
+    [InlineData(47, 4, 4, null, false)]
     public void ALineEndsInTheHeartOrTheShield(int blocked, int lost, int healed, int? blockLeft, bool hasHeart)
     {
-        Sum sum = Of(
-            47,
-            [
-                Hit(HpLoss.ATTACK, blocked + lost, blocked, lost),
-                new ReceiptLine(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.Healed, "POWER.REGEN_POWER", healed)
-                {
-                    HpChange = healed,
-                },
-            ]
-        );
+        Sum sum = Of(47, [Hit(HpLoss.ATTACK, blocked + lost, blocked, lost), Healed(healed)]);
 
         LineText line = new([], sum.Loss, Change.None, false, default(HeartState))
         {
@@ -440,7 +445,7 @@ public class LineTests
                     $"{seed}: {string.Join("; ", worst.Lines.Select(RealRound.Text))} gave {sum}"
                 );
                 CreatureForecast forecast = result.For(CreatureMap.IdOf(creature));
-                Assert.Equal(forecast.Outcomes.Max(o => o.Loss) > 0, sum.Loss > 0);
+                Assert.Equal(Math.Sign(forecast.Outcomes.Max(o => o.Loss)), Math.Sign(sum.Loss));
 
                 if (TipText.Of(forecast, worst, creature.CurrentHp, null)?.Moments is [.., { } last])
                 {
@@ -519,6 +524,14 @@ public class LineTests
         return new ReceiptLine(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.BlockGained, source, block)
         {
             BlockChange = block,
+        };
+    }
+
+    private static ReceiptLine Healed(int hp)
+    {
+        return new ReceiptLine(ReceiptMoment.PlayerTurnEnd, ReceiptEvent.Healed, "POWER.REGEN_POWER", hp)
+        {
+            HpChange = hp,
         };
     }
 

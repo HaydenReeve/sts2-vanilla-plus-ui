@@ -27,7 +27,7 @@ internal enum Change
 
 /// <summary>What a line says.</summary>
 /// <param name="Terms">
-///     What the loss is made of, each with what the hovered card does to it.
+///     What the change in HP is made of, each with what the hovered card does to it.
 /// </param>
 /// <param name="Loss">
 ///     The HP lost. It is below zero for a creature that ends with more. It is 0 when the line has
@@ -55,7 +55,7 @@ internal sealed record LineText
     /// <summary>
     ///     Whether the line ends in the heart or the skull. The shield never shares their place.
     /// </summary>
-    public bool HasHeart => Loss > 0 && BlockLeft is null;
+    public bool HasHeart => Loss != 0 && BlockLeft is null;
 
     /// <summary>
     ///     The HP that chance is likely to take, as in <c>5–10</c>, which the heart then has in place of
@@ -83,8 +83,8 @@ internal sealed record LineText
 
 /// <summary>
 ///     The line beside a health bar. It shows each term as the game draws a power, then an equals
-///     sign. After that comes the heart with the loss in it, the skull, or a shield with the block
-///     left. The line keeps its nodes, and touches them only when what they show changes.
+///     sign. After that comes the heart with the change in HP in it, the skull, or a shield with the
+///     block left. The line keeps its nodes, and touches them only when what they show changes.
 /// </summary>
 internal sealed class Line
 {

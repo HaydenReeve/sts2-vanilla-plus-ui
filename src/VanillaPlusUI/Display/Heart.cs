@@ -91,7 +91,7 @@ internal sealed class Heart
     }
 
     /// <summary>
-    ///     Hides the heart and forgets what it showed, because nothing is lost.
+    ///     Hides the heart and forgets what it showed, because the line doesn't end in it.
     /// </summary>
     public void Clear()
     {

@@ -650,7 +650,7 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Writes the line of <paramref name="creature"/>, which may lose HP, or whose block stops every
+    ///     Writes the line of <paramref name="creature"/>, whose HP changes, or whose block stops every
     ///     hit. While a card is hovered, <paramref name="before"/> is the sum without it.
     /// </summary>
     private static LineText TextOf(Creature creature, Sum sum, Sum? before)
@@ -673,7 +673,7 @@ internal static class ForecastDisplay
                 )
                 .ToList(),
             sum.Loss,
-            before is null ? Change.None : ChangeFrom(sum.Balance - before.Balance),
+            before is null ? Change.None : ChangeFrom(sum.GainOver(before)),
             inDoubt,
             new HeartState(
                 creature.CurrentHp / max,
@@ -693,7 +693,7 @@ internal static class ForecastDisplay
     ///     Writes what the hovered card's random hits are likely to do to <paramref name="creature"/>: the
     ///     chance that it dies, or the HP that it is likely to lose. What <paramref name="sum"/> has from
     ///     other causes stays on the line. Returns <see langword="null"/> when chance doesn't
-    ///     decide anything.
+    ///     decide anything, or when a likely outcome is a gain, which a range can't show.
     /// </summary>
     private static LineText? OddsOf(Creature creature, Sum sum)
     {
@@ -708,6 +708,9 @@ internal static class ForecastDisplay
             terms.Add((new Term { DeathOdds = forecast.Death!.Odds }, Change.None));
             return new LineText(terms, 0, Change.None, forecast.NotPreviewed.Count > 0, default(HeartState));
         }
+
+        if (MayGain(forecast))
+            return null;
 
         IReadOnlyList<HpOutcome> likely = forecast.Likely;
         int most = likely.Max(o => o.Loss);
@@ -748,12 +751,20 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
+    ///     Whether a likely outcome of random hits leaves a creature with more HP than it has now.
+    /// </summary>
+    private static bool MayGain(CreatureForecast forecast)
+    {
+        return forecast.Likely.Any(o => o.Loss < 0);
+    }
+
+    /// <summary>
     ///     Returns <paramref name="forecast"/> for the bar of <paramref name="creature"/>, without what
     ///     random hits are unlikely to do past the range on its line.
     /// </summary>
     private static CreatureForecast? WithoutUnlikely(Creature creature, CreatureForecast? forecast)
     {
-        if (forecast is null || !IsLeftToChance(creature) || MayDie(forecast))
+        if (forecast is null || !IsLeftToChance(creature) || MayDie(forecast) || MayGain(forecast))
             return forecast;
 
         int least = forecast.Likely.Min(o => o.Hp);
@@ -804,7 +815,7 @@ internal static class ForecastDisplay
     /// <summary>
     ///     Adds up the worst way the round of <paramref name="result"/> can go for
     ///     <paramref name="creature"/>, or returns <see langword="null"/> when nothing in it needs
-    ///     to be told. Without a receipt, it gives the loss alone.
+    ///     to be told. Without a receipt, it gives the change in HP alone.
     /// </summary>
     private static Sum? SumOf(Creature creature, ForecastResult? result, string? cardId)
     {
@@ -817,7 +828,7 @@ internal static class ForecastDisplay
             return Sum.Of(worst, cardId, poison, Art.StandsApart, creature.Side == CombatSide.Player);
 
         int loss = forecast.Outcomes.Max(o => o.Loss);
-        return loss > 0 ? new Sum(creature.Block, [], loss, 0) : null;
+        return loss != 0 ? new Sum(creature.Block, [], loss, 0) : null;
     }
 
     /// <summary>
@@ -853,7 +864,7 @@ internal static class ForecastDisplay
 
     /// <summary>
     ///     Returns the receipt of the worst way the round can go for <paramref name="creature"/>, if it
-    ///     can cost it HP or bring it block, or if block on your side stops a hit in it.
+    ///     can change its HP or bring it block, or if block on your side stops a hit in it.
     /// </summary>
     private static Receipt? WorstOf(Creature creature, ForecastResult? result)
     {
@@ -862,7 +873,7 @@ internal static class ForecastDisplay
             return null;
 
         Receipt? worst = result!.Receipts.GetValueOrDefault(CreatureMap.IdOf(creature));
-        return forecast.Outcomes.Any(o => o.Loss > 0 || o.BlockArriving > 0)
+        return forecast.Outcomes.Any(o => o.Loss != 0 || o.BlockArriving > 0)
             || (creature.Side == CombatSide.Player && worst?.Lines.Any(l => l.MeetsBlock) == true)
                 ? worst
                 : null;
