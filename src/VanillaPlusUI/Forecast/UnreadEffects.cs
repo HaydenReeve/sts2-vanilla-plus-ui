@@ -346,8 +346,8 @@ internal static class UnreadEffects
 
     /// <summary>
     ///     Whether a relic or a power of <paramref name="type"/>, which another mod adds, changes HP or
-    ///     block in a way that <see cref="ReactionReader"/> can follow. What gives a power before the
-    ///     enemies' turn, triggers an orb, or has a card or an attack played isn't one.
+    ///     block in a way that <see cref="ReactionReader"/> can follow. What triggers an orb, or has a
+    ///     card or an attack played, isn't one.
     /// </summary>
     public static bool MayFollow(Type type)
     {
@@ -355,9 +355,17 @@ internal static class UnreadEffects
             && type.Assembly != typeof(AbstractModel).Assembly
             && !GameplayMods.IsCosmetic(type)
             && finder.Matches(type)
-            && !givers.Matches(type)
             && !triggers.Matches(type)
             && !players.Matches(type);
+    }
+
+    /// <summary>
+    ///     Whether a model of <paramref name="type"/> may give a power while the enemies' turn is still to
+    ///     come.
+    /// </summary>
+    public static bool MayGive(Type type)
+    {
+        return givers.Matches(type);
     }
 
     private static bool Acts(Type type)

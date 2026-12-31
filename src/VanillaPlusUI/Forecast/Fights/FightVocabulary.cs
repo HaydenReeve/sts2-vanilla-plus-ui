@@ -91,6 +91,11 @@ internal sealed class FightVocabulary
     private int picks;
 
     /// <summary>
+    ///     How many of <see cref="answers"/> came before the code heard <see cref="Lives"/>.
+    /// </summary>
+    private int? told;
+
+    /// <summary>
     ///     The creatures the code lets chance pick from, or none when it doesn't or picks more than once.
     /// </summary>
     public IReadOnlyList<CreatureId> Choices { get; private set; } = [];
@@ -100,6 +105,17 @@ internal sealed class FightVocabulary
     ///     said.
     /// </summary>
     public Creature? Picked { get; init; }
+
+    /// <summary>
+    ///     The first creature that the code asks about after it has hit someone, as whether that lives, or
+    ///     <see langword="null"/> when it never asks. Only the ledger can say, once the hits have landed.
+    /// </summary>
+    public Survival? Asked { get; private set; }
+
+    /// <summary>
+    ///     The answer to <see cref="Asked"/>, or <see langword="null"/> while nobody has said.
+    /// </summary>
+    public bool? Lives { get; init; }
 
     /// <inheritdoc/>
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
@@ -292,6 +308,15 @@ internal sealed class FightVocabulary
     public bool Holds(Ledger other)
     {
         return answers.TrueForAll(a => a(other));
+    }
+
+    /// <summary>
+    ///     Whether what the code asked after it heard <see cref="Lives"/> has the same answers in
+    ///     <paramref name="other"/>, where its hits have landed.
+    /// </summary>
+    public bool StillHolds(Ledger other)
+    {
+        return answers.Skip(told ?? 0).All(a => a(other));
     }
 
     /// <summary>
@@ -490,6 +515,19 @@ internal sealed class FightVocabulary
     }
 
     /// <summary>
+    ///     Returns the question whether <paramref name="creature"/> lives by now, or
+    ///     <see langword="null"/> when the steps so far hurt someone in a way that the ledger alone
+    ///     doesn't decide.
+    /// </summary>
+    private static Survival? SurvivalOf(CreatureId creature, ITracePoint at)
+    {
+        int last = at.Steps.FindLastIndex(s => s is Hit or Kill);
+        return at.Steps.Any(s => s is MoveAttack or Heal or LeaveOut or OrbCommand)
+            ? null
+            : new Survival(creature, last + 1);
+    }
+
+    /// <summary>
     ///     Returns the orbs a player holds or how many slots they have, which is unknown once the code has
     ///     changed either.
     /// </summary>
@@ -514,6 +552,17 @@ internal sealed class FightVocabulary
 
         switch (method.Name)
         {
+            case "get_IsAlive" or "get_IsDead" when isHurt && SurvivalOf(id, at) is
+                { } survival:
+                Asked ??= survival;
+                if (Lives is null || survival != Asked)
+                    return new Call(CodeTracer.Unknown);
+
+                // An answer to the hit can have given it a power.
+                gained.Clear();
+                told ??= answers.Count;
+                return new Call(Lives == (method.Name == "get_IsAlive") ? 1 : 0);
+
             case "get_CurrentHp" or "get_IsAlive" or "get_IsDead" when isHurt:
             case "get_Block" when isBlocked:
             case nameof(Creature.GetHpPercentRemaining):
@@ -823,3 +872,9 @@ internal sealed class FightVocabulary
 ///     <see langword="null"/>.
 /// </summary>
 internal sealed record MoveAttack(decimal? Damage, int? Hits);
+
+/// <summary>
+///     The question whether <paramref name="Creature"/> lives, after the first
+///     <paramref name="Steps"/> steps of some code.
+/// </summary>
+internal readonly record struct Survival(CreatureId Creature, int Steps);

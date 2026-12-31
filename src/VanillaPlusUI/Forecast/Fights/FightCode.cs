@@ -9,6 +9,7 @@ using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
@@ -39,7 +40,7 @@ internal sealed class FightCode
     ///     What each move and each answer has been read to do, with what it was given and what it asked
     ///     about the round. Most branches give the same, and so do most cards.
     /// </summary>
-    private readonly Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?),
+    private readonly Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?, bool?),
         List<(object?[] Given, FightVocabulary Asked, Trace? Trace)>> known;
 
     private readonly ITurnStages stages;
@@ -79,7 +80,7 @@ internal sealed class FightCode
             : KnownAnswers.Keep(
                 combat,
                 nameof(FightCode),
-                () => new Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?),
+                () => new Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?, bool?),
                     List<(object?[], FightVocabulary, Trace?)>>()
             );
     }
@@ -138,7 +139,8 @@ internal sealed class FightCode
         IEnumerable<object?> values = method
             .GetParameters()
             .Select(p => arguments.GetValueOrDefault(p.Name!, CodeTracer.Unknown));
-        ImmutableDictionary<(object, object), object?> notes = Notes(ledger);
+        ImmutableDictionary<(object, object), object?> held = Notes(ledger);
+        ImmutableDictionary<(object, object), object?> notes = held;
         bool plays = step == RoundStep.CardPlay;
         bool isFollowed = UnreadEffects.MayFollow(listener.GetType());
         if (plays)
@@ -147,15 +149,8 @@ internal sealed class FightCode
         else if (isFollowed && !InDoubt.IsEmpty)
             notes = InDoubt.SetItems(notes);
 
-        (FightVocabulary vocabulary, Trace? trace) = Follow(
-            listener,
-            step,
-            method,
-            [listener, .. values],
-            notes,
-            ledger,
-            picked
-        );
+        object?[] given = [listener, .. values];
+        (FightVocabulary vocabulary, Trace? trace) = Follow(listener, step, method, given, notes, ledger, picked);
 
         // The code is read again for each creature, a step at a time.
         if (picked is null && vocabulary.Choices.Count > 0)
@@ -169,23 +164,55 @@ internal sealed class FightCode
             ];
         }
 
-        bool forgets = (plays || isFollowed) && trace is not null && Forgets(trace, notes);
-        if (trace is null || (plays && (forgets || GivesUnread(trace))))
+        if (trace is not null)
+            return Do(trace, ledger);
+
+        if (plays
+            || vocabulary.Asked is not
+                { } asked)
             return unread(ledger);
 
-        IReadOnlyList<ForecastEffect> effects = Effects(trace, listener, _ => [], step, notes, ledger);
-        // What it does now is known, and what it goes by later isn't. That reaches nobody who dies of it now.
-        if (!plays)
-            return forgets ? [.. effects, new Deferred(l => unread(l).Where(e => IsLeft(e, l)).ToList())] : effects;
+        // The round picks a side only once the hits have landed, so both have to be known before that.
+        (FightVocabulary alive, Trace? living) = Follow(listener, step, method, given, notes, ledger, picked, true);
+        (FightVocabulary dead, Trace? dying) = Follow(listener, step, method, given, notes, ledger, picked, false);
+        if (living is null || dying is null)
+            return unread(ledger);
 
-        // The round marks who such a change reaches, and a card has a preview only without one.
-        return effects.Any(e => e is LeaveOut or ChangePower
-            {
-                PowerId: FightVocabulary.UNKNOWN_BLOCK,
-            }
-        )
-            ? unread(ledger)
-            : effects;
+        return
+        [
+            .. Do(living with { Steps = living.Steps.GetRange(0, asked.Steps), Memory = notes }, ledger),
+            new Deferred(l => l[asked.Creature].IsAlive ? DoRest(alive, living, l) : DoRest(dead, dying, l)),
+        ];
+
+        // What answers the hits can change what the code goes by after them.
+        IReadOnlyList<ForecastEffect> DoRest(FightVocabulary side, Trace whole, Ledger now)
+        {
+            ImmutableDictionary<(object, object), object?> after = Notes(now);
+            return side.StillHolds(now) && after.Count == held.Count && after.All(held.Contains)
+                ? Do(whole with { Steps = whole.Steps.RemoveRange(0, asked.Steps) }, now)
+                : unread(now);
+        }
+
+        IReadOnlyList<ForecastEffect> Do(Trace trace, Ledger now)
+        {
+            bool forgets = (plays || isFollowed) && Forgets(trace, notes);
+            if (plays ? forgets || GivesUnread(trace) : isFollowed && GivesOthers(trace, listener))
+                return unread(now);
+
+            IReadOnlyList<ForecastEffect> effects = Effects(trace, listener, _ => [], step, notes, now);
+            // What it does now is known, and what it goes by later isn't. That reaches nobody who dies of it now.
+            if (!plays)
+                return forgets ? [.. effects, new Deferred(l => unread(l).Where(e => IsLeft(e, l)).ToList())] : effects;
+
+            // The round marks who such a change reaches, and a card has a preview only without one.
+            return effects.Any(e => e is LeaveOut or ChangePower
+                {
+                    PowerId: FightVocabulary.UNKNOWN_BLOCK,
+                }
+            )
+                ? unread(now)
+                : effects;
+        }
     }
 
     private static bool IsLeft(ForecastEffect effect, Ledger ledger)
@@ -224,6 +251,33 @@ internal sealed class FightCode
     }
 
     /// <summary>
+    ///     Whether <paramref name="trace"/> of <paramref name="listener"/> changes any power but its own
+    ///     stacks while the enemies' turn is still to come. The rest of the round asks its code for those.
+    /// </summary>
+    private static bool GivesOthers(Trace trace, AbstractModel listener)
+    {
+        return UnreadEffects.MayGive(listener.GetType())
+            && trace.Steps.Any(s => s switch
+                {
+                    CardPower given => given.Target is not CardTarget.One one || !IsOwn(given.PowerId, one.Id),
+                    ChangePower changed => !PowerKeys.IsNote(changed.PowerId)
+                        && !IsOwn(changed.PowerId, changed.Target),
+                    _ => false,
+                }
+            );
+
+        bool IsOwn(string power, CreatureId target)
+        {
+            return listener is PowerModel
+                {
+                    InstanceType: PowerInstanceType.None,
+                } own
+                && power == PowerKeys.Of(own)
+                && target == CreatureMap.IdOf(own.Owner);
+        }
+    }
+
+    /// <summary>
     ///     Returns what <paramref name="listener"/> answers when the game asks its <paramref name="hook"/>
     ///     about <paramref name="given"/> at <paramref name="step"/>, or <see langword="null"/> when that
     ///     can't be read. A yes is 1, and a no is 0.
@@ -251,15 +305,16 @@ internal sealed class FightCode
         object?[] values,
         ImmutableDictionary<(object, object), object?> notes,
         Ledger ledger,
-        Creature? picked = null
+        Creature? picked = null,
+        bool? lives = null
     )
     {
         // The log says why a card has no preview, which following its code finds out.
         bool isKept = notes.Count == 0 && step != RoundStep.CardPlay;
         List<(object?[] Given, FightVocabulary Asked, Trace? Trace)>? before = null;
 
-        if (isKept && !known.TryGetValue((method, model, step, picked), out before))
-            known[(method, model, step, picked)] = before = [];
+        if (isKept && !known.TryGetValue((method, model, step, picked, lives), out before))
+            known[(method, model, step, picked, lives)] = before = [];
 
         foreach ((object?[] given, FightVocabulary asked, Trace? found) in before ?? [])
         {
@@ -267,10 +322,13 @@ internal sealed class FightCode
                 return (asked, found);
         }
 
-        FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, model) { Picked = picked };
+        FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, model)
+        {
+            Picked = picked, Lives = lives,
+        };
         CodeTracer tracer = new(vocabulary);
         Trace? trace = ModelCode.Follow(tracer, method, values, Trace.Empty with { Memory = notes });
-        if (trace is null && step != RoundStep.CardPlay)
+        if (trace is null && step != RoundStep.CardPlay && (lives is not null || vocabulary.Asked is null))
             ForecastLog.Acts(model, method, tracer.Stopped);
 
         before?.Add((values, vocabulary, trace));
