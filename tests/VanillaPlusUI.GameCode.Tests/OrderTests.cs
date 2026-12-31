@@ -1,10 +1,15 @@
 using System;
 using System.Linq;
 
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
 using Xunit;
 
@@ -112,5 +117,101 @@ public class OrderTests
 
         Assert.Empty(fight.Play().Differences);
         Assert.Equal(39, fight.Enemies[0].CurrentHp);
+    }
+
+    /// <summary>
+    ///     Intangible lowers 9 Demise to 1. The last stack wears off as the enemies' turn ends, which is
+    ///     when Demise hits.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(DemisePower), typeof(IntangiblePower), 39)]
+    [InlineData(typeof(IntangiblePower), typeof(DemisePower), 31)]
+    [InlineData(typeof(DemisePower), typeof(NemesisPower), 31)]
+    [InlineData(typeof(NemesisPower), typeof(DemisePower), 39)]
+    public void IntangibleComesAndGoesInTheOrderItWasGained(Type first, Type second, int hp)
+    {
+        using Fight fight = new();
+        Creature enemy = fight.Enemies[0];
+        foreach (Type power in (Type[])[first, second])
+            fight.Give(enemy, power, power == typeof(DemisePower) ? 9 : 1);
+
+        fight.AssertRight();
+
+        Assert.Equal(hp, enemy.CurrentHp);
+    }
+
+    /// <summary>
+    ///     Nemesis gives an Intangible as the first round ends, and removes every one as the second ends.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(NemesisPower), typeof(DemisePower), 0)]
+    [InlineData(typeof(NemesisPower), typeof(DemisePower), 2)]
+    [InlineData(typeof(DemisePower), typeof(NemesisPower), 2)]
+    public void NemesisTakesAllIntangibleAway(Type first, Type second, int more)
+    {
+        using Fight fight = new();
+        Creature enemy = fight.Enemies[0];
+        foreach (Type power in (Type[])[first, second])
+            fight.Give(enemy, power, power == typeof(DemisePower) ? 9 : 1);
+
+        fight.EndTurn();
+        fight.Give<IntangiblePower>(enemy, more);
+
+        fight.AssertRight();
+
+        // Demise deals 9 in one of the rounds, and 1 in the other.
+        Assert.Equal((30, 0), (enemy.CurrentHp, enemy.GetPowerAmount<IntangiblePower>()));
+    }
+
+    /// <summary>
+    ///     A mod's power hits its owner as the enemies' turn ends, and Vulnerable adds half to that while
+    ///     it lasts.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(VulnerablePower), typeof(ModdedPowerTests.RecoilPower), 30)]
+    [InlineData(typeof(ModdedPowerTests.RecoilPower), typeof(VulnerablePower), 25)]
+    public void VulnerableWearsOffInTheOrderItWasGained(Type first, Type second, int hp)
+    {
+        using Fight fight = new();
+        Creature enemy = fight.Enemies[0];
+        foreach (Type power in (Type[])[first, second])
+            fight.Give(enemy, power, power == typeof(VulnerablePower) ? 1 : 10);
+
+        fight.AssertRight();
+
+        Assert.Equal(hp, enemy.CurrentHp);
+    }
+
+    /// <summary>
+    ///     Relics act after every power. A mod's relic therefore hits you for 10 once your Vulnerable has
+    ///     worn off. One that the enemy only gives you this turn stays, and adds half.
+    /// </summary>
+    [GameTheory]
+    [InlineData(1, 0, 70)]
+    [InlineData(0, 1, 65)]
+    [InlineData(1, 1, 65)]
+    public void ADebuffFromTheEnemiesTurnStaysThatTurn(int before, int given, int hp)
+    {
+        using Fight fight = new();
+        MonsterModel monster = fight.Enemies[0].Monster!;
+        monster.SetMoveImmediate(
+            new MoveState(
+                "VULNERABLE",
+                targets => PowerCmd.Apply<VulnerablePower>(
+                    new ThrowingPlayerChoiceContext(),
+                    targets,
+                    given,
+                    monster.Creature,
+                    null
+                ),
+                new DebuffIntent()
+            ) { FollowUpStateId = monster.NextMove.Id },
+            true
+        );
+        fight.GiveRelic(typeof(ModdedRelicTests.Backlash)).Give<VulnerablePower>(fight.You, before);
+
+        fight.AssertRight();
+
+        Assert.Equal(hp, fight.You.CurrentHp);
     }
 }

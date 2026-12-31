@@ -266,6 +266,43 @@ public sealed class PowerRules
         );
     }
 
+    /// <summary>
+    ///     A power that loses a stack after the enemies' turn ends, such as Weak, unless
+    ///     <paramref name="skips"/> says that its owner's skips this turn.
+    /// </summary>
+    public static PowerEffect WearsOff(string power, Func<CreatureState, bool> skips)
+    {
+        return new PowerEffect(
+            TurnPoint.AfterEnemiesEnd,
+            power,
+            (owner, _) => skips(owner)
+                ? []
+                :
+                [
+                    // Another power can have taken it away by then.
+                    new Deferred(now => now[owner.Id].PowerAmount(power) > 0
+                        ? [new ChangePower(owner.Id, power, -1)]
+                        : []
+                    ),
+                ]
+        );
+    }
+
+    /// <summary>
+    ///     Nemesis gives its owner an <paramref name="intangible"/> after their turn ends, or removes all
+    ///     they have when <paramref name="gave"/> says that it gave one a turn ago.
+    /// </summary>
+    public static PowerEffect Nemesis(string nemesis, string intangible, Func<CreatureId, bool> gave)
+    {
+        return new PowerEffect(
+            TurnPoint.AfterEnd,
+            nemesis,
+            (owner, _) => gave(owner.Id)
+                ? [new Deferred(now => [Remove(now[owner.Id], intangible)])]
+                : [new ChangePower(owner.Id, intangible, 1) { Applier = owner.Id }]
+        );
+    }
+
     private static ChangePower Remove(CreatureState owner, string power)
     {
         return new ChangePower(owner.Id, power, -owner.PowerAmount(power)) { Removes = true };

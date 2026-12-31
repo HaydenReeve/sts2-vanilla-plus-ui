@@ -43,7 +43,7 @@ public class ModdedPowerTests
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
-        typeof(Flicker), typeof(EmberOrb), typeof(StormOrb),
+        typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower),
     ];
 
     /// <summary>
@@ -300,6 +300,25 @@ public class ModdedPowerTests
     }
 
     private sealed class BruisedPower : Bruise;
+
+    /// <summary>
+    ///     Hits its owner with an attack as their turn ends.
+    /// </summary>
+    internal sealed class RecoilPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Debuff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side == Owner.Side)
+                await CreatureCmd.Damage(choiceContext, Owner, Amount, ValueProp.Move, null, null);
+        }
+    }
 
     private sealed class SappedPower : PowerModel
     {
