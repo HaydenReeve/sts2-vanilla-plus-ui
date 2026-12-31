@@ -176,6 +176,32 @@ public class RoundInPlayTests
         round.Left.Creatures.ShouldNotContainKey(first);
     }
 
+    /// <summary>
+    ///     Plating has given its block. A heal of 8 is still to come, and then damage of no more than that.
+    /// </summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(8)]
+    public void AHealStaysUntilItComes(int damage)
+    {
+        StepReader plating = new(RoundStep.PlayerTurnEndVeryEarly, you, _ => [new GainBlock(you, 4, Source: PLATING)]);
+        StepReader regen = new(RoundStep.PlayerTurnEndEarly, you, _ => [new Heal(you, 8, "Regen")]);
+        StepReader curse = new(
+            RoundStep.PlayerTurnEnd,
+            you,
+            _ => [new Hit(new DamageRequest(you, damage, Flags: DamageFlags.Unblockable, Source: "Curse"))]
+        );
+        RoundInPlay round = Start([plating, regen, curse], Player(you, 30), Enemy(first));
+
+        round.Follow(you, 30, 4);
+        round.Left.For(you).Likeliest.Loss.ShouldBe(damage - 8);
+
+        round.Follow(you, 38, 4);
+        round.Left.For(you).Likeliest.Loss.ShouldBe(damage);
+        round.Follow(you, 38 - damage, 4);
+        round.Left.Creatures.ShouldNotContainKey(you);
+    }
+
     [Fact]
     public void EveryPlayerFollowsTheirOwnRound()
     {
