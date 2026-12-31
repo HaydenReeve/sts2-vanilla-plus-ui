@@ -1,7 +1,7 @@
 # Vanilla+ UI
 
 <p align="center">
-  <img src="assets/readme/hero.webp" width="100%" alt="The Ironclad facing four enemies. A line beside the Ironclad's health bar shows a loss of 14 HP, and lines above two enemies show the HP they lose.">
+  <img src="assets/readme/hero.webp" width="100%" alt="The Ironclad facing four enemies. A line beside the Ironclad's health bar shows a loss of 5 HP, and lines above two enemies show the HP they lose.">
 </p>
 
 A Slay the Spire 2 mod that shows what the round will cost before you end your turn.
@@ -26,7 +26,7 @@ The game uses a separate `modded` save profile when a mod loads. The first time,
 
 After an `=`, the line beside your health bar shows the block left and the HP gained or lost when the round ends. An enemy has a line when its HP will change.
 
-<img src="assets/readme/line.webp" width="640" alt="A health bar with 7 block, then 3 more block, 19 damage, 8 damage from Vulnerable, and 3 healing, for a total of 14 HP lost.">
+<img src="assets/readme/line.webp" width="640" alt="A health bar with 10 block. After an equals sign, a small heart shows a gain of 8 HP on the corner of a shield with 2 block left.">
 
 | You see | It means |
 | --- | --- |
