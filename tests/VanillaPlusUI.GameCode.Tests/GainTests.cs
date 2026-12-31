@@ -1,5 +1,3 @@
-using HarmonyLib;
-
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
@@ -125,17 +123,14 @@ public class GainTests
 
         try
         {
-            object? end = Call("EndOf", creature, result, cardId);
-            return end is null ? null : (LineText?)Call("LineOf", creature, end, Call("EndOf", creature, before, null));
+            return ForecastDisplay.EndOf(creature, result, cardId) is
+                { } end
+                ? ForecastDisplay.LineOf(creature, end, ForecastDisplay.EndOf(creature, before, null))
+                : null;
         }
         finally
         {
             ForecastDisplay.Show(null);
-        }
-
-        static object? Call(string name, params object?[] values)
-        {
-            return AccessTools.Method(typeof(ForecastDisplay), name).Invoke(null, values);
         }
     }
 }

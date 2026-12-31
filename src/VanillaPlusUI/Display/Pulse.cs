@@ -4,7 +4,7 @@ namespace VanillaPlusUI.Display;
 
 /// <summary>
 ///     The slow pulse of the HP that a round gives, at the pace of an enemy's intent. The graphics
-///     card does it from its own clock, so it costs the game nothing.
+///     card runs it from its own clock, so no game code runs for it.
 /// </summary>
 internal static class Pulse
 {

@@ -618,12 +618,12 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Writes the line of <paramref name="creature"/>, which the round leaves as
-    ///     <paramref name="end"/> says, or returns <see langword="null"/> when there is nothing to tell. A
-    ///     player always has a line. A pet has one when something happens to it, and an enemy when its HP
-    ///     changes. While a card is hovered, <paramref name="before"/> is the end without it.
+    ///     Writes the line of <paramref name="creature"/> from <paramref name="end"/>, or returns
+    ///     <see langword="null"/> when there is nothing to tell. A player always has a line. A pet has one
+    ///     when something happens to it, and an enemy when its HP changes. While a card is hovered,
+    ///     <paramref name="before"/> is the end without it.
     /// </summary>
-    private static LineText? LineOf(Creature creature, RoundEnd end, RoundEnd? before)
+    internal static LineText? LineOf(Creature creature, RoundEnd end, RoundEnd? before)
     {
         CreatureForecast forecast = ForecastOf(creature)!;
         bool isUnread = forecast.NotPreviewed.Count > 0;
@@ -632,7 +632,7 @@ internal static class ForecastDisplay
             return null;
 
         float max = creature.MaxHp;
-        // Block that a hit gets past is gone, so a loss with none left says so by itself.
+        // A death doesn't show the shield, and neither does a loss with no block left.
         bool showsBlock = forecast.WorstHp > 0 && (end.Loss <= 0 || end.BlockLeft > 0);
         LineText line = new(
             end.Loss,
@@ -652,7 +652,7 @@ internal static class ForecastDisplay
             return line;
 
         int saved = before.Loss - end.Loss;
-        // A card that stops a loss counts, even when it leaves no more block.
+        // A card that saves HP colours the shield's number when no heart is there to say so.
         int blockGain = end.Loss == 0 && saved != 0 ? saved : (end.BlockLeft - before.BlockLeft) ?? 0;
         return line with { HpChange = ChangeFor(creature, saved), BlockChange = ChangeFor(creature, blockGain) };
     }
@@ -734,11 +734,11 @@ internal static class ForecastDisplay
     }
 
     /// <summary>
-    ///     Returns how the worst way the round of <paramref name="result"/> can go leaves
-    ///     <paramref name="creature"/>, or <see langword="null"/> without a forecast. Without a receipt,
-    ///     it has the change in HP alone.
+    ///     Returns how <paramref name="creature"/> ends in the worst way the round of
+    ///     <paramref name="result"/> can go, or <see langword="null"/> without a forecast. Without a
+    ///     receipt, it has the change in HP alone.
     /// </summary>
-    private static RoundEnd? EndOf(Creature creature, ForecastResult? result, string? cardId)
+    internal static RoundEnd? EndOf(Creature creature, ForecastResult? result, string? cardId)
     {
         if (ForecastOf(creature, result) is not
             { } forecast)

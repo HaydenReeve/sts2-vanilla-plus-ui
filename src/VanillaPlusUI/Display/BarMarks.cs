@@ -38,8 +38,8 @@ internal sealed class BarMarks
     private const float BORDER = 3f;
 
     /// <summary>
-    ///     How much taller than the game's a bar beside a creature is, so that a change in HP is easy to
-    ///     see. The rows of the co-op list have no room for it.
+    ///     How much taller than the game's a bar beside a creature is, so that a change in HP shows
+    ///     clearly. The rows of the co-op list have no room for it.
     /// </summary>
     private const float TALLER = 1.9f;
 

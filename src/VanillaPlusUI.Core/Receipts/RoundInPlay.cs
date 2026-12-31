@@ -17,8 +17,8 @@ public sealed class RoundInPlay
     private readonly Dictionary<CreatureId, Followed> creatures;
 
     /// <summary>
-    ///     The forecast of what is still to come. A creature leaves it once nothing left changes its HP or
-    ///     meets its block. It also leaves once the game has done what no way of its round foretold.
+    ///     The forecast of what is still to come. A creature leaves it once it is dead, or once the game
+    ///     has done what no way of its round foretold.
     /// </summary>
     public ForecastResult Left { get; private set; }
 
@@ -189,12 +189,12 @@ public sealed class RoundInPlay
         }
 
         /// <summary>
-        ///     Returns what is still to come, or <see langword="null"/> when nothing changes HP or meets
-        ///     block, or no way is left.
+        ///     Returns what is still to come, or <see langword="null"/> when the creature is dead or no way is
+        ///     left.
         /// </summary>
         public (CreatureForecast, Receipt)? Left()
         {
-            if (IsGone || !Has(l => l.HpChange != 0 || l.MeetsBlock))
+            if (IsGone || ways.Count == 0)
                 return null;
 
             double whole = ways.Values.Sum() + unknown;

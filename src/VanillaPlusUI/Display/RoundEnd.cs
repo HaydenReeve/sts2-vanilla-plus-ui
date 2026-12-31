@@ -6,20 +6,20 @@ using VanillaPlusUI.Core.Receipts;
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     How the worst way the round can go leaves a creature.
+///     How a creature ends in the worst way the round can go.
 /// </summary>
 /// <param name="Block">
-///     The block the shield shows: what the creature has now, and what the hovered card gives.
+///     The block the bar's shield shows: what the creature has now, and what the hovered card gives.
 /// </param>
 /// <param name="Loss">
-///     The HP lost, plus all that would still have to be stopped after a death. It is below zero for a
-///     creature that ends with more.
+///     The HP lost, plus the damage left over after a death. It is below zero for a creature that ends
+///     with more.
 /// </param>
 /// <param name="PoisonLoss">
 ///     The part of the HP lost that Poison takes.
 /// </param>
 /// <param name="BlockLeft">
-///     The block left before the next turn clears it, or <see langword="null"/> when nobody asks.
+///     The block left before the next turn clears it, or <see langword="null"/> for an enemy.
 /// </param>
 /// <param name="InDoubt">
 ///     Whether something that may not happen changes the HP or the block left.
@@ -40,7 +40,7 @@ internal sealed record RoundEnd(int Block, int Loss, int PoisonLoss, int? BlockL
     public static RoundEnd Of(Receipt worst, string? card, string poison, bool hasBlockLeft)
     {
         List<ReceiptLine> counted = hasBlockLeft
-            ? worst.Lines.TakeWhile(l => l.Event != ReceiptEvent.BlockCleared).ToList()
+            ? worst.Lines.Where(l => l.Moment < ReceiptMoment.PlayerTurnStart).ToList()
             : [];
         int fromCard = worst
             .Lines.Where(l => card is not null && l.Source == card && l.Event == ReceiptEvent.BlockGained)

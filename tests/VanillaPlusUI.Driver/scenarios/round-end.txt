@@ -7,7 +7,7 @@ power REGEN_POWER 8 0
 block 10
 wait 5
 screenshot round-end-01-gain-8-and-2-block-left
-# The light in the gain moves over two seconds.
+# The gain glows and the heart bobs, once every two seconds.
 wait 0.5
 screenshot round-end-02-the-same-half-a-second-later
 point at 0 -100 8

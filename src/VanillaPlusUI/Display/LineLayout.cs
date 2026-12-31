@@ -40,12 +40,12 @@ internal sealed record LineSize
     public float ShieldOut { get; private init; } = 7f;
 
     /// <summary>
-    ///     How far past the bar's end the line starts, when there is a shield.
+    ///     How far past the bar's end the line starts, when the bar has its own shield.
     /// </summary>
     public float PastShield { get; private init; } = 38f;
 
     /// <summary>
-    ///     How far past the bar's end the line starts, without a shield.
+    ///     How far past the bar's end the line starts, when the bar has no shield.
     /// </summary>
     public float PastBar { get; private init; } = 7f;
 
@@ -107,7 +107,7 @@ internal sealed record LineLayout(float EqualsSign, float Up, Rect2 Heart, Rect2
 
     /// <summary>
     ///     How far above the middle line the heart on the shield's corner is, and how much of its width is
-    ///     past the shield.
+    ///     left of the shield.
     /// </summary>
     private const float HEART_UP = 13f;
 
@@ -115,7 +115,7 @@ internal sealed record LineLayout(float EqualsSign, float Up, Rect2 Heart, Rect2
     private const float HEART_OUT = 0.62f;
 
     /// <summary>
-    ///     How far up a line goes when it has no room beside the bar, which clears the HP number over it.
+    ///     How far up a line goes when it has no room beside the bar, which clears the bar's HP number.
     /// </summary>
     private const float RISE = 67f;
 

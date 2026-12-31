@@ -57,10 +57,10 @@ internal sealed record LineText(int Loss, int? BlockLeft, bool InDoubt, HeartSta
 }
 
 /// <summary>
-///     The line beside a health bar: an equals sign, and then one icon for how the round ends. The
-///     heart has the change in HP in it, the skull stands in for it at a death, and the shield has the
-///     block left. When a creature has both, the heart is on the shield's corner. The line keeps its
-///     nodes, and touches them only when what they show changes.
+///     The line beside a health bar: an equals sign, and then how the round ends. The heart has the
+///     change in HP in it, the skull stands in for it at a death, and the shield has the block left.
+///     When a creature has both, the heart is on the shield's corner. The line keeps its nodes, and
+///     touches them only when what they show changes.
 /// </summary>
 internal sealed class Line
 {
@@ -71,7 +71,7 @@ internal sealed class Line
     private const float HEART_OUTLINE = 0.42f;
 
     /// <summary>
-    ///     The size of what chance decides, which is longer than one number.
+    ///     The font size of the odds, which are longer than one number.
     /// </summary>
     private const int ODDS_FONT = 20;
 
@@ -244,7 +244,7 @@ internal sealed class Line
 
         Icon art = Art.ShieldIcon with { Paint = left > 0 ? null : Shield.Spent };
         shield.Position = layout.Shield.Position - art.DrawOn(shield, layout.Shield.Size.Y).Position;
-        // The heart covers a corner of the shield, so the number moves out from under it.
+        // A heart covers a corner of the shield, so the number shrinks and moves clear of it.
         float fits = both ? 0.7f * layout.Shield.Size.X : 0.86f * layout.Shield.Size.Y;
         float wide = Digits.WidthOf(block, $"{left}", size.Font);
         Write(

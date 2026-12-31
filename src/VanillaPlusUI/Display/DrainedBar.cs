@@ -38,7 +38,7 @@ internal readonly record struct DrainedBarState
 ///     Paints what the round does over the game's own health bar. The HP that goes drains out of the
 ///     bar and leaves its outline, and a bright point marks where the creature ends. What may not
 ///     happen is striped, what a hovered card saves is lit, and a death lights the whole outline. HP
-///     that the round gives glows past the fill, as far as a bright edge.
+///     that the round gives glows from the end of the fill to a bright edge.
 /// </summary>
 internal sealed class DrainedBar
 {
@@ -65,7 +65,7 @@ internal sealed class DrainedBar
                uniform vec2 keep;
                uniform vec2 sure;
 
-               // Where the HP left without the hovered card ends, or below zero when the card saves none.
+               // Where the HP left without the hovered card ends, or below zero when the card changes none.
                uniform float unsaved = -1.0;
 
                // Where the HP that the round gives ends, or below zero when it gives none, and its colour.

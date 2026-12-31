@@ -24,7 +24,7 @@ internal readonly record struct HeartState(float Had, float Worst, float Best, f
     public bool Gains => Worst > Had;
 
     /// <summary>
-    ///     The part of the HP it has now that is left.
+    ///     The HP that it has now and keeps, as a share of its maximum.
     /// </summary>
     public float Kept => Math.Min(Worst, Had);
 }

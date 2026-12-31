@@ -57,7 +57,7 @@ public class RoundInPlayTests
         round.Follow(you, 30, 0);
         Line(round).ShouldBe("1 ATTACK 3 Weak -1 = -1");
         round.Follow(you, 29, 0).ShouldBeTrue();
-        round.Left.Creatures.ShouldNotContainKey(you);
+        round.Left.For(you).Likeliest.Loss.ShouldBe(0);
         round.FinishMove(second).ShouldBeFalse();
     }
 
@@ -87,7 +87,7 @@ public class RoundInPlayTests
         Line(round).ShouldBe("6 ATTACK 5 = -0");
 
         round.Follow(you, 30, 1).ShouldBeTrue();
-        round.Left.Creatures.ShouldNotContainKey(you);
+        round.Left.For(you).Likeliest.Loss.ShouldBe(0);
     }
 
     [Theory]
@@ -173,7 +173,7 @@ public class RoundInPlayTests
         Line(round).ShouldBe("0 ATTACK 5 = -5");
         round.Left.For(you).Likeliest.Certain.ShouldBeTrue();
         round.Reach(ReceiptMoment.EnemyTurnStart).ShouldBeTrue();
-        round.Left.Creatures.ShouldNotContainKey(first);
+        round.Left.For(first).Likeliest.Loss.ShouldBe(0);
     }
 
     /// <summary>
@@ -200,7 +200,7 @@ public class RoundInPlayTests
         round.Follow(you, 38, 4);
         round.Left.For(you).Likeliest.Loss.ShouldBe(damage);
         round.Follow(you, 38 - damage, 4);
-        round.Left.Creatures.ShouldNotContainKey(you);
+        round.Left.For(you).Likeliest.Loss.ShouldBe(0);
     }
 
     [Fact]

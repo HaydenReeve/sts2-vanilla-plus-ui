@@ -58,7 +58,7 @@ public sealed class RoundFollowerTests : IDisposable
     ///     The first enemy gives you Frail, and the second one hits twice.
     /// </summary>
     [GameFact]
-    public void TheLineStaysAfterTheTurnAndGoesWithTheHits()
+    public void TheLineStaysAfterTheTurnAndCountsTheHitsDown()
     {
         using Fight fight = FrailThenTwoHits();
         FinishForecast();
@@ -68,9 +68,9 @@ public sealed class RoundFollowerTests : IDisposable
         seen.ShouldBe(
             [
                 (nameof(PowerReceivedEntry), WHOLE), (nameof(MonsterPerformedMoveEntry), WHOLE),
-                (nameof(DamageReceivedEntry), "1 = -1"), (nameof(DamageReceivedEntry), ""),
+                (nameof(DamageReceivedEntry), "1 = -1"), (nameof(DamageReceivedEntry), "0 = -0"),
                 // Weak wears off by one as the enemies' turn ends.
-                (nameof(PowerReceivedEntry), ""),
+                (nameof(PowerReceivedEntry), "0 = -0"),
             ]
         );
         fight.You.CurrentHp.ShouldBe(29);

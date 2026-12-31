@@ -50,8 +50,8 @@ internal static class HeartShader
                uniform vec2 share = vec2(1.0);
                uniform vec2 dead = vec2(0.0);
 
-               // The HP now or, for a gain, the HP after it, and whether it is a gain. Then the part that Poison takes,
-               // and the HP left in the best case.
+               // The HP now, or the HP after a gain, and whether it is a gain. Then the part that Poison takes, and the
+               // HP left in the best case.
                uniform float full = 1.0;
                uniform float gains = 0.0;
                uniform float poison = 0.0;
@@ -152,10 +152,12 @@ internal static class HeartShader
                        inside(a + vec2(3.0, 0.0), q) - inside(a - vec2(3.0, 0.0), q),
                        inside(a + vec2(0.0, 3.0), q) - inside(a - vec2(0.0, 3.0), q));
 
+                   // The chips tell how little HP is left once the round is over, so a gain counts.
+                   vec2 left = max(share, full * gains);
                    for (int i = 0; i < 2; i++) {
                        float limit = i == 0 ? 0.251 : 0.101;
-                       float was = step(share.x, limit);
-                       float now = share.y <= 0.0 ? was : step(share.y, limit);
+                       float was = step(left.x, limit);
+                       float now = left.y <= 0.0 ? was : step(left.y, limit);
                        float open = now;
                        if (now > was) {
                            open = clamp((t - 0.28 - 0.1 * float(i)) / 0.14, 0.0, 1.0);

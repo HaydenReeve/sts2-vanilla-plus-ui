@@ -61,6 +61,9 @@ public class LineTests
         // Poison and an attack that a summon takes both go past the block.
         Left(8, [burn, Hit(POISON, 3, 0, 3), Cleared(2)]).ShouldBe(2);
         Left(8, [burn, Hit(HpLoss.ATTACK, 14, 2, 0)]).ShouldBe(0);
+        // Another mod's effect can take some of the block before the hits come.
+        ReceiptLine taken = Cleared(5) with { Moment = ReceiptMoment.EnemyTurnStart };
+        Left(20, [taken, Hit(HpLoss.ATTACK, 10, 10, 0)]).ShouldBe(5);
         // An enemy's block clears before its own turn.
         RoundEnd.Of(new Receipt(80, 8, [burn]), null, POISON, false).BlockLeft.ShouldBeNull();
 
@@ -108,8 +111,8 @@ public class LineTests
     }
 
     /// <summary>
-    ///     Beckon costs 6 HP past any block. When some block is left, the line has both. An attack that
-    ///     uses it all up, or a death, leaves the loss alone.
+    ///     Beckon costs 6 HP past any block. When some block is left, the line has both. After an attack
+    ///     that uses it all up, or a death, the line has the loss alone.
     /// </summary>
     [GameTheory]
     [InlineData(20, 10, 3, 6)]
@@ -286,7 +289,8 @@ public class LineTests
                 }
 
                 IReadOnlyList<TipMoment> moments = tip?.Moments ?? [];
-                List<string?> told = moments.SelectMany(m => m.Effects.SelectMany(e => e))
+                List<string?> told = moments
+                    .SelectMany(m => m.Effects.SelectMany(e => e))
                     .Select(p => p.Cause?.Source)
                     .ToList();
 

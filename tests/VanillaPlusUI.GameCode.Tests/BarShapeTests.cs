@@ -61,7 +61,7 @@ public class BarShapeTests
     }
 
     /// <summary>
-    ///     A gain of 1 HP still gets 7 pixels, and no gain goes past the end of the bar.
+    ///     A gain of 1 HP still fills 7 pixels, and no gain goes past the end of the bar.
     /// </summary>
     [Theory]
     [InlineData(60, 70, 208f)]
