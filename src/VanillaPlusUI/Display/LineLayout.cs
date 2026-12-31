@@ -63,10 +63,10 @@ internal sealed record LineSize
 ///     How far the line goes up when it has no room.
 /// </param>
 /// <param name="Heart">
-///     The heart or the skull, which is empty when the line has neither.
+///     The heart or the skull. It is empty when the line has neither.
 /// </param>
 /// <param name="Shield">
-///     The shield, which is empty when the line has none.
+///     The shield. It is empty when the line has none.
 /// </param>
 /// <param name="Mark">Where the question mark starts.</param>
 /// <param name="Area">All that the line covers.</param>
