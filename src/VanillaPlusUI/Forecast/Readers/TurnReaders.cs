@@ -68,6 +68,9 @@ internal sealed class TurnReaders
         LendsFocus<HyperbeamFocusDownPower>(),
     ];
 
+    private static readonly AccessTools.FieldRef<NemesisPower, bool> gaveLastTurn
+        = AccessTools.FieldRefAccess<NemesisPower, bool>("_shouldApplyIntangible");
+
     private readonly ICombatState combat;
     private readonly TurnEffects effects;
     private readonly CreatureMap map;
@@ -218,7 +221,13 @@ internal sealed class TurnReaders
                 DamageFlags.Unblockable | DamageFlags.Unpowered,
                 false
             ),
-            powers.HurtsAfterTurn(PowerKeys.Of<DisintegrationPower>(), TurnPoint.AfterEndLate),
+            powers.HurtsAfterTurn(PowerKeys.Of<DisintegrationPower>(), TurnPoint.AfterEndLate), WearsOff<WeakPower>(),
+            WearsOff<VulnerablePower>(), WearsOff<FrailPower>(), WearsOff<IntangiblePower>(),
+            PowerRules.Nemesis(
+                PowerKeys.Of<NemesisPower>(),
+                PowerKeys.Of<IntangiblePower>(),
+                id => map[id].GetPower<NemesisPower>() is { } nemesis && gaveLastTurn(nemesis)
+            ),
             PowerRules.EndsWithTurn(PowerKeys.Of<ShadowmeldPower>()), .. lendingFocus,
             powers.BlockNextTurn(PowerKeys.Of<BlockNextTurnPower>()),
             powers.BlockNextTurn(PowerKeys.Of<SelfFormingClayPower>()),
@@ -232,6 +241,16 @@ internal sealed class TurnReaders
             powers.GivesStars(PowerKeys.Of<GenesisPower>(), PowerKeys.Of<BlackHolePower>(), false),
             powers.GivesStars(PowerKeys.Of<StarNextTurnPower>(), PowerKeys.Of<BlackHolePower>(), true),
         ];
+    }
+
+    private PowerEffect WearsOff<T>() where T : PowerModel
+    {
+        string power = PowerKeys.Of<T>();
+        string skips = NewDebuffReader.SkipOf(power);
+        return PowerRules.WearsOff(
+            power,
+            o => map[o.Id].GetPower<T>()?.SkipNextDurationTick == true || o.PowerAmount(skips) > 0
+        );
     }
 
     /// <summary>

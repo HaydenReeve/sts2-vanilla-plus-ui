@@ -1,13 +1,10 @@
 using System.Collections.Generic;
 
-using HarmonyLib;
-
-using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Core.Turns;
 
 namespace VanillaPlusUI.Forecast.Readers;
 
@@ -48,59 +45,31 @@ internal sealed class BufferReader : IReactiveReader
 }
 
 /// <summary>
-///     Weak, Vulnerable, Frail, and Intangible each lose a stack after the enemies' turn ends, on
-///     every creature. Nemesis gives its owner an Intangible then, and takes it away a round later.
-///     Weak, Vulnerable, and Frail skip that tick when the game has marked them to, which it does for
-///     a debuff an enemy applies to a player during the enemies' turn.
+///     The game has a debuff skip a turn when a player gains it in the enemies' turn, and notes so on
+///     the power. A power that only the forecast has given has its note in the ledger.
 /// </summary>
-internal sealed class DurationReader : IEffectReader
+internal sealed class NewDebuffReader : IReactiveReader
 {
-    private static readonly string intangible = PowerKeys.Of<IntangiblePower>();
-    private static readonly string nemesis = PowerKeys.Of<NemesisPower>();
+    private static readonly HashSet<string> debuffs =
+        [PowerKeys.Of<WeakPower>(), PowerKeys.Of<VulnerablePower>(), PowerKeys.Of<FrailPower>()];
 
-    private static readonly AccessTools.FieldRef<NemesisPower, bool> gaveLastRound
-        = AccessTools.FieldRefAccess<NemesisPower, bool>("_shouldApplyIntangible");
-
-    private readonly CreatureMap map;
-
-    /// <summary>Creates a reader for one forecast.</summary>
-    public DurationReader(CreatureMap map)
+    /// <summary>
+    ///     Returns the ledger's key for whether <paramref name="power"/> skips a turn.
+    /// </summary>
+    public static string SkipOf(string power)
     {
-        this.map = map;
+        return PowerKeys.Note(PowerKeys.ModelOf(power), "_skipNextDurationTick");
     }
 
     /// <inheritdoc/>
-    public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
+    public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
-        CreatureState state = ledger[actor];
-        return step == RoundStep.EnemyAfterTurnEnd && state.IsAlive ? Ticks(actor, state) : [];
-    }
-
-    private IEnumerable<ForecastEffect> Ticks(CreatureId actor, CreatureState state)
-    {
-        Creature creature = map[actor];
-        (string Key, PowerModel? Live)[] skippable =
-        [
-            (PowerKeys.Of<WeakPower>(), creature.GetPower<WeakPower>()),
-            (PowerKeys.Of<VulnerablePower>(), creature.GetPower<VulnerablePower>()),
-            (PowerKeys.Of<FrailPower>(), creature.GetPower<FrailPower>()),
-        ];
-
-        // A debuff the forecast has added has no live power, and nothing marks it to skip.
-        foreach ((string key, PowerModel? live) in skippable)
-        {
-            if (state.PowerAmount(key) > 0 && live?.SkipNextDurationTick != true)
-                yield return new ChangePower(actor, key, -1);
-        }
-
-        int held = state.PowerAmount(intangible);
-        bool gives = state.PowerAmount(nemesis) > 0
-            && (creature.GetPower<NemesisPower>() is not
-                    { } power
-                || !gaveLastRound(power));
-        yield return new ChangePower(actor, intangible, (gives ? 1 : 0) - (held > 0 ? 1 : 0))
-        {
-            Applier = gives ? actor : null,
-        };
+        return change is PowerChanged given
+            && debuffs.Contains(given.PowerId)
+            && step.IsTurnOf(Side.Enemy)
+            && ledger[given.Creature] is { Side: Side.Player } player
+            && player.PowerAmount(given.PowerId) == given.Delta
+                ? [new ChangePower(given.Creature, SkipOf(given.PowerId), 1)]
+                : [];
     }
 }

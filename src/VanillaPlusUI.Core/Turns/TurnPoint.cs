@@ -41,6 +41,11 @@ public enum TurnPoint
 
     /// <summary>The after-turn-end hook, late pass.</summary>
     AfterEndLate,
+
+    /// <summary>
+    ///     The after-turn-end hook of the enemies' turn, whichever side the creature is on.
+    /// </summary>
+    AfterEnemiesEnd,
 }
 
 /// <summary>
@@ -65,6 +70,7 @@ public static class TurnPoints
             TurnPoint.End => enemy ? RoundStep.EnemyTurnEnd : RoundStep.PlayerTurnEnd,
             TurnPoint.AfterEnd => enemy ? RoundStep.EnemyAfterTurnEnd : RoundStep.PlayerAfterTurnEnd,
             TurnPoint.AfterEndLate => enemy ? RoundStep.EnemyAfterTurnEnd : RoundStep.PlayerAfterTurnEndLate,
+            TurnPoint.AfterEnemiesEnd => RoundStep.EnemyAfterTurnEnd,
             _ => throw new ArgumentOutOfRangeException(nameof(point), point, "The round has no place for this point."),
         };
     }

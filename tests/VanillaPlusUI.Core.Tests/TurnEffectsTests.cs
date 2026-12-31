@@ -320,6 +320,34 @@ public class TurnEffectsTests
     }
 
     /// <summary>
+    ///     A stack wears off on both sides as the enemies' turn ends. Hidden removes the enemy's power
+    ///     then, or gives another stack, and yours skips the turn.
+    /// </summary>
+    [Theory]
+    [InlineData(HIDDEN, POWER, true, 0)]
+    [InlineData(POWER, HIDDEN, true, 0)]
+    [InlineData(HIDDEN, POWER, false, 3)]
+    [InlineData(POWER, HIDDEN, false, 3)]
+    public void AStackWearsOffAsTheEnemiesTurnEnds(string first, string second, bool gave, int left)
+    {
+        TurnReader reader = new(
+            [PowerRules.WearsOff(POWER, o => o.Id == you), PowerRules.Nemesis(HIDDEN, POWER, _ => gave)],
+            [],
+            new Dictionary<CreatureId, IReadOnlyList<string>> { [enemyA] = [first, second] }
+        );
+        Ledger start = new(
+            [
+                Player(you, 50, 0, (POWER, 3)), Player(ally, 50, 0, (POWER, 3)),
+                Enemy(enemyA, 30).WithPowerDelta(POWER, 3).WithPowerDelta(HIDDEN, 1),
+            ]
+        );
+
+        Ledger end = End(start, [reader]);
+
+        Assert.Equal([3, 2, left], new[] { you, ally, enemyA }.Select(c => end[c].PowerAmount(POWER)));
+    }
+
+    /// <summary>
     ///     The ally's summon is doomed too, and falls with the first doomed player.
     /// </summary>
     [Fact]
