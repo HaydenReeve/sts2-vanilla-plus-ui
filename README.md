@@ -82,20 +82,20 @@ When a forecast fails, its numbers show a `?`. Some errors during play switch th
 
 ## Sending bug reports
 
-The mod can tell its author what goes wrong in it. It sends nothing until you tick **Send Bug Reports** in the game's General settings.
+Tick **Send Bug Reports** in the game's General settings, and the mod sends its author anonymous reports of what goes wrong in it.
 
-The service for the reports doesn't run yet. Until it does, the settings don't show that tickbox.
+The box starts unticked. The service for the reports doesn't run yet, so the settings don't show the box.
 
-| When | What the mod sends | Most for each launch |
+| A report goes when | What it holds | Limit per launch |
 | --- | --- | --- |
-| A round ends differently from its forecast | Everyone's HP, block, powers, orbs, relics, and intents, the encounter, the player count, the forecast, what happened, and the mods that change gameplay | 10 |
-| A fight ends | How many rounds it had, how many were wrong, had no forecast, or showed a `?` that chance alone doesn't explain, and what caused each `?` | 50 |
-| The mod hits an error or fails to start, or the last launch ended during its work | The kind of error, and where in the code it happened. Another mod's code shows only by its name | 10, each different |
+| A round ends differently from its forecast, and no `?` warned of it | The HP, block, powers, and orbs of everyone in the fight. Each player's relics, the enemies' intents, and the cards played. The encounter, the player count, the forecast, and what happened. The ID and version of each mod that changes gameplay | 5 |
+| The mod hits an error or fails to start | The types of the error, where in the code it happened, what the mod was doing, and what the error did to the mod. Another mod's code shows by its name alone | 10 different ones |
+| The game starts again after it ended during the mod's work | The name of that work | One of those 10 |
 
-- **Every report** has the version of the game and of this mod.
-- **Never sent:** the text of an error, or anyone's name, Steam ID, or files.
-- **Where it goes:** a service on Cloudflare passes each report to Axiom, which deletes it after 30 days. The service sees your IP address and doesn't pass it on.
-- **To stop**, untick the box. The author can't delete what you sent before, because nothing in it says who sent it.
+- **Every report** has the versions of the game and of this mod.
+- **Names:** a report calls creatures, cards, and relics by the game's identifiers, and mods by their IDs or names.
+- **Where it goes:** a service on Cloudflare passes each report to Axiom, which deletes it after 30 days. The service uses your IP address to limit each sender, and passes on the report alone.
+- **To stop**, untick the box. Reports already sent stay in Axiom for up to 30 days.
 
 ## Co-op
 

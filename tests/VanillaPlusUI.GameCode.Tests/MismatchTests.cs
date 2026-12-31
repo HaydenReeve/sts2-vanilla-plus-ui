@@ -291,7 +291,7 @@ public sealed class MismatchTests : IDisposable
     }
 
     [GameFact]
-    public void ATickedBoxSendsTheWrongRoundAndTheCountThatTheLogShows()
+    public void ATickedBoxSendsTheWrongRoundThatTheLogShows()
     {
         using FakeService service = new();
         ModEntry.Reports = new ReportSwitch(service.Address);
@@ -301,23 +301,17 @@ public sealed class MismatchTests : IDisposable
         using Fight fight = new();
         PlayWithUnseenPoison(fight, fight.Enemies[0]);
         WaitFor(service, 1);
-        EndFight(fight);
-        WaitFor(service, 2);
 
-        (string Head, string Body)[] requests = [.. service.Requests];
-        requests[0].Head.ShouldStartWith("POST /v1/vanilla-plus-ui/mismatch ");
-        Report().ShouldEndWith(requests[0].Body);
-        requests[1].Head.ShouldStartWith("POST /v1/vanilla-plus-ui/marks ");
-        Text("Fight count: ").ShouldEndWith(requests[1].Body);
-        requests[1]
-            .Body.ShouldContain("\"rounds\":1,\"wrongRounds\":1,\"markedRounds\":0,\"missingRounds\":0,\"causes\":{}");
+        (string head, string body) = service.Requests.Single();
+        head.ShouldStartWith("POST /v1/vanilla-plus-ui/mismatch ");
+        Report().ShouldEndWith(body);
 #if !DEBUG
         Changes().Count.ShouldBe(0);
 #endif
     }
 
     [GameFact]
-    public void AnUntickedBoxDropsWhatWaitsAndTheCountOfTheFight()
+    public void AnUntickedBoxDropsWhatWaits()
     {
         using FakeService service = new(null);
         ModEntry.Reports = new ReportSwitch(service.Address);
@@ -325,15 +319,12 @@ public sealed class MismatchTests : IDisposable
         using Fight fight = new();
         PlayWithUnseenPoison(fight, fight.Enemies[0]);
         WaitFor(service, 1);
-        Task waiting = ModEntry.Reports.Sender!.SendMismatch("{}", true);
+        Task waiting = ModEntry.Reports.Sender!.SendMismatch("{}");
 
         ModEntry.Reports.Set(false);
 
         waiting.Wait(TimeSpan.FromSeconds(3)).ShouldBeTrue();
         Listeners().ShouldBe(0);
-        ModEntry.Reports.Set(true);
-        EndFight(fight);
-        lines.ShouldNotContain(l => l.Text.Contains("Fight count", StringComparison.Ordinal));
         service.Requests.Count.ShouldBe(1);
     }
 
@@ -341,20 +332,30 @@ public sealed class MismatchTests : IDisposable
     ///     A play-test build logs before the player agrees to anything, and that must not go out later.
     /// </summary>
     [GameFact]
-    public void ARoundFromBeforeTheTickIsLoggedAndNeverSent()
+    public void ARoundThatBeganBeforeTheTickIsDropped()
     {
         using FakeService service = new();
         ModEntry.Reports = new ReportSwitch(service.Address) { AlwaysLogs = true };
         ModEntry.Reports.Set(false);
         using Fight fight = new();
-        PlayWithUnseenPoison(fight, fight.Enemies[0]);
-        Report().ShouldNotBeEmpty();
+        CombatManager.Instance.AboutToSwitchToEnemyTurn += Tick;
 
-        ModEntry.Reports.Set(true);
-        EndFight(fight);
+        try
+        {
+            PlayWithUnseenPoison(fight, fight.Enemies[0]);
+        }
+        finally
+        {
+            CombatManager.Instance.AboutToSwitchToEnemyTurn -= Tick;
+        }
 
-        lines.ShouldNotContain(l => l.Text.Contains("Fight count", StringComparison.Ordinal));
-        service.Requests.ShouldBeEmpty();
+        ModEntry.Reports.IsOn.ShouldBeTrue();
+        lines.ShouldNotContain(l => l.Text.Contains("Result of round", StringComparison.Ordinal));
+
+        static void Tick(CombatState _)
+        {
+            ModEntry.Reports.Set(true);
+        }
     }
 
     /// <summary>
@@ -434,11 +435,11 @@ public sealed class MismatchTests : IDisposable
     }
 
     /// <summary>
-    ///     An exception with a name and a path in it stops the last forecast of the turn. The wrong round,
-    ///     the count, and the error itself all come from it.
+    ///     An exception with a name and a path in it stops the last forecast of the turn. That puts a
+    ///     <c>?</c> on the wrong round, so only the error goes out.
     /// </summary>
     [GameFact]
-    public void NoReportHoldsTheTextOfAnError()
+    public void AWrongRoundWithAQuestionMarkStaysInTheLogAndAnErrorGoesOutWithoutItsText()
     {
         using FakeService service = new();
         ModEntry.Reports = new ReportSwitch(service.Address);
@@ -453,12 +454,15 @@ public sealed class MismatchTests : IDisposable
         Headless.Problems.Clear();
 
         PlayWithUnseenPoison(fight, fight.Enemies[0]);
-        EndFight(fight);
-        WaitFor(service, 3);
+        string logged = Report();
+        // The sender sends in order, so this comes after anything that the round let through.
+        ModEntry.Failsafe.Attempt(() => throw new InvalidOperationException());
+        WaitFor(service, 2);
 
         lines.ShouldContain(l => l.Text.Contains(@"Players\Alex", StringComparison.Ordinal));
+        logged.ShouldContain($"\"notPreviewed\":[\"{ForecastRun.FAULT}\"]");
+        service.Requests.ShouldAllBe(r => r.Head.StartsWith("POST /v1/vanilla-plus-ui/error "));
         string sent = string.Join("\n", service.Requests);
-        sent.ShouldContain($"\"notPreviewed\":[\"{ForecastRun.FAULT}\"]");
         sent.ShouldContain("\"effect\":\"skipped\"");
         sent.ShouldContain("VanillaPlusUI.Forecast.");
         sent.ShouldNotContain("Alex");
@@ -528,26 +532,6 @@ public sealed class MismatchTests : IDisposable
                 .Invoke(ModEntry.Failsafe, [false]);
             AccessTools.Field(typeof(Failsafe), "puttingBack").SetValue(ModEntry.Failsafe, false);
         }
-    }
-
-    /// <summary>
-    ///     A fight with no forecast at all has nothing to compare, and its count still goes out.
-    /// </summary>
-    [GameFact]
-    public void ARoundWithNoForecastIsCounted()
-    {
-        using FakeService service = new();
-        ModEntry.Reports = new ReportSwitch(service.Address);
-        ModEntry.Reports.Set(true);
-        using Fight fight = new();
-
-        ForecastLog.EndTurn(fight.You.CombatState!, null);
-        EndFight(fight);
-
-        WaitFor(service, 1);
-        service
-            .Requests.Single()
-            .Body.ShouldContain("\"rounds\":0,\"wrongRounds\":0,\"markedRounds\":0,\"missingRounds\":1");
     }
 
     [GameFact]

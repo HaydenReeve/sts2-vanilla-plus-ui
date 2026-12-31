@@ -6,6 +6,7 @@ using System.Runtime.ExceptionServices;
 
 using Shouldly;
 
+using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Reports;
 
 using Xunit;
@@ -58,8 +59,9 @@ public class ErrorReportTests
         report.Stack!.ShouldContain(l => l.StartsWith("System.Collections.Generic.Dictionary`2.get_Item+"));
         report.Stack![^1].ShouldBe("mod:VanillaPlusUI.Core.Tests");
 
-        report = Report(Catch(() => _ = new FightCount().With(true, null!)));
-        report.Stack!.ShouldContain(l => l.StartsWith("VanillaPlusUI.Core.Reports.FightCount.With+"));
+        ReportedCreature creature = new("A", 0, Side.Player) { After = new ReportedState(1, 1, 0) };
+        report = Report(Catch(() => _ = creature.With(null!)));
+        report.Stack!.ShouldContain(l => l.StartsWith("VanillaPlusUI.Core.Reports.ReportedCreature.With+"));
 
         Report(new Mine()).Errors.ShouldBe(["mod:VanillaPlusUI.Core.Tests"]);
     }

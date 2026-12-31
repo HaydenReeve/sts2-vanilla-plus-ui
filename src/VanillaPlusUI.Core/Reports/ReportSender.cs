@@ -18,19 +18,11 @@ namespace VanillaPlusUI.Core.Reports;
 public sealed class ReportSender
 {
     /// <summary>
-    ///     The most counts in one launch. By a rough estimate, a full run has 25 fights, so this covers
-    ///     two runs in one sitting. It also stops a faulty release from flooding the service.
-    /// </summary>
-    public const int MOST_COUNTS = 50;
-
-    /// <summary>
     ///     The most errors in one launch, each different from the others.
     /// </summary>
     public const int MOST_ERRORS = 10;
 
-    /// <summary>
-    ///     The most wrong rounds in one launch, with a <c>?</c> and again without.
-    /// </summary>
+    /// <summary>The most wrong rounds in one launch.</summary>
     public const int MOST_MISMATCHES = 5;
 
     /// <summary>
@@ -58,12 +50,10 @@ public sealed class ReportSender
     private readonly Action<string> log;
     private readonly Uri service;
 
-    private int counts;
     private int errors;
     private volatile bool hasFailed;
     private Task last = Task.CompletedTask;
-    private int marked;
-    private int unmarked;
+    private int mismatches;
 
     /// <summary>
     ///     What <see cref="Stop"/> cancels, or <see langword="null"/> while nothing may be sent.
@@ -108,17 +98,9 @@ public sealed class ReportSender
     ///     Queues the report of a wrong round, and returns at once. The task ends once it is sent or
     ///     dropped.
     /// </summary>
-    public Task SendMismatch(string report, bool isUnmarked)
+    public Task SendMismatch(string report)
     {
-        return Send("mismatch", report, ref isUnmarked ? ref unmarked : ref marked, MOST_MISMATCHES);
-    }
-
-    /// <summary>
-    ///     Queues the count of a fight, and returns at once. The task ends once it is sent or dropped.
-    /// </summary>
-    public Task SendCount(string count)
-    {
-        return Send("marks", count, ref counts, MOST_COUNTS);
+        return Send("mismatch", report, ref mismatches, MOST_MISMATCHES);
     }
 
     /// <summary>

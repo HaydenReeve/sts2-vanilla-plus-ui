@@ -150,7 +150,7 @@ internal sealed class ReportSwitch(string address)
 
     private void FollowRounds()
     {
-        // What was counted before the player agreed doesn't go into the next count, so this starts over.
+        // A round that began before the player agreed must not go out, so this starts over.
         ForecastLog.Detach();
         if (IsOn || AlwaysLogs)
             ForecastLog.Attach();

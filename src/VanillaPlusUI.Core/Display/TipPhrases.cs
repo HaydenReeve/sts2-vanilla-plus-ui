@@ -69,7 +69,7 @@ public sealed record TipPhrases
     public required string SendReports { get; init; }
 
     /// <summary>
-    ///     What that tickbox sends and never sends, for its tooltip.
+    ///     What that tickbox sends, for its tooltip.
     /// </summary>
     public required string SendReportsDetails { get; init; }
 

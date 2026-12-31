@@ -15,7 +15,7 @@ using Xunit;
 namespace VanillaPlusUI.Core.Tests;
 
 /// <summary>
-///     What goes to the service, and what never does. Every address is on this machine.
+///     What goes to the service, and how. Every address is on this machine.
 /// </summary>
 public class ReportSenderTests
 {
@@ -24,27 +24,18 @@ public class ReportSenderTests
     private readonly List<string> log = [];
 
     [Fact]
-    public async Task ALaunchSendsAFewWrongRoundsOfEachKindAndCountsUpToItsLimit()
+    public async Task ALaunchSendsAFewWrongRoundsAndNoMore()
     {
         using FakeService service = new();
         ReportSender sender = Start(service);
 
-        await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => sender.SendMismatch("[1]", true)));
-        await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => sender.SendMismatch("[2]", false)));
+        await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => sender.SendMismatch(OTHER)));
         // The player unticks the box and ticks it again, which doesn't start a new launch.
         sender.Stop();
         sender.Start();
-        await Task.WhenAll(Enumerable.Range(0, 100).Select(_ => sender.SendCount("[3]")));
-        await sender.SendMismatch("[1]", true);
+        await sender.SendMismatch(OTHER);
 
-        service
-            .Requests.CountBy(r => r.Body)
-            .ShouldBe(
-                [
-                    new KeyValuePair<string, int>("[1]", 5), new KeyValuePair<string, int>("[2]", 5),
-                    new KeyValuePair<string, int>("[3]", 50),
-                ]
-            );
+        service.Requests.Count.ShouldBe(5);
         service.MostAtOnce.ShouldBe(1);
         log.ShouldBeEmpty();
     }
@@ -59,13 +50,13 @@ public class ReportSenderTests
         sender.Start();
 
         await Task.WhenAll(Enumerable.Range(0, 60).Select(i => sender.SendError($"[{i % 20}]")));
-        await sender.SendCount(OTHER);
+        await sender.SendMismatch(OTHER);
 
         service.Requests.Select(r => r.Body).ShouldBe([.. Enumerable.Range(0, 10).Select(i => $"[{i}]"), OTHER]);
     }
 
     /// <summary>
-    ///     The service takes only these three paths, and refuses a request that doesn't give its length.
+    ///     The service takes only these two paths, and refuses a request that doesn't give its length.
     /// </summary>
     [Fact]
     public async Task ARequestHasItsPathAndNothingThatNamesThePlayer()
@@ -74,8 +65,7 @@ public class ReportSenderTests
         ReportSender sender = Start(service);
         using Activity trace = new Activity("Something that the game follows").Start();
 
-        await sender.SendMismatch(OTHER, true);
-        await sender.SendCount(OTHER);
+        await sender.SendMismatch(OTHER);
         await sender.SendError(OTHER);
 
         string host = new Uri(service.Address).Authority;
@@ -86,12 +76,7 @@ public class ReportSenderTests
         string[][] heads = service.Requests.Select(r => r.Head.Split('\n')).ToArray();
         heads
             .Select(h => h[0])
-            .ShouldBe(
-                [
-                    "POST /v1/vanilla-plus-ui/mismatch HTTP/1.1", "POST /v1/vanilla-plus-ui/marks HTTP/1.1",
-                    "POST /v1/vanilla-plus-ui/error HTTP/1.1",
-                ]
-            );
+            .ShouldBe(["POST /v1/vanilla-plus-ui/mismatch HTTP/1.1", "POST /v1/vanilla-plus-ui/error HTTP/1.1"]);
         heads.ShouldAllBe(h => h.Skip(1).Order().SequenceEqual(headers));
     }
 
@@ -105,15 +90,10 @@ public class ReportSenderTests
         using FakeService service = new($"HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n");
         ReportSender sender = Start(service);
 
-        await Task.WhenAll(
-            sender.SendCount(OTHER),
-            sender.SendMismatch(OTHER, true),
-            sender.SendMismatch(OTHER, false),
-            sender.SendError(OTHER)
-        );
+        await Task.WhenAll(sender.SendMismatch(OTHER), sender.SendError(OTHER));
         sender.Stop();
         sender.Start();
-        await sender.SendCount(OTHER);
+        await sender.SendMismatch(OTHER);
 
         service.Requests.Count.ShouldBe(1);
         log.ShouldHaveSingleItem().ShouldContain(status[..3]);
@@ -127,7 +107,7 @@ public class ReportSenderTests
             $"HTTP/1.1 307 Temporary Redirect\r\nLocation: {elsewhere.Address}\r\nContent-Length: 0\r\n\r\n"
         );
 
-        await Start(service).SendMismatch(OTHER, true);
+        await Start(service).SendMismatch(OTHER);
 
         service.Requests.Count.ShouldBe(1);
         elsewhere.Requests.ShouldBeEmpty();
@@ -139,8 +119,8 @@ public class ReportSenderTests
         using FakeService service = new("HTTP/1.1 204 No Content\r\nSet-Cookie: id=1\r\n\r\n");
         ReportSender sender = Start(service);
 
-        await sender.SendCount(OTHER);
-        await sender.SendCount(OTHER);
+        await sender.SendMismatch(OTHER);
+        await sender.SendMismatch(OTHER);
 
         service.Requests.Count.ShouldBe(2);
         service.Requests.ShouldAllBe(r => !r.Head.Contains("Cookie"));
@@ -155,7 +135,7 @@ public class ReportSenderTests
         using FakeService service = new("HTTP/1.1 200 OK\r\nContent-Length: 1000000000\r\n\r\n");
         long began = Stopwatch.GetTimestamp();
 
-        await Start(service).SendMismatch(OTHER, true);
+        await Start(service).SendMismatch(OTHER);
 
         Stopwatch.GetElapsedTime(began).ShouldBeLessThan(TimeSpan.FromSeconds(4));
     }
@@ -167,7 +147,7 @@ public class ReportSenderTests
         ReportSender sender = Start(service);
         long began = Stopwatch.GetTimestamp();
 
-        Task sending = sender.SendMismatch(OTHER, true);
+        Task sending = sender.SendMismatch(OTHER);
         TimeSpan held = Stopwatch.GetElapsedTime(began);
         await sending;
 
@@ -188,7 +168,7 @@ public class ReportSenderTests
         using X509Certificate2 certificate = X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pfx), null);
         using FakeService service = new(certificate: certificate);
 
-        await Start(service).SendMismatch(OTHER, true);
+        await Start(service).SendMismatch(OTHER);
 
         service.Requests.ShouldBeEmpty();
         _ = log.ShouldHaveSingleItem();
@@ -200,7 +180,7 @@ public class ReportSenderTests
         FakeService service = new();
         service.Dispose();
 
-        await Start(service).SendMismatch(OTHER, true);
+        await Start(service).SendMismatch(OTHER);
 
         _ = log.ShouldHaveSingleItem();
     }
@@ -211,8 +191,8 @@ public class ReportSenderTests
         using FakeService service = new();
         ReportSender sender = Start(service);
 
-        await sender.SendMismatch(new string('1', ReportSender.MOST_BYTES + 1), true);
-        await sender.SendMismatch(new string('1', ReportSender.MOST_BYTES), true);
+        await sender.SendMismatch(new string('1', ReportSender.MOST_BYTES + 1));
+        await sender.SendMismatch(new string('1', ReportSender.MOST_BYTES));
 
         service.Requests.ShouldHaveSingleItem().Body.Length.ShouldBe(ReportSender.MOST_BYTES);
     }
@@ -223,8 +203,8 @@ public class ReportSenderTests
         using FakeService service = new();
         ReportSender sender = new(new Uri(service.Address), log.Add);
 
-        await sender.SendMismatch(OTHER, true);
-        await sender.SendCount(OTHER);
+        await sender.SendMismatch(OTHER);
+        await sender.SendError(OTHER);
 
         service.Requests.ShouldBeEmpty();
     }
@@ -237,14 +217,14 @@ public class ReportSenderTests
     {
         using FakeService service = new(null);
         ReportSender sender = Start(service);
-        Task[] queued = [.. Enumerable.Range(0, 5).Select(_ => sender.SendMismatch(OTHER, true))];
+        Task[] queued = [.. Enumerable.Range(0, 5).Select(_ => sender.SendMismatch(OTHER))];
         while (service.Requests.IsEmpty)
             await Task.Delay(10);
 
         long began = Stopwatch.GetTimestamp();
         sender.Stop();
         await Task.WhenAll(queued);
-        await sender.SendCount(OTHER);
+        await sender.SendError(OTHER);
 
         Stopwatch.GetElapsedTime(began).ShouldBeLessThan(TimeSpan.FromSeconds(3));
         service.Requests.Count.ShouldBe(1);
