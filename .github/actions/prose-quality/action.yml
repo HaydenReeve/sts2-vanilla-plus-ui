@@ -4,4 +4,4 @@ description: Runs the shared check on this repository. The version appears only 
 runs:
   using: composite
   steps:
-    - uses: HaydenReeve/.github/actions/prose-quality@v0.7.1
+    - uses: HaydenReeve/.github/actions/prose-quality@0d937e4000db163b637bc17c1820df3e5e896ae3
