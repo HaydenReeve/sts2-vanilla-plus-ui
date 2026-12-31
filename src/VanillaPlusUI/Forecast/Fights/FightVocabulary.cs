@@ -552,8 +552,9 @@ internal sealed class FightVocabulary
 
         switch (method.Name)
         {
-            case "get_IsAlive" or "get_IsDead" when isHurt && SurvivalOf(id, at) is
-                { } survival:
+            case "get_IsAlive" or "get_IsDead" when isHurt
+                && SurvivalOf(id, at) is
+                    { } survival:
                 Asked ??= survival;
                 if (Lives is null || survival != Asked)
                     return new Call(CodeTracer.Unknown);

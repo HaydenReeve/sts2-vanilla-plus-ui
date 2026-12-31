@@ -193,13 +193,13 @@ internal sealed class FightCode
                 : unread(now);
         }
 
-        IReadOnlyList<ForecastEffect> Do(Trace trace, Ledger now)
+        IReadOnlyList<ForecastEffect> Do(Trace part, Ledger now)
         {
-            bool forgets = (plays || isFollowed) && Forgets(trace, notes);
-            if (plays ? forgets || GivesUnread(trace) : isFollowed && GivesOthers(trace, listener))
+            bool forgets = (plays || isFollowed) && Forgets(part, notes);
+            if (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener))
                 return unread(now);
 
-            IReadOnlyList<ForecastEffect> effects = Effects(trace, listener, _ => [], step, notes, now);
+            IReadOnlyList<ForecastEffect> effects = Effects(part, listener, _ => [], step, notes, now);
             // What it does now is known, and what it goes by later isn't. That reaches nobody who dies of it now.
             if (!plays)
                 return forgets ? [.. effects, new Deferred(l => unread(l).Where(e => IsLeft(e, l)).ToList())] : effects;

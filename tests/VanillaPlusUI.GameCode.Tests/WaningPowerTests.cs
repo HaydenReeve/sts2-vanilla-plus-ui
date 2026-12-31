@@ -34,8 +34,8 @@ public class WaningPowerTests
     ];
 
     /// <summary>
-    ///     Scald hurts an enemy as its turn starts, before it attacks you for 10. Doom counts what
-    ///     that leaves as the enemy's turn ends.
+    ///     Scald hurts an enemy as its turn starts, before it attacks you for 10. Doom counts what that
+    ///     leaves as the enemy's turn ends.
     /// </summary>
     [GameTheory]
     [InlineData(129, 0, 0, 119, 70)]
@@ -168,7 +168,7 @@ public class WaningPowerTests
             if (Amount <= 0 || !Owner.IsAlive)
                 return;
 
-            int lost = Math.Max(Amount, Owner.CurrentHp * Amount / 100);
+            int lost = Math.Max(Amount, (Owner.CurrentHp * Amount) / 100);
             await CreatureCmd.Damage(
                 new ThrowingPlayerChoiceContext(),
                 Owner,
