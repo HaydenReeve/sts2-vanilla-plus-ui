@@ -19,6 +19,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
@@ -104,6 +105,8 @@ public class ModdedPowerTests
     public void MoreCardsThatPlayThemselvesNeedNoMoreCounts(bool hasWaited)
     {
         using Fight fight = new();
+        IRunState run = fight.Me.RunState;
+        ICombatState combat = fight.You.CombatState!;
         Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Counts");
         harmony.Patch(
             AccessTools.Method(typeof(CombatState), nameof(CombatState.IterateHookListeners)),
@@ -140,7 +143,7 @@ public class ModdedPowerTests
         // Debug builds go through the cards themselves around any other start.
         void Start()
         {
-            ForecastService.Start(fight.Me.RunState, fight.You.CombatState!, null, null, []);
+            ForecastService.Start(run, combat, null, null, []);
         }
     }
 

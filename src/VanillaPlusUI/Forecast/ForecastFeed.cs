@@ -183,8 +183,9 @@ internal static class ForecastFeed
     }
 
     /// <summary>
-    ///     Finishes the last forecast of a turn in what is left of its time since <paramref name="began"/>,
-    ///     and returns why it has no result, or <see langword="null"/> when it has one.
+    ///     Finishes the last forecast of a turn in what is left of its time since
+    ///     <paramref name="began"/>, and returns why it has no result, or <see langword="null"/> when it
+    ///     has one.
     /// </summary>
     private static string? FinishLast(long began)
     {

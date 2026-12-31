@@ -49,6 +49,7 @@ public sealed class MismatchTests : IDisposable
     private static string folder = "";
     private static bool tick;
 
+    private readonly ManualResetEventSlim ended = new();
     private readonly Harmony harmony = new("VanillaPlusUI.MismatchTests");
     private readonly ConcurrentQueue<(LogLevel Level, string Text)> lines = [];
     private readonly ReportSwitch real = ModEntry.Reports;
@@ -85,6 +86,7 @@ public sealed class MismatchTests : IDisposable
         Logger.SetLogLevelForType(LogType.Generic, LogLevel.Info);
         harmony.UnpatchAll(harmony.Id);
         RoundFollower.Stop();
+        ended.Dispose();
         ForecastDisplay.Show(null);
         Directory.Delete(folder, true);
         ModEntry.Failsafe.Tripped.ShouldBeFalse();
@@ -124,7 +126,8 @@ public sealed class MismatchTests : IDisposable
     }
 
     /// <summary>
-    ///     A card can end the turn as it resolves, and no frame is left to finish a forecast of what it did.
+    ///     A card can end the turn as it resolves, and no frame is left to finish a forecast of what it
+    ///     did.
     /// </summary>
     [GameTheory]
     [InlineData("reading", "the code of something new in the fight is still being read")]
@@ -135,7 +138,7 @@ public sealed class MismatchTests : IDisposable
     public void ARoundWithoutAForecastSaysWhatStoodInTheWay(string cause, string reason)
     {
         using Fight fight = new(3, rule: RuleTests.Added[0]);
-        using ManualResetEventSlim finish = new();
+        ICombatState combat = fight.You.CombatState!;
         for (int i = 0; i < 5 && cause == "slow"; i++)
             _ = fight.AddOrb(typeof(LightningOrb), 5);
 
@@ -152,10 +155,10 @@ public sealed class MismatchTests : IDisposable
         else if (cause == "large")
             FeedTests.Finish();
         else if (cause == "working")
-            _ = KnownAnswers.TryWith(() => _ = KnownAnswers.Get(fight.You.CombatState!, cause, true, _ => finish.Wait(1_000)));
+            _ = KnownAnswers.TryWith(() => _ = KnownAnswers.Get(combat, cause, true, _ => ended.Wait(1_000)));
 
         _ = fight.EndTurn();
-        finish.Set();
+        ended.Set();
 
         Text("No forecast for round 1").ShouldMatch($"No forecast for round 1: {reason}\\.$");
     }

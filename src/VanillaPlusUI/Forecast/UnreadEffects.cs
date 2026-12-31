@@ -249,7 +249,7 @@ internal static class UnreadEffects
             )
             .ToLookup(l => ModelCode.ReachesPlayers(l, combat, again, played), l => l.Id.ToString());
         // This goes through every card and listener in the fight, and a fight can have hundreds of cards that ask.
-        Lazy<int> draws = new(() => Draws.Most(combat, played));
+        Lazy<int> most = new(() => Draws.Most(combat, played));
 
         foreach (Creature creature in living)
         {
@@ -310,7 +310,7 @@ internal static class UnreadEffects
 
             bool MayAct(AbstractModel model)
             {
-                return !Draws.WaitsForDraws(model.GetType()) || Draws.MaySetOff(model, creature, combat, draws.Value);
+                return !Draws.WaitsForDraws(model.GetType()) || Draws.MaySetOff(model, creature, combat, most.Value);
             }
         }
 
