@@ -84,7 +84,7 @@ When a forecast fails, its numbers show a `?`. Some errors during play switch th
 
 Tick **Send Bug Reports** in the game's General settings, and the mod sends its author anonymous reports of what goes wrong in it.
 
-The box starts unticked. The service for the reports doesn't run yet, so the settings don't show the box. Your saves are never uploaded.
+The box starts unticked. The service for the reports doesn't run yet, so the settings don't show the box. Your saves stay on your PC.
 
 | A report goes when | What it holds | Limit per launch |
 | --- | --- | --- |
