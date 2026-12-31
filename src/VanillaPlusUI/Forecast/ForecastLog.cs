@@ -155,12 +155,13 @@ internal static class ForecastLog
     /// <summary>
     ///     Receives the last forecast of the players' turn in <paramref name="combat"/>, once every player
     ///     has ended it and before any end-of-turn effect has run. <paramref name="forecast"/> is
-    ///     <see langword="null"/> when there is none to compare the round with.
+    ///     <see langword="null"/> when there is none to compare the round with, and
+    ///     <paramref name="missing"/> says why.
     /// </summary>
-    public static void EndTurn(ICombatState combat, ForecastResult? forecast)
+    public static void EndTurn(ICombatState combat, ForecastResult? forecast, string? missing)
     {
         if (isAttached)
-            Guard(() => Follow(combat, forecast));
+            Guard(() => Follow(combat, forecast, missing));
     }
 
     /// <summary>
@@ -360,7 +361,7 @@ internal static class ForecastLog
         unfollow = null;
     }
 
-    private static void Follow(ICombatState combat, ForecastResult? forecast)
+    private static void Follow(ICombatState combat, ForecastResult? forecast, string? missing)
     {
         Drop();
 
@@ -370,7 +371,7 @@ internal static class ForecastLog
         if (forecast is null)
         {
             rounds.Missing++;
-            Log.Warn($"[VanillaPlusUI] No forecast for round {combat.RoundNumber}.");
+            Log.Warn($"[VanillaPlusUI] No forecast for round {combat.RoundNumber}: {missing}.");
             return;
         }
 

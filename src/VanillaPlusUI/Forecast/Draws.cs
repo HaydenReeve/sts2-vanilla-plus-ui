@@ -115,12 +115,20 @@ internal static class Draws
     }
 
     /// <summary>
-    ///     Whether the cards still to be drawn may make <paramref name="effect"/>, which
-    ///     <paramref name="holder"/> has, act once <paramref name="played"/> has been.
+    ///     Returns the most cards that the players may draw between them before the forecast ends, once
+    ///     <paramref name="played"/> has been.
     /// </summary>
-    public static bool MaySetOff(AbstractModel effect, Creature holder, ICombatState combat, PlayedCard? played)
+    public static int Most(ICombatState combat, PlayedCard? played)
     {
-        int draws = combat.Players.Where(p => p.Creature.IsAlive).Sum(p => Count(p, combat, played));
+        return combat.Players.Where(p => p.Creature.IsAlive).Sum(p => Count(p, combat, played));
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="effect"/>, which <paramref name="holder"/> has, may act within the next
+    ///     <paramref name="draws"/> cards that the players draw.
+    /// </summary>
+    public static bool MaySetOff(AbstractModel effect, Creature holder, ICombatState combat, int draws)
+    {
         // Which card comes next is hidden, and so is who draws it first.
         object? next = effect is CardModel card && !MayBeDrawn(card) ? otherCard : CodeTracer.Unknown;
         return KnownAnswers.Get(
