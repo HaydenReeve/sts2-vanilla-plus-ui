@@ -154,8 +154,8 @@ internal static class RoundFollower
         if (combat is null)
             return;
 
-        ForecastResult? forecast = ForecastFeed.EndTurn();
-        ForecastLog.EndTurn(combat, forecast);
+        ForecastResult? forecast = ForecastFeed.EndTurn(out string? missing);
+        ForecastLog.EndTurn(combat, forecast, missing);
         if (forecast is null)
             return;
 
