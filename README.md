@@ -80,11 +80,28 @@ The tickbox and the tooltip are built to work with a controller. So far, only a 
 
 When a forecast fails, its numbers show a `?`. Some errors during play switch the mod off instead. Press F9 or use the tickbox to switch it on again. In both cases, the mod writes the reason to the game's log.
 
+## Sending bug reports
+
+Tick **Send Bug Reports** in the game's General settings, and the mod sends its author anonymous reports of what goes wrong in it.
+
+The box starts unticked. The service for the reports doesn't run yet, so the settings don't show the box.
+
+| A report goes when | What it holds | Limit per launch |
+| --- | --- | --- |
+| A round ends differently from its forecast, and no `?` warned of it | The HP, block, powers, and orbs of everyone in the fight. Each player's relics, the enemies' intents, and the cards played. The encounter, the player count, the forecast, and what happened. The ID and version of each mod that changes gameplay | 5 |
+| The mod hits an error or fails to start | The types of the error, where in the code it happened, what the mod was doing, and what the error did to the mod. Another mod's code shows by its name alone | 10 different ones |
+| The game starts again after it ended during the mod's work | The name of that work | One of those 10 |
+
+- **Every report** has the versions of the game and of this mod.
+- **Names:** a report calls creatures, cards, and relics by the game's identifiers, and mods by their IDs or names.
+- **Where it goes:** a service on Cloudflare passes each report to Axiom, which deletes it after 30 days. The service uses your IP address to limit each sender, and passes on the report alone.
+- **To stop**, untick the box. Reports already sent stay in Axiom for up to 30 days.
+
 ## Co-op
 
 The mod is built to work when you are the only player in the party who has it.
 
-Its manifest sets `affects_gameplay` to `false`. The mod doesn't add game content or send data over the network. In a scripted test, only one of three players had the mod, and their games stayed in sync.
+Its manifest sets `affects_gameplay` to `false`. The mod doesn't add game content, and it doesn't send the other players anything. In a scripted test, only one of three players had the mod, and their games stayed in sync.
 
 Teammates' lines show in the party list.
 

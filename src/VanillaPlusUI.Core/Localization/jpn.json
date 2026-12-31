@@ -9,5 +9,7 @@
   "AfterDamage": "あと{0}ダメージで発動",
   "Or": "または",
   "NotCounted": "計算対象外",
-  "AnotherMod": "他のMODにより変わる可能性あり"
+  "AnotherMod": "他のMODにより変わる可能性あり",
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
 }

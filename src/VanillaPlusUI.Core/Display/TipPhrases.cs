@@ -5,9 +5,9 @@ using System.Text.Json;
 namespace VanillaPlusUI.Core.Display;
 
 /// <summary>
-///     The words of the tooltip in one language. Each language is a JSON file in the
-///     <c>Localization</c> folder, named after the game's code for it. The names of cards, powers, and
-///     relics come from the game itself.
+///     The words of the mod in one language. Each language is a JSON file in the <c>Localization</c>
+///     folder, named after the game's code for it. The names of cards, powers, and relics come from
+///     the game itself.
 /// </summary>
 public sealed record TipPhrases
 {
@@ -62,6 +62,16 @@ public sealed record TipPhrases
     ///     What stands for all that has no name a player would know, which is code of another mod's.
     /// </summary>
     public required string AnotherMod { get; init; }
+
+    /// <summary>
+    ///     The name of the tickbox that lets the mod report what goes wrong in it.
+    /// </summary>
+    public required string SendReports { get; init; }
+
+    /// <summary>
+    ///     What that tickbox sends, for its tooltip.
+    /// </summary>
+    public required string SendReportsDetails { get; init; }
 
     /// <summary>
     ///     Returns the words in <paramref name="language"/>, which is the game's code for it, such as

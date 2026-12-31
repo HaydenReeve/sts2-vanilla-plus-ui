@@ -115,7 +115,7 @@ internal static class ModelReader
     /// </summary>
     public static void CompileAhead()
     {
-        Task.Run(Compile);
+        _ = Task.Run(() => ModEntry.Failsafe.Attempt(Compile));
     }
 
     private static void Compile()

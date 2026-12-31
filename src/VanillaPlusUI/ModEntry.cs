@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core;
+using VanillaPlusUI.Core.Reports;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast;
 using VanillaPlusUI.Forecast.Fights;
@@ -29,13 +30,26 @@ public static class ModEntry
     /// </summary>
     private const Key SWITCH = Key.F9;
 
+    private static readonly SavedSwitch saved = new("switch.txt");
+
+    /// <summary>
+    ///     Whether the mod reports what goes wrong in it. Only tests replace it.
+    /// </summary>
+    internal static ReportSwitch Reports { get; set; } = new(ReportSwitch.SERVICE)
+    {
+#if DEBUG || UAT
+        AlwaysLogs = true,
+#endif
+    };
+
     /// <summary>
     ///     Everything of the mod's that the game calls runs through this.
     /// </summary>
     internal static Failsafe Failsafe { get; } = new(
         PutBack,
         action => Callable.From(action).CallDeferred(),
-        message => Log.Warn($"[VanillaPlusUI] {message}")
+        message => Log.Warn($"[VanillaPlusUI] {message}"),
+        (error, effect, during) => Reports.Tell(error, effect, during)
     );
 
     /// <summary>
@@ -53,16 +67,14 @@ public static class ModEntry
 #endif
             harmony.PatchAll(typeof(ModEntry).Assembly);
             ForecastFeed.Attach();
-#if DEBUG || UAT
-            ForecastLog.Attach();
-#endif
+            Failsafe.Attempt(() => Reports.Set(false));
             RunManager.Instance.RunStarted += _ => Failsafe.Run(OtherMods.StartRun);
             // The key can bring the mod back later in the run, so this happens even while it is off.
             RunManager.Instance.RunStarted += _ => Failsafe.Attempt(HoveredCard.Follow);
             ModelReader.CompileAhead();
             Window window = ((SceneTree)Engine.GetMainLoop()).Root;
             window.SizeChanged += OnResized;
-            Failsafe.Attempt(() => SettingsRow.Attach(harmony));
+            Failsafe.Attempt(() => SettingsRow.Attach(harmony, true));
             Failsafe.Attempt(RestoreSwitch);
             // Last, so the key can't bring back a mod that never finished loading.
             window.WindowInput += OnInput;
@@ -70,8 +82,11 @@ public static class ModEntry
         }
         catch (Exception ex)
         {
-            Failsafe.Trip(ex);
+            Failsafe.Trip(ex, ErrorEffect.NotLoaded);
             Failsafe.Attempt(() => harmony.UnpatchAll(harmony.Id));
+            // The settings then show only the box for reports, so the report of this error can still go out.
+            if (Reports.IsOffered)
+                Failsafe.Attempt(() => SettingsRow.Attach(harmony, false));
         }
     }
 
@@ -88,12 +103,12 @@ public static class ModEntry
             Failsafe.Run(ForecastDisplay.Toggle);
 
         Failsafe.Attempt(SettingsRow.Refresh);
-        Failsafe.Attempt(() => SavedSwitch.Save(isOn));
+        Failsafe.Attempt(() => saved.Save(isOn));
     }
 
     private static void RestoreSwitch()
     {
-        if (SavedSwitch.IsOff)
+        if (saved.IsOn == false)
             ForecastDisplay.StartOff();
     }
 

@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\VanillaPlusUI.Core.Tests\FakeService.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <AssemblyMetadata Include="Sts2GameCodeDir" Value="$(Sts2GameCodeDir)" />
   </ItemGroup>
 

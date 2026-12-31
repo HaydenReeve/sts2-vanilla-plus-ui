@@ -9,5 +9,7 @@
   "AfterDamage": "再受到{0}点伤害后生效",
   "Or": "或",
   "NotCounted": "未计入",
-  "AnotherMod": "其他模组可能会改变此项"
+  "AnotherMod": "其他模组可能会改变此项",
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
 }

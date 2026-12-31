@@ -29,9 +29,10 @@ namespace VanillaPlusUI.Forecast;
 
 /// <summary>
 ///     Logs what goes wrong inside a forecast. Once <see cref="Attach"/> has run, it also compares
-///     each round with its forecast and logs the ones that differ. Debug and play-test builds also
-///     log what changed the creatures, and count the rounds as the fight ends. They log why a card has
-///     no preview, once in a fight for each reason.
+///     each round with its forecast, logs the ones that differ, and hands those that no <c>?</c> warned
+///     of to <see cref="ModEntry.Reports"/>. Debug and play-test builds also log what changed the
+///     creatures, and how many rounds were right, wrong, and without a forecast as the fight ends. They
+///     log why a card has no preview, once in a fight for each reason.
 /// </summary>
 internal static class ForecastLog
 {
@@ -101,7 +102,7 @@ internal static class ForecastLog
     public static int Faults { get; private set; }
 
     /// <summary>
-    ///     Logs <paramref name="fault"/>, which a forecast of <paramref name="combat"/> goes on without,
+    ///     Logs and reports <paramref name="fault"/>, which a forecast of <paramref name="combat"/> goes on without,
     ///     with its stack, once in a fight.
     /// </summary>
     public static void Contain(Exception fault, ICombatState combat)
@@ -115,8 +116,11 @@ internal static class ForecastLog
         }
 
         string text = fault.ToString();
-        if (faults.Add(string.Join('\n', text.Split('\n').Take(5))))
-            Log.Warn($"[VanillaPlusUI] A forecast goes on without a part that failed: {text}");
+        if (!faults.Add(string.Join('\n', text.Split('\n').Take(5))))
+            return;
+
+        Log.Warn($"[VanillaPlusUI] A forecast goes on without a part that failed: {text}");
+        ModEntry.Reports.Tell(fault);
     }
 
     /// <summary>
@@ -475,6 +479,26 @@ internal static class ForecastLog
         );
     }
 
+    /// <summary>
+    ///     Logs <paramref name="report"/>. If the box is ticked now and no <c>?</c> warned of the wrong
+    ///     round, it also sends it. The first report of a session needs longer than a frame to write, so
+    ///     this runs on a background thread.
+    /// </summary>
+    private static void Write(MismatchReport report)
+    {
+        ReportSender? sender = ModEntry.Reports.IsOn && report.HasUnmarkedMismatch ? ModEntry.Reports.Sender : null;
+        _ = Task.Run(() => ModEntry.Failsafe.Attempt(
+                () =>
+                {
+                    string json = report.ToJson();
+                    Log.Info($"[VanillaPlusUI] Mismatch report: {json}");
+                    _ = sender?.SendMismatch(json);
+                },
+                null
+            )
+        );
+    }
+
     private static void LogResult(ICombatState combat, Func<Creature, bool> comparable)
     {
         if (pending is not
@@ -534,15 +558,11 @@ internal static class ForecastLog
         if (causes.Count > 0)
             Log.Info($"[VanillaPlusUI] What changed the creatures that don't fit:\n{string.Join("\n", causes)}");
 
-        MismatchReport report = round.AtTurnEnd.Read(
-            round,
-            onlyHpFits ? MismatchVerdict.BlockMismatch : MismatchVerdict.Mismatch,
-            c => comparable(c) ? Chance(round.Forecast, [c]) > 0d : null
-        );
-        // The first report of a session needs longer than a frame to write, so this runs on a background thread.
-        _ = Task.Run(() => ModEntry.Failsafe.Attempt(
-                () => Log.Info($"[VanillaPlusUI] Mismatch report: {report.ToJson()}"),
-                null
+        Write(
+            round.AtTurnEnd.Read(
+                round,
+                onlyHpFits ? MismatchVerdict.BlockMismatch : MismatchVerdict.Mismatch,
+                c => comparable(c) ? Chance(round.Forecast, [c]) > 0d : null
             )
         );
     }

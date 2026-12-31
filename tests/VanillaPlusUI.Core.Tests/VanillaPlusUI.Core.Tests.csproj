@@ -12,6 +12,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="Reports\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\VanillaPlusUI.Core\VanillaPlusUI.Core.csproj" />
     <!-- These targets compile the mod without its Build target, which installs it into the game. -->
     <ProjectReference Include="..\..\src\VanillaPlusUI\VanillaPlusUI.csproj" Targets="CoreBuild;GetTargetPath" />

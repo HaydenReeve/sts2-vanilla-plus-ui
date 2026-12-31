@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 
+using VanillaPlusUI.Core.Reports;
+
 using Xunit;
 
 namespace VanillaPlusUI.Core.Tests;
@@ -128,6 +130,47 @@ public class FailsafeTests
         failsafe.Arm(() => calls.Add("start"));
 
         Assert.Empty(calls);
+    }
+
+    [Fact]
+    public void EachErrorIsReportedWithWhatItDidAndTheWorkThatThrewIt()
+    {
+        const string HERE = nameof(EachErrorIsReportedWithWhatItDidAndTheWorkThatThrewIt);
+        List<(string, ErrorEffect, string?)> reports = [];
+        Failsafe failsafe = new(
+            () => throw new InvalidOperationException("stuck"),
+            action => action(),
+            warnings.Add,
+            (error, effect, during) => reports.Add((error.Message, effect, during))
+        );
+
+        failsafe.Attempt(() => throw new InvalidOperationException("skipped"));
+        failsafe.Run(() => throw new InvalidOperationException("first"));
+        failsafe.Run(() => throw new InvalidOperationException("second"));
+
+        Assert.Equal(
+            [
+                ("skipped", ErrorEffect.Skipped, HERE), ("first", ErrorEffect.SwitchedOff, HERE),
+                ("stuck", ErrorEffect.Skipped, "FinishTrip"),
+            ],
+            reports
+        );
+    }
+
+    [Fact]
+    public void AReportThatFailsIsLogged()
+    {
+        Failsafe failsafe = new(
+            () => { },
+            action => action(),
+            warnings.Add,
+            (_, _, _) => throw new InvalidOperationException("report")
+        );
+
+        failsafe.Run(() => throw new InvalidOperationException("first"));
+
+        Assert.True(failsafe.Tripped);
+        Assert.Contains("report", warnings[1]);
     }
 
     [Fact]

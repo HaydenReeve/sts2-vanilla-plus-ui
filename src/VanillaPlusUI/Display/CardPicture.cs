@@ -60,6 +60,7 @@ internal static class CardPicture
         catch (Exception ex)
         {
             Log.Warn($"[VanillaPlusUI] Failed to build picture for {card.Id}: {ex.Message}");
+            ModEntry.Reports.Tell(ex);
             return made[card.Id] = null;
         }
     }

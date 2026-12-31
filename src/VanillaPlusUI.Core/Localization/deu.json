@@ -9,5 +9,7 @@
   "AfterDamage": "noch {0} Schaden",
   "Or": "oder",
   "NotCounted": "Nicht berücksichtigt",
-  "AnotherMod": "Eine andere Mod könnte dies ändern"
+  "AnotherMod": "Eine andere Mod könnte dies ändern",
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
 }

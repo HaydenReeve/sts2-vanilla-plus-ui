@@ -9,5 +9,7 @@
   "AfterDamage": "발동까지 피해 {0}",
   "Or": "또는",
   "NotCounted": "계산되지 않음",
-  "AnotherMod": "다른 모드가 바꿀 수 있음"
+  "AnotherMod": "다른 모드가 바꿀 수 있음",
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
 }

@@ -968,6 +968,7 @@ internal static class ModelCode
         {
             // Another mod's code can name a type or a method that no longer exists.
             Log.Warn($"[VanillaPlusUI] Couldn't read {method.DeclaringType?.Name}.{method.Name}: {ex.Message}");
+            ModEntry.Reports.Tell(ex);
             return null;
         }
     }
