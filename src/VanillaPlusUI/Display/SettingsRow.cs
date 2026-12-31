@@ -18,8 +18,8 @@ namespace VanillaPlusUI.Display;
 
 /// <summary>
 ///     The mod's tickboxes in the game's General settings. One does what the key does, because a
-///     controller has no key for it. The other lets the mod send its wrong forecasts, and is there
-///     only when they have somewhere to go.
+///     controller has no key for it. The other lets the mod report what goes wrong in it, and is there
+///     only when the reports have somewhere to go.
 /// </summary>
 internal static class SettingsRow
 {
@@ -28,13 +28,12 @@ internal static class SettingsRow
     /// </summary>
     private const string LABEL = "Vanilla+ UI";
 
-    /// <summary>The node name of the switch's row.</summary>
-    private const string SWITCH = "VanillaPlusUI";
-
     /// <summary>
     ///     The game's plain tickbox. Unlike those in the game's own rows, it doesn't change a setting.
     /// </summary>
     private const string TICKBOX = "res://scenes/screens/settings_tickbox.tscn";
+
+    private static bool hasSwitch;
 
     /// <summary>
     ///     The switch's box on the newest screen. The game makes a screen for its menu and one for each
@@ -44,10 +43,12 @@ internal static class SettingsRow
 
     /// <summary>
     ///     Adds the rows to every settings screen that the game makes. They are apart from the other
-    ///     patches, so a game update that breaks them costs only the rows.
+    ///     patches, so a game update that breaks them costs only the rows. The switch could bring back a
+    ///     mod that never finished loading, so <paramref name="withSwitch"/> leaves it out then.
     /// </summary>
-    public static void Attach(Harmony harmony)
+    public static void Attach(Harmony harmony, bool withSwitch)
     {
+        hasSwitch = withSwitch;
         _ = harmony.Patch(
             AccessTools.Method(typeof(NSettingsScreen), nameof(NSettingsScreen._Ready)),
             postfix: new HarmonyMethod(typeof(SettingsRow), nameof(AfterReady))
@@ -67,9 +68,11 @@ internal static class SettingsRow
     // ReSharper disable once InconsistentNaming
     private static void AfterReady(NSettingsScreen __instance)
     {
-        ModEntry.Failsafe.Attempt(() => AddSwitch(PageOf(__instance)));
+        // Each row goes directly below the game's own row, so the last one here comes first on the page.
         if (ModEntry.Reports.IsOffered)
             ModEntry.Failsafe.Attempt(() => AddReports(PageOf(__instance)));
+        if (hasSwitch)
+            ModEntry.Failsafe.Attempt(() => AddSwitch(PageOf(__instance)));
     }
 
     /// <summary>
@@ -93,7 +96,7 @@ internal static class SettingsRow
 
     private static void AddSwitch(NSettingsPanel page)
     {
-        (_, tickbox) = Add(page, SWITCH, LABEL, "Modding", ModEntry.Switch);
+        (_, tickbox) = Add(page, "VanillaPlusUI", LABEL, ModEntry.Switch);
         Refresh();
     }
 
@@ -104,7 +107,6 @@ internal static class SettingsRow
             page,
             "VanillaPlusUIReports",
             phrases.SendReports,
-            SWITCH,
             () => ModEntry.Failsafe.Attempt(ModEntry.Reports.Switch)
         );
 
@@ -135,15 +137,9 @@ internal static class SettingsRow
 
     /// <summary>
     ///     Adds a row named <paramref name="name"/>, whose tickbox does <paramref name="toggled"/>, below
-    ///     the row named <paramref name="above"/>.
+    ///     the game's row for its mods.
     /// </summary>
-    private static (Control Row, NTickbox Box) Add(
-        NSettingsPanel page,
-        string name,
-        string text,
-        string above,
-        Action toggled
-    )
+    private static (Control Row, NTickbox Box) Add(NSettingsPanel page, string name, string text, Action toggled)
     {
         // The game's script makes each row a plain control to C#.
         Control other = page.Content.GetNode<Control>("ShowRunTimer");
@@ -157,7 +153,7 @@ internal static class SettingsRow
         row.AddChild(box);
 
         Node divider = page.Content.GetNode("ShowTimerDivider").Duplicate();
-        int place = page.Content.GetNode(above).GetIndex() + 1;
+        int place = page.Content.GetNode("Modding").GetIndex() + 1;
         page.Content.AddChild(divider);
         page.Content.MoveChild(divider, place);
         page.Content.AddChild(row);

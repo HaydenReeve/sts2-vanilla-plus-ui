@@ -28,7 +28,7 @@ The test driver plays a scripted fight in a copy of the game.
 
 ### Results
 
-Debug and play-test builds compare each round with its forecast. Other builds do so only while **Send Wrong Forecasts** is ticked.
+Debug and play-test builds compare each round with its forecast. Other builds do so only while **Send Bug Reports** is ticked.
 
 Each round's forecast is the last one of the players' turn, taken once every player has ended their turn.
 
@@ -43,7 +43,7 @@ A round that ends the fight still compares block. When only the HP fits, the res
 
 - **After a wrong round**, a `Mismatch report` line holds the round as JSON. `MismatchReport` lists its fields. The report names creatures and cards by the game's identifiers, and mods by their manifest IDs. It never names a player.
 - **As the fight ends**, debug and play-test builds log how many rounds were right, wrong, and without a forecast. A `PARTIAL` round counts as right.
-- **After a fight with a compared round**, a `Fight count` line holds the count as JSON. `FightCount` lists its fields.
+- **After a fight with a round in it**, a `Fight count` line holds the count as JSON. `FightCount` lists its fields.
 - **After a lost fight**, the log leaves out the living enemies. It doesn't judge the round of an abandoned run.
 - **At the debug level**, the log also has the forecast. The game shows that level only when it starts with `-log Generic Debug`, which `run.ps1` adds.
 
@@ -53,11 +53,17 @@ For a play test, `dotnet build src/VanillaPlusUI -c Release -p:Uat=true` keeps t
 
 ### Reports
 
-The settings show the **Send Wrong Forecasts** tickbox only when `ReportSwitch.SERVICE` has the address of a service.
+The settings show the **Send Bug Reports** tickbox only when `ReportSwitch.SERVICE` has the address of a service.
 
-The service keeps its own copies of `every-field.json` and `every-count.json` from `tests/VanillaPlusUI.Core.Tests/Reports/`. It drops any field that they don't have. Add a new field to the service first, and then to the mod and the matching file here.
+The service keeps its own copies of `every-field.json`, `every-count.json`, and `every-error.json` from `tests/VanillaPlusUI.Core.Tests/Reports/`. It drops any field that they don't have. Add a new field to the service first, and then to the mod and the matching file here.
 
 When a report gets data that the README doesn't list, give `ReportSwitch.saved` a new file name. The box is then empty again for everyone, so players choose with the new facts in front of them.
+
+The tickbox's words are in English in every language file until someone translates them. `TipPhrasesTests` expects that.
+
+`ReportSwitch.Tell` reports an error, and `Failsafe` calls it for each error that skips a step or switches the mod off. A new `catch` that only logs should call it too. An error's message must never go into a report, because it can hold a player's name or a path.
+
+While the box is ticked, `LastWork` keeps the name of the work in progress in `VanillaPlusUI.last-work`, in the game's user data folder. The next launch reports a name that is still there. It follows only the main thread, and only from the main menu on. It can't tell a crash in the mod's work from anything else that ends the game at that moment, such as a power cut.
 
 ### Scenarios
 

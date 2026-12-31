@@ -1,11 +1,14 @@
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+
+using Godot;
 
 using HarmonyLib;
 
@@ -14,16 +17,21 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Nodes.Screens.Settings;
 using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
 using Shouldly;
 
+using VanillaPlusUI.Core;
 using VanillaPlusUI.Core.Display;
+using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Tests;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast;
+
+using Xunit;
 
 using Logger = MegaCrit.Sts2.Core.Logging.Logger;
 
@@ -35,6 +43,9 @@ namespace VanillaPlusUI.GameCode.Tests;
 public sealed class MismatchTests : IDisposable
 {
     private const string FRIEND = "A friend's account";
+
+    private static string folder = "";
+    private static bool tick;
 
     private readonly Harmony harmony = new("VanillaPlusUI.MismatchTests");
     private readonly ConcurrentQueue<(LogLevel Level, string Text)> lines = [];
@@ -52,6 +63,11 @@ public sealed class MismatchTests : IDisposable
             AccessTools.Method(typeof(PlatformUtil), nameof(PlatformUtil.GetPlayerNameRaw)),
             new HarmonyMethod(typeof(MismatchTests), nameof(NameFriend))
         );
+        folder = Directory.CreateTempSubdirectory().FullName;
+        _ = harmony.Patch(
+            AccessTools.Method(typeof(OS), nameof(OS.GetUserDataDir)),
+            new HarmonyMethod(typeof(MismatchTests), nameof(ReadFolder))
+        );
         Logger.SetLogLevelForType(LogType.Generic, LogLevel.Debug);
         Log.LogCallback += Listen;
         ForecastLog.Attach();
@@ -68,6 +84,7 @@ public sealed class MismatchTests : IDisposable
         harmony.UnpatchAll(harmony.Id);
         RoundFollower.Stop();
         ForecastDisplay.Show(null);
+        Directory.Delete(folder, true);
         ModEntry.Failsafe.Tripped.ShouldBeFalse();
     }
 
@@ -292,7 +309,8 @@ public sealed class MismatchTests : IDisposable
         Report().ShouldEndWith(requests[0].Body);
         requests[1].Head.ShouldStartWith("POST /v1/vanilla-plus-ui/marks ");
         Text("Fight count: ").ShouldEndWith(requests[1].Body);
-        requests[1].Body.ShouldContain("\"rounds\":1,\"wrongRounds\":1,\"markedRounds\":0,\"causes\":{}");
+        requests[1]
+            .Body.ShouldContain("\"rounds\":1,\"wrongRounds\":1,\"markedRounds\":0,\"missingRounds\":0,\"causes\":{}");
 #if !DEBUG
         Changes().Count.ShouldBe(0);
 #endif
@@ -370,10 +388,7 @@ public sealed class MismatchTests : IDisposable
     {
         using FakeService service = new();
         ModEntry.Reports = new ReportSwitch(service.Address);
-        _ = harmony.Patch(
-            AccessTools.PropertyGetter(typeof(SavedSwitch), nameof(SavedSwitch.IsOn)),
-            new HarmonyMethod(typeof(MismatchTests), nameof(ReadTick))
-        );
+        RememberTick(true);
 
         ModEntry.Reports.Restore();
         ModEntry.Reports.IsOn.ShouldBeTrue();
@@ -381,6 +396,158 @@ public sealed class MismatchTests : IDisposable
         ModEntry.Reports.Restore();
 
         ModEntry.Reports.IsOn.ShouldBeFalse();
+    }
+
+    /// <summary>
+    ///     The first of these happens before the main menu, where the box is.
+    /// </summary>
+    [GameTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnErrorGoesOutOnceAndOnlyWithTheBoxTicked(bool isTicked)
+    {
+        using FakeService service = new();
+        ModEntry.Reports = new ReportSwitch(service.Address);
+        RememberTick(isTicked);
+
+        Fail(1);
+        service.Requests.ShouldBeEmpty();
+        ModEntry.Reports.Restore();
+        Fail(2);
+        Fail(1);
+        if (isTicked)
+            WaitFor(service, 2);
+
+        ModEntry.Reports.Set(true);
+        // The sender sends in order, so this comes after anything that was let through.
+        Fail(3);
+        WaitFor(service, isTicked ? 3 : 1);
+
+        (string Head, string Body)[] requests = [.. service.Requests];
+        requests.ShouldAllBe(r => r.Head.StartsWith("POST /v1/vanilla-plus-ui/error "));
+        requests[^1].Body.ShouldContain("\"effect\":\"skipped\",\"during\":\"Step 3\"");
+
+        static void Fail(int step)
+        {
+            ModEntry.Failsafe.Attempt(() => throw new InvalidOperationException(), $"Step {step}");
+        }
+    }
+
+    /// <summary>
+    ///     An exception with a name and a path in it stops the last forecast of the turn. The wrong round,
+    ///     the count, and the error itself all come from it.
+    /// </summary>
+    [GameFact]
+    public void NoReportHoldsTheTextOfAnError()
+    {
+        using FakeService service = new();
+        ModEntry.Reports = new ReportSwitch(service.Address);
+        ModEntry.Reports.Set(true);
+        using Fight fight = new();
+        _ = harmony.Patch(
+            AccessTools.Method(typeof(TurnLossCaps), nameof(TurnLossCaps.Counters)),
+            new HarmonyMethod(typeof(MismatchTests), nameof(Throw))
+        );
+        FinishForecast();
+        // A fight stops at a problem that the log knows of, and the log names this one only once.
+        Headless.Problems.Clear();
+
+        PlayWithUnseenPoison(fight, fight.Enemies[0]);
+        EndFight(fight);
+        WaitFor(service, 3);
+
+        lines.ShouldContain(l => l.Text.Contains(@"Players\Alex", StringComparison.Ordinal));
+        string sent = string.Join("\n", service.Requests);
+        sent.ShouldContain($"\"notPreviewed\":[\"{ForecastRun.FAULT}\"]");
+        sent.ShouldContain("\"effect\":\"skipped\"");
+        sent.ShouldContain("VanillaPlusUI.Forecast.");
+        sent.ShouldNotContain("Alex");
+    }
+
+    /// <summary>
+    ///     The first launch crashes. The second one, after an update, has the box ticked and reports it.
+    /// </summary>
+    [GameFact]
+    public void TheNextLaunchReportsTheWorkThatTheGameEndedIn()
+    {
+        using FakeService service = new();
+        ModEntry.Reports = new ReportSwitch(service.Address);
+        ModEntry.Reports.Set(true);
+        _ = ModEntry.Failsafe.LastWork.ShouldNotBeNull();
+        ModEntry.Reports.Set(false);
+        ModEntry.Failsafe.LastWork.ShouldBeNull();
+        string file = Directory.GetFiles(folder).ShouldHaveSingleItem();
+        byte[] left = File.ReadAllBytes(file);
+        "Tick"u8.CopyTo(left);
+        File.WriteAllBytes(file, left);
+
+        ModEntry.Failsafe.Attempt(() => ModEntry.Reports.Set(true));
+
+        WaitFor(service, 1);
+        service.Requests.Single().Body.ShouldContain("\"effect\":\"endedDuring\",\"during\":\"Tick\"}");
+        ModEntry.Reports.Set(false);
+        File.ReadAllBytes(file)[0].ShouldBe((byte)0);
+    }
+
+    /// <summary>
+    ///     A game update can remove something that the mod patches, and something that it needs to follow
+    ///     rounds. The settings must still show the box. The other patches never go on here, because to
+    ///     take them off would also take them from the tests that put on the same ones.
+    /// </summary>
+    [GameFact]
+    public void AModThatFailsToLoadReportsItAndLeavesOnlyTheBox()
+    {
+        using FakeService service = new();
+        ModEntry.Reports = new ReportSwitch(service.Address);
+        RememberTick(true);
+        Harmony mod = new("VanillaPlusUI");
+        MethodInfo detach = AccessTools.Method(typeof(ForecastLog), nameof(ForecastLog.Detach));
+        _ = harmony.Patch(detach, new HarmonyMethod(typeof(MismatchTests), nameof(Throw)));
+        _ = harmony.Patch(
+            AccessTools.Method(typeof(Harmony), nameof(Harmony.PatchAll), [typeof(Assembly)]),
+            new HarmonyMethod(typeof(MismatchTests), nameof(Throw))
+        );
+
+        try
+        {
+            ModEntry.Initialize();
+
+            mod.GetPatchedMethods().ShouldBe([AccessTools.Method(typeof(NSettingsScreen), "_Ready")]);
+            AccessTools.Field(typeof(SettingsRow), "hasSwitch").GetValue(null).ShouldBe(false);
+            ModEntry.Reports.Restore();
+            WaitFor(service, 2);
+            const string FAILURE = "\"effect\":\"notLoaded\",\"during\":\"Initialize\"";
+            service.Requests.Count(r => r.Body.Contains(FAILURE, StringComparison.Ordinal)).ShouldBe(1);
+        }
+        finally
+        {
+            harmony.Unpatch(detach, HarmonyPatchType.Prefix, harmony.Id);
+            mod.UnpatchAll(mod.Id);
+            _ = AccessTools
+                .PropertySetter(typeof(Failsafe), nameof(Failsafe.Tripped))
+                .Invoke(ModEntry.Failsafe, [false]);
+            AccessTools.Field(typeof(Failsafe), "puttingBack").SetValue(ModEntry.Failsafe, false);
+        }
+    }
+
+    /// <summary>
+    ///     A fight with no forecast at all has nothing to compare, and its count still goes out.
+    /// </summary>
+    [GameFact]
+    public void ARoundWithNoForecastIsCounted()
+    {
+        using FakeService service = new();
+        ModEntry.Reports = new ReportSwitch(service.Address);
+        ModEntry.Reports.Set(true);
+        using Fight fight = new();
+
+        ForecastLog.EndTurn(fight.You.CombatState!, null);
+        EndFight(fight);
+
+        WaitFor(service, 1);
+        service
+            .Requests.Single()
+            .Body.ShouldContain("\"rounds\":0,\"wrongRounds\":0,\"markedRounds\":0,\"missingRounds\":1");
     }
 
     [GameFact]
@@ -421,10 +588,36 @@ public sealed class MismatchTests : IDisposable
         return (IList)AccessTools.Field(typeof(ForecastLog), "changes").GetValue(null)!;
     }
 
+    /// <summary>
+    ///     Makes this the choice that the last launch saved.
+    /// </summary>
+    private void RememberTick(bool isTicked)
+    {
+        tick = isTicked;
+        _ = harmony.Patch(
+            AccessTools.PropertyGetter(typeof(SavedSwitch), nameof(SavedSwitch.IsOn)),
+            new HarmonyMethod(typeof(MismatchTests), nameof(ReadTick))
+        );
+    }
+
     private static bool ReadTick(out bool? __result)
     {
-        __result = true;
+        __result = tick;
         return false;
+    }
+
+    private static bool ReadFolder(out string __result)
+    {
+        __result = folder;
+        return false;
+    }
+
+    private static void Throw()
+    {
+        throw new InvalidOperationException(
+            @"Players\Alex\save is broken",
+            new InvalidOperationException("Alex broke it")
+        );
     }
 
     private static void WaitFor(FakeService service, int requests)

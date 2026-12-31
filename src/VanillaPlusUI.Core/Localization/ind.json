@@ -10,6 +10,6 @@
   "Or": "atau",
   "NotCounted": "Tidak dihitung",
   "AnotherMod": "Mod lain mungkin mengubah ini",
-  "SendReports": "Kirim Prediksi yang Salah",
-  "SendReportsDetails": "Saat suatu ronde berakhir tidak sesuai prediksi, detail pertarungan itu dikirim ke pembuat mod: HP, efek, Pusaka, musuh, dan mod yang mengubah gameplay. Setelah setiap pertarungan, dikirim juga jumlah ronde yang menampilkan ? beserta penyebabnya. Namamu, Steam ID-mu, dan file-mu tidak pernah dikirim."
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game crashes in it, send a report to its author. Reports can include the fight, the error, the versions, and the names of some of your mods. After each fight, also send how many rounds were wrong, missing, or marked with a ?, and what caused each ?. Your name, your Steam ID, and your files are never sent."
 }

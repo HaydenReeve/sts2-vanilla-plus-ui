@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 
 using VanillaPlusUI.Core.Frames;
+using VanillaPlusUI.Core.Reports;
 
 namespace VanillaPlusUI.Core;
 
@@ -13,6 +14,7 @@ public sealed class Failsafe
 {
     private readonly Action<Action> later;
     private readonly Action putBack;
+    private readonly Action<Exception, ErrorEffect, string?>? report;
     private readonly Action<string> warn;
 
     private bool puttingBack;
@@ -23,11 +25,23 @@ public sealed class Failsafe
     public bool Tripped { get; private set; }
 
     /// <summary>
-    ///     Creates a failsafe that calls <paramref name="putBack"/> through <paramref name="later"/> when
-    ///     it trips, so the game first finishes what it was doing.
+    ///     Where the name of the work in progress goes, or <see langword="null"/> when nothing keeps it.
     /// </summary>
-    public Failsafe(Action putBack, Action<Action> later, Action<string> warn)
+    public LastWork? LastWork { get; set; }
+
+    /// <summary>
+    ///     Creates a failsafe that calls <paramref name="putBack"/> through <paramref name="later"/> when
+    ///     it trips, so the game first finishes what it was doing. <paramref name="report"/> gets each
+    ///     exception, what it did to the mod, and the name of the work that threw it.
+    /// </summary>
+    public Failsafe(
+        Action putBack,
+        Action<Action> later,
+        Action<string> warn,
+        Action<Exception, ErrorEffect, string?>? report = null
+    )
     {
+        this.report = report;
         this.putBack = putBack;
         this.later = later;
         this.warn = warn;
@@ -35,14 +49,14 @@ public sealed class Failsafe
 
     /// <summary>
     ///     Runs <paramref name="work"/> unless the failsafe has tripped, and trips it when the work
-    ///     throws. <paramref name="entry"/> names it for <see cref="ModTime"/>.
+    ///     throws. <paramref name="entry"/> names it for <see cref="ModTime"/> and <see cref="LastWork"/>.
     /// </summary>
     public void Run(Action work, [CallerMemberName] string? entry = null)
     {
         if (Tripped)
             return;
 
-        ModTime.Enter(entry);
+        Enter(entry);
 
         try
         {
@@ -50,10 +64,10 @@ public sealed class Failsafe
         }
         catch (Exception ex)
         {
-            Trip(ex);
+            Trip(ex, entry: entry);
         }
 
-        ModTime.Exit();
+        Exit();
     }
 
     /// <summary>
@@ -70,11 +84,11 @@ public sealed class Failsafe
     /// <summary>
     ///     Runs <paramref name="work"/> whether or not the failsafe has tripped, and only logs when it
     ///     throws. For work that must not stop the steps after it. <paramref name="entry"/> names it for
-    ///     <see cref="ModTime"/>.
+    ///     <see cref="ModTime"/> and <see cref="LastWork"/>.
     /// </summary>
     public void Attempt(Action work, [CallerMemberName] string? entry = null)
     {
-        ModTime.Enter(entry);
+        Enter(entry);
 
         try
         {
@@ -83,15 +97,21 @@ public sealed class Failsafe
         catch (Exception ex)
         {
             Warn($"A step failed and was skipped: {ex}");
+            Report(ex, ErrorEffect.Skipped, entry);
         }
 
-        ModTime.Exit();
+        Exit();
     }
 
     /// <summary>
     ///     Switches the mod off because of <paramref name="cause"/>, until <see cref="Arm"/>.
+    ///     <paramref name="entry"/> names the work that threw it.
     /// </summary>
-    public void Trip(Exception cause)
+    public void Trip(
+        Exception cause,
+        ErrorEffect effect = ErrorEffect.SwitchedOff,
+        [CallerMemberName] string? entry = null
+    )
     {
         if (Tripped)
             return;
@@ -99,6 +119,7 @@ public sealed class Failsafe
         Tripped = true;
         puttingBack = true;
         Warn($"Switched off by an error: {cause}");
+        Report(cause, effect, entry);
         Attempt(() => later(FinishTrip));
     }
 
@@ -119,6 +140,30 @@ public sealed class Failsafe
     {
         Attempt(putBack);
         puttingBack = false;
+    }
+
+    private void Enter(string? entry)
+    {
+        ModTime.Enter(entry);
+        LastWork?.Enter(entry);
+    }
+
+    private void Exit()
+    {
+        LastWork?.Exit();
+        ModTime.Exit();
+    }
+
+    private void Report(Exception error, ErrorEffect effect, string? entry)
+    {
+        try
+        {
+            report?.Invoke(error, effect, entry);
+        }
+        catch (Exception ex)
+        {
+            Warn($"An error couldn't be reported: {ex}");
+        }
     }
 
     private void Warn(string message)

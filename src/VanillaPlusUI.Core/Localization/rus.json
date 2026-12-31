@@ -10,6 +10,6 @@
   "Or": "или",
   "NotCounted": "Не учтено",
   "AnotherMod": "Другой мод может это изменить",
-  "SendReports": "Отправлять неверные прогнозы",
-  "SendReportsDetails": "Если раунд закончился не так, как в прогнозе, автору мода отправляются подробности этого боя: ОЗ, эффекты, реликвии, враги и моды, меняющие геймплей. Также после каждого боя отправляется число раундов со знаком ? и причина его появления. Ваше имя, Steam ID и файлы никогда не отправляются."
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game crashes in it, send a report to its author. Reports can include the fight, the error, the versions, and the names of some of your mods. After each fight, also send how many rounds were wrong, missing, or marked with a ?, and what caused each ?. Your name, your Steam ID, and your files are never sent."
 }

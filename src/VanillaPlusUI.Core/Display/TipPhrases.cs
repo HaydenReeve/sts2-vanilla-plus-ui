@@ -64,7 +64,7 @@ public sealed record TipPhrases
     public required string AnotherMod { get; init; }
 
     /// <summary>
-    ///     The name of the tickbox that lets the mod send its wrong forecasts.
+    ///     The name of the tickbox that lets the mod report what goes wrong in it.
     /// </summary>
     public required string SendReports { get; init; }
 

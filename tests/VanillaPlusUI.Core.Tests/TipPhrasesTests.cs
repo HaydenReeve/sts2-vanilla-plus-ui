@@ -40,13 +40,24 @@ public class TipPhrasesTests
         }
     }
 
+    /// <summary>
+    ///     The tickbox for reports is in English everywhere until its words are translated, because it
+    ///     says what the player agrees to.
+    /// </summary>
     [Theory]
     [MemberData(nameof(Languages))]
-    public void OnlyEnglishIsInEnglish(string language)
+    public void OnlyEnglishAndTheTickboxForReportsAreInEnglish(string language)
     {
         IReadOnlyDictionary<string, string> english = PhrasesIn("eng");
 
-        PhrasesIn(language).Count(p => english[p.Key] == p.Value).ShouldBe(language == "eng" ? english.Count : 0);
+        PhrasesIn(language)
+            .Where(p => english[p.Key] == p.Value)
+            .Select(p => p.Key)
+            .ShouldBe(
+                language == "eng"
+                    ? english.Keys
+                    : [nameof(TipPhrases.SendReports), nameof(TipPhrases.SendReportsDetails)]
+            );
     }
 
     /// <summary>

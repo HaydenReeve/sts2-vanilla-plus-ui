@@ -10,6 +10,6 @@
   "Or": "または",
   "NotCounted": "計算対象外",
   "AnotherMod": "他のMODにより変わる可能性あり",
-  "SendReports": "外れた予測を送信",
-  "SendReportsDetails": "ラウンドの結果が予測と違った場合、その戦闘の詳細（HP、バフ・デバフ、レリック、敵、ゲームプレイを変えるMOD）がこのMODの作者に送信されます。また各戦闘の後に、?が表示されたラウンド数とその原因も送信されます。あなたの名前、Steam ID、ファイルが送信されることは一切ありません。"
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game crashes in it, send a report to its author. Reports can include the fight, the error, the versions, and the names of some of your mods. After each fight, also send how many rounds were wrong, missing, or marked with a ?, and what caused each ?. Your name, your Steam ID, and your files are never sent."
 }

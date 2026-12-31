@@ -49,8 +49,23 @@ public class ReportSenderTests
         log.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task ALaunchSendsEachDifferentErrorOnceUpToItsLimit()
+    {
+        using FakeService service = new();
+        ReportSender sender = new(new Uri(service.Address), log.Add);
+        // Not sent, so it still can be.
+        await sender.SendError("[0]");
+        sender.Start();
+
+        await Task.WhenAll(Enumerable.Range(0, 60).Select(i => sender.SendError($"[{i % 20}]")));
+        await sender.SendCount(OTHER);
+
+        service.Requests.Select(r => r.Body).ShouldBe([.. Enumerable.Range(0, 10).Select(i => $"[{i}]"), OTHER]);
+    }
+
     /// <summary>
-    ///     The service takes only these two paths, and refuses a request that doesn't give its length.
+    ///     The service takes only these three paths, and refuses a request that doesn't give its length.
     /// </summary>
     [Fact]
     public async Task ARequestHasItsPathAndNothingThatNamesThePlayer()
@@ -61,6 +76,7 @@ public class ReportSenderTests
 
         await sender.SendMismatch(OTHER, true);
         await sender.SendCount(OTHER);
+        await sender.SendError(OTHER);
 
         string host = new Uri(service.Address).Authority;
         string[] headers =
@@ -70,7 +86,12 @@ public class ReportSenderTests
         string[][] heads = service.Requests.Select(r => r.Head.Split('\n')).ToArray();
         heads
             .Select(h => h[0])
-            .ShouldBe(["POST /v1/vanilla-plus-ui/mismatch HTTP/1.1", "POST /v1/vanilla-plus-ui/marks HTTP/1.1"]);
+            .ShouldBe(
+                [
+                    "POST /v1/vanilla-plus-ui/mismatch HTTP/1.1", "POST /v1/vanilla-plus-ui/marks HTTP/1.1",
+                    "POST /v1/vanilla-plus-ui/error HTTP/1.1",
+                ]
+            );
         heads.ShouldAllBe(h => h.Skip(1).Order().SequenceEqual(headers));
     }
 
@@ -79,7 +100,7 @@ public class ReportSenderTests
     [InlineData("400 Bad Request")]
     [InlineData("429 Too Many Requests")]
     [InlineData("502 Bad Gateway")]
-    public async Task AnyOtherAnswerStopsBothKindsForTheLaunch(string status)
+    public async Task AnyOtherAnswerStopsEveryKindForTheLaunch(string status)
     {
         using FakeService service = new($"HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n");
         ReportSender sender = Start(service);
@@ -87,7 +108,8 @@ public class ReportSenderTests
         await Task.WhenAll(
             sender.SendCount(OTHER),
             sender.SendMismatch(OTHER, true),
-            sender.SendMismatch(OTHER, false)
+            sender.SendMismatch(OTHER, false),
+            sender.SendError(OTHER)
         );
         sender.Stop();
         sender.Start();

@@ -38,6 +38,11 @@ public sealed record FightCount
     public int MarkedRounds { get; init; }
 
     /// <summary>
+    ///     The rounds that had no forecast. The other numbers here leave them out.
+    /// </summary>
+    public int MissingRounds { get; init; }
+
+    /// <summary>
     ///     The number of rounds, right or wrong, in which each thing caused a <c>?</c>. The keys are the
     ///     identifiers of the things.
     /// </summary>

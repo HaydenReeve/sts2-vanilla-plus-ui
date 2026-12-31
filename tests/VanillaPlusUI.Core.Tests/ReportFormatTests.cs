@@ -16,7 +16,7 @@ using Xunit;
 namespace VanillaPlusUI.Core.Tests;
 
 /// <summary>
-///     Checks that the mod writes exactly the two files that the service tests its side with. The
+///     Checks that the mod writes exactly the three files that the service tests its side with. The
 ///     service has its own copy of each, and drops every field that isn't in them. So a new field goes
 ///     into the service first.
 /// </summary>
@@ -87,7 +87,7 @@ public class ReportFormatTests
     [Fact]
     public void ACountIsTheOneThatTheServiceKnows()
     {
-        FightCount count = new() { ModVersion = "0.1.2", GameVersion = "v0.115.0" };
+        FightCount count = new() { ModVersion = "0.1.2", GameVersion = "v0.115.0", MissingRounds = 2 };
         for (int i = 0; i < 12; i++)
             count = count.With(true, ["RELIC.CHARONS_ASHES"]);
 
@@ -97,13 +97,35 @@ public class ReportFormatTests
         count.With(true, []).With(false, []).ToJson().ShouldBe(Read("every-count.json"));
     }
 
+    [Fact]
+    public void AnErrorIsTheOneThatTheServiceKnows()
+    {
+        ErrorReport error = new()
+        {
+            ModVersion = "0.1.2",
+            GameVersion = "v0.115.0",
+            Effect = ErrorEffect.SwitchedOff,
+            During = "Tick",
+            Errors = ["System.InvalidOperationException", "System.Collections.Generic.KeyNotFoundException"],
+            Stack =
+            [
+                "System.Collections.Generic.Dictionary`2.get_Item+23",
+                "VanillaPlusUI.Display.Art+<>c__DisplayClass12_0.<ModelIcon>g__Load|3+31",
+                "VanillaPlusUI.Core.StandIn.<System.Collections.Generic.IDictionary<TKey,TValue>.Add>b__0",
+                "mod:SomeMod", "unknown",
+            ],
+        };
+
+        error.ToJson().ShouldBe(Read("every-error.json"));
+    }
+
     /// <summary>
     ///     The service would drop a field that these files lack, without an error.
     /// </summary>
     [Fact]
     public void TheFilesHaveEveryFieldThatTheModCanWrite()
     {
-        string known = Read("every-field.json") + Read("every-count.json");
+        string known = Read("every-field.json") + Read("every-count.json") + Read("every-error.json");
 
         typeof(MismatchReport)
             .Assembly.GetTypes()

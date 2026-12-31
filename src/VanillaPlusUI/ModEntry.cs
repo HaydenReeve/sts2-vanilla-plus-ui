@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Runs;
 
 using VanillaPlusUI.Core;
+using VanillaPlusUI.Core.Reports;
 using VanillaPlusUI.Display;
 using VanillaPlusUI.Forecast;
 using VanillaPlusUI.Forecast.Fights;
@@ -32,16 +33,7 @@ public static class ModEntry
     private static readonly SavedSwitch saved = new("switch.txt");
 
     /// <summary>
-    ///     Everything of the mod's that the game calls runs through this.
-    /// </summary>
-    internal static Failsafe Failsafe { get; } = new(
-        PutBack,
-        action => Callable.From(action).CallDeferred(),
-        message => Log.Warn($"[VanillaPlusUI] {message}")
-    );
-
-    /// <summary>
-    ///     Whether the mod sends its wrong forecasts. Only tests replace it.
+    ///     Whether the mod reports what goes wrong in it. Only tests replace it.
     /// </summary>
     internal static ReportSwitch Reports { get; set; } = new(ReportSwitch.SERVICE)
     {
@@ -49,6 +41,16 @@ public static class ModEntry
         AlwaysLogs = true,
 #endif
     };
+
+    /// <summary>
+    ///     Everything of the mod's that the game calls runs through this.
+    /// </summary>
+    internal static Failsafe Failsafe { get; } = new(
+        PutBack,
+        action => Callable.From(action).CallDeferred(),
+        message => Log.Warn($"[VanillaPlusUI] {message}"),
+        (error, effect, during) => Reports.Tell(error, effect, during)
+    );
 
     /// <summary>
     ///     Runs once during Slay the Spire 2 mod initialization.
@@ -72,7 +74,7 @@ public static class ModEntry
             ModelReader.CompileAhead();
             Window window = ((SceneTree)Engine.GetMainLoop()).Root;
             window.SizeChanged += OnResized;
-            Failsafe.Attempt(() => SettingsRow.Attach(harmony));
+            Failsafe.Attempt(() => SettingsRow.Attach(harmony, true));
             Failsafe.Attempt(RestoreSwitch);
             // Last, so the key can't bring back a mod that never finished loading.
             window.WindowInput += OnInput;
@@ -80,8 +82,11 @@ public static class ModEntry
         }
         catch (Exception ex)
         {
-            Failsafe.Trip(ex);
+            Failsafe.Trip(ex, ErrorEffect.NotLoaded);
             Failsafe.Attempt(() => harmony.UnpatchAll(harmony.Id));
+            // The settings then show only the box for reports, so the report of this error can still go out.
+            if (Reports.IsOffered)
+                Failsafe.Attempt(() => SettingsRow.Attach(harmony, false));
         }
     }
 

@@ -178,6 +178,7 @@ internal static class Art
         catch (Exception ex)
         {
             Log.Warn($"[VanillaPlusUI] Failed to load texture {fullPath}: {ex.Message}");
+            ModEntry.Reports.Tell(ex);
         }
 
         return Missing;
@@ -292,6 +293,7 @@ internal static class Art
         catch (Exception ex)
         {
             Log.Warn($"[VanillaPlusUI] Failed to load icon for {source}: {ex.Message}");
+            ModEntry.Reports.Tell(ex);
         }
 
         _ = brokenModels.Add(source);

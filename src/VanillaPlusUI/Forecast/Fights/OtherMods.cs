@@ -133,7 +133,7 @@ internal static class OtherMods
         if (GameplayMods.Refresh())
             Forget();
 
-        Task.Run(GameplayMods.Announce);
+        _ = Task.Run(() => ModEntry.Failsafe.Attempt(GameplayMods.Announce));
     }
 
     private static void Forget()
@@ -345,6 +345,7 @@ internal static class OtherMods
             Log.Warn(
                 $"[VanillaPlusUI] Couldn't read the patches on {method.DeclaringType.Name}.{method.Name}: {ex.Message}"
             );
+            ModEntry.Reports.Tell(ex);
             return [[new Patch(method, null, method.Module)]];
         }
     }

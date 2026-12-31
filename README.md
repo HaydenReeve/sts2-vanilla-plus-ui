@@ -80,27 +80,22 @@ The tickbox and the tooltip are built to work with a controller. So far, only a 
 
 When a forecast fails, its numbers show a `?`. Some errors during play switch the mod off instead. Press F9 or use the tickbox to switch it on again. In both cases, the mod writes the reason to the game's log.
 
-## Sending wrong forecasts
+## Sending bug reports
 
-The mod can send its wrong forecasts to its author, who uses them to fix it. It sends nothing until you tick **Send Wrong Forecasts** in the game's General settings, below the mod's other tickbox.
+The mod can tell its author what goes wrong in it. It sends nothing until you tick **Send Bug Reports** in the game's General settings.
 
-The service that takes the reports doesn't run yet. Until it does, the settings don't show that tickbox, and the mod doesn't send anything.
+The service for the reports doesn't run yet. Until it does, the settings don't show that tickbox.
 
 | When | What the mod sends | Most for each launch |
 | --- | --- | --- |
-| After a round that ends differently from its forecast | The round, as described below | 5 with a `?`, and 5 without |
-| After a fight | How many rounds it compared, how many were wrong, how many were right but showed a `?`, and what caused each `?`. A `?` that comes from chance alone doesn't count | 50 |
+| A round ends differently from its forecast | Everyone's HP, block, powers, orbs, relics, and intents, the encounter, the player count, the forecast, what happened, and the mods that change gameplay | 10 |
+| A fight ends | How many rounds it had, how many were wrong, had no forecast, or showed a `?` that chance alone doesn't explain, and what caused each `?` | 50 |
+| The mod hits an error or fails to start, or the last launch ended during its work | The kind of error, and where in the code it happened. Another mod's code shows only by its name | 10, each different |
 
-- **A round** has the HP, block, powers, orbs, and relics of everyone in the fight, and the enemies' intents. In co-op, that includes your teammates' characters. It also has the forecast and what happened, with the cards, powers, and relics behind it. It names the encounter and says how many players there were.
-- **Every report** has the version of the game and of this mod. A round also has the ID and version of each mod that changes gameplay, or doesn't say whether it does. The mod's author chose that ID.
-- **Never sent:** your name, your Steam ID, and your files. The same goes for your teammates'.
-- **Where it goes:** a service on Cloudflare checks each report and passes it on to Axiom, where the author reads it. Axiom deletes it after 30 days.
-- **Your IP address:** Cloudflare sees it, as it does for every website that it serves. The service uses it to limit how much one sender can send, and doesn't pass it on. The report doesn't contain it.
-- **To stop**, untick the box. Until you do, the mod remembers the tick, even if you remove the mod and install it again.
-- **What you have sent:** unticking the box drops any report that the mod hasn't finished sending. The author can't find and delete what you sent before, because nothing in it says who sent it.
-- **To see the reports**, read the `Mismatch report` and `Fight count` lines in the game's log. The log also shows reports that the mod doesn't send, such as those past the limits.
-
-If the service can't be reached or refuses a report, the mod stops sending until you next start the game.
+- **Every report** has the version of the game and of this mod.
+- **Never sent:** the text of an error, or anyone's name, Steam ID, or files.
+- **Where it goes:** a service on Cloudflare passes each report to Axiom, which deletes it after 30 days. The service sees your IP address and doesn't pass it on.
+- **To stop**, untick the box. The author can't delete what you sent before, because nothing in it says who sent it.
 
 ## Co-op
 

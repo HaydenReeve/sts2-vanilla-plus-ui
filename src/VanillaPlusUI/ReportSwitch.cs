@@ -1,6 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+
+using Godot;
+
+using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Modding;
 
 using VanillaPlusUI.Core.Reports;
 using VanillaPlusUI.Forecast;
@@ -8,7 +17,7 @@ using VanillaPlusUI.Forecast;
 namespace VanillaPlusUI;
 
 /// <summary>
-///     Whether the player lets the mod send its wrong forecasts to <paramref name="address"/>. The
+///     Whether the player lets the mod report what goes wrong in it to <paramref name="address"/>. The
 ///     answer is no until they tick the box for it. While the address is empty, there is no box and
 ///     nothing to switch on.
 /// </summary>
@@ -16,12 +25,16 @@ internal sealed class ReportSwitch(string address)
 {
     /// <summary>
     ///     The address of the service, from its scheme to its host. It is empty until the service runs.
-    ///     Fill it in, and take out the sentences in the README and the Workshop text that say that the
-    ///     service doesn't run.
+    ///     Fill it in, and take out the sentences in the README that say that the service doesn't run.
     /// </summary>
     public const string SERVICE = "";
 
     private static readonly SavedSwitch saved = new("reports.txt");
+
+    /// <summary>
+    ///     What sends each error from before <see cref="Restore"/>, which reads the choice that was saved.
+    /// </summary>
+    private readonly List<Action> early = [];
 
     private bool isRestored;
 
@@ -50,12 +63,56 @@ internal sealed class ReportSwitch(string address)
     /// </summary>
     public void Restore()
     {
-        if (isRestored)
+        lock (early)
+        {
+            if (isRestored)
+                return;
+
+            isRestored = true;
+            if (saved.IsOn == true)
+                Set(true);
+
+            if (IsOn)
+                early.ForEach(send => send());
+
+            early.Clear();
+        }
+    }
+
+    /// <summary>
+    ///     Reports <paramref name="error"/>, which did <paramref name="effect"/> during the work that
+    ///     <paramref name="during"/> names. It does so only if the box is ticked now, or turns out to be
+    ///     when it comes on the screen. Any thread can call this.
+    /// </summary>
+    public void Tell(
+        Exception error,
+        ErrorEffect effect = ErrorEffect.Skipped,
+        [CallerMemberName] string? during = null
+    )
+    {
+        if (!IsOffered)
             return;
 
-        isRestored = true;
-        if (saved.IsOn == true)
-            Set(true);
+        lock (early)
+        {
+            if (IsOn)
+                Send();
+            else if (!isRestored && early.Count < ReportSender.MOST_ERRORS)
+                early.Add(Send);
+        }
+
+        void Send()
+        {
+            ReportSender? sender = Sender;
+            // The mod doesn't watch this task, because to report its own error could loop for good.
+            _ = Task.Run(() => sender?.SendError(
+                    (ErrorReport.Of(error, effect, during, Harmony.GetOriginalMethodFromStackframe) with
+                    {
+                        ModVersion = MismatchReader.ModVersion, GameVersion = ModHelper.GetGameVersion(),
+                    }).ToJson()
+                )
+            );
+        }
     }
 
     /// <summary>
@@ -68,22 +125,52 @@ internal sealed class ReportSwitch(string address)
     }
 
     /// <summary>
-    ///     Starts or stops following the rounds and sending what comes of them.
+    ///     Starts or stops following the mod's work and the rounds, and sending what comes of them.
     /// </summary>
     public void Set(bool isOn)
     {
-        IsOn = isOn && IsOffered;
+        if (isOn && IsOffered)
+        {
+            Sender ??= new ReportSender(new Uri(address), message => Log.Warn($"[VanillaPlusUI] {message}"));
+            Sender.Start();
+            IsOn = true;
+            ModEntry.Failsafe.Attempt(FollowWork);
+        }
+        else
+        {
+            IsOn = false;
+            Sender?.Stop();
+            ModEntry.Failsafe.LastWork?.Dispose();
+            ModEntry.Failsafe.LastWork = null;
+        }
+
+        // A game update can break this, and the box must still work then.
+        ModEntry.Failsafe.Attempt(FollowRounds);
+    }
+
+    private void FollowRounds()
+    {
         // What was counted before the player agreed doesn't go into the next count, so this starts over.
         ForecastLog.Detach();
         if (IsOn || AlwaysLogs)
             ForecastLog.Attach();
+    }
 
-        if (IsOn)
-        {
-            Sender ??= new ReportSender(new Uri(address), message => Log.Warn($"[VanillaPlusUI] {message}"));
-            Sender.Start();
-        }
-        else
-            Sender?.Stop();
+    /// <summary>
+    ///     Starts to keep the name of the mod's work, and reports the work that the last launch ended in.
+    /// </summary>
+    private void FollowWork()
+    {
+        if (ModEntry.Failsafe.LastWork is not null)
+            return;
+
+        ModEntry.Failsafe.LastWork = LastWork.Open(
+            Path.Combine(OS.GetUserDataDir(), "VanillaPlusUI.last-work"),
+            MismatchReader.ModVersion,
+            ModHelper.GetGameVersion()
+        );
+        if (ModEntry.Failsafe.LastWork?.Crash is
+            { } crash)
+            _ = Sender!.SendError(crash.ToJson());
     }
 }

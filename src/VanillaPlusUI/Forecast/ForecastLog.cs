@@ -65,12 +65,7 @@ internal static class ForecastLog
     private static PendingForecast? pending;
 
     /// <summary>
-    ///     How many rounds of this fight had no forecast.
-    /// </summary>
-    private static int missing;
-
-    /// <summary>
-    ///     How the rounds of this fight that had a forecast came out.
+    ///     How the rounds of this fight came out.
     /// </summary>
     private static FightCount count = new();
 
@@ -108,7 +103,7 @@ internal static class ForecastLog
     public static int Faults { get; private set; }
 
     /// <summary>
-    ///     Logs <paramref name="fault"/>, which a forecast of <paramref name="combat"/> goes on without,
+    ///     Logs and reports <paramref name="fault"/>, which a forecast of <paramref name="combat"/> goes on without,
     ///     with its stack, once in a fight.
     /// </summary>
     public static void Contain(Exception fault, ICombatState combat)
@@ -122,8 +117,11 @@ internal static class ForecastLog
         }
 
         string text = fault.ToString();
-        if (faults.Add(string.Join('\n', text.Split('\n').Take(5))))
-            Log.Warn($"[VanillaPlusUI] A forecast goes on without a part that failed: {text}");
+        if (!faults.Add(string.Join('\n', text.Split('\n').Take(5))))
+            return;
+
+        Log.Warn($"[VanillaPlusUI] A forecast goes on without a part that failed: {text}");
+        ModEntry.Reports.Tell(fault);
     }
 
     /// <summary>
@@ -367,7 +365,6 @@ internal static class ForecastLog
     private static void StartCount()
     {
         count = new FightCount();
-        missing = 0;
     }
 
     private static void Follow(ICombatState combat, ForecastResult? forecast)
@@ -379,7 +376,7 @@ internal static class ForecastLog
 
         if (forecast is null)
         {
-            missing++;
+            count = count with { MissingRounds = count.MissingRounds + 1 };
             Log.Warn($"[VanillaPlusUI] No forecast for round {combat.RoundNumber}.");
             return;
         }
@@ -486,12 +483,12 @@ internal static class ForecastLog
     private static void LogCount()
     {
         Log.Info(
-            $"[VanillaPlusUI] Fight over: {count.Rounds - count.WrongRounds} rounds right, {count.WrongRounds} wrong, {missing} without a forecast."
+            $"[VanillaPlusUI] Fight over: {count.Rounds - count.WrongRounds} rounds right, {count.WrongRounds} wrong, {count.MissingRounds} without a forecast."
         );
     }
 
     /// <summary>
-    ///     Logs the count of the fight and hands it over, unless no round was compared.
+    ///     Logs the count of the fight and hands it over, unless it has no round.
     /// </summary>
     private static void SendCount()
     {
@@ -500,7 +497,7 @@ internal static class ForecastLog
             ModVersion = MismatchReader.ModVersion, GameVersion = ModHelper.GetGameVersion(),
         };
         StartCount();
-        if (done.Rounds > 0)
+        if (done.Rounds + done.MissingRounds > 0)
             Write("Fight count", done.ToJson, (sender, json) => sender.SendCount(json));
     }
 

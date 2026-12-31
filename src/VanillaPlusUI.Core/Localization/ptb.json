@@ -10,6 +10,6 @@
   "Or": "ou",
   "NotCounted": "Não contabilizado",
   "AnotherMod": "Outro mod pode alterar isto",
-  "SendReports": "Enviar Previsões Erradas",
-  "SendReportsDetails": "Quando uma rodada não terminar como a previsão indicava, os detalhes desse combate serão enviados ao autor do mod: PV, efeitos, relíquias, inimigos e os mods que alteram a jogabilidade. Após cada combate, também serão enviados o número de rodadas que mostraram um ? e o que o causou. Seu nome, seu ID Steam e seus arquivos nunca são enviados."
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game crashes in it, send a report to its author. Reports can include the fight, the error, the versions, and the names of some of your mods. After each fight, also send how many rounds were wrong, missing, or marked with a ?, and what caused each ?. Your name, your Steam ID, and your files are never sent."
 }

@@ -10,6 +10,6 @@
   "Or": "veya",
   "NotCounted": "Hesaba katılmadı",
   "AnotherMod": "Başka bir mod bunu değiştirebilir",
-  "SendReports": "Yanlış Tahminleri Gönder",
-  "SendReportsDetails": "Bir raunt tahmin edildiği gibi bitmezse o savaşın ayrıntıları modun yapımcısına gönderilir: CP, güçlendirmeler ve güçsüzleştirmeler, kalıntılar, düşmanlar ve oynanışı değiştiren modlar. Her savaştan sonra ayrıca kaç rauntta ? görüldüğü ve buna neyin yol açtığı gönderilir. Adın, Steam ID’n ve dosyaların asla gönderilmez."
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game crashes in it, send a report to its author. Reports can include the fight, the error, the versions, and the names of some of your mods. After each fight, also send how many rounds were wrong, missing, or marked with a ?, and what caused each ?. Your name, your Steam ID, and your files are never sent."
 }

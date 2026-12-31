@@ -10,6 +10,6 @@
   "Or": "or",
   "NotCounted": "Not counted",
   "AnotherMod": "Another mod may change this",
-  "SendReports": "Send Wrong Forecasts",
-  "SendReportsDetails": "When a round doesn’t end as the forecast said, send the details of that fight to the mod’s author: HP, powers, relics, enemies, and the mods that change gameplay. After each fight, also send how many rounds showed a ?, and what caused it. Your name, your Steam ID, and your files are never sent."
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game crashes in it, send a report to its author. Reports can include the fight, the error, the versions, and the names of some of your mods. After each fight, also send how many rounds were wrong, missing, or marked with a ?, and what caused each ?. Your name, your Steam ID, and your files are never sent."
 }

@@ -10,6 +10,6 @@
   "Or": "或",
   "NotCounted": "未计入",
   "AnotherMod": "其他模组可能会改变此项",
-  "SendReports": "发送错误的预测",
-  "SendReportsDetails": "当一轮的结果与预测不符时，会向本模组作者发送该场战斗的详情：生命值、增益与负面效果、遗物、敌人，以及改变玩法的模组。每场战斗结束后，还会发送有多少轮出现了“?”及其原因。你的名字、Steam ID和文件绝不会被发送。"
+  "SendReports": "Send Bug Reports",
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game crashes in it, send a report to its author. Reports can include the fight, the error, the versions, and the names of some of your mods. After each fight, also send how many rounds were wrong, missing, or marked with a ?, and what caused each ?. Your name, your Steam ID, and your files are never sent."
 }

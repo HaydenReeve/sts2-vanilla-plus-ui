@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -23,6 +24,11 @@ public sealed class ReportSender
     public const int MOST_COUNTS = 50;
 
     /// <summary>
+    ///     The most errors in one launch, each different from the others.
+    /// </summary>
+    public const int MOST_ERRORS = 10;
+
+    /// <summary>
     ///     The most wrong rounds in one launch, with a <c>?</c> and again without.
     /// </summary>
     public const int MOST_MISMATCHES = 5;
@@ -43,10 +49,17 @@ public sealed class ReportSender
     ) { Timeout = TimeSpan.FromSeconds(5) };
 
     private readonly Lock gate = new();
+
+    /// <summary>
+    ///     The errors that this launch has already tried to send.
+    /// </summary>
+    private readonly HashSet<string> known = [];
+
     private readonly Action<string> log;
     private readonly Uri service;
 
     private int counts;
+    private int errors;
     private volatile bool hasFailed;
     private Task last = Task.CompletedTask;
     private int marked;
@@ -106,6 +119,20 @@ public sealed class ReportSender
     public Task SendCount(string count)
     {
         return Send("marks", count, ref counts, MOST_COUNTS);
+    }
+
+    /// <summary>
+    ///     Queues the report of an error, unless this launch has queued the same one before, and returns
+    ///     at once. The task ends once it is sent or dropped.
+    /// </summary>
+    public Task SendError(string report)
+    {
+        lock (gate)
+        {
+            return wanted is null || !known.Add(report)
+                ? Task.CompletedTask
+                : Send("error", report, ref errors, MOST_ERRORS);
+        }
     }
 
     private Task Send(string path, string text, ref int sent, int most)
