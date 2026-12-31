@@ -6,7 +6,7 @@
 
 A Slay the Spire 2 mod that shows what the round will cost before you end your turn.
 
-It shows the damage each player and enemy takes, the block that covers it, and the HP lost. It is built to be cosmetic only, so your co-op teammates don't need it.
+It shows the damage each player and enemy takes, the block that covers it, and the HP gained or lost. It is built to be cosmetic only, so your co-op teammates don't need it.
 
 > **Beta.** When a number is wrong, [open an issue](https://github.com/HaydenReeve/sts2-vanilla-plus-ui/issues) with a screenshot of the turn.
 
@@ -24,16 +24,15 @@ The game uses a separate `modded` save profile when a mod loads. The first time,
 
 ## The line beside a health bar
 
-A line appears beside a creature's health bar when it will lose HP, or when its block stops every hit. The line reads as a sum that starts with the creature's current block, the number in its shield icon.
+The line beside each player's health bar shows how the round ends: the block left, and the HP gained or lost. An enemy has a line when its HP will change.
 
 <img src="assets/readme/line.webp" width="640" alt="A health bar with 7 block, then 3 more block, 19 damage, 8 damage from Vulnerable, and 3 healing, for a total of 14 HP lost.">
 
 | You see | It means |
 | --- | --- |
-| An icon with a number | Something that hits, hurts, blocks, or heals, and by how much |
-| A heart after `=` | The HP lost |
-| A skull after `=` | The creature dies, or may die when a `?` follows |
-| A shield after `=` | Your block stops every hit, and this much is left |
+| A shield | The block left |
+| A heart | The HP gained or lost |
+| A skull | The creature dies, or may die when a `?` follows |
 
 When the outcome depends on chance, each creature's line shows the result that costs it the most HP.
 
@@ -45,14 +44,13 @@ Point at the bar or the line to read the round in order. With a controller, focu
 
 The tooltip follows the game's language, in every language the game offers. AI wrote the translations. Corrections to the files in `src/VanillaPlusUI.Core/Localization/` are welcome.
 
-The forecast covers the end of your turn and the enemies' turn. It leaves out what happens as your next turn starts. After you end your turn, the line stays, and each part of it disappears as the game plays it. If the round goes differently, the line disappears.
+The forecast covers the end of your turn and the enemies' turn. It leaves out what happens as your next turn starts. After you end your turn, the line stays and shows what is still to come. If the round goes differently, the line disappears.
 
 ## Hovering a card
 
 While you hover, hold, or aim a card, the lines show the round with that card played. If a card has several possible targets, aim it at one to see this.
 
 - A green number is better for you, and a red number is worse.
-- A faded part of the line is an attack that the card stops.
 - A card with random hits shows their total. Each enemy whose result depends on chance shows a range of HP loss or its chance to die.
 
 ![Shrug It Off hovered in the hand. The block in the line is green, because playing the card leaves you more block.](assets/readme/card.webp)
