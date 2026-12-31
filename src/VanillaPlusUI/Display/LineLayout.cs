@@ -59,7 +59,9 @@ internal sealed record LineSize
 ///     Where everything on a line is, from the bar's right end and its middle line.
 /// </summary>
 /// <param name="EqualsSign">Where the equals sign starts.</param>
-/// <param name="Up">How far above the middle line the equals sign is.</param>
+/// <param name="Up">
+///     How far the line goes up when it has no room.
+/// </param>
 /// <param name="Heart">
 ///     The heart or the skull, which is empty when the line has neither.
 /// </param>
