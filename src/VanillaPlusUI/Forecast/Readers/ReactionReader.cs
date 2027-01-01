@@ -416,16 +416,21 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Returns a mark for each power from another mod that does something as <paramref name="dead"/>
-    ///     loses it. Nobody follows that, because the game has often taken them out of the fight by then.
+    ///     Returns what the powers of <paramref name="dead"/> from other mods do as the game takes them
+    ///     away.
     /// </summary>
     public IEnumerable<ForecastEffect> OnLoss(Creature dead, RoundStep step, Ledger ledger)
     {
+        const string hook = nameof(PowerModel.AfterRemoved);
+        Dictionary<string, object?> arguments = new() { ["oldOwner"] = dead };
         CreatureState state = ledger[CreatureMap.IdOf(dead)];
         return dead
             .Powers.Concat(listeners.Gained(state, UnreadEffects.ActsAsItGoes))
-            .Where(p => UnreadEffects.ActsAsItGoes(p.GetType()) && state.PowerAmount(PowerKeys.Of(p)) != 0)
-            .SelectMany(p => Unknown(p, nameof(PowerModel.AfterRemoved), step, ledger));
+            .Where(p => UnreadEffects.ActsAsItGoes(p.GetType())
+                && state.PowerAmount(PowerKeys.Of(p)) != 0
+                && p.ShouldPowerBeRemovedAfterOwnerDeath()
+            )
+            .SelectMany(p => code.React(p, hook, step, arguments, ledger, now => Unknown(p, hook, step, now)));
     }
 
     /// <summary>
@@ -847,7 +852,11 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         return holder.Side == creature.Side ? reach.Friends : reach.Foes;
     }
 
-    private IReadOnlyList<ForecastEffect> Unknown(AbstractModel listener, string hook, RoundStep step, Ledger ledger)
+    /// <summary>
+    ///     Returns marks for everyone that <paramref name="listener"/> can reach, as nobody knows what it
+    ///     does in <paramref name="hook"/>.
+    /// </summary>
+    public IReadOnlyList<ForecastEffect> Unknown(AbstractModel listener, string hook, RoundStep step, Ledger ledger)
     {
         if (step != RoundStep.CardPlay)
         {

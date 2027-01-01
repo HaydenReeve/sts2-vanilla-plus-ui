@@ -198,7 +198,7 @@ internal sealed class FightCode
         {
             bool forgets = (plays || isFollowed) && Forgets(part, notes);
             if (part.Steps.Any(s => s is MoveAttack)
-                || (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener)))
+                || (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener, step)))
                 return unread(now);
 
             IReadOnlyList<ForecastEffect> effects = Effects(part, listener, _ => [], step, notes, now);
@@ -256,9 +256,9 @@ internal sealed class FightCode
     ///     Whether <paramref name="trace"/> of <paramref name="listener"/> changes any power but its own
     ///     stacks while the enemies' turn is still to come. The rest of the round asks its code for those.
     /// </summary>
-    private static bool GivesOthers(Trace trace, AbstractModel listener)
+    private static bool GivesOthers(Trace trace, AbstractModel listener, RoundStep step)
     {
-        return UnreadEffects.MayGive(listener.GetType())
+        return UnreadEffects.MayGive(listener.GetType(), step)
             && trace.Steps.Any(s => s switch
                 {
                     CardPower given => given.Target is not CardTarget.One one || !IsOwn(given.PowerId, one.Id),
@@ -326,7 +326,7 @@ internal sealed class FightCode
 
         FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, model)
         {
-            Picked = picked, Lives = lives,
+            Picked = picked, Lives = lives, IsGone = method.Name == nameof(PowerModel.AfterRemoved),
         };
         CodeTracer tracer = new(vocabulary);
         Trace? trace = ModelCode.Follow(tracer, method, values, Trace.Empty with { Memory = notes });
@@ -377,7 +377,7 @@ internal sealed class FightCode
                         Id: var target,
                     },
                 } given => [CardReader.Give(given, target, model.Id.ToString(), modifiers, stages.FightContinues)],
-                // The game passes over the dead, and they deal no damage.
+                // The game passes over the dead.
                 Hit hit =>
                 [
                     new Deferred(l =>
@@ -391,12 +391,15 @@ internal sealed class FightCode
         }
     }
 
-    private bool IsAbleToDeal(DamageRequest request, Ledger ledger)
+    /// <summary>
+    ///     Whether the dealer that <paramref name="request"/> names, if any, still has HP. The game lets
+    ///     the dead deal no damage.
+    /// </summary>
+    private static bool IsAbleToDeal(DamageRequest request, Ledger ledger)
     {
         return request.Dealer is not
                 { } dealer
-            || !ledger.Contains(dealer)
-            || ledger[dealer].IsAlive;
+            || ledger[dealer].Hp > 0;
     }
 
     /// <summary>

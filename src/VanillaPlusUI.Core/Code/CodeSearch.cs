@@ -59,12 +59,14 @@ public static class CodeSearch
     /// <summary>
     ///     Returns the methods that <paramref name="code"/> names. Instead of a call through reflection or
     ///     a delegate, it returns the methods in the static fields that the code reads, which are what it
-    ///     can run. That call stays when there are none.
+    ///     can run. That call stays when there are none. A handler that the code only takes off an event
+    ///     isn't run there, so it is left out.
     /// </summary>
     public static IEnumerable<MethodBase> CallsIn(IReadOnlyList<Instruction> code)
     {
         IReadOnlyList<MethodBase>? named = null;
         return code
+            .Where((_, at) => !IsTakenOff(code, at))
             .Select(i => i.Operand)
             .OfType<MethodBase>()
             .SelectMany(m => (IsReflection(m) || RunsDelegate(m)) && (named ??= NamedIn(code)).Count > 0
@@ -88,6 +90,21 @@ public static class CodeSearch
     {
         return method.Name is nameof(Action.Invoke) or nameof(Delegate.DynamicInvoke)
             && method.DeclaringType?.IsAssignableTo(typeof(Delegate)) == true;
+    }
+
+    /// <summary>
+    ///     Whether the instruction at <paramref name="at"/> names a handler for an event to let go of, when it
+    ///     is a method of the object itself. The compiler makes a delegate of it first.
+    /// </summary>
+    private static bool IsTakenOff(IReadOnlyList<Instruction> code, int at)
+    {
+        return code[at].Op == OpCodes.Ldftn
+            && at + 2 < code.Count
+            && code[at + 2].Operand is MethodBase
+            {
+                IsSpecialName: true,
+            } accessor
+            && accessor.Name.StartsWith("remove_", StringComparison.Ordinal);
     }
 
     private static List<MethodBase> NamedIn(IReadOnlyList<Instruction> code)

@@ -78,7 +78,7 @@ internal sealed class DeathReader : IReactiveReader
             return [new Deferred(l => Follow(died, step, l))];
 
         return IsAnswered(map[died.Creature])
-            || SaverOf(died, step, ledger, out string? doubt) is not null
+            || SaverOf(died, step, ledger, out AbstractModel? doubt) is not null
             || doubt is not null
                 ? [new NotPreviewed(card!)]
                 : [.. reactions.BeforeDeathInACard(died.Creature, ledger), .. Follow(died, step, ledger)];
@@ -96,7 +96,12 @@ internal sealed class DeathReader : IReactiveReader
     ///     Returns the first thing that prevents the death. <paramref name="doubt"/> names one that might
     ///     have, whose code can't be read.
     /// </summary>
-    private (AbstractModel Model, Creature Holder)? SaverOf(Died died, RoundStep step, Ledger ledger, out string? doubt)
+    private (AbstractModel Model, Creature Holder)? SaverOf(
+        Died died,
+        RoundStep step,
+        Ledger ledger,
+        out AbstractModel? doubt
+    )
     {
         doubt = null;
 
@@ -109,22 +114,50 @@ internal sealed class DeathReader : IReactiveReader
             if (dies is 0)
                 return (model, holder);
 
-            if (dies is not 1)
-                doubt = model.Id.ToString();
+            if (dies is not 1 || DecidesLate(model, map[died.Creature], step, ledger))
+                doubt = model;
         }
 
         return null;
     }
 
+    /// <summary>
+    ///     Whether <paramref name="model"/>, which another mod adds, does something before the game asks
+    ///     it about the death of <paramref name="creature"/>, which may change what it says.
+    /// </summary>
+    private bool DecidesLate(AbstractModel model, Creature creature, RoundStep step, Ledger ledger)
+    {
+        const string hook = nameof(AbstractModel.BeforeDeath);
+        return !LedgerListeners.IsFromGame(model)
+            && ModelCode.Answers(model.GetType(), hook)
+            && code.React(
+                    model,
+                    hook,
+                    step,
+                    new Dictionary<string, object?> { ["creature"] = creature },
+                    ledger,
+                    _ => [new LeaveOut(CreatureMap.IdOf(creature), model.Id.ToString())]
+                )
+                .Count
+            > 0;
+    }
+
+    /// <summary>
+    ///     Returns what comes of a death. Only other mods are asked what they do before it, because
+    ///     nothing of the game's own changes HP or block then.
+    /// </summary>
     private IReadOnlyList<ForecastEffect> Follow(Died died, RoundStep step, Ledger ledger)
     {
         Creature creature = map[died.Creature];
         List<ForecastEffect> effects = [];
-        (AbstractModel Model, Creature Holder)? saver = SaverOf(died, step, ledger, out string? doubt);
-        if (doubt is not null)
-            effects.Add(new LeaveOut(died.Creature, doubt));
+        (AbstractModel Model, Creature Holder)? saver = SaverOf(died, step, ledger, out AbstractModel? doubt);
 
-        // None of the game's own does anything to HP or block before the death.
+        if (doubt is not null)
+        {
+            effects.Add(new LeaveOut(died.Creature, doubt.Id.ToString()));
+            effects.AddRange(reactions.Unknown(doubt, nameof(AbstractModel.AfterPreventingDeath), step, ledger));
+        }
+
         IReadOnlyList<(AbstractModel Model, Creature)> answering = reactions.OnDeath(ledger).ToList();
         effects.AddRange(
             Answers(answering.Where(l => !LedgerListeners.IsFromGame(l.Model)), nameof(AbstractModel.BeforeDeath))

@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Models.Relics;
 using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast.Cards;
 using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
@@ -77,6 +78,7 @@ internal static class UnreadEffects
         .. acting, .. ReactionReader.TurnHooks, .. ReactionReader.AnswerHooks,
         nameof(AbstractModel.BeforePowerAmountChanged), nameof(AbstractModel.AfterOrbEvoked),
         nameof(AbstractModel.BeforeDeath), nameof(AbstractModel.AfterDeath),
+        nameof(AbstractModel.AfterPreventingDeath),
     ];
 
     private static readonly HashSet<string> creatureChanges =
@@ -140,11 +142,12 @@ internal static class UnreadEffects
     private static readonly OverrideFinder givers = new(
         typeof(AbstractModel).Assembly,
         [.. hooks.TakeWhile(h => h != nameof(AbstractModel.AfterBlockCleared))],
-        m => m.DeclaringType == typeof(PowerCmd) && m.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount)
+        ReactionReader.GivesPower
     );
 
     /// <summary>
-    ///     What changes HP or block, or gives a power, as it goes. Whatever takes it away follows that.
+    ///     What changes HP or block, or gives a power, as it goes. Code that takes away its own power
+    ///     follows that.
     /// </summary>
     private static readonly OverrideFinder endings = new(
         typeof(AbstractModel).Assembly,
@@ -370,7 +373,7 @@ internal static class UnreadEffects
         return (type.IsAssignableTo(typeof(RelicModel)) || type.IsAssignableTo(typeof(PowerModel)))
             && type.Assembly != typeof(AbstractModel).Assembly
             && !GameplayMods.IsCosmetic(type)
-            && (finder.Matches(type) || endings.Matches(type))
+            && (finder.Matches(type) || HasEnding(type))
             && !triggers.Matches(type)
             && !players.Matches(type);
     }
@@ -379,9 +382,9 @@ internal static class UnreadEffects
     ///     Whether a model of <paramref name="type"/> may give a power while the enemies' turn is still to
     ///     come.
     /// </summary>
-    public static bool MayGive(Type type)
+    public static bool MayGive(Type type, RoundStep step)
     {
-        return givers.Matches(type) || endings.Matches(type);
+        return givers.Matches(type) || (step <= RoundStep.EnemyActions && HasEnding(type));
     }
 
     /// <summary>
@@ -390,7 +393,16 @@ internal static class UnreadEffects
     /// </summary>
     public static bool ActsAsItGoes(Type type)
     {
-        return endings.Matches(type) && MayFollow(type);
+        return HasEnding(type) && MayFollow(type);
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="type"/> is a power that matches <see cref="endings"/>. A relic has a
+    ///     method of the same name, which never runs in a round.
+    /// </summary>
+    private static bool HasEnding(Type type)
+    {
+        return type.IsAssignableTo(typeof(PowerModel)) && endings.Matches(type);
     }
 
     private static bool Acts(Type type)
@@ -398,7 +410,7 @@ internal static class UnreadEffects
         return !GameplayMods.IsCosmetic(type)
             && ((finder.Matches(type) && !ReactionReader.FollowsOrbs(type))
                 || (type.Assembly != typeof(AbstractModel).Assembly
-                    && (givers.Matches(type) || triggers.Matches(type) || endings.Matches(type))));
+                    && (givers.Matches(type) || triggers.Matches(type) || HasEnding(type))));
     }
 
     /// <summary>

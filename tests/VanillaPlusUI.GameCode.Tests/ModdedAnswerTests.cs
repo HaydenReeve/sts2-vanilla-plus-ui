@@ -7,23 +7,25 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
+
+using VanillaPlusUI.Forecast;
 
 using Xunit;
 
 namespace VanillaPlusUI.GameCode.Tests;
 
 /// <summary>
-///     Plays rounds with another mod's powers that do something when a creature is hit, when one dies, or
-///     as they go.
+///     Plays rounds with another mod's powers that do something when a creature is hit, when one dies,
+///     or as they go.
 /// </summary>
 public class ModdedAnswerTests
 {
@@ -33,7 +35,9 @@ public class ModdedAnswerTests
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(CounterPower), typeof(LashPower), typeof(AvengePower), typeof(OmenPower), typeof(BoomPower),
-        typeof(FusePower), typeof(BequestPower),
+        typeof(GrudgePower), typeof(FusePower), typeof(BequestPower), typeof(LateBequestPower),
+        typeof(HastyFusePower), typeof(CarefulFusePower), typeof(LonelyFusePower), typeof(LastingFusePower),
+        typeof(AlarmPower), typeof(SecondWindPower), typeof(RescuePower),
     ];
 
     /// <summary>
@@ -94,15 +98,32 @@ public class ModdedAnswerTests
     }
 
     /// <summary>
+    ///     The power on you names whoever gave it to you as its dealer. That is the first enemy, and you
+    ///     killed it before the round.
+    /// </summary>
+    [GameFact]
+    public void ADealerWhoDiedEarlierDealsNoDamage()
+    {
+        using Fight fight = new(2);
+        Creature dealer = fight.Enemies[0];
+        Fight.SetHp(dealer, 1, 40);
+        fight.Give<GrudgePower>(fight.You, 4);
+        fight.PlayNow(fight.Add(PileType.Hand, typeof(StrikeIronclad)), dealer);
+
+        fight.AssertRight(70);
+    }
+
+    /// <summary>
     ///     The power loses a stack as your turn ends. It hits every enemy for 7 when it goes.
     /// </summary>
     [GameTheory]
-    [InlineData(1, 33)]
-    [InlineData(2, 40)]
-    public void APowerThatHitsAsItGoesIsForecast(int turns, int hp)
+    [InlineData(typeof(FusePower), 1, 33)]
+    [InlineData(typeof(FusePower), 2, 40)]
+    [InlineData(typeof(HastyFusePower), 1, 33)]
+    public void APowerThatHitsAsItGoesIsForecast(Type power, int turns, int hp)
     {
         using Fight fight = new(2);
-        fight.Give<FusePower>(fight.You, turns);
+        fight.Give(fight.You, power, turns);
 
         fight.AssertRight(60);
 
@@ -110,38 +131,108 @@ public class ModdedAnswerTests
     }
 
     /// <summary>
-    ///     The enemy kills the other player before the power has worn off. It hits the enemy as it goes with
-    ///     them.
+    ///     The enemy kills the other player before the power has worn off. It hits the enemy as it goes
+    ///     with them.
     /// </summary>
     [GameFact]
-    public void APowerThatHitsAsItsOwnerDiesLeavesAMark()
+    public void APowerThatHitsAsItsOwnerDiesIsForecast()
     {
         using Fight fight = new(playerCount: 2);
         Creature other = fight.Others.Single();
         Fight.SetHp(other, 5, 80);
         fight.Give<FusePower>(other, 9);
 
-        AssertMarked(fight.Play(), typeof(FusePower));
+        fight.AssertRight(70);
 
-        fight.EndTurn().Enemies[0].CurrentHp.ShouldBe(33);
+        fight.Enemies[0].CurrentHp.ShouldBe(33);
     }
 
     /// <summary>
-    ///     It gives the enemies Strength as it goes, before they attack.
+    ///     One looks whether its owner is dead, one stays with them, and one only stops listening.
     /// </summary>
     [GameTheory]
-    [InlineData(1, 54)]
-    [InlineData(2, 60)]
-    public void APowerThatGivesAnotherAsItGoesLeavesAMarkOnlyThen(int turns, int hp)
+    [InlineData(typeof(CarefulFusePower))]
+    [InlineData(typeof(LastingFusePower))]
+    [InlineData(typeof(AlarmPower))]
+    public void APowerThatDoesNothingAsItsOwnerDiesLeavesNoMark(Type power)
     {
-        using Fight fight = new(2);
-        fight.Give<BequestPower>(fight.You, turns);
+        using Fight fight = new(playerCount: 2);
+        Creature other = fight.Others.Single();
+        Fight.SetHp(other, 5, 80);
+        fight.Give(other, power, 9);
+
+        fight.AssertRight(70);
+
+        fight.Enemies[0].CurrentHp.ShouldBe(40);
+    }
+
+    /// <summary>
+    ///     The power only makes up its mind to save you as you die.
+    /// </summary>
+    [GameTheory]
+    [InlineData(5, true, 20)]
+    [InlineData(80, false, 70)]
+    public void WhatDecidesAsYouDieWhetherToSaveYouLeavesAMark(int hp, bool isMarked, int left)
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.You, hp, 80);
+        fight.Give<SecondWindPower>(fight.You, 20);
 
         Comparison comparison = fight.Play();
 
         comparison.Differences.ShouldBeEmpty();
-        comparison.Unread.Count.ShouldBe(turns == 1 ? 1 : 0);
-        if (turns == 1)
+        comparison.Unread.Count.ShouldBe(isMarked ? 1 : 0);
+        fight.You.CurrentHp.ShouldBe(left);
+    }
+
+    /// <summary>
+    ///     The Poison kills the first enemy. The game has taken that out of the fight before its power
+    ///     goes, so the power finds nobody to hit.
+    /// </summary>
+    [GameFact]
+    public void APowerOfAnEnemyFindsNobodyOnceThatIsDead()
+    {
+        using Fight fight = new(2);
+        fight.Give<LonelyFusePower>(fight.Enemies[0], 9).Give<PoisonPower>(fight.Enemies[0], 50);
+
+        fight.AssertRight(70);
+    }
+
+    /// <summary>
+    ///     The first enemy would kill the other player, whose power then weakens both enemies. The second
+    ///     one hits you for less.
+    /// </summary>
+    [GameFact]
+    public void WhatActsOnOthersAsItSavesItsOwnerMarksThemToo()
+    {
+        using Fight fight = new(2, playerCount: 2);
+        Creature other = fight.Others.Single();
+        Fight.SetHp(other, 5, 80);
+        fight.Give<RescuePower>(other, 50);
+
+        fight.Play().Differences.ShouldBeEmpty();
+        fight.Forecast()!.For(CreatureMap.IdOf(fight.You)).NotPreviewed.ShouldNotBeEmpty();
+
+        fight.EndTurn().You.CurrentHp.ShouldBe(63);
+    }
+
+    /// <summary>
+    ///     It gives the enemies Strength as it goes, before they attack or once they have.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(BequestPower), 1, true, 54)]
+    [InlineData(typeof(BequestPower), 2, false, 60)]
+    [InlineData(typeof(LateBequestPower), 1, false, 60)]
+    public void APowerThatGivesAnotherAsItGoesLeavesAMarkOnlyInTime(Type power, int turns, bool isMarked, int hp)
+    {
+        using Fight fight = new(2);
+        fight.Give(fight.You, power, turns);
+
+        Comparison comparison = fight.Play();
+
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.Count.ShouldBe(isMarked ? 1 : 0);
+        if (isMarked)
             fight.EndTurn();
         fight.You.CurrentHp.ShouldBe(hp);
     }
@@ -240,10 +331,7 @@ public class ModdedAnswerTests
         }
     }
 
-    /// <summary>
-    ///     Loses a stack as the players' turn ends.
-    /// </summary>
-    private abstract class Brief : Answer
+    private sealed class GrudgePower : Answer
     {
         public override async Task AfterSideTurnEnd(
             PlayerChoiceContext choiceContext,
@@ -252,11 +340,32 @@ public class ModdedAnswerTests
         )
         {
             if (side == CombatSide.Player)
-                await PowerCmd.Decrement(this);
+                await CreatureCmd.Damage(choiceContext, Owner, Amount, ValueProp.Unpowered, Applier, null, null);
         }
     }
 
-    private sealed class FusePower : Brief
+    /// <summary>Loses a stack as a turn ends.</summary>
+    private abstract class Brief : Answer
+    {
+        protected virtual CombatSide Turn => CombatSide.Player;
+
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side == Turn)
+                await Wane(choiceContext);
+        }
+
+        protected virtual Task Wane(PlayerChoiceContext choiceContext)
+        {
+            return PowerCmd.Decrement(this);
+        }
+    }
+
+    private class FusePower : Brief
     {
         public override async Task AfterRemoved(Creature oldOwner)
         {
@@ -272,7 +381,7 @@ public class ModdedAnswerTests
         }
     }
 
-    private sealed class BequestPower : Brief
+    private class BequestPower : Brief
     {
         public override async Task AfterRemoved(Creature oldOwner)
         {
@@ -281,6 +390,114 @@ public class ModdedAnswerTests
                 oldOwner.CombatState!.GetOpponentsOf(oldOwner),
                 3m,
                 null,
+                null
+            );
+        }
+    }
+
+    private sealed class LateBequestPower : BequestPower
+    {
+        protected override CombatSide Turn => CombatSide.Enemy;
+    }
+
+    private sealed class HastyFusePower : FusePower
+    {
+        protected override Task Wane(PlayerChoiceContext choiceContext)
+        {
+            return PowerCmd.ModifyAmount(choiceContext, this, -3m, null, null);
+        }
+    }
+
+    private sealed class CarefulFusePower : FusePower
+    {
+        public override Task AfterRemoved(Creature oldOwner)
+        {
+            return oldOwner.IsDead ? Task.CompletedTask : base.AfterRemoved(oldOwner);
+        }
+    }
+
+    private sealed class LonelyFusePower : FusePower
+    {
+        public override Task AfterRemoved(Creature oldOwner)
+        {
+            return oldOwner.CombatState is null ? Task.CompletedTask : base.AfterRemoved(oldOwner);
+        }
+    }
+
+    private sealed class LastingFusePower : FusePower
+    {
+        public override bool ShouldPowerBeRemovedAfterOwnerDeath()
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Gives its owner block when the alarm rings, which waits for the end of the fight.
+    /// </summary>
+    private sealed class AlarmPower : Answer
+    {
+        private static event Action? Rang;
+
+        public override Task AfterApplied(Creature? applier, CardModel? cardSource)
+        {
+            Rang += OnRang;
+            return Task.CompletedTask;
+        }
+
+        public override Task AfterRemoved(Creature oldOwner)
+        {
+            Rang -= OnRang;
+            return Task.CompletedTask;
+        }
+
+        public override Task AfterCombatEnd(CombatRoom room)
+        {
+            Rang?.Invoke();
+            return Task.CompletedTask;
+        }
+
+        private void OnRang()
+        {
+            _ = CreatureCmd.GainBlock(Owner, Amount, ValueProp.Unpowered, null);
+        }
+    }
+
+    /// <summary>
+    ///     Saves its owner once, and leaves them with as much HP as it has stacks.
+    /// </summary>
+    private class SecondWindPower : Answer
+    {
+        private bool isReady;
+
+        public override Task BeforeDeath(Creature creature)
+        {
+            isReady = creature == Owner;
+            return Task.CompletedTask;
+        }
+
+        public override bool ShouldDie(Creature creature)
+        {
+            return creature != Owner || !isReady;
+        }
+
+        public override async Task AfterPreventingDeath(Creature creature)
+        {
+            isReady = false;
+            await CreatureCmd.Heal(creature, Amount);
+        }
+    }
+
+    private sealed class RescuePower : SecondWindPower
+    {
+        public override async Task AfterPreventingDeath(Creature creature)
+        {
+            await base.AfterPreventingDeath(creature);
+            await PowerCmd.Apply<WeakPower>(
+                new ThrowingPlayerChoiceContext(),
+                creature.CombatState!.GetOpponentsOf(creature),
+                2m,
+                creature,
                 null
             );
         }
