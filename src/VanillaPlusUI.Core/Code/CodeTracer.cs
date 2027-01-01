@@ -1555,7 +1555,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
 
         /// <summary>
         ///     Returns what the code finds in <paramref name="scope"/>. Whether anything around it fills the
-        ///     scope in can depend on what the scope held before, which nobody knows.
+        ///     scope in can depend on what was there before, which nobody knows.
         /// </summary>
         private object? Held(Path path, Scope scope)
         {
@@ -1571,7 +1571,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             }
             finally
             {
-                tracer.asking.Remove(scope.Field);
+                _ = tracer.asking.Remove(scope.Field);
             }
         }
 

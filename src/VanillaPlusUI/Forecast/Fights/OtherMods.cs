@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -46,6 +47,15 @@ internal static class OtherMods
     ///     How many different states a mod's patches may hand on before nobody follows them any further.
     /// </summary>
     private const int MAX_WAYS = 16;
+
+    /// <summary>
+    ///     Tells whether two ways through the same patches have handed on the same states.
+    /// </summary>
+    private static readonly IEqualityComparer<ImmutableDictionary<Type, object?>> sameStates
+        = EqualityComparer<ImmutableDictionary<Type, object?>>.Create(
+            (one, other) => one!.Count == other!.Count && one.All(other.Contains),
+            s => s.Count
+        );
 
     private static readonly Assembly game = typeof(AbstractModel).Assembly;
 
@@ -1011,8 +1021,8 @@ internal static class OtherMods
 
     /// <summary>
     ///     Whether a mod's <paramref name="patches"/> do nothing to the fight in <paramref name="now"/> but
-    ///     change the call itself. A patch can hand the next one different notes for each way through it, and
-    ///     they only make sense together, so this follows every way apart.
+    ///     change the call itself. A patch can hand the next one of its class on the same method a different
+    ///     state for each way through it, and they only make sense together, so this follows every way apart.
     /// </summary>
     private static bool OnlyChangeCall(IReadOnlyList<Patch> patches, Situation now)
     {
@@ -1020,30 +1030,33 @@ internal static class OtherMods
 
         while (true)
         {
-            List<(Trace? After, object? State)> ways = [(from, null)];
+            List<(Trace? After, ImmutableDictionary<Type, object?> States)> ways
+                = [(from, ImmutableDictionary<Type, object?>.Empty)];
 
             for (int i = 0; i < patches.Count; i++)
             {
                 Patch patch = patches[i];
-                bool isSame = i > 0
-                    && patches[i - 1].On == patch.On
-                    && patches[i - 1].Method?.DeclaringType == patch.Method?.DeclaringType;
-                List<(Trace? After, object? State)> next = [];
+                Type? owner = patch.Method?.DeclaringType;
+                bool handsOn = patches.Skip(i + 1).Any(p => p.On == patch.On && p.Method?.DeclaringType == owner);
+                List<(Trace? After, ImmutableDictionary<Type, object?> States)> next = [];
 
-                foreach ((Trace? after, object? state) in ways)
+                foreach ((Trace? after, ImmutableDictionary<Type, object?> states) in ways)
                 {
-                    if (patch.Method is null || Ways(patch.Method, patch.On, now, isSame ? state : null, after) is not
-                        { } ends)
+                    if (patch.Method is null
+                        || Ways(patch.Method, patch.On, now, states.GetValueOrDefault(owner!), after) is not
+                            { } ends)
                     {
                         ForecastLog.Meets(patch.Method, patch.On);
                         return false;
                     }
 
-                    next.AddRange(ends);
+                    next.AddRange(
+                        ends.Select(e => (e.After, handsOn ? states.SetItem(owner!, e.State) : states.Remove(owner!)))
+                    );
                 }
 
                 ways = next
-                    .GroupBy(w => w.State)
+                    .GroupBy(w => w.States, sameStates)
                     .Select(g => (g.Select(w => w.After).Aggregate((one, other) => one!.Or(other!)), g.Key))
                     .ToList();
                 if (ways.Count > MAX_WAYS)
@@ -1086,12 +1099,7 @@ internal static class OtherMods
                 : null;
         }
 
-        return ways.All(w => w.Steps.Count == now.At.Steps.Count
-            && !w.Memory.Any(m => m.Key.Name is FieldInfo field
-                && BelongsToFight(field)
-                && !((last?.Memory ?? now.At.Memory).TryGetValue(m.Key, out object? kept) && Equals(kept, m.Value))
-            )
-        )
+        return ways.All(w => w.Steps.Count == now.At.Steps.Count && LeavesFight(w, last, now))
             ? ways.Select(w => ((Trace?)w, handsOn < 0 ? state : ((Variable)values[handsOn]!).After(w)))
             : null;
     }
@@ -1148,10 +1156,7 @@ internal static class OtherMods
             || parameters
                 .Where(p => p.ParameterType.IsByRef && !KeepsResult(p))
                 .Any(p => !Equals(((Variable)values[p.Position]!).After(trace), before[p.Position]))
-            || trace.Memory.Any(m => m.Key.Name is FieldInfo field
-                && BelongsToFight(field)
-                && !((last?.Memory ?? now.At.Memory).TryGetValue(m.Key, out object? kept) && Equals(kept, m.Value))
-            ))
+            || !LeavesFight(trace, last, now))
             return null;
 
         if (Array.Find(parameters, p => p.Name == "__state") is
@@ -1161,6 +1166,19 @@ internal static class OtherMods
             states[owner] = ((Variable)values[state.Position]!).After(trace);
 
         return trace;
+    }
+
+    /// <summary>
+    ///     Whether everything in the fight is as it was after <paramref name="last"/>, or before the call
+    ///     when no patch ran before this one.
+    /// </summary>
+    private static bool LeavesFight(Trace after, Trace? last, Situation now)
+    {
+        ImmutableDictionary<(object Holder, object Name), object?> was = last?.Memory ?? now.At.Memory;
+        return !after.Memory.Any(m => m.Key.Name is FieldInfo field
+            && BelongsToFight(field)
+            && !(was.TryGetValue(m.Key, out object? kept) && Equals(kept, m.Value))
+        );
     }
 
     /// <summary>
@@ -1223,35 +1241,31 @@ internal static class OtherMods
             return Given(name, out object? same) ? same :
                 // A command for one thing can hand it on as a list.
                 name.EndsWith('s') && Given(name[..^1], out object? one) ? new[] { one } :
-                WrapperIn(type) is { } wrapper ? Hit().Select(c => wrapper.Invoke([c])).ToArray() : OfType(type, name);
+                Hit(type) ?? OfType(type, name);
         }
 
         /// <summary>
-        ///     Returns how the game wraps the creature that a command names where it hands it on as a list of
-        ///     <paramref name="type"/>, such as one of <see cref="DamageTargetData"/>.
+        ///     Returns the creatures that a hit on this one may be on, as the game wraps them in a list of
+        ///     <paramref name="type"/>, such as one of <see cref="DamageTargetData"/>. Most patches on a hit
+        ///     go by each creature alone. One that moves damage between a player and their pets may take
+        ///     over the whole hit, and then treats everyone with a pet in its own way.
         /// </summary>
-        private ConstructorInfo? WrapperIn(Type type)
+        private object?[]? Hit(Type type)
         {
             return type.IsGenericType
                 && type.GetGenericTypeDefinition() == typeof(IEnumerable<>)
                 && Creature is Creature named
                 && Arguments.Contains(named)
-                    ? type.GetGenericArguments()[0].GetConstructor([typeof(Creature)])
+                && type.GetGenericArguments()[0].GetConstructor([typeof(Creature)]) is
+                    { } wrapper
+                    ? At
+                        .LookAll(() => named.PetOwner is null && named.Pets.Count == 0
+                            ? [named]
+                            : named.CombatState?.PlayerCreatures ?? [named]
+                        )
+                        .Select(c => wrapper.Invoke([c]))
+                        .ToArray()
                     : null;
-        }
-
-        /// <summary>
-        ///     Returns the creatures that a hit on this one may be on. Most patches on a hit go by each
-        ///     creature alone. One that moves damage between a player and their pets may take over the whole
-        ///     hit, and then treats everyone with a pet in its own way.
-        /// </summary>
-        private object?[] Hit()
-        {
-            Creature named = (Creature)Creature!;
-            return At.LookAll(() => named.PetOwner is null && named.Pets.Count == 0
-                ? [named]
-                : named.CombatState?.PlayerCreatures ?? [named]
-            );
         }
 
         private bool Given(string name, out object? value)

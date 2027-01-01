@@ -41,6 +41,7 @@ using VanillaPlusUI.Forecast.Fights;
 
 using Xunit;
 
+using Byrdpip = MegaCrit.Sts2.Core.Models.Monsters.Byrdpip;
 using CardPlay = MegaCrit.Sts2.Core.Entities.Cards.CardPlay;
 
 namespace VanillaPlusUI.GameCode.Tests;
@@ -167,7 +168,7 @@ public sealed class PatchTests : IDisposable
 
     /// <summary>
     ///     A patch takes over each hit on a player with a pet of its own, and another goes by whom that hit
-    ///     was on. The enemy's Poison hits it in no such call. The patch may treat you in its own way too
+    ///     was on. The enemy's powers hit it in no such call. The patch may treat you in its own way too
     ///     when you have a pet.
     /// </summary>
     [GameTheory]
@@ -182,6 +183,7 @@ public sealed class PatchTests : IDisposable
         Creature other = fight.Others.Single();
         fight.AddPet<BigDummy>(20, other);
         fight.Give<PoisonPower>(fight.Enemies[0], 5);
+        fight.Give<ModdedPowerTests.RecoilPower>(fight.Enemies[0], 4);
         OtherMod.Changes = "guard";
 
         ForecastResult forecast = fight.Forecast()!;
@@ -285,6 +287,43 @@ public sealed class PatchTests : IDisposable
         OtherMod.Changes = changes;
 
         Assert.Equal([source], fight.Play().Unread);
+    }
+
+    /// <summary>
+    ///     Poison stuns the eel before it acts, and the patch is around that move as well.
+    /// </summary>
+    [GameFact]
+    public void AMoveThatTookAnothersPlaceIsInDoubtBesideAPatchOnTheTurn()
+    {
+        using Fight fight = new(typeof(TerrorEelElite));
+        Fight.SetHp(fight.Enemies[0], 74, 140);
+        fight.Give<PoisonPower>(fight.Enemies[0], 5);
+        OtherMod.Changes = "turn";
+
+        fight.Play().Unread.ShouldBe([fight.Enemies[0].ModelId.ToString()]);
+    }
+
+    /// <summary>
+    ///     The patch moves the damage that gets past Osty from you to your other pet, which the forecast
+    ///     never hits. It does nothing for the other player, whose pet is of another kind.
+    /// </summary>
+    [GameFact]
+    public void APatchOnAHitLeavesEachPetOfThePlayerInDoubt()
+    {
+        using Fight fight = new(playerCount: 2);
+        fight.SummonOsty(6);
+        Creature next = fight.AddPet<BigDummy>(20);
+        _ = fight.AddPet<Byrdpip>(20, fight.Others.Single());
+        OtherMod.Changes = "pets";
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        fight.EndTurn();
+        next.CurrentHp.ShouldBe(16);
+        forecast
+            .Creatures.Where(c => c.Value.NotPreviewed.Count > 0)
+            .Select(c => c.Key)
+            .ShouldBe(new[] { fight.You, fight.Me.Osty!, next }.Select(CreatureMap.IdOf), true);
     }
 
     /// <summary>
@@ -751,10 +790,16 @@ internal static class OtherMod
     [HarmonyPatch(typeof(Creature), nameof(Creature.LoseHpInternal))]
     private static class Losses
     {
-        private static void Prefix(ref decimal amount)
+        private static void Prefix(Creature __instance, ref decimal amount, bool dryRun)
         {
             if (Changes == "damage")
                 amount *= 2;
+
+            if (Changes == "pets" && !dryRun && __instance.Pets.LastOrDefault(p => p.IsAlive && p.Monster is BigDummy) is { } next)
+            {
+                next.LoseHpInternal(amount);
+                amount = 0;
+            }
         }
     }
 
@@ -775,10 +820,11 @@ internal static class OtherMod
             ref Task<IEnumerable<DamageResult>> __result
         )
         {
-            if (Changes != "guard" || Guarded.Value is not null || !targetData.Any(t => t.target.Pets.Any(p => p.Monster is BigDummy)))
+            IReadOnlyList<Creature> targets = targetData.Select(t => t.target).ToList();
+            if (Changes != "guard" || Guarded.Value is not null || !targets.Any(t => t.Pets.Any(p => p.Monster is BigDummy)))
                 return true;
 
-            __result = Guard(choiceContext, targetData.Select(t => t.target).ToList(), amount, props, dealer);
+            __result = Guard(choiceContext, targets, amount, props, dealer);
             return false;
         }
 
@@ -796,9 +842,9 @@ internal static class OtherMod
             {
                 Creature? pet = target.Pets.LastOrDefault(p => p.Monster is BigDummy);
                 Guarded.Value = pet is null ? null : target;
-                results.AddRange(await CreatureCmd.Damage(choiceContext, target, amount, props, dealer));
+                results.AddRange(await CreatureCmd.Damage(choiceContext, target, amount, props, dealer!));
                 if (pet is not null)
-                    results.AddRange(await CreatureCmd.Damage(choiceContext, pet, amount, props, dealer));
+                    results.AddRange(await CreatureCmd.Damage(choiceContext, pet, amount, props, dealer!));
             }
 
             Guarded.Value = null;

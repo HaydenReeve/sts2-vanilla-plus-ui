@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
-using System.Runtime.CompilerServices;
 using System.Threading;
 
 using HarmonyLib;
@@ -18,14 +17,11 @@ using VanillaPlusUI.Core.Code;
 namespace VanillaPlusUI.Forecast.Fights;
 
 /// <summary>
-///     Knows what can fill in an <see cref="AsyncLocal{T}"/>, which a mod keeps for the length of a call
-///     to tell its other patches what the call is for.
+///     Knows what can fill in an <see cref="AsyncLocal{T}"/>, which a mod keeps for the length of a
+///     call to tell its other patches what the call is for.
 /// </summary>
 internal static class CallScopes
 {
-    private const BindingFlags OWN
-        = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-
     /// <summary>
     ///     The commands that the forecast plays out one at a time. Only what answers one of them runs
     ///     inside it.
@@ -45,8 +41,9 @@ internal static class CallScopes
     }
 
     /// <summary>
-    ///     Returns what <see cref="Of"/> does. Nothing finds the code that fills in a scope of a generic
-    ///     class, or one that another mod may reach. Code that needs a mod that isn't there can't be read.
+    ///     Returns what <see cref="Of"/> does. A scope of a generic class, or one that another mod may
+    ///     reach, can have code behind it that this can't find. Nobody can read code that needs a mod that
+    ///     isn't there.
     /// </summary>
     private static Filling? Find(FieldInfo scope)
     {
@@ -77,8 +74,8 @@ internal static class CallScopes
     }
 
     /// <summary>
-    ///     What fills a scope in. <paramref name="InCommands"/> says that a patch on a command does, for what
-    ///     happens inside it. <paramref name="Around"/> are the other methods with such a patch.
+    ///     What fills a scope in. <paramref name="InCommands"/> says that a patch on a command does, for
+    ///     what happens inside it. <paramref name="Around"/> are the other methods with such a patch.
     /// </summary>
     public sealed record Filling(bool InCommands, IReadOnlyList<MethodBase> Around);
 
@@ -91,22 +88,21 @@ internal static class CallScopes
         private readonly ILookup<MethodBase, MethodBase> patched;
 
         /// <summary>
-        ///     The <c>async</c> method that each state machine belongs to.
+        ///     The <c>async</c> method that each step of a state machine belongs to.
         /// </summary>
-        private readonly IReadOnlyDictionary<Type, MethodBase> starts;
+        private readonly IReadOnlyDictionary<MethodBase, MethodBase> starts;
 
         public Mod(Module module)
         {
             code = AccessTools
                 .GetTypesFromAssembly(module.Assembly)
-                .SelectMany(t => t.GetMethods(OWN).Concat<MethodBase>(t.GetConstructors(OWN)))
+                .SelectMany(t =>
+                    AccessTools.GetDeclaredMethods(t).Concat<MethodBase>(AccessTools.GetDeclaredConstructors(t))
+                )
                 .Select(m => (m, m.GetMethodBody()?.GetILAsByteArray() ?? []))
                 .Where(m => m.Item2.Length > 0)
                 .ToList();
-            starts = code
-                .Select(m => (m.Method, Machine: m.Method.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType))
-                .Where(m => m.Machine is not null)
-                .ToDictionary(m => m.Machine!, m => m.Method);
+            starts = code.Select(m => m.Method).Where(m => Instruction.BodyOf(m) != m).ToDictionary(Instruction.BodyOf);
             patched = Harmony
                 .GetAllPatchedMethods()
                 .SelectMany(on => OtherMods.PatchesOn(on).Where(p => p.Module == module).Select(p => (on, p)))
@@ -117,11 +113,17 @@ internal static class CallScopes
         public Filling? FillingOf(FieldInfo scope)
         {
             Queue<(MethodBase Method, bool Ends)> unread = new(
-                Naming(scope).Where(m => m is not ConstructorInfo { IsStatic: true } && Fills(m, scope)).Select(m => (m, IsMachine(m)))
+                Naming(scope)
+                    .Where(m => m is not ConstructorInfo
+                        {
+                            IsStatic: true,
+                        }
+                        && Fills(m, scope)
+                    )
+                    .Select(m => (m, starts.ContainsKey(m)))
             );
             HashSet<(MethodBase, bool)> found = [.. unread];
-            HashSet<MethodBase> around = [];
-            bool inCommands = false;
+            List<(MethodBase Method, bool Ends)> on = [];
 
             while (unread.TryDequeue(out (MethodBase Method, bool Ends) next))
             {
@@ -129,24 +131,21 @@ internal static class CallScopes
                     { } callers)
                     return null;
 
-                foreach (MethodBase on in patched[next.Method])
-                {
-                    if (!commands.Contains(OuterOf(on.DeclaringType!)))
-                        around.Add(on);
-                    else if (next.Ends)
-                        inCommands = true;
-                    else
-                        return null;
-                }
+                on.AddRange(patched[next.Method].Select(m => (m, next.Ends)));
 
-                foreach ((MethodBase, bool) caller in callers.Select(c => (c, next.Ends || IsMachine(c))))
+                foreach ((MethodBase, bool) caller in callers.Select(c => (c, next.Ends || starts.ContainsKey(c))))
                 {
                     if (found.Add(caller))
                         unread.Enqueue(caller);
                 }
             }
 
-            return new Filling(inCommands, around.ToList());
+            return on.Exists(p => !p.Ends && IsCommand(p.Method.DeclaringType))
+                ? null
+                : new Filling(
+                    on.Exists(p => IsCommand(p.Method.DeclaringType)),
+                    on.Select(p => p.Method).Where(m => !IsCommand(m.DeclaringType)).Distinct().ToList()
+                );
         }
 
         /// <summary>
@@ -155,8 +154,8 @@ internal static class CallScopes
         /// </summary>
         private IReadOnlyList<MethodBase>? LeadingTo(MethodBase method)
         {
-            if (IsMachine(method))
-                return starts.TryGetValue(method.DeclaringType!, out MethodBase? start) ? [start] : null;
+            if (starts.TryGetValue(method, out MethodBase? start))
+                return [start];
 
             if (method.IsVirtual || method.IsGenericMethod || method.DeclaringType!.IsGenericType)
                 return null;
@@ -183,19 +182,18 @@ internal static class CallScopes
             return read
                 .Where((i, at) => i.Operand is FieldInfo field
                     && field == scope
-                    && !(i.Op == OpCodes.Ldsfld && read[at + 1].Operand is MethodInfo { Name: "get_Value" })
+                    && !(i.Op == OpCodes.Ldsfld
+                        && read[at + 1].Operand is MethodInfo
+                        {
+                            Name: "get_Value",
+                        })
                 )
                 .Any();
         }
 
-        private static bool IsMachine(MethodBase method)
+        private static bool IsCommand(Type? type)
         {
-            return method.DeclaringType!.IsAssignableTo(typeof(IAsyncStateMachine));
-        }
-
-        private static Type OuterOf(Type type)
-        {
-            return type.DeclaringType is { } outer ? OuterOf(outer) : type;
+            return type is not null && (commands.Contains(type) || IsCommand(type.DeclaringType));
         }
     }
 }
