@@ -1,0 +1,12 @@
+# The Block that would save a friend, in the tooltip of the party list. The Mawler's first attack hits everyone twice
+# for 4.
+players IRONCLAD SILENT
+host: fight MAWLER_NORMAL 7
+all: wait combat-started
+host: damage 65 1
+all: wait 5
+host: point player 1
+host: wait 1
+host: screenshot coop-block-to-live-1-4-more-saves-a-friend
+host: point away
+all: expect in-sync

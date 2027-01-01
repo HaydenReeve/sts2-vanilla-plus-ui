@@ -1,0 +1,24 @@
+# The HP above the End Turn button stays clear of the icons of the players who are ready, and of the Ping button. The
+# Mawler's first attack hits everyone twice for 4.
+players IRONCLAD SILENT
+host: fight MAWLER_NORMAL 7
+all: wait combat-started
+host: block 3 0
+all: wait 5
+host: screenshot coop-end-turn-01-nobody-is-ready
+client1: endturn
+host: wait 1.5
+host: screenshot coop-end-turn-02-a-friend-is-ready
+host: endturn
+host: wait 0.3
+host: screenshot coop-end-turn-03-everyone-has-ended
+all: wait turn-started
+all: wait 2
+host: endturn
+host: wait 1.5
+host: screenshot coop-end-turn-04-above-cancel-and-ping
+client1: endturn
+all: wait turn-started
+all: wait 2
+host: screenshot coop-end-turn-05-next-turn
+all: expect in-sync

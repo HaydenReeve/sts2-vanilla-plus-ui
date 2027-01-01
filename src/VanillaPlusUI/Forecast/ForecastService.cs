@@ -60,9 +60,15 @@ internal static class ForecastService
     ///     Starts a forecast as if <paramref name="card"/> had been played on <paramref name="target"/>,
     ///     on the same terms as <see cref="Start(IEffectReader[])"/>. It also returns
     ///     <see langword="null"/> when the card can't be played, or needs a target and has several to
-    ///     choose from. The run ends with no result when the card can't be read.
+    ///     choose from. The run ends with no result when the card can't be read. With
+    ///     <paramref name="more"/>, a creature has that much more Block. A card that counts its player's
+    ///     Block, such as Body Slam, doesn't count it.
     /// </summary>
-    public static ForecastRun? StartPreview(CardModel card, Creature? target)
+    public static ForecastRun? StartPreview(
+        CardModel card,
+        Creature? target,
+        (CreatureId Who, int Amount)? more = null
+    )
     {
         if (card.CombatState is not
             { } combat)
@@ -70,7 +76,7 @@ internal static class ForecastService
 
         KnownAnswers.MakeSure(combat);
         (bool canPlay, Creature? aim) = KnownAnswers.Keep(combat, (nameof(Aim), card, target), Aim);
-        return canPlay ? Start(card, aim, []) : null;
+        return canPlay ? Start(card, aim, [], more) : null;
 
         (bool, Creature?) Aim()
         {
@@ -92,7 +98,16 @@ internal static class ForecastService
         return Start(card, target, []);
     }
 
-    private static ForecastRun? Start(CardModel? card, Creature? target, IEffectReader[] extra)
+    /// <summary>
+    ///     Starts a forecast of the round, after <paramref name="card"/> when there is one, on the same
+    ///     terms as <see cref="StartPreview"/>.
+    /// </summary>
+    public static ForecastRun? Start(
+        CardModel? card,
+        Creature? target,
+        IEffectReader[] extra,
+        (CreatureId Who, int Amount)? more = null
+    )
     {
         if (!NGame.IsMainThread() || CombatManager.Instance.ShouldSkipCombatEffect)
             return null;
@@ -102,7 +117,7 @@ internal static class ForecastService
         {
             CurrentSide: CombatSide.Player,
         } combat
-            ? WithPurityCheck(() => Start(me.RunState, combat, card, target, extra))
+            ? WithPurityCheck(() => Start(me.RunState, combat, card, target, extra, more))
             : null;
     }
 
@@ -131,13 +146,15 @@ internal static class ForecastService
     /// <summary>
     ///     Starts a forecast of a fight in the players' turn, without looking at whose turn it is, or
     ///     returns <see langword="null"/> while <paramref name="card"/> is being read in the background.
+    ///     With <paramref name="more"/>, it goes on as if a creature had that much more Block.
     /// </summary>
     public static ForecastRun? Start(
         IRunState run,
         ICombatState combat,
         CardModel? card,
         Creature? target,
-        IEffectReader[] extra
+        IEffectReader[] extra,
+        (CreatureId Who, int Amount)? more = null
     )
     {
         OtherMods.Refresh(combat);
@@ -163,7 +180,7 @@ internal static class ForecastService
         if (played is not null)
             ForecastLog.ReadsCard();
 
-        (Ledger ledger, CreatureMap map) = KnownAnswers.Keep(
+        (Ledger current, CreatureMap map) = KnownAnswers.Keep(
             combat,
             nameof(LedgerReader),
             () => LedgerReader.Read(combat)
@@ -171,8 +188,12 @@ internal static class ForecastService
         LedgerListeners listeners = KnownAnswers.Keep(
             combat,
             nameof(LedgerListeners),
-            () => new LedgerListeners(run, combat, map, ledger)
+            () => new LedgerListeners(run, combat, map, current)
         );
+        Ledger ledger = more is var (who, amount)
+            ? current.With(current[who] with { Block = current[who].Block + amount })
+            : current;
+
         IReadOnlyList<TurnLossCounter> counters = TurnLossCaps.Counters(map);
         GameTurnStages stages = new(combat, map, listeners);
 

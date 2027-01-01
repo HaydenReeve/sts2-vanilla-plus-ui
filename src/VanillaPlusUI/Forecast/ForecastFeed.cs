@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 
 using Godot;
@@ -28,8 +29,9 @@ namespace VanillaPlusUI.Forecast;
 ///     Decides when to forecast. The game raises one event a frame at most when the combat state
 ///     changes, which starts a new forecast and drops the one in progress. A hovered card starts one
 ///     more, of the round after that card. The forecast then takes a slice of each frame until it is
-///     done, and the display keeps the last finished one until then. It waits while the game runs
-///     cards and other effects, and forecasts what they left behind. Once the players' turn has ended,
+///     done, and the display keeps the last finished one until then. The search for the Block that
+///     would save a player who dies in it comes last. The feed waits while the game runs cards and
+///     other effects, and forecasts what they left behind. Once the players' turn has ended,
 ///     <see cref="RoundFollower"/> takes over until they can act again. It also waits while the code
 ///     of something new in the fight, or of a rule of the run, is read in the background. It never
 ///     holds a frame for it. Between forecasts this listens to nothing that runs every frame.
@@ -79,10 +81,22 @@ internal static class ForecastFeed
     private static ForecastRun? round;
 
     /// <summary>
+    ///     The search in progress for the Block that saves whoever dies in the forecast on show.
+    /// </summary>
+    private static BlockToLive? search;
+
+    /// <summary>
+    ///     The forecast in progress that <see cref="search"/> has asked for.
+    /// </summary>
+    private static ForecastRun? trial;
+
+    /// <summary>
     ///     The last finished forecast of the round as it stands, without a card, or <see langword="null"/>
     ///     once the combat has changed since.
     /// </summary>
     public static ForecastResult? Last => round?.Result;
+
+    private static IReadOnlyList<Player> Players => RunManager.Instance.DebugOnlyGetState()?.Players ?? [];
 
     /// <summary>
     ///     The card whose preview was last asked for, or <see langword="null"/> when none is.
@@ -97,6 +111,8 @@ internal static class ForecastFeed
         CombatManager.Instance.StateTracker.CombatStateChanged += OnStateChanged;
         CombatManager.Instance.CombatSetUp += OnSetUp;
         CombatManager.Instance.CombatEnded += OnEnded;
+        CombatManager.Instance.PlayerEndedTurn += OnReady;
+        CombatManager.Instance.PlayerUnendedTurn += OnReady;
     }
 
     /// <summary>
@@ -107,6 +123,8 @@ internal static class ForecastFeed
         CombatManager.Instance.StateTracker.CombatStateChanged -= OnStateChanged;
         CombatManager.Instance.CombatSetUp -= OnSetUp;
         CombatManager.Instance.CombatEnded -= OnEnded;
+        CombatManager.Instance.PlayerEndedTurn -= OnReady;
+        CombatManager.Instance.PlayerUnendedTurn -= OnReady;
         RoundFollower.Stop();
         round = null;
         previews.Clear();
@@ -241,7 +259,7 @@ internal static class ForecastFeed
 
     private static void Work()
     {
-        afterCard = null;
+        DropWork();
         if (listening)
             return;
 
@@ -254,6 +272,16 @@ internal static class ForecastFeed
     {
         KnownAnswers.EndMoment();
         ModEntry.Failsafe.Run(RoundFollower.IsFollowing ? RoundFollower.ShowChange : Restart);
+    }
+
+    private static void OnReady(Player player, bool canBackOut)
+    {
+        OnReady(player);
+    }
+
+    private static void OnReady(Player player)
+    {
+        ModEntry.Failsafe.Run(ForecastDisplay.RefreshAll);
     }
 
     private static void OnSetUp(CombatState combat)
@@ -320,9 +348,15 @@ internal static class ForecastFeed
         if (EffectsAreRunning() || KnownAnswers.AreComing() || (round is null && !ModelReader.KnowsFight()))
             return;
 
+        if (search is not null)
+        {
+            LookForBlock(search, began);
+            return;
+        }
+
         if (round?.IsDone != true)
         {
-            if (!TryFinish(ref round, () => ForecastService.Start(), false))
+            if (!TryFinish(ref round, () => ForecastService.Start(), false, began))
                 return;
 
             // A preview takes its first slice on the next frame, and the display waits for it.
@@ -340,7 +374,8 @@ internal static class ForecastFeed
                     ref afterCard,
                     () => previews.GetValueOrDefault(hovered)
                         ?? ForecastService.StartPreview(hovered.Card, hovered.Target),
-                    true
+                    true,
+                    began
                 ))
                 return;
 
@@ -357,33 +392,56 @@ internal static class ForecastFeed
             ForecastLog.Explain(gone.Card, null);
 
         Finish(null);
-        return;
+    }
 
-        // Works on a run for what is left of the slice, and says whether there is nothing left to do. A
-        // start can use up the slice by itself, and the run then only takes its smallest step.
-        bool TryFinish(ref ForecastRun? forecast, Func<ForecastRun?> start, bool ofCard)
+    /// <summary>
+    ///     Works on a run for what is left of the slice since <paramref name="began"/>, and returns
+    ///     whether there is nothing left to do. A start can use up the slice by itself, and the run then
+    ///     only takes its smallest step.
+    /// </summary>
+    private static bool TryFinish(ref ForecastRun? forecast, Func<ForecastRun?> start, bool ofCard, long began)
+    {
+        ForecastRun? worked = forecast;
+        bool isDone = false;
+
+        // Something that never stays the same would keep the forecast waiting for good.
+        if (waits >= MOST_WAITS)
+            Step();
+        else if (!KnownAnswers.TryWith(Step))
         {
-            ForecastRun? worked = forecast;
-            bool isDone = false;
-
-            // Something that never stays the same would keep the forecast waiting for good.
-            if (waits >= MOST_WAITS)
-                Step();
-            else if (!KnownAnswers.TryWith(Step))
-            {
-                waits++;
-                forecast = null;
-                return false;
-            }
-
-            forecast = worked;
-            return isDone;
-
-            void Step()
-            {
-                isDone = WorkOn(ref worked, start, ofCard, slice, began);
-            }
+            waits++;
+            forecast = null;
+            return false;
         }
+
+        forecast = worked;
+        return isDone;
+
+        void Step()
+        {
+            isDone = WorkOn(ref worked, start, ofCard, slice, began);
+        }
+    }
+
+    /// <summary>
+    ///     Works on the next forecast of <paramref name="wanted"/>, and shows what it finds. The search
+    ///     leaves out a player whose forecast would hold up a frame.
+    /// </summary>
+    private static void LookForBlock(BlockToLive wanted, long began)
+    {
+        if (waits < MOST_WAITS && !TryFinish(ref trial, wanted.Start, true, began))
+            return;
+
+        int known = wanted.Found.Count;
+        wanted.Tell(trial?.Result);
+        trial = null;
+        waits = 0;
+
+        if (wanted.Found.Count > known)
+            ForecastDisplay.ShowBlockToLive(wanted.Found);
+
+        if (wanted.IsDone)
+            StopWork();
     }
 
     /// <summary>
@@ -405,22 +463,61 @@ internal static class ForecastFeed
 
     /// <summary>
     ///     Shows the round after the card that <paramref name="cardId"/> names, or the round as it stands
-    ///     when there is no card or it was refused, which is the closest thing that is still right.
+    ///     when there is no card or it was refused, which is the closest thing that is still right. It
+    ///     then starts the search for the Block that would save whoever dies in it.
     /// </summary>
     private static void Finish(string? cardId)
     {
+        BlockToLive? next;
+
         if (afterCard?.Result is
             { } result)
+        {
             ForecastDisplay.Show(result, Last, cardId, randomHits: afterCard.RandomHits);
+            next = SearchFor(afterCard, preview);
+        }
         else
+        {
             ForecastDisplay.Show(Last, refused: afterCard?.Refused);
+            next = SearchFor(round, null);
+        }
 
-        StopWork();
+        if (next?.IsDone != false)
+        {
+            StopWork();
+            return;
+        }
+
+        DropWork();
+        search = next;
+        waits = 0;
+    }
+
+    /// <summary>
+    ///     Returns the search for the players who die in <paramref name="run"/>, which is of the round
+    ///     after <paramref name="hovered"/>, or <see langword="null"/> when that has no result.
+    /// </summary>
+    private static BlockToLive? SearchFor(ForecastRun? run, (CardModel Card, Creature? Target)? hovered)
+    {
+        return run?.Result is
+            { } result
+            ? new BlockToLive(result, Players.Select(p => p.Creature), hovered)
+            : null;
+    }
+
+    /// <summary>
+    ///     Drops what is in progress, apart from the round as it stands.
+    /// </summary>
+    private static void DropWork()
+    {
+        afterCard = null;
+        search = null;
+        trial = null;
     }
 
     private static void StopWork()
     {
-        afterCard = null;
+        DropWork();
         if (!listening)
             return;
 
@@ -452,7 +549,7 @@ internal static class ForecastFeed
 
     private static bool AnyPlayerIn(PlayerTurnPhase phase)
     {
-        IReadOnlyList<Player> players = RunManager.Instance.DebugOnlyGetState()?.Players ?? [];
+        IReadOnlyList<Player> players = Players;
 
         // Every frame of a forecast asks this three times, so it doesn't allocate.
         for (int i = 0; i < players.Count; i++)

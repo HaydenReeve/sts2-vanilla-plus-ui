@@ -1,0 +1,129 @@
+# The HP above the End Turn button, with real forecasts. The Mawler's first attack hits twice for 4. Run it with
+# -Scale 2 for pictures. The last scene leaves a choice from the hand open.
+fight MAWLER_NORMAL 7
+wait combat-started
+screenshot end-turn-00-as-the-fight-starts
+block 3
+card WOUND EXHAUST
+card WOUND EXHAUST
+card WOUND EXHAUST
+card WOUND EXHAUST
+card WOUND EXHAUST
+card WOUND EXHAUST
+card WOUND EXHAUST
+card WOUND EXHAUST
+card WOUND EXHAUST
+# Only a card that is played brings the pile on screen.
+card BACKSTAB
+play BACKSTAB 1
+wait 5
+screenshot end-turn-01-lose-5-beside-the-exhaust-pile
+card DEFEND_IRONCLAD
+card DEFEND_IRONCLAD
+wait 2
+point card 5
+wait 1.5
+screenshot end-turn-02-sixth-of-seven-cards
+point card 6
+wait 1.5
+screenshot end-turn-03-seventh-of-seven-cards
+point away
+card TRUE_GRIT
+card DEFEND_IRONCLAD
+card TRUE_GRIT
+wait 2
+screenshot end-turn-04-ten-cards
+point card 7
+wait 1.5
+screenshot end-turn-05-tooltips-beside-the-eighth-of-ten
+point card 8
+wait 1.5
+screenshot end-turn-06-ninth-of-ten-cards
+point card 9
+wait 1.5
+screenshot end-turn-07-tenth-of-ten-cards
+settings open
+wait 1.5
+screenshot end-turn-08-a-screen-over-the-fight
+settings close
+wait 1.5
+point hold 9
+wait 1.5
+screenshot end-turn-09-a-card-is-held
+point away
+power STAMPEDE_POWER 1 0
+wait 4
+screenshot end-turn-10-not-sure
+endturn
+wait 0.4
+screenshot end-turn-11-the-turn-ends
+wait 1
+screenshot end-turn-12-enemy-turn
+wait turn-started
+wait 2
+screenshot end-turn-13-next-turn
+
+fight MAWLER_NORMAL 7
+wait combat-started
+damage 38 0
+power REGEN_POWER 8 0
+block 10
+wait 5
+screenshot end-turn-14-gain-8
+
+fight MAWLER_NORMAL 7
+wait combat-started
+heal 80 0
+damage 75 0
+card DEFEND_IRONCLAD
+card DEFEND_IRONCLAD
+wait 5
+screenshot end-turn-15-you-die
+point card 5
+wait 1.5
+screenshot end-turn-16-defend-saves-you
+point away
+switch
+wait 1
+screenshot end-turn-17-switched-off
+switch
+wait 2
+screenshot end-turn-18-switched-on-again
+
+fight MAWLER_NORMAL 7
+wait combat-started
+power STRENGTH_POWER 60 1
+wait 5
+screenshot end-turn-19-lose-three-digits
+
+fight EXOSKELETONS_NORMAL 7
+wait combat-started
+power POISON_POWER 9 4
+power WEAK_POWER 2 4
+power VULNERABLE_POWER 2 4
+power STRENGTH_POWER 2 4
+wait 5
+screenshot end-turn-20-powers-under-the-last-enemy
+
+relic add STRAWBERRY
+relic add PEAR
+relic add MANGO
+heal 200 0
+fight MAWLER_NORMAL 7
+wait combat-started
+card BACKSTAB
+play BACKSTAB 1
+wait 5
+screenshot end-turn-21-three-digits-left
+card DEFEND_IRONCLAD
+card DEFEND_IRONCLAD
+card DEFEND_IRONCLAD
+card DEFEND_IRONCLAD
+card BURNING_PACT
+wait 1
+play BURNING_PACT
+wait 2
+screenshot end-turn-22-a-choice-from-the-hand
+point card 8
+wait 1.5
+screenshot end-turn-23-the-last-card-of-the-choice

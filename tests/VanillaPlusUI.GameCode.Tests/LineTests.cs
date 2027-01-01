@@ -256,6 +256,31 @@ public class LineTests
     }
 
     /// <summary>
+    ///     The change and the heart stand centred together, with 7 pixels between them. The heart is in
+    ///     the middle when there is no change.
+    /// </summary>
+    [Fact]
+    public void TheMarkAboveEndTurnIsCentred()
+    {
+        (float change, Rect2 heart, float mark) = EndTurnMark.Arrange(33f, 24f);
+
+        change.ShouldBe(-43.4f, 0.01f);
+        Near(heart, new Rect2(-3.4f, -19f, 46.81f, 38f));
+        mark.ShouldBe(44.4f, 0.01f);
+        EndTurnMark.Arrange(0f, 12f).Heart.GetCenter().X.ShouldBe(0f, 0.01f);
+    }
+
+    /// <summary>
+    ///     On the narrowest screen, 4:3, the exhaust pile starts 76 pixels right of the middle. A question
+    ///     mark is 12 wide.
+    /// </summary>
+    [Fact]
+    public void TheMarkAboveEndTurnEndsBeforeTheExhaustPile()
+    {
+        (EndTurnMark.Arrange(52f, 42f).Mark + 12f).ShouldBeLessThan(76f);
+    }
+
+    /// <summary>
     ///     A creature that has both gets a smaller heart on the shield's upper left corner.
     /// </summary>
     [Fact]

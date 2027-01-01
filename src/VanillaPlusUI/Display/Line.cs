@@ -63,6 +63,9 @@ internal sealed record LineText
     /// </summary>
     public string? Odds { get; init; }
 
+    /// <summary>The HP that the creature ends with.</summary>
+    public int HpLeft { get; init; }
+
     /// <summary>
     ///     The powers whose icons lie on the line, because it says all that they do. Equality leaves
     ///     them out.
@@ -82,6 +85,7 @@ internal sealed record LineText
         return other is not null
             && (Loss, BlockLeft, InDoubt, Heart, HpChange, BlockChange, Odds)
             == (other.Loss, other.BlockLeft, other.InDoubt, other.Heart, other.HpChange, other.BlockChange, other.Odds)
+            && HpLeft == other.HpLeft
             && Terms.SequenceEqual(other.Terms)
             && Totals.SequenceEqual(other.Totals);
     }
@@ -106,7 +110,7 @@ internal sealed class Line
     ///     The outline of the number in the heart or the skull, which is thinner than a power's so that
     ///     more of the picture shows.
     /// </summary>
-    private const float HEART_OUTLINE = 0.42f;
+    public const float HEART_OUTLINE = 0.42f;
 
     /// <summary>
     ///     The outline of the number in the shield, which is as wide as in the game's own.
@@ -220,8 +224,8 @@ internal sealed class Line
         hp.Material = next.Loss < 0 ? Pulse.Number : null;
         shield.Visible = block.Visible = next.BlockLeft is not null;
         mark.Visible = next.InDoubt;
-        Tint(hp, next.HpChange, ref hpPop, (last?.Loss, last?.Odds) != (next.Loss, next.Odds));
-        Tint(block, next.BlockChange, ref blockPop, last?.BlockLeft != next.BlockLeft);
+        Tint(hp, size.Font, next.HpChange, ref hpPop, (last?.Loss, last?.Odds) != (next.Loss, next.Odds));
+        Tint(block, size.Font, next.BlockChange, ref blockPop, last?.BlockLeft != next.BlockLeft);
         block.AddThemeColorOverride(ThemeConstants.Label.FontOutlineColor, Art.DarkBlue);
     }
 
@@ -272,7 +276,7 @@ internal sealed class Line
     ///     Gives <paramref name="number"/> the colour of <paramref name="change"/>, and pops it when it
     ///     <paramref name="isNew"/>.
     /// </summary>
-    private void Tint(MegaLabel number, Change change, ref Tween? pop, bool isNew)
+    public static void Tint(MegaLabel number, int font, Change change, ref Tween? pop, bool isNew)
     {
         pop?.Kill();
         number.Scale = Vector2.One;
@@ -280,10 +284,7 @@ internal sealed class Line
         if (!isNew)
             return;
 
-        Vector2 middle = new(
-            Digits.WidthOf(number, number.Text, size.Font) / 2f,
-            Digits.MiddleOf(number, size.Font)
-        );
+        Vector2 middle = new(Digits.WidthOf(number, number.Text, font) / 2f, Digits.MiddleOf(number, font));
         pop = Digits.Pop(number, ColorOf(change), middle);
     }
 

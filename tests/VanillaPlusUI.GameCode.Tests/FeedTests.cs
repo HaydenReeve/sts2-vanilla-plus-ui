@@ -315,22 +315,23 @@ public class FeedTests
     }
 
     /// <summary>
-    ///     Runs frames until the feed has nothing left to do.
+    ///     Runs frames until the feed has nothing left to do, or until <paramref name="isEnough"/>.
     /// </summary>
-    internal static void Finish()
+    internal static void Finish(Func<bool>? isEnough = null)
     {
+        isEnough ??= () => !IsListening();
         SpinWait.SpinUntil(ModelReader.KnowsFight, longEnough).ShouldBeTrue();
 
-        for (int frame = 0; frame < 10_000 && IsListening(); frame++)
+        for (int frame = 0; frame < 10_000 && !isEnough(); frame++)
         {
             SpinWait.SpinUntil(() => !KnownAnswers.AreComing(), longEnough).ShouldBeTrue();
             OnFrame();
         }
 
-        IsListening().ShouldBeFalse();
+        isEnough().ShouldBeTrue();
     }
 
-    private static bool IsListening()
+    internal static bool IsListening()
     {
         return (bool)AccessTools.Field(typeof(ForecastFeed), "listening").GetValue(null)!;
     }
