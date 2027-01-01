@@ -351,6 +351,7 @@ internal sealed class FightCode
         FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, model)
         {
             Picked = picked, Lives = lives,
+            IsAnswer = method.IsVirtual && !ModelCode.SaysSide(method),
         };
         CodeTracer tracer = new(vocabulary);
         Trace? trace = ModelCode.Follow(tracer, method, values, Trace.Empty with { Memory = notes });

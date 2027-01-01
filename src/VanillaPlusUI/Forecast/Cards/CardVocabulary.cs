@@ -345,6 +345,12 @@ internal sealed class CardVocabulary(CardModel? card, AutoPlayed? again = null) 
         return OtherMods.NotesOf(method);
     }
 
+    /// <inheritdoc/>
+    public bool IsUnset(FieldInfo scope, ITracePoint at)
+    {
+        return OtherMods.IsUnset(scope, card?.CombatState, true, at);
+    }
+
     /// <summary>
     ///     Whether <paramref name="step"/> evokes an orb, or gives a power that something may answer. Either
     ///     can change the HP and the block of anyone, as what came before the card may have.
