@@ -1,0 +1,14 @@
+# The main menu asks once about bug reports. No leaves the box empty, and nothing is sent.
+menu
+wait 4
+expect modal NGenericPopup
+screenshot report-question-1-asked
+question no
+wait 1.5
+expect modal none
+expect hotkeys-free
+settings open
+wait 1.5
+settings row reports
+wait 1
+screenshot report-question-2-row-is-empty

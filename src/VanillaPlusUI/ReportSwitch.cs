@@ -24,8 +24,9 @@ namespace VanillaPlusUI;
 internal sealed class ReportSwitch(string address)
 {
     /// <summary>
-    ///     The address of the service, from its scheme to its host. Builds that players already have keep
-    ///     sending to the old one after a change here. An empty one takes the box out of the settings.
+    ///     The address of the service, from its scheme to its host. After a change here, builds that
+    ///     players already have still send to the old address. An empty address removes the box from the
+    ///     settings.
     /// </summary>
     public const string SERVICE = "https://telemetry-receiver.haydenreeve.workers.dev";
 
@@ -50,6 +51,18 @@ internal sealed class ReportSwitch(string address)
 
     /// <summary>Whether the box is ticked.</summary>
     public bool IsOn { get; private set; }
+
+    /// <summary>
+    ///     Whether the player has a box to tick, and has never ticked or unticked it.
+    /// </summary>
+    public bool IsUndecided
+    {
+        get
+        {
+            lock (early)
+                return isRestored && !IsOn && saved.IsOn is null;
+        }
+    }
 
     /// <summary>
     ///     What sends the reports, or <see langword="null"/> until the box is ticked in this launch. It
@@ -122,6 +135,15 @@ internal sealed class ReportSwitch(string address)
     {
         Set(!IsOn);
         saved.Save(IsOn);
+    }
+
+    /// <summary>
+    ///     Saves a no, and returns whether the save worked.
+    /// </summary>
+    public bool Decline()
+    {
+        saved.Save(false);
+        return saved.IsOn == false;
     }
 
     /// <summary>

@@ -1,0 +1,9 @@
+# The question about bug reports closes when another screen opens under it, as a Steam invite does.
+menu
+wait 4
+expect modal NGenericPopup
+settings open
+wait 1
+expect modal none
+expect hotkeys-free
+screenshot report-question-gives-way

@@ -74,6 +74,16 @@ public sealed record TipPhrases
     public required string SendReportsDetails { get; init; }
 
     /// <summary>
+    ///     The title of the question that asks once whether to send reports.
+    /// </summary>
+    public required string AskForReports { get; init; }
+
+    /// <summary>
+    ///     The text of that question, with a place for the name of the tickbox.
+    /// </summary>
+    public required string AskForReportsDetails { get; init; }
+
+    /// <summary>
     ///     Returns the words in <paramref name="language"/>, which is the game's code for it, such as
     ///     <c>zhs</c>. They are in English when the mod has no file for the language.
     /// </summary>

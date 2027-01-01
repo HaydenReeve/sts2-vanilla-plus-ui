@@ -12,7 +12,10 @@ namespace VanillaPlusUI.Core.Tests;
 
 public class TipPhrasesTests
 {
-    private static readonly string[] withFigure = [nameof(TipPhrases.Chance), nameof(TipPhrases.AfterDamage)];
+    private static readonly string[] withPlace =
+    [
+        nameof(TipPhrases.Chance), nameof(TipPhrases.AfterDamage), nameof(TipPhrases.AskForReportsDetails),
+    ];
 
     /// <summary>
     ///     The languages a player can choose in the game, as of v0.115.0. The game also has Arabic, and
@@ -25,7 +28,7 @@ public class TipPhrasesTests
     ];
 
     /// <summary>
-    ///     A figure takes the place of <c>{0}</c>, and no other phrase has room for one.
+    ///     A figure or a name takes the place of <c>{0}</c>, and no other phrase has room for one.
     /// </summary>
     [Theory]
     [MemberData(nameof(Languages))]
@@ -35,8 +38,8 @@ public class TipPhrasesTests
         {
             phrase.ShouldNotBeNullOrWhiteSpace(name);
             phrase.Trim().ShouldBe(phrase, name);
-            phrase.Count(c => c is '{' or '}').ShouldBe(withFigure.Contains(name) ? 2 : 0, name);
-            string.Format(phrase, "64%").Contains("64%").ShouldBe(withFigure.Contains(name), name);
+            phrase.Count(c => c is '{' or '}').ShouldBe(withPlace.Contains(name) ? 2 : 0, name);
+            string.Format(phrase, "64%").Contains("64%").ShouldBe(withPlace.Contains(name), name);
         }
     }
 

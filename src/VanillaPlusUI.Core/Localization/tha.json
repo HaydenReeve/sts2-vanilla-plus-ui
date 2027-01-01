@@ -11,5 +11,7 @@
   "NotCounted": "ไม่ได้นับรวม",
   "AnotherMod": "ม็อดอื่นอาจเปลี่ยนสิ่งนี้",
   "SendReports": "Send Bug Reports",
-  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author.",
+  "AskForReports": "ช่วยหาบั๊กใน Vanilla+ UI ไหม?",
+  "AskForReportsDetails": "ถ้าคุณตอบว่าใช่ ม็อดจะส่งรายงานให้ผู้สร้างเมื่อการคาดการณ์ผิด มีบางอย่างผิดพลาด หรือเกมปิดลงระหว่างที่ม็อดทำงาน รายงานจะอธิบายการต่อสู้หรือข้อผิดพลาด และอาจมีชื่อม็อดอื่นของคุณ แต่จะไม่มีชื่อผู้เล่นของคุณ\n\nคุณเปลี่ยนได้ทุกเมื่อที่ {0} ในแท็บทั่วไปของการตั้งค่า"
 }

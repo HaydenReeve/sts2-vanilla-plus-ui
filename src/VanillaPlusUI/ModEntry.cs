@@ -75,6 +75,7 @@ public static class ModEntry
             Window window = ((SceneTree)Engine.GetMainLoop()).Root;
             window.SizeChanged += OnResized;
             Failsafe.Attempt(() => SettingsRow.Attach(harmony, true));
+            Failsafe.Attempt(() => ReportQuestion.Attach(harmony));
             Failsafe.Attempt(RestoreSwitch);
             // Last, so the key can't bring back a mod that never finished loading.
             window.WindowInput += OnInput;

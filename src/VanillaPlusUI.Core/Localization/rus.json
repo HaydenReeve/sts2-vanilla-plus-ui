@@ -11,5 +11,7 @@
   "NotCounted": "Не учтено",
   "AnotherMod": "Другой мод может это изменить",
   "SendReports": "Send Bug Reports",
-  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author.",
+  "AskForReports": "Помочь найти ошибки в Vanilla+ UI?",
+  "AskForReportsDetails": "Если вы согласитесь, мод будет отправлять автору отчёт, когда прогноз неверен, что-то сломалось или игра завершилась во время его работы. Отчёт описывает бой или ошибку, и в нём могут быть названия других ваших модов. Имени игрока в нём никогда нет.\n\nЭто можно изменить в любой момент с помощью {0} в разделе «Общие» настроек."
 }
