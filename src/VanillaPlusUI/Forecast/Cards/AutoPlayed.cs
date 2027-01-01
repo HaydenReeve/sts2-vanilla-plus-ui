@@ -25,7 +25,7 @@ internal sealed record AutoPlayed(Trace Before, bool HasChanges, bool HasSamePil
 }
 
 /// <summary>
-///     A step that stands for all that the round has changed in HP, block, and powers before the card is
-///     played, while its code is read.
+///     A step that stands for all that the round has changed in HP, block, and powers before the card
+///     is played, while its code is read.
 /// </summary>
 internal sealed record EarlierChanges;

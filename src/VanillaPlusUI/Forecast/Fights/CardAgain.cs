@@ -25,8 +25,7 @@ namespace VanillaPlusUI.Forecast.Fights;
 /// <param name="Written">
 ///     What the code has written down by then. See <see cref="Trace.Memory"/>.
 /// </param>
-internal sealed record CardAgain
-    (CardModel Card, ImmutableDictionary<(object Holder, object Name), object?> Written)
+internal sealed record CardAgain(CardModel Card, ImmutableDictionary<(object Holder, object Name), object?> Written)
 {
     /// <summary>
     ///     Reads a call that plays a card, or that finds the card to play, at <paramref name="step"/>. It

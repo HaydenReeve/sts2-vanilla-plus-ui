@@ -396,7 +396,7 @@ internal sealed class FightCode
                 OrbCommand command => [Orbs!.Do(command, at)],
                 CardAgain card =>
                 [
-                    new Deferred(l => AutoPlays?.Play(card, model, l) ?? Cards.AutoPlays.InDoubt(model, l)),
+                    new Deferred(l => AutoPlays?.Play(card, model, l) ?? AutoPlays.InDoubt(model, l)),
                 ],
                 CardStep
                 {
