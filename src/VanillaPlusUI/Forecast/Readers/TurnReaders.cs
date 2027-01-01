@@ -125,13 +125,13 @@ internal sealed class TurnReaders
                     c => (IReadOnlyList<string>)c.Powers.Select(PowerKeys.Of).ToList()
                 ),
                 reactions.GiftsOfGained
-            ),
+            ) { NextTurn = PlayerTurns.Costs },
             new OrbReader(
                 orbs,
                 PowerKeys.Of<LoopPower>(),
                 id => map[id].Powers.FirstOrDefault(p => p is HibernatePower or LoopPower) is HibernatePower,
                 effects
-            ),
+            ) { Until = RoundStep.PlayerTurnStartBefore },
             Hands(),
         ];
         Reactions = AllReactions();
@@ -233,11 +233,11 @@ internal sealed class TurnReaders
             powers.BlockNextTurn(PowerKeys.Of<BlockNextTurnPower>()),
             powers.BlockNextTurn(PowerKeys.Of<SelfFormingClayPower>()),
             powers.Coolant(PowerKeys.Of<CoolantPower>(), o => OrbsOf(o).Select(b => b.Source).Distinct().Count()),
-            powers.CrimsonMantle(
+            powers.HurtsOwner(
                 PowerKeys.Of<CrimsonMantlePower>(),
                 id => SelfDamage(map[id].GetPower<CrimsonMantlePower>())
             ),
-            powers.Inferno(PowerKeys.Of<InfernoPower>(), id => SelfDamage(map[id].GetPower<InfernoPower>())),
+            powers.HurtsOwner(PowerKeys.Of<InfernoPower>(), id => SelfDamage(map[id].GetPower<InfernoPower>())),
             powers.HitsAllNextTurn(PowerKeys.Of<GodByrdPower>()),
             powers.GivesStars(PowerKeys.Of<GenesisPower>(), PowerKeys.Of<BlackHolePower>(), false),
             powers.GivesStars(PowerKeys.Of<StarNextTurnPower>(), PowerKeys.Of<BlackHolePower>(), true),
@@ -564,7 +564,7 @@ internal sealed class TurnReaders
             new SleepReader(PowerKeys.Of<SlumberPower>(), PowerKeys.Of<PlatingPower>(), false),
             new BeaconReader(PowerKeys.Of<BeaconOfHopePower>(), stages, effects),
             new JuggernautReader(PowerKeys.Of<JuggernautPower>(), effects),
-            new InfernoReader(PowerKeys.Of<InfernoPower>(), effects),
+            new InfernoReader(PowerKeys.Of<InfernoPower>(), effects) { Until = RoundStep.PlayerTurnStartBefore },
             new NecroMasteryReader(PowerKeys.Of<NecroMasteryPower>(), id => map[id].Monster is Osty, effects),
             new RetaliationReader(
                 PowerKeys.Of<ThornsPower>(),

@@ -155,11 +155,7 @@ public sealed class PowerRules
 
         IReadOnlyList<ForecastEffect> Ticks(CreatureState owner, Ledger now)
         {
-            Side opponents = owner.Side == Side.Enemy ? Side.Player : Side.Enemy;
-            int ticks = Math.Min(
-                now[owner.Id].PowerAmount(poison),
-                1 + now.Alive(opponents).Sum(o => o.PowerAmount(accelerant))
-            );
+            int ticks = PoisonHits(now[owner.Id], now, poison, accelerant);
             return Enumerable.Repeat(new Deferred(l => Tick(l[owner.Id])), ticks).ToList();
         }
 
@@ -181,6 +177,15 @@ public sealed class PowerRules
                 ]
                 : [];
         }
+    }
+
+    /// <summary>
+    ///     Returns how many times <see cref="Poison"/> hits <paramref name="owner"/> as their turn starts.
+    /// </summary>
+    public static int PoisonHits(CreatureState owner, Ledger now, string poison, string accelerant)
+    {
+        Side opponents = owner.Side == Side.Enemy ? Side.Player : Side.Enemy;
+        return Math.Min(owner.PowerAmount(poison), 1 + now.Alive(opponents).Sum(o => o.PowerAmount(accelerant)));
     }
 
     /// <summary>
@@ -233,42 +238,21 @@ public sealed class PowerRules
     }
 
     /// <summary>
-    ///     Crimson Mantle costs its owner <paramref name="selfDamage"/> HP as they draw their hand, then
-    ///     gives its amount in block.
+    ///     A power that costs its owner <paramref name="selfDamage"/> HP as they draw their hand, such as
+    ///     Inferno. <see cref="InfernoReader"/> forecasts what that sets off. This leaves out the block
+    ///     that Crimson Mantle then gives.
     /// </summary>
-    public PowerEffect CrimsonMantle(string mantle, Func<CreatureId, decimal> selfDamage)
+    public PowerEffect HurtsOwner(string power, Func<CreatureId, decimal> selfDamage)
     {
         return new PowerEffect(
             TurnPoint.SetUp,
-            mantle,
-            (owner, amount) =>
-            [
-                effects.HitSelf(
-                    owner.Id,
-                    selfDamage(owner.Id),
-                    mantle,
-                    DamageFlags.Unblockable | DamageFlags.Unpowered
-                ),
-                effects.Block(owner.Id, amount, mantle),
-            ]
-        );
-    }
-
-    /// <summary>
-    ///     Inferno costs its owner <paramref name="selfDamage"/> HP as they draw their hand.
-    ///     <see cref="InfernoReader"/> forecasts what that sets off.
-    /// </summary>
-    public PowerEffect Inferno(string inferno, Func<CreatureId, decimal> selfDamage)
-    {
-        return new PowerEffect(
-            TurnPoint.SetUp,
-            inferno,
+            power,
             (owner, _) =>
             [
                 effects.HitSelf(
                     owner.Id,
                     selfDamage(owner.Id),
-                    inferno,
+                    power,
                     DamageFlags.Unblockable | DamageFlags.Unpowered
                 ),
             ]

@@ -43,20 +43,25 @@ internal sealed class MismatchReader
     }
 
     /// <summary>
-    ///     Returns the report of <paramref name="round"/>, now that it is over. <paramref name="fits"/>
-    ///     returns whether an outcome fits a creature, or <see langword="null"/> when the creature wasn't
-    ///     compared.
+    ///     Returns the report of <paramref name="round"/>, which left everyone as <paramref name="end"/>
+    ///     says. <paramref name="fits"/> returns whether an outcome fits a creature, or
+    ///     <see langword="null"/> when the creature wasn't compared.
     /// </summary>
-    public MismatchReport Read(ForecastLog.PendingForecast round, MismatchVerdict verdict, Func<Creature, bool?> fits)
+    public MismatchReport Read(
+        ForecastLog.PendingForecast round,
+        ForecastEnd end,
+        MismatchVerdict verdict,
+        Func<Creature, bool?> fits
+    )
     {
         IEnumerable<ReportedCreature> known = creatures.Select(c => c.Before.With(round.Forecast) with
             {
-                After = StateOf(c.Creature), Fits = fits(c.Creature),
+                After = ReportedState.Of(end[c.Creature]), Fits = fits(c.Creature),
             }
         );
-        IEnumerable<ReportedCreature> joined = round
-            .Combat.Creatures.Except(round.Creatures)
-            .Select(c => Named(c, StateOf(c)));
+        IEnumerable<ReportedCreature> joined = end
+            .Creatures.Except(round.Creatures)
+            .Select(c => Named(c, ReportedState.Of(end[c])));
         return new MismatchReport
         {
             ModVersion = ModVersion,

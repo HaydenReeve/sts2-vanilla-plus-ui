@@ -192,7 +192,7 @@ public class ReceiptTests
         yield return ("an attack by an enemy that loses less to your Thorns",
             f => f.Give<ThornsPower>(f.You, 3).Give<IntangiblePower>(f.Enemies[0], 1),
             ["Hit ATTACK 10 = 70/0", "Hit ATTACK 10 = 60/0"]);
-        yield return ("Plating, Vulnerable, and Poison that comes after the forecast's end", f =>
+        yield return ("Plating, Vulnerable, and Poison as your next turn starts", f =>
             {
                 f.You.GainBlockInternal(14);
                 f.Give<PlatingPower>(f.You, 4).Give<VulnerablePower>(f.You, 2).Give<PoisonPower>(f.You, 3);
@@ -200,7 +200,7 @@ public class ReceiptTests
             },
             [
                 "BlockGained POWER.PLATING_POWER 4 = 80/18", "Hit ATTACK 8 +4 POWER.VULNERABLE_POWER x2 = 74/0",
-                "Hit ATTACK 10 +5 POWER.VULNERABLE_POWER = 59/0",
+                "Hit ATTACK 10 +5 POWER.VULNERABLE_POWER = 59/0", "Hit POWER.POISON_POWER 3 = 56/0",
             ]);
         yield return ("three modifiers on one hit",
             f => f
@@ -221,7 +221,7 @@ public class ReceiptTests
                 f.You.GainBlockInternal(40);
                 f.Give<PoisonPower>(f.You, 3).Attack(f.Enemies[0], 12, 2);
             },
-            ["Hit ATTACK 12 x2 = 80/16", "Hit ATTACK 10 = 80/6"]);
+            ["Hit ATTACK 12 x2 = 80/16", "Hit ATTACK 10 = 80/6", "Hit POWER.POISON_POWER 3 = 77/6"]);
         yield return ("orbs, a card, and three attacks", f =>
             {
                 Fight.SetHp(f.You, 46, 80);
@@ -233,7 +233,7 @@ public class ReceiptTests
             [
                 "BlockGained POWER.PLATING_POWER 4 = 46/16", "BlockGained ORB.FROST_ORB 2 x2 = 46/20",
                 "Hit CARD.BURN 2 = 46/18", "Hit ATTACK 10 +4 POWER.STRENGTH_POWER -4 POWER.WEAK_POWER = 46/8",
-                "Hit ATTACK 5 x4 = 34/0",
+                "Hit ATTACK 5 x4 = 34/0", "Hit POWER.POISON_POWER 3 = 31/0",
             ]);
         yield return ("Buffer and Tungsten Rod",
             f => f.GiveRelic(typeof(TungstenRod)).Give<BufferPower>(f.You, 1).Attack(f.Enemies[0], 10, 3),
@@ -272,6 +272,7 @@ public class ReceiptTests
             [
                 "Hit ATTACK 8 +4 POWER.VULNERABLE_POWER x3 = 0/0, 22 past the death",
                 "Hit ATTACK 10 +5 POWER.VULNERABLE_POWER = 0/0, 15 past the death",
+                "Hit POWER.POISON_POWER 3 = 0/0, 3 past the death",
             ]);
         yield return ("Strength below zero and Leadership",
             f => f.Give<StrengthPower>(f.Enemies[0], -14).Give<LeadershipPower>(f.Enemies[1], 5),

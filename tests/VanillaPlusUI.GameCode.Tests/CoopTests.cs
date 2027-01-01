@@ -59,10 +59,12 @@ public class CoopTests
         using Fight fight = new(1, 10, 2);
         Creature other = fight.Others.Single();
         fight.Give<ExtraTurnPower>(fight.You, 1).Give<InfernoPower>(other, 4);
+        other.GetPower<InfernoPower>()!.IncrementSelfDamage();
         fight.GiveRelic(typeof(MercuryHourglass));
         other.GainBlockInternal(7);
 
         fight.AssertRight();
+        Assert.Equal(80, other.CurrentHp);
         Assert.Equal(7, other.Block);
         Assert.Equal(37, fight.Enemies[0].CurrentHp);
     }

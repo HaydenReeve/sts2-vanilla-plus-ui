@@ -15,13 +15,17 @@ using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Orbs;
+using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
@@ -203,6 +207,165 @@ public sealed class MismatchTests : IDisposable
         _ = AccessTools.Method(typeof(ForecastLog), "LogCount").Invoke(null, null);
         Level("Fight over: 0 rounds right, 1 wrong, 0 without a forecast.").ShouldBe(LogLevel.Info);
 #endif
+    }
+
+    /// <summary>
+    ///     Your Poison hits once the round is over, and the forecast counts it.
+    /// </summary>
+    [GameTheory]
+    [InlineData(80, false, 65)]
+    [InlineData(15, false, 0)]
+    [InlineData(15, true, 24)]
+    public void ARoundIsComparedOnceYourPoisonHasHit(int hp, bool hasFairy, int left)
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.You, hp, 80);
+        _ = fight.Give<PoisonPower>(fight.You, 5);
+        if (hasFairy)
+            _ = fight.GivePotion(typeof(FairyInABottle));
+        FinishForecast();
+
+        _ = fight.EndTurn();
+        EndFight(fight);
+
+        Text("Result of round 1: MATCH at 100%").ShouldContain($"#{fight.You.CombatId}: {left} HP 0 block, match");
+    }
+
+    /// <summary>Osty dies with you.</summary>
+    [GameFact]
+    public void YourPoisonTakesOstyWithYou()
+    {
+        using Fight fight = new();
+        fight.SummonOsty(30);
+        Creature osty = fight.Me.Osty!;
+        Fight.SetHp(fight.You, 5, 80);
+        _ = fight.Give<PoisonPower>(fight.You, 5);
+        FinishForecast();
+
+        _ = fight.EndTurn();
+        EndFight(fight);
+
+        Text("Result of round 1: MATCH at 100%").ShouldContain($"#{osty.CombatId}: 0 HP 0 block, match");
+    }
+
+    /// <summary>
+    ///     Your extra turn never starts when its Poison kills you, and the enemies act next.
+    /// </summary>
+    [GameFact]
+    public void AnExtraTurnThatYouDieInIsComparedWithoutTheEnemiesTurn()
+    {
+        using Fight fight = new(playerCount: 2);
+        Creature friend = fight.Others.Single();
+        Fight.SetHp(fight.You, 5, 80);
+        _ = fight.Give<PoisonPower>(fight.You, 5).Give<ExtraTurnPower>(fight.You, 1);
+        FinishForecast();
+
+        CombatManager.Instance.PlayerEndedTurn += ReadyFriend;
+
+        try
+        {
+            _ = fight.EndTurn();
+        }
+        finally
+        {
+            CombatManager.Instance.PlayerEndedTurn -= ReadyFriend;
+        }
+
+        Text("Result of round 1: MATCH at 100%").ShouldContain($"#{friend.CombatId}: 80 HP 0 block, match");
+
+        void ReadyFriend(Player player, bool _)
+        {
+            if (player == friend.Player)
+                CombatManager.Instance.SetReadyToBeginEnemyTurn(player);
+        }
+    }
+
+    [GameFact]
+    public void AWrongRoundHasTheHpAfterYourPoison()
+    {
+        using Fight fight = new();
+
+        PlayWithUnseenPoison(fight, fight.You);
+
+        Text("Result of round 1: MISMATCH")
+            .ShouldContain($"#{fight.You.CombatId}: 67 HP 0 block, MISMATCH, forecast 70 HP 0 block (100%)");
+        Report().ShouldContain("\"after\":{\"hp\":67,");
+    }
+
+    /// <summary>
+    ///     Inferno costs you 1 HP before your Poison hits. It burns the enemy too, after the forecast's
+    ///     end, which can win the fight before your Poison.
+    /// </summary>
+    [GameTheory]
+    [InlineData(40, 64, "MATCH at 100%", "64 HP 0 block, match")]
+    [InlineData(6, 69, "PARTIAL", "not compared because the fight ended")]
+    public void InfernoIsPartOfTheRound(int enemyHp, int hp, string verdict, string you)
+    {
+        using Fight fight = new();
+        Creature enemy = fight.Enemies[0];
+        Fight.SetHp(enemy, enemyHp, 40);
+        _ = fight.Give<PoisonPower>(fight.You, 5).Give<InfernoPower>(fight.You, 6);
+        fight.You.GetPower<InfernoPower>()!.IncrementSelfDamage();
+        FinishForecast();
+
+        _ = fight.EndTurn();
+        EndFight(fight);
+
+        fight.You.CurrentHp.ShouldBe(hp);
+        string text = Text($"Result of round 1: {verdict}");
+        text.ShouldContain(you);
+        text.ShouldContain($"#{enemy.CombatId}: {enemyHp} HP 0 block, match");
+    }
+
+    /// <summary>
+    ///     An enemy or a card of yours hits you as your turn starts, which no forecast counts. Your HP
+    ///     after both hits says nothing about it, even when they kill you.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false, 80, 64, "its turn started another way")]
+    [InlineData(false, 16, 0, "the fight ended")]
+    [InlineData(true, 80, 64, "its turn started another way")]
+    [InlineData(true, 16, 0, "the fight ended")]
+    public void SomethingElseThatHitsBeforeYourPoisonIsNoMismatch(bool isCard, int hp, int left, string reason)
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.You, hp, 80);
+        _ = fight.Give<PoisonPower>(fight.You, 5);
+        CardModel strike = fight.Add(PileType.Draw, typeof(StrikeIronclad));
+        Creature you = fight.You;
+        Creature dealer = isCard ? you : fight.Enemies[0];
+        FinishForecast();
+        CombatManager.Instance.TurnEnded += Hit;
+
+        try
+        {
+            _ = fight.EndTurn();
+        }
+        finally
+        {
+            CombatManager.Instance.TurnEnded -= Hit;
+        }
+
+        EndFight(fight);
+
+        fight.You.CurrentHp.ShouldBe(left);
+        Text("Result of round 1: PARTIAL").ShouldContain($"not compared because {reason}");
+
+        void Hit(CombatState combat)
+        {
+            if (combat.CurrentSide == CombatSide.Player)
+            {
+                _ = CreatureCmd.Damage(
+                    new ThrowingPlayerChoiceContext(),
+                    you,
+                    1m,
+                    ValueProp.Unpowered,
+                    dealer,
+                    isCard ? strike : null,
+                    null
+                );
+            }
+        }
     }
 
     [GameFact]
@@ -609,7 +772,7 @@ public sealed class MismatchTests : IDisposable
     public void ALogThatIsNotAttachedListensToNothing()
     {
         ForecastLog.Attach();
-        Listeners().ShouldBe(4);
+        Listeners().ShouldBe(5);
 
         ForecastLog.Detach();
         ForecastLog.Detach();

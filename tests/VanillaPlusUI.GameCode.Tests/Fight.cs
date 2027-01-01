@@ -313,7 +313,7 @@ internal sealed class Fight : IDisposable
     /// <summary>
     ///     Forecasts the round, with <paramref name="card"/> played on <paramref name="target"/> when
     ///     there is one, then plays the same round for real and compares every creature after the card and
-    ///     at the start of the next turn.
+    ///     where the forecast ends.
     /// </summary>
     public Comparison Play(CardModel? card = null, Creature? target = null)
     {
@@ -347,7 +347,7 @@ internal sealed class Fight : IDisposable
             player.Creature.Died += c => died.Add(c);
 
         List<Ledger> ends = result.Outcomes.Select(o => o.Ledger).ToList();
-        string? last = null;
+        ForecastEnd? end = null;
 
         if (card is not null)
         {
@@ -380,26 +380,34 @@ internal sealed class Fight : IDisposable
         void Look(CombatState _)
         {
             if (combat.CurrentSide == CombatSide.Player)
-                last ??= Real(false);
+                end ??= new ForecastEnd(combat, true);
         }
 
         // Nobody says how the round ends for a creature that is marked.
         IReadOnlySet<CreatureId> Open(bool withPowers)
         {
-            return withPowers ? new HashSet<CreatureId>() : marked;
+            return withPowers
+                ? new HashSet<CreatureId>()
+                : creatures.Where(c => end?.Knows(c) == false).Select(CreatureMap.IdOf).Union(marked).ToHashSet();
         }
 
         string Real(bool withPowers)
         {
             IReadOnlySet<CreatureId> open = Open(withPowers);
-            return players.All(p => died.Contains(p.Creature))
+            return players.All(p => IsDead(p.Creature))
                 ? DEAD
                 : string.Join(
                     ", ",
                     creatures.Select(c => open.Contains(CreatureMap.IdOf(c)) ? "?" :
-                        died.Contains(c) ? DEAD : Text(c, withPowers)
+                        IsDead(c) ? DEAD :
+                        end is null ? Text(c, withPowers) : Text(end[c], withPowers)
                     )
                 );
+
+            bool IsDead(Creature creature)
+            {
+                return end is null ? died.Contains(creature) : !end[creature].IsAlive;
+            }
         }
 
         // The game stops when the last player dies, and the forecast goes on to count how far short you fall.
@@ -407,7 +415,7 @@ internal sealed class Fight : IDisposable
         {
             List<CreatureId> all = players.Select(p => CreatureMap.IdOf(p.Creature)).ToList();
             IReadOnlySet<CreatureId> open = Open(withPowers);
-            string real = last ?? Real(withPowers);
+            string real = Real(withPowers);
             List<string> expected = forecasts
                 .Select(l =>
                     !all.Exists(p => l[p].IsAlive)
@@ -465,7 +473,8 @@ internal sealed class Fight : IDisposable
     }
 
     /// <summary>
-    ///     Runs the whole forecast of the round after <paramref name="card"/>, which has no target.
+    ///     Runs the whole forecast of the round after <paramref name="card"/>, aimed at
+    ///     <paramref name="target"/> when it needs one.
     /// </summary>
     public ForecastRun Preview(CardModel card, Creature? target = null)
     {

@@ -249,14 +249,14 @@ public class TurnEffectsTests
     }
 
     [Fact]
-    public void CrimsonMantleCostsHpThroughBlockAndThenGivesBlock()
+    public void APowerCostsItsOwnerHpThroughBlock()
     {
         Ledger end = End(
             new Ledger([Player(you, 50, 4, (POWER, 8)), Enemy(enemyA, 30)]),
-            [Reader(powers.CrimsonMantle(POWER, _ => 1m))]
+            [Reader(powers.HurtsOwner(POWER, _ => 1m))]
         );
 
-        Assert.Equal((49, 12), (end[you].Hp, end[you].Block));
+        Assert.Equal((49, 4), (end[you].Hp, end[you].Block));
     }
 
     [Fact]
@@ -267,7 +267,7 @@ public class TurnEffectsTests
 
         Ledger end = End(
             start,
-            [Hand(0, Burn()), Attack(enemyA, 10), Reader(powers.Inferno(POWER, _ => 1m))],
+            [Hand(0, Burn()), Attack(enemyA, 10), Reader(powers.HurtsOwner(POWER, _ => 1m))],
             [new InfernoReader(POWER, effects)]
         );
 

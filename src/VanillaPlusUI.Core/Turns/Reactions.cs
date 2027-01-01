@@ -109,6 +109,11 @@ public sealed class InfernoReader : IReactiveReader
     private readonly string inferno;
 
     /// <summary>
+    ///     The step from which the forecast leaves this out, or <see langword="null"/> when it never does.
+    /// </summary>
+    public RoundStep? Until { get; init; }
+
+    /// <summary>
     ///     Creates a reader for the power <paramref name="inferno"/> names.
     /// </summary>
     public InfernoReader(string inferno, TurnEffects effects)
@@ -122,6 +127,7 @@ public sealed class InfernoReader : IReactiveReader
     {
         return change is HpLost lost
             && ledger[lost.Creature].PowerAmount(inferno) is var amount and > 0
+            && !(step >= Until)
             && step.IsTurnOf(ledger[lost.Creature].Side)
                 ? [effects.HitAll(lost.Creature, amount, inferno)]
                 : [];

@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Core.Receipts;
+using VanillaPlusUI.Forecast;
 
 namespace VanillaPlusUI.GameCode.Tests;
 
@@ -22,7 +23,7 @@ internal sealed class RealRound : IDisposable
     private readonly Receipt receipt;
     private readonly List<State> states;
     private readonly IReadOnlyList<Trail> ways;
-    private bool isNextTurn;
+    private ForecastEnd? end;
 
     /// <summary>
     ///     Starts to follow <paramref name="creature"/>, whose <paramref name="forecast"/> has the
@@ -62,6 +63,7 @@ internal sealed class RealRound : IDisposable
     /// </summary>
     public IEnumerable<string> Differences(bool isCut)
     {
+        isCut |= EndWithCosts();
         int loss = receipt.Lines.Sum(l => l.Overkill - l.HpChange);
         HpOutcome worst = forecast.Outcomes.MinBy(o => o.Hp)!;
         if (loss < worst.Loss || (loss > worst.Loss && (ways.Count == 1 || !worst.Dies)))
@@ -72,6 +74,20 @@ internal sealed class RealRound : IDisposable
             : ways.Select(w => Step(w.Lines, isCut)).ToList();
         if (differences.TrueForAll(d => d is not null))
             yield return Wrong(differences[0]!);
+    }
+
+    /// <summary>
+    ///     Keeps what the game did in the players' next turn until the last hit that the forecast counts,
+    ///     and returns whether it stopped before that.
+    /// </summary>
+    private bool EndWithCosts()
+    {
+        bool knows = end?.Knows(creature) != false;
+        int last = states.FindLastIndex(s =>
+            s.Moment != ReceiptMoment.PlayerTurnStart || (knows && s.Hp == end![creature].Hp)
+        );
+        states.RemoveRange(last + 1, states.Count - last - 1);
+        return !knows;
     }
 
     private string? Step(IEnumerable<ReceiptLine> lines, bool isCut)
@@ -122,15 +138,23 @@ internal sealed class RealRound : IDisposable
 
     private void StartNextTurn(CombatState _)
     {
-        isNextTurn |= combat.CurrentSide == CombatSide.Player;
+        if (combat.CurrentSide == CombatSide.Player)
+            end ??= new ForecastEnd(combat, true);
     }
 
+    /// <summary>
+    ///     Notes a change. Of the players' next turn, only the HP that <see cref="PlayerTurns.Costs"/>
+    ///     take is part of the round, and nothing is that the game gives back once it has won the fight.
+    /// </summary>
     private void Note(int _, int __)
     {
-        // The forecast ends before the players' next turn, and what the game gives back once it has won the fight
-        // is no part of the round.
-        if (CombatManager.Instance.IsInProgress && !isNextTurn)
+        if (!CombatManager.Instance.IsInProgress)
+            return;
+
+        if (end is null)
             states.Add(Now());
+        else if (creature.CurrentHp != states[^1].Hp && PlayerTurns.Costs.Any(c => end[creature].PowerAmount(c) > 0))
+            states.Add(new State(ReceiptMoment.PlayerTurnStart, creature.CurrentHp, end[creature].Block));
     }
 
     private State Now()
