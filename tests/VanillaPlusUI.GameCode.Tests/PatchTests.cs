@@ -168,7 +168,7 @@ public sealed class PatchTests : IDisposable
 
     /// <summary>
     ///     A patch takes over each hit on a player with a pet of its own, and another goes by whom that hit
-    ///     was on. The enemy's Poison hits it in no such call. The patch may treat you in its own way too
+    ///     was on. The enemy's powers hit it in no such call. The patch may treat you in its own way too
     ///     when you have a pet.
     /// </summary>
     [GameTheory]
@@ -183,6 +183,7 @@ public sealed class PatchTests : IDisposable
         Creature other = fight.Others.Single();
         fight.AddPet<BigDummy>(20, other);
         fight.Give<PoisonPower>(fight.Enemies[0], 5);
+        fight.Give<ModdedPowerTests.RecoilPower>(fight.Enemies[0], 4);
         OtherMod.Changes = "guard";
 
         ForecastResult forecast = fight.Forecast()!;

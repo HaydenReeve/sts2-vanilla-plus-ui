@@ -96,6 +96,12 @@ internal sealed class FightVocabulary
     private int? told;
 
     /// <summary>
+    ///     Whether the code may run inside one of the game's commands, to answer it. A hook for the start or
+    ///     the end of a turn never does, and nor does the move of an enemy.
+    /// </summary>
+    public bool IsAnswer { get; init; }
+
+    /// <summary>
     ///     The creatures the code lets chance pick from, or none when it doesn't or picks more than once.
     /// </summary>
     public IReadOnlyList<CreatureId> Choices { get; private set; } = [];
@@ -304,7 +310,7 @@ internal sealed class FightVocabulary
     /// <inheritdoc/>
     public bool IsUnset(FieldInfo scope, ITracePoint at)
     {
-        return OtherMods.IsUnset(scope, combat, true, at);
+        return OtherMods.IsUnset(scope, combat, IsAnswer, at);
     }
 
     /// <summary>
