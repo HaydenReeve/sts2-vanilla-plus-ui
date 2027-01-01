@@ -820,7 +820,7 @@ public sealed class MismatchTests : IDisposable
     }
 
     /// <summary>
-    ///     Two hooks of one power do something that the forecast can't follow.
+    ///     The forecast can't follow either hook of the power.
     /// </summary>
     [GameFact]
     public void AQuestionMarkGetsEveryReasonForIt()
