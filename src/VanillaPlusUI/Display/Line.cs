@@ -42,6 +42,12 @@ internal sealed record LineText
     (IReadOnlyList<(Term Term, Change Change)> Terms, int Loss, int? BlockLeft, bool InDoubt, HeartState Heart)
 {
     /// <summary>
+    ///     What stands in for <see cref="Terms"/> when those don't fit beside the bar: one term for all
+    ///     block, one for all damage, and one for all healing. The tooltip has every cause.
+    /// </summary>
+    public IReadOnlyList<(Term Term, Change Change)> Totals { get; init; } = Terms;
+
+    /// <summary>
     ///     What the hovered card does to the number in the heart.
     /// </summary>
     public Change HpChange { get; init; }
@@ -76,7 +82,8 @@ internal sealed record LineText
         return other is not null
             && (Loss, BlockLeft, InDoubt, Heart, HpChange, BlockChange, Odds)
             == (other.Loss, other.BlockLeft, other.InDoubt, other.Heart, other.HpChange, other.BlockChange, other.Odds)
-            && Terms.SequenceEqual(other.Terms);
+            && Terms.SequenceEqual(other.Terms)
+            && Totals.SequenceEqual(other.Totals);
     }
 
     /// <inheritdoc/>
@@ -87,10 +94,11 @@ internal sealed record LineText
 }
 
 /// <summary>
-///     The line beside a health bar: what the round does to the creature, an equals sign, and then how
-///     the round ends. The heart has the change in HP in it, the skull stands in for it at a death, and
-///     the shield has the block left. When a creature has both, the heart is on the shield's corner. The
-///     line keeps its nodes, and touches them only when what they show changes.
+///     The line beside a health bar, or under it when there is no room: what the round does to the
+///     creature, an equals sign, and then how the round ends. The heart has the change in HP in it,
+///     the skull stands in for it at a death, and the shield has the block left. When a creature has
+///     both, the heart is on the shield's corner. The line keeps its nodes, and touches them only when
+///     what they show changes.
 /// </summary>
 internal sealed class Line
 {
@@ -106,6 +114,7 @@ internal sealed class Line
     private const float SHIELD_OUTLINE = 14f / 24f;
 
     private readonly MegaLabel block;
+    private readonly Divider divider;
     private readonly MegaLabel equals;
     private readonly Heart heart;
     private readonly MegaLabel hp;
@@ -121,14 +130,23 @@ internal sealed class Line
     private readonly SumRow sum;
     private Tween? blockPop;
     private Tween? hpPop;
-    private (bool PastShield, float Room) place;
+    private LineLayout? layout;
+    private (float Bar, bool PastShield, float Room) place;
     private LineText? shown;
+
+    /// <summary>
+    ///     The causes or the totals, whichever the line shows.
+    /// </summary>
+    private IReadOnlyList<(Term Term, Change Change)> terms = [];
 
     /// <summary>
     ///     The area that the line covers, from the bar's right end and its middle line. It is empty when
     ///     there is no line.
     /// </summary>
-    public Rect2 Area { get; private set; }
+    public Rect2 Area => layout?.Area ?? default(Rect2);
+
+    /// <inheritdoc cref="LineLayout.Under"/>
+    public float Under => layout?.Under ?? 0f;
 
     /// <summary>
     ///     Adds an empty line to <paramref name="bar"/>, in the font of <paramref name="like"/>.
@@ -149,6 +167,7 @@ internal sealed class Line
         equals.Text = "=";
         mark = Digits.AddMark(root, like, size.Font);
         sum = new SumRow(root, like, size);
+        divider = new Divider(root);
     }
 
     /// <summary>
@@ -165,29 +184,30 @@ internal sealed class Line
     }
 
     /// <summary>
-    ///     Shows <paramref name="next"/> beside a bar whose end is at <paramref name="end"/>, or nothing
+    ///     Shows <paramref name="next"/> for a bar whose end is at <paramref name="end"/>, or nothing
     ///     when it is <see langword="null"/>. <paramref name="pastShield"/> says that the bar's shield is
     ///     there, and <paramref name="room"/> is how far past the bar's end the line can reach.
     /// </summary>
     public void Show(LineText? next, Vector2 end, bool pastShield, float room)
     {
         root.Position = end;
-        if (next == shown && place == (pastShield, room))
+        if (next == shown && place == (end.X, pastShield, room))
             return;
 
         LineText? last = shown;
         shown = next;
-        place = (pastShield, room);
+        place = (end.X, pastShield, room);
         root.Visible = next is not null;
 
         if (next is null)
         {
-            Area = default(Rect2);
+            layout = null;
+            terms = [];
             heart.Clear();
             return;
         }
 
-        Arrange(next, pastShield, room);
+        Arrange(next);
         if (next == last)
             return;
 
@@ -229,11 +249,23 @@ internal sealed class Line
     /// </summary>
     public Rect2? TakeIcon(string source)
     {
-        int index = shown?.Terms.ToList().FindIndex(t => t.Term.Source == source) ?? -1;
+        int index = terms.ToList().FindIndex(t => t.Term.Source == source);
         return index < 0 || sum.TakeIcon(index) is not
             { } slot
             ? null
             : new Rect2(root.Position + slot.Position, slot.Size);
+    }
+
+    /// <summary>
+    ///     Separates a line under the bar from the power icons below it, if it
+    ///     <paramref name="hasPowers"/>.
+    /// </summary>
+    public void Divide(bool hasPowers)
+    {
+        if (hasPowers && layout is { Under: > 0f } under)
+            divider.Show(new Vector2(-place.Bar, under.Under), place.Bar);
+        else
+            divider.Hide();
     }
 
     /// <summary>
@@ -269,24 +301,25 @@ internal sealed class Line
     ///     Puts every part of <paramref name="text"/> in its place. A heart covers a corner of the shield.
     ///     The shield's number moves clear of it.
     /// </summary>
-    private void Arrange(LineText text, bool pastShield, float room)
+    private void Arrange(LineText text)
     {
         string change = text.Odds ?? TipText.Signed(-text.Loss);
-        float before = sum.Write(text.Terms);
-        LineLayout layout = LineLayout.Of(
-            before,
+        layout = LineLayout.Of(
+            sum.WidthsOf(text.Terms),
+            sum.WidthsOf(text.Totals),
             text.HasHeart ? Digits.WidthOf(hp, change, size.Font) : null,
             text.BlockLeft is null ? null : Digits.WidthOf(block, $"{text.BlockLeft}", size.Font),
             text.InDoubt ? Digits.WidthOf(mark, "?", size.Font) : 0f,
-            pastShield,
-            room,
+            place.PastShield,
+            place.Bar,
+            place.Room,
             size
         );
 
-        sum.Place(layout.EqualsSign - before, -layout.Up);
-        Digits.Place(equals, layout.EqualsSign, -layout.Up, size.Font);
-        Digits.Place(mark, layout.Mark, -layout.Up, size.Font);
-        Area = layout.Area;
+        terms = layout.HasTotals ? text.Totals : text.Terms;
+        sum.Write(terms, layout.Terms);
+        Digits.Place(equals, layout.EqualsSign.X, layout.EqualsSign.Y, size.Font);
+        Digits.Place(mark, layout.Mark, layout.EqualsSign.Y, size.Font);
 
         if (text.HasHeart)
         {

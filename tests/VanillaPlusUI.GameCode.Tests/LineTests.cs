@@ -227,6 +227,7 @@ public class LineTests
         first.GetHashCode().ShouldBe(Line(-9).GetHashCode());
         first.ShouldNotBe(Line(-8));
         first.ShouldNotBe(Line(-9) with { HpChange = Change.Better });
+        first.ShouldNotBe(Line(-9) with { Totals = [(new Term(POISON, -9), Change.Better)] });
 
         static LineText Line(int poison)
         {
@@ -242,13 +243,13 @@ public class LineTests
     [InlineData(true, 38f)]
     public void TheIconStandsAfterTheEqualsSign(bool pastShield, float start)
     {
-        LineLayout loss = LineLayout.Of(0f, 30f, null, 10f, pastShield, 1000f, LineSize.Beside);
-        LineLayout blocked = LineLayout.Of(0f, null, 14f, 0f, pastShield, 1000f, LineSize.Beside);
+        LineLayout loss = Set([], 30f, null, 10f, pastShield, 200f, 1000f, LineSize.Beside);
+        LineLayout blocked = Set([], null, 14f, 0f, pastShield, 200f, 1000f, LineSize.Beside);
 
-        (loss.EqualsSign, loss.Up).ShouldBe((start, 0f));
+        (loss.EqualsSign, loss.Under).ShouldBe((new Vector2(start, 0f), 0f));
         Near(loss.Heart, new Rect2(start + 17f, -19f, 46.81f, 38f));
         loss.Mark.ShouldBe(start + 17f + 46.81f + 1f, 0.01f);
-        Near(loss.Area, new Rect2(0f, -19f, loss.Mark + 10f, 38f));
+        Near(loss.Area, new Rect2(start, -19f, (loss.Mark + 10f) - start, 38f));
         loss.Shield.HasArea().ShouldBeFalse();
         Near(blocked.Shield, new Rect2(start + 17f, -20.5f, 39.82f, 42f));
         blocked.Heart.HasArea().ShouldBeFalse();
@@ -260,11 +261,11 @@ public class LineTests
     [Fact]
     public void TheHeartIsOnTheCornerOfTheShield()
     {
-        LineLayout line = LineLayout.Of(0f, 24f, 14f, 0f, true, 1000f, LineSize.Beside);
+        LineLayout line = Set([], 24f, 14f, 0f, true, 200f, 1000f, LineSize.Beside);
 
         Near(line.Heart, new Rect2(55f, -30f, 39.42f, 32f));
         Near(line.Shield, new Rect2(85.75f, -22.5f, 43.61f, 46f));
-        Near(line.Area, new Rect2(0f, -30f, line.Mark, 53.5f));
+        Near(line.Area, new Rect2(38f, -30f, line.Mark - 38f, 53.5f));
     }
 
     /// <summary>
@@ -278,24 +279,105 @@ public class LineTests
         LineLayout.NumberFrom(36f, 20f, 1f).ShouldBe(22f, 0.01f);
         LineLayout.NumberFrom(36f, 50f, 1f).ShouldBe(15.12f, 0.01f);
         LineLayout.NumberFrom(26f, 18f, 0.72f).ShouldBe(12.32f, 0.01f);
-        LineLayout.Of(80f, 26f, null, 0f, false, 1000f, LineSize.Beside).Area.End.Y.ShouldBe(25f, 0.01f);
+        Set([72f], 26f, null, 0f, false, 200f, 1000f, LineSize.Beside).Area.End.Y.ShouldBe(25f, 0.01f);
     }
 
     /// <summary>
-    ///     The next bar is closer than the line is long, as when four enemies stand together. Above, even
-    ///     the shield under a heart ends over the HP number, whose outline reaches 31.3 up.
+    ///     Beside the bar, three causes end at 318, and their total at 144. With less room than that, the
+    ///     total goes under the bar, from its left end. The place depends on nothing else.
     /// </summary>
     [Fact]
-    public void ALineBesideACloseNeighbourGoesAboveAndEndsBeforeIt()
+    public void TotalsStandInForCausesWithoutRoom()
     {
-        LineLayout line = LineLayout.Of(80f, 26f, null, 10f, false, 20f, LineSize.Beside);
+        LineLayout causes = Crowded(319f);
+        LineLayout beside = Crowded(317f);
+        LineLayout under = Crowded(143f);
 
-        (line.Up, line.Heart.GetCenter().Y).ShouldBe((56f, -56f));
-        line.Area.End.X.ShouldBe(20f, 0.01f);
-        (line.Heart.Position.X - line.EqualsSign).ShouldBe(17f, 0.01f);
-        line.Area.Position.X.ShouldBe(line.EqualsSign - 80f, 0.01f);
-        LineLayout.Of(80f, 26f, null, 10f, false, 162f, LineSize.Beside).Up.ShouldBe(0f);
-        LineLayout.Of(80f, 26f, 14f, 0f, false, 20f, LineSize.Beside).Shield.End.Y.ShouldBeLessThan(-31.3f);
+        (causes.HasTotals, causes.Terms.Count, causes.Under).ShouldBe((false, 3, 0f));
+        (beside.HasTotals, beside.Terms.Single(), beside.Under).ShouldBe((true, new Vector2(7f, 0f), 0f));
+        (under.HasTotals, under.Terms.Single(), under.Under).ShouldBe((true, new Vector2(-176f, 28f), 53f));
+        (under.EqualsSign, under.Heart.GetCenter().Y).ShouldBe((new Vector2(-104f, 28f), 28f));
+        Near(under.Area, new Rect2(-176f, 9f, under.Mark + 176f, 44f));
+
+        static LineLayout Crowded(float room)
+        {
+            return LineLayout.Of([74f, 74f, 74f], [64f], 26f, null, 0f, false, 180f, room, LineSize.Beside);
+        }
+    }
+
+    /// <summary>
+    ///     A line that would pass the next bar, even from its own bar's left end, goes on in a new row.
+    ///     Its result stays in one piece.
+    /// </summary>
+    [Fact]
+    public void ALongLineUnderABarTakesMoreRows()
+    {
+        LineLayout three = Set([69f, 69f, 69f], 26f, null, 0f, false, 180f, 8f, LineSize.Beside);
+        LineLayout two = Set([69f, 69f], 26f, null, 0f, false, 180f, 8f, LineSize.Beside);
+
+        three.Terms.ShouldBe([new Vector2(-176f, 28f), new Vector2(-99f, 28f), new Vector2(-176f, 72f)]);
+        (three.EqualsSign, three.Under).ShouldBe((new Vector2(-99f, 72f), 97f));
+        (two.EqualsSign, two.Under).ShouldBe((new Vector2(-176f, 72f), 97f));
+        (three.Area.Position, three.Area.End.Y, two.Area.End.Y).ShouldBe((new Vector2(-176f, 10f), 97f, 91f));
+    }
+
+    /// <summary>
+    ///     A heart on the corner of a shield stays as far below the bar as a heart alone, and clear of the
+    ///     numbers in the row above it. So does one that a range of HP makes larger, and it ends before
+    ///     the divider. In the co-op list, everything is smaller.
+    /// </summary>
+    [Fact]
+    public void AHeartOnAShieldUnderABarClearsTheBar()
+    {
+        LineLayout both = Set([69f], 24f, 14f, 0f, true, 180f, 20f, LineSize.Beside);
+        LineLayout wide = Set([69f], 69f, null, 0f, false, 180f, 20f, LineSize.Beside);
+        LineLayout listed = Set([50f], 20f, null, 0f, false, 130f, 0f, LineSize.Listed);
+        LineLayout rows = Set([69f, 69f], 24f, 14f, 0f, true, 180f, 8f, LineSize.Beside);
+
+        (both.Heart.Position.Y, both.Under).ShouldBe((9f, 64f));
+        (rows.Terms[1].Y, rows.Heart.Position.Y).ShouldBe((39f, 64f));
+        wide.Heart.Position.Y.ShouldBe(9f, 0.01f);
+        wide.Heart.End.Y.ShouldBeLessThan(wide.Under + 4.5f);
+        listed.EqualsSign.Y.ShouldBe(0.72f * 28f, 0.01f);
+        listed.EqualsSign.X.ShouldBe((4f - 130f) + 50f + (0.72f * 8f), 0.01f);
+    }
+
+    /// <summary>
+    ///     Plating is the only block, so it keeps its icon. A Burn and the attacks of two enemies come to
+    ///     one total, and a Strike that kills one enemy makes that better. When the other enemy hits
+    ///     for 0, the Burn is left alone. It is as it was before the card, and the attack stays, dimmed.
+    /// </summary>
+    [GameFact]
+    public void ACardColoursTheTotalThatItChanges()
+    {
+        Hovered(7, -16)
+            .ShouldBe([(PLATING, 3, Change.None, false), (null, -9, Change.Better, false)]);
+        Hovered(0, -9)
+            .ShouldBe(
+                [
+                    (PLATING, 3, Change.None, false), (BURN, -2, Change.None, false),
+                    (HpLoss.ATTACK, -7, Change.None, true),
+                ]
+            );
+
+        static IEnumerable<(string?, int, Change, bool)> Hovered(int other, int damage)
+        {
+            using Fight fight = new(2, 7);
+            Creature target = fight.Enemies[1];
+            Fight.SetHp(target, 6, 20);
+            fight.Attack(fight.Enemies[0], other, 1).Give<PlatingPower>(fight.You, 3).Add(PileType.Hand, typeof(Burn));
+            CardModel strike = fight.Add(PileType.Hand, typeof(StrikeIronclad));
+            ForecastResult before = fight.Forecast()!;
+
+            Totals(GainTests.LineOf(fight.You, before)!)
+                .ShouldBe([(PLATING, 3, Change.None, false), (null, damage, Change.None, false)]);
+            return Totals(GainTests.LineOf(fight.You, fight.Preview(strike, target).Result!, before, strike)!).ToList();
+        }
+
+        static IEnumerable<(string?, int, Change, bool)> Totals(LineText line)
+        {
+            return line.Totals.Select(t => (t.Term.Source, t.Term.Amount, t.Change, t.Term.Stopped));
+        }
     }
 
     /// <summary>
@@ -305,12 +387,12 @@ public class LineTests
     [Fact]
     public void ANumberOfThreeDigitsWidensItsIcon()
     {
-        LineLayout loss = LineLayout.Of(0f, 60f, null, 0f, false, 1000f, LineSize.Beside);
-        LineLayout gain = LineLayout.Of(0f, 48f, 43f, 0f, false, 1000f, LineSize.Beside);
+        LineLayout loss = Set([], 60f, null, 0f, false, 200f, 1000f, LineSize.Beside);
+        LineLayout gain = Set([], 48f, 43f, 0f, false, 200f, 1000f, LineSize.Beside);
 
         loss.Heart.Size.Y.ShouldBeGreaterThan(38f);
         loss.Heart.Size.X.ShouldBe(60f - 0.76f, 0.01f);
-        (loss.Heart.GetCenter().X - 30f - loss.EqualsSign).ShouldBe(21f, 0.01f);
+        (loss.Heart.GetCenter().X - 30f - loss.EqualsSign.X).ShouldBe(21f, 0.01f);
         (gain.Shield.Position.X - gain.Heart.Position.X).ShouldBe(0.78f * gain.Heart.Size.X, 0.01f);
         gain.Shield.Size.Y.ShouldBe(50f, 0.01f);
     }
@@ -412,7 +494,11 @@ public class LineTests
     private static bool AddsUp(Receipt worst, RoundEnd end, bool endsInBlock)
     {
         endsInBlock &= end.BlockLeft is not null;
-        int causes = Sum.Of(worst, null, endsInBlock, Art.StandsApart).Terms.Sum(t => t.Amount);
+        IReadOnlyList<Term> terms = Sum.Of(worst, null, endsInBlock, Art.StandsApart).Terms;
+        int causes = terms.Sum(t => t.Amount);
+        IReadOnlyList<Term> totals = Sum.TotalsOf(terms);
+        totals.Sum(t => t.Amount).ShouldBe(causes);
+        totals.Count.ShouldBeLessThanOrEqualTo(3);
         return endsInBlock
             ? end.Block + causes == end.BlockLeft - end.Loss
             : causes == -end.Loss || end.Block + causes == -end.Loss;
@@ -429,6 +515,24 @@ public class LineTests
     private static IEnumerable<(string?, int, Change, bool)> Causes(LineText line)
     {
         return line.Terms.Select(t => (t.Term.Source, t.Term.Amount, t.Change, t.Term.Stopped));
+    }
+
+    /// <summary>
+    ///     Sets out a line whose totals are as wide as its causes, which are <paramref name="terms"/>
+    ///     wide.
+    /// </summary>
+    private static LineLayout Set(
+        IReadOnlyList<float> terms,
+        float? hp,
+        float? block,
+        float mark,
+        bool pastShield,
+        float bar,
+        float room,
+        LineSize size
+    )
+    {
+        return LineLayout.Of(terms, terms, hp, block, mark, pastShield, bar, room, size);
     }
 
     private static void Near(Rect2 actual, Rect2 expected)

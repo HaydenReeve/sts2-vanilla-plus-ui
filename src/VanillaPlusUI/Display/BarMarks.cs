@@ -103,7 +103,11 @@ internal sealed class BarMarks
             return;
 
         hitArea = new HitArea(bar);
-        powers = new PowerRows(bar, bar.Owner.GetNode<NPowerContainer>("%PowerContainer"));
+        powers = new PowerRows(
+            bar,
+            bar.Owner.GetNode<NPowerContainer>("%PowerContainer"),
+            bar.Owner.GetNode<Control>("%NameplateContainer")
+        );
     }
 
     /// <summary>

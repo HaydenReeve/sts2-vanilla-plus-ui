@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Godot;
 
@@ -8,8 +9,8 @@ using MegaCrit.Sts2.addons.mega_text;
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     Writes what a round does to a creature in a row: for each cause its icon, with its number small
-///     in the lower right corner. It keeps its nodes, and a cause that stays the same is left alone.
+///     Writes what a round does to a creature: for each cause or total its icon, with its number small
+///     in the lower right corner. It keeps its nodes, and one that stays the same is left alone.
 /// </summary>
 internal sealed class SumRow
 {
@@ -18,11 +19,6 @@ internal sealed class SumRow
     ///     more as they are hovered.
     /// </summary>
     private const int READY = 2;
-
-    /// <summary>
-    ///     How far one cause is from the next, and the last one from the equals sign.
-    /// </summary>
-    private const float GAP = 8f;
 
     private readonly List<Cell> cells = new();
     private readonly MegaLabel like;
@@ -43,30 +39,28 @@ internal sealed class SumRow
     }
 
     /// <summary>
-    ///     Writes <paramref name="terms"/>, and returns how far they reach, with the gap after them.
+    ///     Returns how wide <see cref="Write"/> makes each of <paramref name="terms"/>, without a change
+    ///     to any node.
     /// </summary>
-    public float Write(IReadOnlyList<(Term Term, Change Change)> terms)
+    public IReadOnlyList<float> WidthsOf(IReadOnlyList<(Term Term, Change Change)> terms)
     {
-        float x = 0f;
+        return terms.Select(t => Parts.Of(t.Term, like, size).End).ToList();
+    }
+
+    /// <summary>
+    ///     Writes each of <paramref name="terms"/> at its place in <paramref name="places"/>.
+    /// </summary>
+    public void Write(IReadOnlyList<(Term Term, Change Change)> terms, IReadOnlyList<Vector2> places)
+    {
         AddCells(terms.Count);
 
         for (int i = 0; i < cells.Count; i++)
         {
             if (i < terms.Count)
-                x += cells[i].Show(terms[i].Term, Line.ColorOf(terms[i].Change), x) + (GAP * size.Scale);
+                cells[i].Show(terms[i].Term, Line.ColorOf(terms[i].Change), places[i]);
             else
                 cells[i].Hide();
         }
-
-        return x;
-    }
-
-    /// <summary>
-    ///     Starts the row at <paramref name="left"/>, with its middle at <paramref name="middle"/>.
-    /// </summary>
-    public void Place(float left, float middle)
-    {
-        root.Position = new Vector2(left, middle);
     }
 
     /// <inheritdoc cref="Line.ShowIcons"/>
@@ -86,14 +80,11 @@ internal sealed class SumRow
 
     /// <summary>
     ///     Hides the icon of the cause at <paramref name="index"/>, so that the game's own can lie there.
-    ///     Returns its place from the start of the line, or <see langword="null"/> when it has no icon.
+    ///     Returns its place from the bar's right end, or <see langword="null"/> when it has no icon.
     /// </summary>
     public Rect2? TakeIcon(int index)
     {
-        return cells[index].GiveIcon(rowsFaded) is
-            { } place
-            ? new Rect2(root.Position + place.Position, place.Size)
-            : null;
+        return cells[index].GiveIcon(rowsFaded);
     }
 
     private void AddCells(int count)
@@ -102,12 +93,33 @@ internal sealed class SumRow
             cells.Add(new Cell(root, like, size));
     }
 
+    /// <summary>
+    ///     Where the parts of one cause are, from the left edge of its icon.
+    /// </summary>
+    /// <param name="Number">Where its number starts.</param>
+    /// <param name="Mark">Where its question mark starts.</param>
+    /// <param name="End">Where the last of them ends.</param>
+    private readonly record struct Parts(float Number, float Mark, float End)
+    {
+        private const float PAST_NUMBER = 1f;
+
+        /// <summary>
+        ///     Measures <paramref name="term"/> in the font of <paramref name="like"/>.
+        /// </summary>
+        public static Parts Of(Term term, MegaLabel like, LineSize size)
+        {
+            float icon = (Art.IconOf(term)?.Shape ?? 0f) * LineLayout.ICON * size.Scale;
+            float number = Digits.WidthOf(like, TipText.Signed(term.Amount), size.CauseFont);
+            float start = LineLayout.NumberFrom(icon, number, size.Scale);
+            float end = Math.Max(icon, start + number);
+            float mark = end + (PAST_NUMBER * size.Scale);
+            return new Parts(start, mark, term.InDoubt ? mark + Digits.WidthOf(like, "?", size.CauseFont) : end);
+        }
+    }
+
     /// <summary>The nodes of one cause.</summary>
     private sealed class Cell
     {
-        private const float ICON = 36f;
-        private const float PAST_NUMBER = 1f;
-
         private static readonly Color stopped = new(1f, 1f, 1f, 0.4f);
 
         private readonly TextureRect icon = new()
@@ -123,7 +135,6 @@ internal sealed class SumRow
         private bool isGiven;
         private MegaLabel? mark;
         private (Term, Color)? shown;
-        private float width;
 
         /// <summary>
         ///     Adds the nodes to <paramref name="parent"/>, in the font of <paramref name="like"/>.
@@ -144,26 +155,33 @@ internal sealed class SumRow
         }
 
         /// <summary>
-        ///     Shows <paramref name="term"/> at <paramref name="left"/>, with its number in
-        ///     <paramref name="color"/>. Returns how wide it is.
+        ///     Shows <paramref name="term"/> at <paramref name="place"/>, with its number in
+        ///     <paramref name="color"/>. Few causes ever need the question mark, so it is made for the first
+        ///     one.
         /// </summary>
-        public float Show(Term term, Color color, float left)
+        public void Show(Term term, Color color, Vector2 place)
         {
             root.Visible = true;
-            root.Position = new Vector2(left, 0f);
+            root.Position = place;
             if (shown == (term, color))
-                return width;
+                return;
 
             shown = (term, color);
             root.Modulate = term.Stopped ? stopped : Colors.White;
-            float iconWidth = DrawIcon(term);
+            DrawIcon(term);
+            Parts parts = Parts.Of(term, like, size);
+            float low = LineLayout.NUMBER_DOWN * size.Scale;
             number.Text = TipText.Signed(term.Amount);
             Digits.SetColor(number, color);
-            float numberWidth = Digits.WidthOf(number, number.Text, size.CauseFont);
-            float start = LineLayout.NumberFrom(iconWidth, numberWidth, size.Scale);
-            Digits.Place(number, start, LineLayout.NUMBER_DOWN * size.Scale, size.CauseFont);
-            width = Mark(term.InDoubt, Math.Max(iconWidth, start + numberWidth));
-            return width;
+            Digits.Place(number, parts.Number, low, size.CauseFont);
+
+            if (term.InDoubt)
+                mark ??= Digits.AddMark(root, like, size.CauseFont);
+            if (mark is null)
+                return;
+
+            mark.Visible = term.InDoubt;
+            Digits.Place(mark, parts.Mark, low, size.CauseFont);
         }
 
         /// <summary>Shows the cause's own icon.</summary>
@@ -208,38 +226,15 @@ internal sealed class SumRow
         }
 
         /// <summary>
-        ///     Draws the icon of <paramref name="term"/>. Returns how wide it is.
+        ///     Draws the icon of <paramref name="term"/>, if it has one.
         /// </summary>
-        private float DrawIcon(Term term)
+        private void DrawIcon(Term term)
         {
             Icon? art = Art.IconOf(term);
             icon.Visible = art is not null;
-            if (art is not
+            if (art is
                 { } drawing)
-                return 0f;
-
-            Rect2 ink = drawing.DrawOn(icon, ICON * size.Scale);
-            icon.Position = Icon.PlaceOf(ink, 0f, 0f);
-            return ink.Size.X;
-        }
-
-        /// <summary>
-        ///     Puts a question mark after the number that ends at <paramref name="end"/>, if it is
-        ///     <paramref name="inDoubt"/>. Returns where the cell ends. Few causes ever need the mark, so it
-        ///     is made for the first one.
-        /// </summary>
-        private float Mark(bool inDoubt, float end)
-        {
-            if (inDoubt)
-                mark ??= Digits.AddMark(root, like, size.CauseFont);
-            if (mark is not null)
-                mark.Visible = inDoubt;
-            if (!inDoubt)
-                return end;
-
-            float left = end + (PAST_NUMBER * size.Scale);
-            Digits.Place(mark!, left, LineLayout.NUMBER_DOWN * size.Scale, size.CauseFont);
-            return left + Digits.WidthOf(mark!, "?", size.CauseFont);
+                icon.Position = Icon.PlaceOf(drawing.DrawOn(icon, LineLayout.ICON * size.Scale), 0f, 0f);
         }
     }
 }

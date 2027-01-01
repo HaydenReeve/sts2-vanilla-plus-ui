@@ -648,8 +648,9 @@ internal static class ForecastDisplay
         Sum? sumBefore = before is null
             ? null
             : SumOf(creature, shownBefore, null, ShowsBlock(creature, shownBefore, before));
+        List<(Term Term, Change Change)> terms = TermsOf(creature, sum, sumBefore, stopped);
         LineText line = new(
-            TermsOf(creature, sum, sumBefore, stopped),
+            terms,
             end.Loss,
             showsBlock ? end.BlockLeft : null,
             isUnread || end.InDoubt || !forecast.Likeliest.Certain,
@@ -661,6 +662,7 @@ internal static class ForecastDisplay
             )
         )
         {
+            Totals = TotalsOf(creature, terms, sum, sumBefore),
             Said = PowerRows.SaidBy((sumBefore ?? sum).Terms, creature.Powers.Where(p => p.IsVisible)),
         };
         if (IsLeftToChance(creature))
@@ -705,6 +707,35 @@ internal static class ForecastDisplay
                     : ChangeFor(creature, sum.GainOver(before, t)))
             )
             .ToList();
+    }
+
+    /// <summary>
+    ///     Returns the totals of <paramref name="terms"/>, each with what the hovered card does to its
+    ///     causes. An attack that the card stops is missing from the total of the damage, whose colour
+    ///     tells of it. Without that total, the dimmed attack stays.
+    /// </summary>
+    private static List<(Term, Change)> TotalsOf(
+        Creature creature,
+        List<(Term Term, Change Change)> terms,
+        Sum sum,
+        Sum? before
+    )
+    {
+        List<(Term Term, Change Change)> totals = Sum
+            .TotalsOf(terms.Select(t => t.Term).Where(t => !t.Stopped))
+            .Select(t => t.IsTotal ? (t, ChangeOf(t.Kind)) : terms.Find(own => own.Term == t))
+            .ToList();
+        if (!totals.Exists(t => t.Term is { IsTotal: true, Kind: TermKind.Damage }))
+            totals.AddRange(terms.Where(t => t.Term.Stopped));
+
+        return totals;
+
+        Change ChangeOf(TermKind kind)
+        {
+            return before is null || IsLeftToChance(creature)
+                ? Change.None
+                : ChangeFor(creature, sum.GainOver(before, kind));
+        }
     }
 
     /// <summary>

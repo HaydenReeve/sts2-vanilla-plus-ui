@@ -159,6 +159,53 @@ public class SumTests
     }
 
     /// <summary>
+    ///     Without room, one term each stands for all block, all damage, and all healing. Vulnerable and
+    ///     Weak are a part of the damage. A kind with one cause keeps that cause, and a total of several
+    ///     is in doubt when one of them is.
+    /// </summary>
+    [Fact]
+    public void ALineHasAtMostThreeTotals()
+    {
+        ReceiptLine weak = Hit(HpLoss.ATTACK, 12, 0, 8, 1, new Modifier(WEAK, -4));
+        ReceiptLine burn = Hit(BURN, 2, 0, 2);
+        Sum sum = Of(0, true, [Gain(PLATING, 4), burn, Healed(3), weak, Gain(PLATING, 4)]);
+        Sum doubt = Of(0, true, [Gain(PLATING, 4), Gain(DEFEND, 5), burn, burn with { Source = POISON, Chance = 0.5 }]);
+
+        Written(sum).ShouldBe("+8 Plating; -10 total; +3 Regen");
+        Written(doubt).ShouldBe("+9 total; -4? total");
+        Written(Sum.Nothing).ShouldBe("");
+
+        static string Written(Sum sum)
+        {
+            return string.Join(
+                "; ",
+                Sum
+                    .TotalsOf(sum.Terms)
+                    .Select(t => $"{t.Amount:+0;-0}{(t.InDoubt ? "?" : "")} {(t.IsTotal ? "total" : Name(t.Source))}")
+            );
+        }
+    }
+
+    /// <summary>
+    ///     The total changes as far as its causes do. One that the card takes away counts, and one that
+    ///     only leaves the line because block stops it in full doesn't.
+    /// </summary>
+    [Fact]
+    public void ATotalChangesWithItsCauses()
+    {
+        ReceiptLine attack = Hit(HpLoss.ATTACK, 7, 0, 7);
+        ReceiptLine poison = Hit(POISON, 3, 0, 3);
+        Sum before = Of(0, false, [attack, poison]);
+        Sum killed = Of(0, false, [poison]);
+        Sum stopped = Of(7, false, [attack with { BlockChange = -7, HpChange = 0 }, poison]);
+
+        killed.GainOver(before, TermKind.Damage).ShouldBe(7);
+        stopped.GainOver(before, TermKind.Damage).ShouldBe(0);
+        before.GainOver(killed, TermKind.Damage).ShouldBe(-7);
+        before.GainOver(killed, TermKind.Healing).ShouldBe(0);
+    }
+
+    /// <summary>
     ///     A summon takes 3 of an attack of 15 that Vulnerable raised, so the line has the rest in one
     ///     piece. The card's block stops both pieces, and the attack is the same. A summon that takes 5
     ///     makes it better.

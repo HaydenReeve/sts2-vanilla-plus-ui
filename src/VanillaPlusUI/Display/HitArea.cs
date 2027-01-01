@@ -5,9 +5,9 @@ using MegaCrit.Sts2.Core.Nodes.Combat;
 namespace VanillaPlusUI.Display;
 
 /// <summary>
-///     The area of the game's that the mouse points at for a creature's health bar, stretched over the
-///     line beside it. The game's power icons go above it, so one that lies on the line still opens
-///     its own tooltip.
+///     The area of the game's that the mouse points at for a creature's health bar. It also covers the
+///     line beside or under the bar. The game's power icons go above it, so one that lies on the line
+///     still opens its own tooltip.
 /// </summary>
 internal sealed class HitArea
 {
