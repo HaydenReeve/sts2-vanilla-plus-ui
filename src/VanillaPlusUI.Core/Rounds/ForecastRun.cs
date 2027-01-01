@@ -649,7 +649,7 @@ public sealed class ForecastRun
                 events.AddRange(hit.Earlier);
 
                 // The game leaves a dealer that dies partway through with all its powers until the attack is over.
-                CreatureState? spent = hit.Earlier.Count > 0
+                CreatureState? spent = hit.Unanswered is not null
                     && hit.Requests[0].Dealer is
                         { } dealer
                     && ledger[dealer].Hp == 0
@@ -676,16 +676,25 @@ public sealed class ForecastRun
                         continue;
                     }
 
-                    ledger = resolver.Resolve(ledger, request, ledger[request.Target].IsAlive ? events : []);
-                    trails = recorder?.Record(trails!, request, step, before, ledger);
-
-                    if (i < hit.Requests.Count - 1 && AnswersAhead(ledger) is { Count: > 0 } ahead)
+                    Ledger? unanswered = i == 0 ? hit.Unanswered : null;
+                    if (unanswered is null
+                        && ledger[request.Target].IsAlive
+                        && reactors.SelectMany(r => Listed(r.ReactAhead(request, step, ledger))).ToList() is
+                            {
+                                Count: > 0,
+                            } ahead)
                     {
-                        Hit rest = new(hit.Requests.Skip(i + 1).ToList()) { Earlier = [.. events] };
+                        Hit rest = new(hit.Requests.Skip(i).ToList())
+                        {
+                            Earlier = [.. events], Unanswered = ledger,
+                        };
                         Branch hurt = branch with { Ledger = Settled(ledger), Trails = trails };
                         work.Push(ApplyAll(hurt, [.. ahead, rest], step, depth + 1, output, actor, ahead.Count));
                         return;
                     }
+
+                    ledger = resolver.Resolve(ledger, request, ledger[request.Target].IsAlive ? events : [], unanswered);
+                    trails = recorder?.Record(trails!, request, step, before, ledger);
                 }
 
                 ledger = Settled(ledger);
@@ -879,23 +888,6 @@ public sealed class ForecastRun
             output.Add(applied);
         else
             work.Push(ApplyAll(applied, reactions, step, depth + 1, output));
-    }
-
-    /// <summary>
-    ///     Returns what answers the last hit in <see cref="events"/> before the next creature is hit, and
-    ///     marks that hit when anything does.
-    /// </summary>
-    private List<ForecastEffect> AnswersAhead(Ledger ledger)
-    {
-        int at = events.FindLastIndex(e => e is HitLanded);
-        if (at < 0 || events[at] is not HitLanded { IsAnsweredAhead: false } hit)
-            return [];
-
-        List<ForecastEffect> answers = reactors.SelectMany(r => Listed(r.ReactAhead(hit, ledger))).ToList();
-        if (answers.Count > 0)
-            events[at] = hit with { IsAnsweredAhead = true };
-
-        return answers;
     }
 
     /// <summary>

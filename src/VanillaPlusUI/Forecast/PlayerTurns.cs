@@ -97,13 +97,13 @@ internal sealed class PlayerTurns
 
     /// <summary>
     ///     Whether <paramref name="creature"/> does anything at <paramref name="step"/>. An enemy can
-    ///     always act in the players' turn.
+    ///     always act in the players' turn, and a pet can in its owner's.
     /// </summary>
     public bool TakesPart(RoundStep step, Creature creature)
     {
         return step == RoundStep.CardPlay
             || creature.Side == CombatSide.Enemy
             || step.IsTurnOf(Side.Enemy)
-            || At(step).Contains(creature);
+            || At(step).Contains(creature.PetOwner?.Creature ?? creature);
     }
 }

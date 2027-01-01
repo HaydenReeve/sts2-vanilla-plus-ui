@@ -547,20 +547,21 @@ internal sealed class FightVocabulary
 
     /// <summary>
     ///     Returns the orbs a player holds or how many slots they have, which is unknown once the code has
-    ///     changed either.
+    ///     changed either. It never asks about a whole <see cref="OrbRow"/>, because that equals one with
+    ///     other orbs of the same kind, and the code reads the orbs themselves.
     /// </summary>
     private object ReadRow(MethodBase method, CreatureId owner, ITracePoint at)
     {
         return at.Steps.Any(s => s is OrbCommand)
-            || Ask(l => l[owner].Orbs) is not
-                { } row
-                ? CodeTracer.Unknown
-                : method.Name switch
-                {
-                    "get_Orbs" => row.Orbs.Select(o => o.Model).ToArray<object?>(),
-                    "get_Capacity" => row.Slots,
-                    _ => CodeTracer.Unknown,
-                };
+            ? CodeTracer.Unknown
+            : method.Name switch
+            {
+                "get_Orbs" when Ask(l => l[owner].Orbs?.Orbs) is
+                    { } orbs => orbs.Select(o => o.Model).ToArray<object?>(),
+                "get_Capacity" when Ask(l => l[owner].Orbs?.Slots) is
+                    { } slots => slots,
+                _ => CodeTracer.Unknown,
+            };
     }
 
     private Call? ReadCreature(MethodBase method, Creature creature, CreatureId id, ITracePoint at)
@@ -747,6 +748,10 @@ internal sealed class FightVocabulary
                 && !at.Steps.Any(s => s is CardBlock or MoveAttack or Hit):
                 return Each(t => new ClearBlock(t, Math.Max(0, Ask(l => l[t].Block) - (int)lost)));
 
+            case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when !MayHurt(at)
+                && IsAlive(command["dealer"] as Creature) == false:
+                return new Call(CodeTracer.Unknown);
+
             case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when command is
                 {
                     Amount:
@@ -754,7 +759,7 @@ internal sealed class FightVocabulary
                     Flags:
                     { } props,
                 }
-                && command["dealer"] is null or Creature:
+                && (command.Has("dealer") ? command["dealer"] is null or Creature : command["cardSource"] is null):
                 CreatureId? dealer = CreatureMap.TryIdOf(command["dealer"] as Creature);
                 return Together(all =>
                     [

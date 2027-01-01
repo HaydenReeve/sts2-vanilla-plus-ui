@@ -3,7 +3,6 @@ using System.Linq;
 using System.Reflection;
 
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Cards;
@@ -54,17 +53,17 @@ internal sealed class Command
         Targets = TargetsOf(this["target"] ?? this["targets"] ?? this["creature"] ?? this["creatures"]);
 
         object? var = this["blockVar"] ?? this["damageVar"];
-        Amount = Whole(var is DynamicVar ? Ask("BaseValue") : this["amount"] ?? this["offset"]);
-        Flags = FlagsOf(var is DynamicVar ? Ask("Props") : this["props"]);
+        Amount = Whole(var is null ? this["amount"] ?? this["offset"] : Ask("BaseValue"));
+        Flags = FlagsOf(var is null ? this["props"] : Ask("Props"));
 
         return;
 
         object? Ask(string property)
         {
-            return var.GetType().GetProperty(property)?.GetMethod is
+            return ((var as Stub)?.Type ?? var.GetType()).GetProperty(property)?.GetMethod is
                 { } getter
-                ? at.Follow(getter, [var])?.Result
-                : null;
+                    ? at.Follow(getter, [var])?.Result
+                    : null;
         }
     }
 

@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Afflictions;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Powers;
@@ -258,6 +259,69 @@ public class CardPowerTests
         comparison.Differences.ShouldBeEmpty();
     }
 
+    /// <summary>
+    ///     Vital Spark gives you Tainted for each skill you play that it has tainted, in nobody's name.
+    ///     Each hit on you then does 3 more.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(DefendIronclad), true, 5 - 20 - (2 * 3))]
+    [InlineData(typeof(DefendIronclad), false, 5 - 20)]
+    [InlineData(typeof(StrikeIronclad), false, -20)]
+    public void ATaintedSkillMakesEachHitOnYouWorse(Type type, bool isTainted, int change)
+    {
+        using Fight fight = Start(2, false, false);
+        fight.Give<VitalSparkPower>(fight.Enemies[0], 3);
+        CardModel card = fight.Add(PileType.Hand, type);
+        if (isTainted)
+            card.AfflictInternal(ModelDb.Affliction<Tainted>().ToMutable(), 3);
+
+        AssertRight(fight, card);
+
+        fight.You.CurrentHp.ShouldBe(80 + change);
+    }
+
+    /// <summary>
+    ///     The card gives Weak before Vital Spark answers it, which leaves Vital Spark as strong as it was.
+    /// </summary>
+    [GameFact]
+    public void ATaintedSkillThatGivesAPowerIsAnswered()
+    {
+        using Fight fight = Start(2, false, false);
+        fight.Give<VitalSparkPower>(fight.Enemies[0], 4);
+        CardModel card = fight.Add(PileType.Hand, typeof(Deathbringer));
+        card.AfflictInternal(ModelDb.Affliction<Tainted>().ToMutable(), 4);
+
+        AssertRight(fight, card);
+
+        fight.You.CurrentHp.ShouldBe(80 - (2 * 10));
+    }
+
+    /// <summary>
+    ///     Vital Spark taints more only when it grows itself, and these cards give another power.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(Deathbringer))]
+    [InlineData(typeof(PiercingWail))]
+    [InlineData(typeof(Inflame))]
+    public void APowerThatAnswersOnlyItselfLeavesTheOthersAlone(Type card)
+    {
+        using Fight fight = Start(2, false, false);
+        fight.Give<VitalSparkPower>(fight.Enemies[0], 3);
+
+        AssertRight(fight, card);
+    }
+
+    /// <summary>
+    ///     Countdown acts as your next turn starts, which is where the forecast ends.
+    /// </summary>
+    [GameFact]
+    public void APowerThatWaitsForItsOwnersTurnIsForecast()
+    {
+        using Fight fight = Start(2, false, false);
+
+        AssertRight(fight, typeof(Countdown));
+    }
+
     private static Fight Start(int enemies, bool shroud, bool sleight, int players = 1)
     {
         Fight fight = new(enemies, 10, players);
@@ -275,7 +339,12 @@ public class CardPowerTests
     /// </summary>
     private static void AssertRight(Fight fight, Type card)
     {
-        Comparison comparison = fight.TryPlay(fight.Add(PileType.Hand, card))!;
+        AssertRight(fight, fight.Add(PileType.Hand, card));
+    }
+
+    private static void AssertRight(Fight fight, CardModel card)
+    {
+        Comparison comparison = fight.TryPlay(card)!;
         comparison.Refused.ShouldBeNull();
         comparison.Differences.ShouldBeEmpty();
         comparison.Unread.ShouldBeEmpty();

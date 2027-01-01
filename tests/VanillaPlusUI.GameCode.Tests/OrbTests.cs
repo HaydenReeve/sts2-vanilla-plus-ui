@@ -11,6 +11,9 @@ using MegaCrit.Sts2.Core.Models.Relics;
 
 using Shouldly;
 
+using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Forecast;
+
 using Xunit;
 
 namespace VanillaPlusUI.GameCode.Tests;
@@ -310,6 +313,31 @@ public class OrbTests
         fight.GiveRelic(typeof(GoldPlatedCables)).Give<LoopPower>(fight.You, 1);
 
         Play(fight, typeof(Glasswork));
+    }
+
+    /// <summary>
+    ///     Zap leaves the third orb second in the row, and Tempest leaves it first, where Gold-Plated
+    ///     Cables trigger it again. The player looks at one card after the other while nothing changes.
+    /// </summary>
+    [GameFact]
+    public void TwoCardsThatLeaveRowsAlikeEachHaveTheirOwnPreview()
+    {
+        using Fight fight = Row(1, 3, typeof(LightningOrb), typeof(LightningOrb), typeof(LightningOrb));
+        fight.GiveRelic(typeof(GoldPlatedCables)).Me.PlayerCombatState!.Energy = 2;
+        CardModel zap = fight.Add(PileType.Hand, typeof(Zap));
+        CardModel tempest = fight.Add(PileType.Hand, typeof(Tempest));
+        Creature enemy = fight.Enemies.Single();
+        Fight.SetHp(enemy, 200, 200);
+        int alone = LossOf(fight.Preview(tempest));
+
+        fight.Preview(zap);
+
+        LossOf(fight.PreviewNext(tempest)).ShouldBe(alone);
+
+        int LossOf(ForecastRun run)
+        {
+            return run.Result!.For(CreatureMap.IdOf(enemy)).Likeliest.Loss;
+        }
     }
 
     private static Fight Row(int enemies, int slots, params Type[] orbs)

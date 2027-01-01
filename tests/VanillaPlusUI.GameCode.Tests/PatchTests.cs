@@ -19,6 +19,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Afflictions;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Monsters;
@@ -98,6 +99,50 @@ public sealed class PatchTests : IDisposable
         OtherMod.Changes = changes;
 
         Assert.NotNull(fight.Play(card, fight.TargetFor(card)).Refused);
+    }
+
+    /// <summary>
+    ///     The other mod does more as Vital Spark grows or goes away, and a card does neither. Inflame gives
+    ///     another power, and a tainted Defend has Vital Spark make each hit on you worse.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(StrikeIronclad), false)]
+    [InlineData(typeof(Inflame), false)]
+    [InlineData(typeof(DefendIronclad), true)]
+    public void APatchOnAnotherHookOfAPowerLeavesThePreview(Type type, bool isTainted)
+    {
+        using Fight fight = new(2);
+        fight.Give<VitalSparkPower>(fight.Enemies[1], 3);
+        CardModel card = fight.Add(PileType.Hand, type);
+        if (isTainted)
+            card.AfflictInternal(ModelDb.Affliction<Tainted>().ToMutable(), 3);
+
+        OtherMod.Changes = "spark";
+
+        Comparison comparison = fight.Play(card, fight.TargetFor(card));
+
+        Assert.Null(comparison.Refused);
+        Assert.Empty(comparison.Differences);
+    }
+
+    /// <summary>
+    ///     The other mod heals as a power for a time ends, in the code that each such power inherits. Or it
+    ///     changes what <see cref="ArtifactPower"/> answers, which the forecast asks the power itself.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(FlexPotionPower), "lent")]
+    [InlineData(typeof(ArtifactPower), "artifact")]
+    public void APatchThatNobodyElseAsksAboutLeavesTheMark(Type power, string changes)
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.You, 40, 80);
+        fight.Give(fight.You, power, 5);
+        OtherMod.Changes = changes;
+
+        Comparison comparison = fight.Play();
+
+        Assert.NotEmpty(comparison.Unread);
+        Assert.Empty(comparison.Differences);
     }
 
     /// <summary>
@@ -588,6 +633,8 @@ internal static class OtherMod
     /// <summary>A keyword that the mod adds as it loads.</summary>
     public static CardKeyword Quiet;
 
+    private static int gone;
+
     public static string Changes { get; set; } = "";
     public static int Hits { get; private set; }
 
@@ -626,6 +673,7 @@ internal static class OtherMod
                      typeof(Scales), typeof(Hushes), typeof(Remembers), typeof(Again), typeof(Hold),
                      typeof(Heals), typeof(Grows), typeof(Swaps), typeof(Weighs), typeof(Guards), typeof(Spares),
                      typeof(Halves), typeof(HalvesRegen), typeof(IsExactFor),
+                     typeof(SparkGrows), typeof(SparkEnds), typeof(LentEnds), typeof(Lets),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -1114,6 +1162,52 @@ internal static class OtherMod
         {
             if (Changes == "regen")
                 __result = CreatureCmd.GainBlock(__instance.Owner, __instance.Amount, ValueProp.Unpowered, null);
+        }
+    }
+
+    /// <summary>
+    ///     It heals for more with each Vital Spark that has gone, which <see cref="SparkEnds"/> counts.
+    /// </summary>
+    [HarmonyPatch(typeof(VitalSparkPower), nameof(VitalSparkPower.AfterPowerAmountChanged))]
+    private static class SparkGrows
+    {
+        private static void Postfix(VitalSparkPower __instance, PowerModel power, ref Task __result)
+        {
+            if (Changes == "spark" && power == __instance)
+                __result = CreatureCmd.Heal(__instance.Owner, 1m + gone);
+        }
+    }
+
+    [HarmonyPatch(typeof(ArtifactPower), nameof(ArtifactPower.TryModifyPowerAmountReceived))]
+    private static class Lets
+    {
+        private static void Postfix(ref bool __result)
+        {
+            if (Changes == "artifact")
+                __result = false;
+        }
+    }
+
+    [HarmonyPatch(typeof(TemporaryStrengthPower), nameof(TemporaryStrengthPower.AfterSideTurnEnd))]
+    private static class LentEnds
+    {
+        private static void Postfix(TemporaryStrengthPower __instance, CombatSide side, ref Task __result)
+        {
+            if (Changes == "lent" && side == __instance.Owner.Side)
+                __result = CreatureCmd.Heal(__instance.Owner, 5m);
+        }
+    }
+
+    [HarmonyPatch(typeof(VitalSparkPower), nameof(VitalSparkPower.AfterRemoved))]
+    private static class SparkEnds
+    {
+        private static void Postfix(Creature oldOwner, ref Task __result)
+        {
+            if (Changes != "spark")
+                return;
+
+            gone++;
+            __result = CreatureCmd.Heal(oldOwner, 1m);
         }
     }
 
