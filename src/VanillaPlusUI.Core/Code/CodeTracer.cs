@@ -1409,14 +1409,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 call = ReadSystemCall(path, method, values, out bool? reads);
 
                 if (call is null && self == 1 && tracer.keepers.TryGetValue(values[0]!, out (object, object) keeper))
-                {
-                    // Nobody can say what a list holds once the code has changed it, unless it took everything out.
-                    Type held = TypeOf(values[0])!;
-                    Stub changed = method.Name == "Clear" ? new Emptied(held) : new Stub(held);
-                    tracer.keepers[changed] = keeper;
-                    path.Replace(values[0]!, changed).Store(keeper, changed);
-                    call = new Call(Unknown);
-                }
+                    call = Change(path, method, values, keeper);
 
                 if (call is null || !(reads ?? AreHarmless(values)))
                     return false;
@@ -1522,6 +1515,27 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         }
 
         /// <summary>
+        ///     Reads a call that changes the collection in <paramref name="keeper"/>. Nobody can say what it
+        ///     holds from then on, unless the call took everything out, or filed one thing under a key.
+        /// </summary>
+        private Call Change(Path path, MethodBase method, object?[] values, (object, object) keeper)
+        {
+            object before = values[0]!;
+            Type held = TypeOf(before)!;
+            Stub after = method.Name switch
+            {
+                "Clear" => new Emptied(held),
+                "Add" when values is [_, { } key, var value] && SystemCalls.IsKnown(key) => new Filed(held, key, value),
+                _ => new Stub(held),
+            };
+            tracer.keepers[after] = keeper;
+            path.Replace(before, after).Store(keeper, after);
+            return before is Filed filed && method.Name == "Remove" && filed.Key == values[1]
+                ? new Call(1) { Out = filed.Value }
+                : new Call(Unknown);
+        }
+
+        /// <summary>
         ///     Returns what a call that <see cref="SystemCalls.Owns"/> covers does. Where .NET runs a lambda
         ///     here and now, <paramref name="reads"/> says whether that only read.
         /// </summary>
@@ -1601,7 +1615,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private static bool IsChangeable(object? value, Type type)
         {
-            return (value is Array or Emptied
+            return (value is Array or Emptied or Filed
                     || (value is not (null or Stub) && SystemCalls.Holds(value.GetType())))
                 && !(type.IsInterface
                     && (type.Name.StartsWith("IReadOnly", StringComparison.Ordinal)

@@ -202,7 +202,7 @@ public static class SystemCalls
         }
 
         // A change to a list the method made itself matters to nobody else.
-        return first is Stub and not Emptied
+        return first is Stub and not (Emptied or Filed)
             || name.StartsWith("get_", StringComparison.Ordinal)
             || reading.Contains(name)
             || !typeof(IEnumerable).IsAssignableFrom(type)

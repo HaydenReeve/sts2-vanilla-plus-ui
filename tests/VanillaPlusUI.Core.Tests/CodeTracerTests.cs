@@ -328,6 +328,24 @@ public class CodeTracerTests
         Trace(nameof(Cards.HitsAfterALookThroughReflection), CodeTracer.Unknown).ShouldBe(["Hit 6"]);
     }
 
+    /// <summary>
+    ///     A table gives back what the code has just filed in it, and only once. Under any other key, or
+    ///     after another change, nobody can say what it holds.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(Cards.HitsForWhatItFiled), 6)]
+    [InlineData(nameof(Cards.HitsForWhatItTookTwice), null)]
+    [InlineData(nameof(Cards.HitsForWhatAnotherFiled), null)]
+    [InlineData(nameof(Cards.HitsForWhatItFiledAndCleared), 0)]
+    [InlineData(nameof(Cards.HitsForWhatItFiledFirst), null)]
+    public void ATableKeepsWhatTheCodeFiledLast(string card, int? hit)
+    {
+        Files files = new();
+
+        Trace(card, files, new Memo(), new Memo()).ShouldBe([$"Hit {hit ?? CodeTracer.Unknown}"]);
+        files.Amounts.ShouldBeEmpty();
+    }
+
     [Fact]
     public void AListEmptiedThroughReflectionIsEmpty()
     {
@@ -826,6 +844,44 @@ public class CodeTracerTests
                 await Hit(damage);
         }
 
+        public static async Task HitsForWhatItFiled(Files files, Memo card, Memo other)
+        {
+            files.Amounts.Add(card, 6);
+            files.Amounts.Remove(card, out int amount);
+            await Hit(amount);
+        }
+
+        public static async Task HitsForWhatItTookTwice(Files files, Memo card, Memo other)
+        {
+            files.Amounts.Add(card, 6);
+            files.Amounts.Remove(card);
+            files.Amounts.Remove(card, out int amount);
+            await Hit(amount);
+        }
+
+        public static async Task HitsForWhatAnotherFiled(Files files, Memo card, Memo other)
+        {
+            files.Amounts.Add(other, 6);
+            files.Amounts.Remove(card, out int amount);
+            await Hit(amount);
+        }
+
+        public static async Task HitsForWhatItFiledAndCleared(Files files, Memo card, Memo other)
+        {
+            files.Amounts.Add(card, 6);
+            files.Amounts.Clear();
+            files.Amounts.Remove(card, out int amount);
+            await Hit(amount);
+        }
+
+        public static async Task HitsForWhatItFiledFirst(Files files, Memo card, Memo other)
+        {
+            files.Amounts.Add(card, 6);
+            files.Amounts.Add(other, 3);
+            files.Amounts.Remove(card, out int amount);
+            await Hit(amount);
+        }
+
         public static async Task HitsDuringACall()
         {
             if (calling.Value)
@@ -1025,6 +1081,14 @@ public class CodeTracerTests
         public static readonly MethodInfo Clear = typeof(List<int>).GetMethod(nameof(List<int>.Clear))!;
         public static readonly FieldInfo[] Fields = [typeof(Pile).GetField(nameof(Damages))!];
         public readonly List<int> Damages = [];
+    }
+
+    /// <summary>
+    ///     What some code files amounts in, one for each card.
+    /// </summary>
+    private sealed class Files
+    {
+        public readonly Dictionary<Memo, int> Amounts = new();
     }
 
     /// <summary>

@@ -51,7 +51,7 @@ internal sealed class Command
         int self = arguments.Count - parameters.Length;
         named = parameters.ToDictionary(p => p.Name!, p => arguments[p.Position + self]);
         Name = method.Name;
-        Targets = TargetsOf(this["target"] ?? this["targets"] ?? this["creature"] ?? this["creatures"]);
+        Targets = TargetsOf(this["target"] ?? this["targets"] ?? this["creature"] ?? this["creatures"], at.Steps.Count);
 
         object? var = this["blockVar"] ?? this["damageVar"];
         Amount = Whole(var is DynamicVar ? Ask("BaseValue") : this["amount"] ?? this["offset"]);
@@ -123,11 +123,13 @@ internal sealed class Command
             : null;
     }
 
-    private static IReadOnlyList<CardTarget> TargetsOf(object? targets)
+    private static IReadOnlyList<CardTarget> TargetsOf(object? targets, int steps)
     {
         return targets switch
         {
             Creature or CardTarget => [TargetOf(targets)],
+            PickedEnemy picked => picked.Steps == steps ? [CardTarget.RandomEnemy] : [],
+            object?[] and [PickedEnemy picked] => TargetsOf(picked, steps),
             object?[] many when many.All(m => m is Creature) => many.Select(m => TargetOf(m!)).ToList(),
             IEnumerable<Creature> many => many.Select(TargetOf).ToList(),
             _ => [],

@@ -190,6 +190,9 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         if (type == typeof(Rng) && method.Name == nameof(Rng.NextItem) && arguments[^1] is object?[] and [var sole])
             return new Call(sole);
 
+        if (type == typeof(Rng) && method.Name == nameof(Rng.NextItem) && IsEveryEnemy(arguments[^1]))
+            return new Call(new PickedEnemy(at.Steps.Count));
+
         CostHolds &= !ChangesCost(method);
         if ((card is null ? null : ReadKeywords(method, arguments, at)) is
             { } held)
@@ -717,6 +720,17 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 && command.ReturnType == typeof(void)
                 && !OtherMods.ActsOnGame(m, Instruction.Read(m))
         );
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="items"/> are all the living enemies, which a step for a random enemy picks
+    ///     from.
+    /// </summary>
+    private bool IsEveryEnemy(object? items)
+    {
+        return enemiesAlive.Length > 0
+            && enemiesHittable.Length == enemiesAlive.Length
+            && (Equals(items, CardTarget.EveryEnemy) || ReferenceEquals(items, enemiesHittable));
     }
 
     /// <summary>

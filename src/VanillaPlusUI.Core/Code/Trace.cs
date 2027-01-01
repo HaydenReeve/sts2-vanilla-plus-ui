@@ -152,6 +152,12 @@ public sealed record Crowd(AnyOf Each, Type Type) : Stub(Type);
 internal sealed record Emptied(Type Type) : Stub(Type);
 
 /// <summary>
+///     A table that the code has just filed <paramref name="Value"/> in under <paramref name="Key"/>,
+///     where the trace knows nothing of what else is in it.
+/// </summary>
+internal sealed record Filed(Type Type, object Key, object? Value) : Stub(Type);
+
+/// <summary>
 ///     A method kept as a value, with the object it is called on.
 /// </summary>
 public sealed record Lambda(object? Target, MethodBase Method);
