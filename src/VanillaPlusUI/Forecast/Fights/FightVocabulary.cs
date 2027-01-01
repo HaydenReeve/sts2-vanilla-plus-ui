@@ -743,6 +743,10 @@ internal sealed class FightVocabulary
                 && !at.Steps.Any(s => s is CardBlock or MoveAttack or Hit):
                 return Each(t => new ClearBlock(t, Math.Max(0, Ask(l => l[t].Block) - (int)lost)));
 
+            case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when !MayHurt(at)
+                && IsAlive(command["dealer"] as Creature) == false:
+                return new Call(CodeTracer.Unknown);
+
             case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when command is
                 {
                     Amount:
@@ -750,7 +754,7 @@ internal sealed class FightVocabulary
                     Flags:
                     { } props,
                 }
-                && command["dealer"] is null or Creature:
+                && (command.Has("dealer") ? command["dealer"] is null or Creature : command["cardSource"] is null):
                 CreatureId? dealer = CreatureMap.TryIdOf(command["dealer"] as Creature);
                 return Together(all =>
                     [

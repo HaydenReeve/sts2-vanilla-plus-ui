@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
@@ -46,6 +47,7 @@ public class ModdedPowerTests
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
         typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
+        typeof(KeepsakePower), typeof(RancourPower), typeof(RevenantPower),
         typeof(StirredPower),
     ];
 
@@ -191,6 +193,48 @@ public class ModdedPowerTests
         forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NeverActs.ShouldBe(amount == 40);
         fight.EndTurn();
         fight.You.CurrentHp.ShouldBe(left);
+    }
+
+    /// <summary>
+    ///     Doom kills the enemy as its turn ends, when no hit is left to meet the block. Poison kills it
+    ///     before the other enemy attacks. The game lets nobody who has died deal damage, unless they are
+    ///     brought back first.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(KeepsakePower), typeof(DoomPower), 60)]
+    [InlineData(typeof(KeepsakePower), typeof(PoisonPower), 74)]
+    [InlineData(typeof(RancourPower), typeof(PoisonPower), 70)]
+    [InlineData(typeof(RevenantPower), typeof(PoisonPower), 56)]
+    public void WhatADeathBringsIsForecast(Type answer, Type killer, int left)
+    {
+        using Fight fight = new(2);
+        fight.Give(fight.Enemies[0], answer, 4);
+        fight.Give(fight.Enemies[0], killer, 999);
+
+        CreatureForecast you = fight.Forecast()!.For(CreatureMap.IdOf(fight.You));
+        Comparison comparison = fight.Play();
+
+        you.NotPreviewed.ShouldBeEmpty();
+        comparison.Differences.ShouldBeEmpty();
+        fight.You.CurrentHp.ShouldBe(left);
+    }
+
+    /// <summary>
+    ///     Your Strength adds to what a card of yours deals, and the command names only the card.
+    /// </summary>
+    [GameFact]
+    public void DamageFromACardAloneIsMarked()
+    {
+        using Fight fight = new();
+        fight.Give<StrengthPower>(fight.You, 3);
+        fight.Give<RecoilPower>(fight.Enemies[0], 4);
+        fight.Enemies[0].GetPower<RecoilPower>()!.Card = fight.Add(PileType.Draw, typeof(StrikeIronclad));
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        fight.EndTurn();
+        fight.Enemies[0].CurrentHp.ShouldBe(33);
+        forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.ShouldNotBeEmpty();
     }
 
     /// <summary>
@@ -376,6 +420,8 @@ public class ModdedPowerTests
         public override PowerType Type => PowerType.Debuff;
         public override PowerStackType StackType => PowerStackType.Counter;
 
+        public CardModel? Card { get; set; }
+
         public override async Task AfterSideTurnEnd(
             PlayerChoiceContext choiceContext,
             CombatSide side,
@@ -383,7 +429,75 @@ public class ModdedPowerTests
         )
         {
             if (side == Owner.Side)
-                await CreatureCmd.Damage(choiceContext, Owner, Amount, ValueProp.Move, null, null);
+                await CreatureCmd.Damage(choiceContext, Owner, Amount, ValueProp.Move, Card, null);
+        }
+    }
+
+    /// <summary>
+    ///     Gives whoever applied it block when its owner dies, in a variable made for the command.
+    /// </summary>
+    private sealed class KeepsakePower : PowerModel
+    {
+        public override PowerType Type => PowerType.Debuff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterDeath(
+            PlayerChoiceContext choiceContext,
+            Creature creature,
+            CardModel? source,
+            bool wasRemovalPrevented,
+            float deathAnimLength
+        )
+        {
+            if (creature == Owner && Applier is not null)
+                await CreatureCmd.GainBlock(Applier, new BlockVar(Amount, ValueProp.Unpowered), null);
+        }
+    }
+
+    /// <summary>
+    ///     Has its owner hurt whoever applied it on the owner's death.
+    /// </summary>
+    private sealed class RancourPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterDeath(
+            PlayerChoiceContext choiceContext,
+            Creature creature,
+            CardModel? source,
+            bool wasRemovalPrevented,
+            float deathAnimLength
+        )
+        {
+            if (creature == Owner && Applier is not null)
+                await CreatureCmd.Damage(choiceContext, Applier, new DamageVar(Amount, ValueProp.Unpowered), Owner);
+        }
+    }
+
+    /// <summary>
+    ///     Brings its owner back from death, who then hurts whoever applied it.
+    /// </summary>
+    private sealed class RevenantPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override bool ShouldDie(Creature creature)
+        {
+            return creature != Owner;
+        }
+
+        public override async Task AfterPreventingDeath(Creature creature)
+        {
+            await CreatureCmd.Heal(Owner, 5m);
+            if (Applier is not null)
+                await CreatureCmd.Damage(
+                    new BlockingPlayerChoiceContext(),
+                    Applier,
+                    new DamageVar(Amount, ValueProp.Unpowered),
+                    Owner
+                );
         }
     }
 
