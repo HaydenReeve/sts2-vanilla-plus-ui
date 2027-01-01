@@ -227,6 +227,22 @@ public sealed class RuleTests : IDisposable
     }
 
     /// <summary>
+    ///     The rule gives you 3 Poison in the first round, and 2 are left in the second. There its
+    ///     Strength waits for the next turn, and your Poison hits as that starts.
+    /// </summary>
+    [GameFact]
+    public void PoisonCountsBesideStrengthThatWaits()
+    {
+        CharmRule.Charms = [.. Enumerable.Repeat(new Dusk<PoisonPower>(CombatSide.Enemy), 3)];
+        using Fight fight = new(rule: typeof(CharmRule));
+        fight.EndTurn();
+        CharmRule.Charms = [new Dusk<StrengthPower>(CombatSide.Enemy)];
+
+        GainTests.LineOf(fight.You, fight.Forecast()!)!.Loss.ShouldBe(12);
+        fight.AssertRight(80 - 10 - 3 - 10 - 2);
+    }
+
+    /// <summary>
     ///     The enemies have yet to attack as your turn ends, and what answers them can use your Strength.
     /// </summary>
     [GameFact]

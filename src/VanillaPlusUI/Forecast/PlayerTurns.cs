@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 
 using VanillaPlusUI.Core.Ledgers;
@@ -22,6 +23,15 @@ namespace VanillaPlusUI.Forecast;
 /// </summary>
 internal sealed class PlayerTurns
 {
+    /// <summary>
+    ///     The powers that cost a player HP as their next turn starts, which is all that the forecast
+    ///     counts of that turn.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Costs =
+    [
+        PowerKeys.Of<CrimsonMantlePower>(), PowerKeys.Of<InfernoPower>(), PowerKeys.Of<PoisonPower>(),
+    ];
+
     private readonly IReadOnlyList<Creature> ending;
     private readonly IReadOnlyList<Creature> enemies;
     private readonly IReadOnlyList<Creature> starting;
@@ -32,11 +42,14 @@ internal sealed class PlayerTurns
     public bool Again { get; }
 
     /// <summary>
-    ///     The steps of the round, up to the last one before the players' next turn starts.
+    ///     The steps of the round, then those of the players' next turn in which <see cref="Costs"/> act.
+    ///     The one before them starts each count of the HP lost in a turn again.
     /// </summary>
     public IEnumerable<RoundStep> Steps => Enum
         .GetValues<RoundStep>()
-        .Where(s => s < (Again ? RoundStep.EnemyTurnStartBefore : RoundStep.PlayerTurnStartBefore));
+        .Where(s => s < (Again ? RoundStep.EnemyTurnStartBefore : RoundStep.PlayerTurnStartBefore)
+            || s is RoundStep.PlayerTurnStartBefore or RoundStep.PlayerSetUp or RoundStep.PlayerTurnStart
+        );
 
     /// <summary>
     ///     Reads the turns of <paramref name="combat"/>, as if <paramref name="played"/> had been played.
@@ -53,7 +66,7 @@ internal sealed class PlayerTurns
         Again = next.Count > 0;
         enemies = combat.GetCreaturesOnSide(CombatSide.Enemy);
         ending = (now.Count > 0 ? now : combat.Players).Select(p => p.Creature).ToList();
-        starting = Again ? next : combat.GetCreaturesOnSide(CombatSide.Player);
+        starting = Again ? next : combat.Players.Select(p => p.Creature).ToList();
 
         IReadOnlyList<Player> TakeAnother()
         {

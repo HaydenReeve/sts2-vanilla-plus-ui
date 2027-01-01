@@ -49,7 +49,9 @@ When a player is about to die, the second row of the tooltip shows how much more
 
 The tooltip follows the game's language, in every language the game offers. AI wrote the translations. Corrections to the files in `src/VanillaPlusUI.Core/Localization/` are welcome.
 
-The forecast covers the end of your turn and the enemies' turn. It leaves out what happens as your next turn starts. After you end your turn, the line stays and shows what is still to come. If the round goes differently, the line disappears.
+The forecast covers the end of your turn and the enemies' turn. If an enemy is still alive as your next turn starts, the forecast also counts the HP that Crimson Mantle, Inferno, and Poison cost you then. It leaves out everything else that happens at that moment.
+
+After you end your turn, the line stays and shows what is still to come. If the round goes differently, the line disappears.
 
 ## Hovering a card
 

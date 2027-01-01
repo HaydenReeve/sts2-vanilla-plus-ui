@@ -115,7 +115,9 @@ internal sealed class Trail : IEquatable<Trail>
     /// <summary>
     ///     Returns what is left of this trail once the creature has gone to <paramref name="hp"/> and
     ///     <paramref name="block"/>, or <see langword="null"/> when that isn't what comes next in it. The
-    ///     game takes the block of a hit before its HP, and the hit is still to come between the two.
+    ///     game takes the block of a hit before its HP, and the hit is still to come between the two. Once
+    ///     the players' next turn starts, any block fits, because the game clears what the round left of
+    ///     it, and the forecast doesn't count what they gain then.
     /// </summary>
     public Trail? After(int hp, int block)
     {
@@ -127,6 +129,9 @@ internal sealed class Trail : IEquatable<Trail>
             return null;
 
         ReceiptLine line = Lines[next];
+        if (line.Moment == ReceiptMoment.PlayerTurnStart && line.BlockAfter != block)
+            return From([.. Lines.Select(l => l with { BlockAfter = block })]).After(hp, block);
+
         if (line.HpAfter == hp && (line.BlockAfter == block || hp == 0))
             return From(Lines.RemoveRange(0, next + 1));
 

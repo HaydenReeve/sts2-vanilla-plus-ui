@@ -41,6 +41,12 @@ public sealed class TurnReader : IEffectReader
     private readonly (TurnPoint Point, PowerEffect[] Effects)[] powers;
 
     /// <summary>
+    ///     The powers that still count once the players' next turn starts, or <see langword="null"/> when
+    ///     everything does.
+    /// </summary>
+    public IReadOnlyList<string>? NextTurn { get; init; }
+
+    /// <summary>
     ///     Creates a reader for <paramref name="powers"/> and <paramref name="owned"/>.
     ///     <paramref name="held"/> lists the powers each creature has as the round begins, in the order it
     ///     gained them. The rest act after those, in the order given here. <paramref name="gained"/>
@@ -66,6 +72,8 @@ public sealed class TurnReader : IEffectReader
         if (!owner.IsAlive)
             return [];
 
+        IReadOnlyList<string>? only = step >= RoundStep.PlayerTurnStartBefore ? NextTurn : null;
+
         List<(int Pass, int Place, IReadOnlyList<ForecastEffect> Effects)>? acting = null;
         bool isLeftOut = owner.OwnerId is not null && step.IsTurnOf(owner.Side);
 
@@ -76,6 +84,9 @@ public sealed class TurnReader : IEffectReader
 
             foreach (PowerEffect power in effects)
             {
+                if (only?.Contains(power.Power) == false)
+                    continue;
+
                 int amount = owner.PowerAmount(power.Power);
                 if (amount == 0 && point.IsSideWide())
                     amount = owner.Removed.GetValueOrDefault(power.Power);
@@ -98,7 +109,7 @@ public sealed class TurnReader : IEffectReader
 
         void AddOwned(OwnedEffect effect)
         {
-            if (effect.Step == step)
+            if (effect.Step == step && only is null)
                 Add(effect.Power, effect.Pass, effect.Effects(ledger));
         }
 

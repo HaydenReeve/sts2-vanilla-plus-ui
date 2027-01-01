@@ -19,6 +19,9 @@ public sealed class OrbReader : IEffectReader
     private readonly string loop;
     private readonly OrbEffects orbs;
 
+    /// <inheritdoc cref="InfernoReader.Until"/>
+    public RoundStep? Until { get; init; }
+
     /// <summary>
     ///     Creates a reader for the orbs each player holds. <paramref name="isHibernateFirst"/> says
     ///     whether a player's Hibernate counts down before their Loop acts, which follows the order they
@@ -36,6 +39,7 @@ public sealed class OrbReader : IEffectReader
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
         return step is RoundStep.PlayerTurnEndActions or RoundStep.PlayerSetUp
+            && !(step >= Until)
             && ledger[actor].Orbs is
             {
                 Orbs: [_, ..] held,

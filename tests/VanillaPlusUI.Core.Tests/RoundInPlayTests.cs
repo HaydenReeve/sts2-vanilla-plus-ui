@@ -22,6 +22,7 @@ namespace VanillaPlusUI.Core.Tests;
 public class RoundInPlayTests
 {
     private const string PLATING = "Plating";
+    private const string POISON = "Poison";
 
     private static readonly CreatureId you = new(1);
     private static readonly CreatureId friend = new(2);
@@ -88,6 +89,28 @@ public class RoundInPlayTests
 
         round.Follow(you, 30, 1).ShouldBeTrue();
         round.Left.For(you).Likeliest.Loss.ShouldBe(0);
+    }
+
+    /// <summary>
+    ///     The game clears your block before Poison hits, and that leaves the Poison to come.
+    /// </summary>
+    [Fact]
+    public void PoisonStaysOnceTheBlockBeforeItIsCleared()
+    {
+        StepReader poison = new(
+            RoundStep.PlayerTurnStart,
+            you,
+            _ => [new Hit(new DamageRequest(you, 4, Flags: DamageFlags.Unblockable, Source: POISON))]
+        );
+        RoundInPlay round = Start([Attack(first, 5), poison], Player(you, 30, 7), Enemy(first));
+        round.Follow(you, 30, 2);
+        Line(round).ShouldBe("2 Poison 4 = -4");
+
+        round.Follow(you, 30, 0);
+        Line(round).ShouldBe("0 Poison 4 = -4");
+
+        round.Follow(you, 26, 0);
+        Line(round).ShouldBe("0 = -0");
     }
 
     [Theory]

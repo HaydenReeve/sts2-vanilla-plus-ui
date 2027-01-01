@@ -79,6 +79,51 @@ public sealed class RoundFollowerTests : IDisposable
         RoundFollower.IsFollowing.ShouldBeFalse();
     }
 
+    /// <summary>
+    ///     The game clears the block that the attack left, and Poison hits after that. Crimson Mantle
+    ///     costs 1 HP and gives its block between the two. The follower listens from the end of your turn.
+    ///     The test therefore hears each change after that.
+    /// </summary>
+    [GameFact]
+    public void TheLineKeepsYourPoisonUntilItHits()
+    {
+        using Fight fight = new();
+        fight.You.GainBlockInternal(12);
+        fight.Give<PoisonPower>(fight.You, 5).Give<CrimsonMantlePower>(fight.You, 8);
+        fight.You.GetPower<CrimsonMantlePower>()!.IncrementSelfDamage();
+        FinishForecast();
+        List<string> changes = [];
+        Creature you = fight.You;
+        CombatManager.Instance.AboutToSwitchToEnemyTurn += Listen;
+
+        try
+        {
+            fight.EndTurn();
+        }
+        finally
+        {
+            CombatManager.Instance.AboutToSwitchToEnemyTurn -= Listen;
+        }
+
+        changes.ShouldBe(
+            [
+                "2 -1 CRIMSON_MANTLE_POWER -5 POISON_POWER = -6", "0 -1 CRIMSON_MANTLE_POWER -5 POISON_POWER = -6",
+                "0 -5 POISON_POWER = -5", "8 -5 POISON_POWER = -5", "8  = -0",
+            ]
+        );
+
+        void Listen(CombatState _)
+        {
+            you.BlockChanged += Note;
+            you.CurrentHpChanged += Note;
+        }
+
+        void Note(int _, int __)
+        {
+            changes.Add(LineOf(you));
+        }
+    }
+
     [GameFact]
     public void TheLineLeavesOnceTheGameDoesSomethingElse()
     {

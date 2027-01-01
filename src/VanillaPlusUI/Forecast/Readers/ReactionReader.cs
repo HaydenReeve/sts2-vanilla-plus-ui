@@ -297,13 +297,17 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 
     /// <summary>
     ///     Returns what the models here do as a side's turn starts, which is how one that acts once a turn
-    ///     gets ready again.
+    ///     gets ready again. In the players' next turn, that only matters to one with a
+    ///     power of <see cref="PlayerTurns.Costs"/>.
     /// </summary>
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
-        return step is RoundStep.EnemyTurnStartBefore or RoundStep.PlayerTurnStartBefore
-            ? GetReady(step, map[actor])
-            : [];
+        return step == RoundStep.EnemyTurnStartBefore
+            || (step == RoundStep.PlayerTurnStartBefore
+                && map[actor].IsPlayer
+                && PlayerTurns.Costs.Any(c => ledger[actor].PowerAmount(c) > 0))
+                ? GetReady(step, map[actor])
+                : [];
     }
 
     /// <inheritdoc/>

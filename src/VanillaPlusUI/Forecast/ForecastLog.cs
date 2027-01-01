@@ -140,6 +140,7 @@ internal static class ForecastLog
         isAttached = true;
         CombatManager.Instance.CombatSetUp += OnSetUp;
         CombatManager.Instance.TurnEnded += OnTurnEnded;
+        CombatManager.Instance.TurnStarted += OnTurnStarted;
         CombatManager.Instance.PlayerActionsDisabledChanged += OnPlayerActionsChanged;
         CombatManager.Instance.CombatEnded += OnCombatEnded;
         Log.Info("[VanillaPlusUI] Logging every round that differs from its forecast.");
@@ -153,6 +154,7 @@ internal static class ForecastLog
         isAttached = false;
         CombatManager.Instance.CombatSetUp -= OnSetUp;
         CombatManager.Instance.TurnEnded -= OnTurnEnded;
+        CombatManager.Instance.TurnStarted -= OnTurnStarted;
         CombatManager.Instance.PlayerActionsDisabledChanged -= OnPlayerActionsChanged;
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         Drop();
@@ -403,7 +405,7 @@ internal static class ForecastLog
         FollowChanges(creatures);
 
         Log.Debug(
-            $"[VanillaPlusUI] Forecast as round {combat.RoundNumber} ends (truncated {forecast.Truncated}):\n{Lines(creatures, c => $"{State(c)} -> {Describe(forecast, c)}")}"
+            $"[VanillaPlusUI] Forecast as round {combat.RoundNumber} ends (truncated {forecast.Truncated}):\n{Lines(creatures, c => $"{State(LedgerReader.StateOf(c))} -> {Describe(forecast, c)}")}"
         );
 
         List<string> notPreviewed = forecast
@@ -462,9 +464,34 @@ internal static class ForecastLog
         Guard(() => LogRules(combat));
     }
 
+    /// <summary>
+    ///     Reads how the round ended once the players' next turn is up, when nothing of it has run. The
+    ///     forecast ends here, unless <see cref="PlayerTurns.Costs"/> are still to come. An
+    ///     extra turn whose player dies of them ends without a start, so that round is compared at the next end.
+    /// </summary>
     private static void OnTurnEnded(CombatState combat)
     {
-        // The players' next turn is up, and nothing of it has run. The forecast ends here.
+        if (pending?.End is not null)
+            Guard(() => LogResult(combat, _ => true));
+
+        if (combat.CurrentSide == CombatSide.Player && pending is not null)
+        {
+            Guard(() =>
+                {
+                    pending = pending with { End = new ForecastEnd(combat, true) };
+                    if (pending.End.IsWhole)
+                        LogResult(combat, _ => true);
+                }
+            );
+        }
+    }
+
+    /// <summary>
+    ///     Compares a round that waited for the last hits, which have landed by the time the players can
+    ///     act.
+    /// </summary>
+    private static void OnTurnStarted(CombatState combat)
+    {
         if (combat.CurrentSide == CombatSide.Player)
             Guard(() => LogResult(combat, _ => true));
     }
@@ -523,6 +550,11 @@ internal static class ForecastLog
         );
     }
 
+    /// <summary>
+    ///     Compares the round with its forecast, and logs the result. A creature that isn't
+    ///     <paramref name="comparable"/> has changed since the round stopped, which only matters when the
+    ///     round stopped before its end.
+    /// </summary>
     private static void LogResult(ICombatState combat, Func<Creature, bool> comparable)
     {
         if (pending is not
@@ -538,12 +570,17 @@ internal static class ForecastLog
             return;
         }
 
+        ForecastEnd end = round.End ?? new ForecastEnd(combat, false);
+        if (round.End is not null)
+            comparable = end.Knows;
+
         List<Creature> creatures = round.Creatures.Where(comparable).ToList();
         List<Creature> skipped = round.Creatures.Except(creatures).ToList();
-        List<Creature> joined = combat.Creatures.Except(round.Creatures).ToList();
-        double chance = Chance(round.Forecast, creatures);
+        List<Creature> joined = end.Creatures.Except(round.Creatures).ToList();
+        List<CreatureState> states = creatures.Select(c => end[c]).ToList();
+        double chance = Chance(round.Forecast, states);
         bool hasEnded = !CombatManager.Instance.IsInProgress;
-        double hpChance = chance > 0d || !hasEnded ? 0d : Chance(round.Forecast, creatures, false);
+        double hpChance = chance > 0d || !hasEnded ? 0d : Chance(round.Forecast, states, false);
         bool onlyHpFits = hpChance > 0d;
         string verdict = (chance > 0d, joined.Count + skipped.Count > 0) switch
         {
@@ -559,9 +596,9 @@ internal static class ForecastLog
 
         IEnumerable<string> lines =
         [
-            Lines(creatures, c => Compare(round.Forecast, c)),
-            Lines(skipped, c => $"forecast {Describe(round.Forecast, c)}, not compared because the fight ended"),
-            Lines(joined, c => $"{State(c)}, joined, not forecast"),
+            Lines(creatures, c => Compare(round.Forecast, c, end[c])),
+            Lines(skipped, c => $"forecast {Describe(round.Forecast, c)}, not compared because {(hasEnded ? "the fight ended" : "its turn started another way")}"),
+            Lines(joined, c => $"{State(end[c])}, joined, not forecast"),
         ];
         Log.LogMessage(
             chance > 0d ? LogLevel.Debug : LogLevel.Info,
@@ -571,13 +608,13 @@ internal static class ForecastLog
         if (chance > 0d)
         {
             rounds.Right++;
-            LogRight(round, creatures);
+            LogRight(round, creatures, end);
             return;
         }
 
         rounds.Wrong++;
         List<string> causes = changes
-            .Where(c => creatures.Contains(c.Who) && Chance(round.Forecast, [c.Who]) == 0d)
+            .Where(c => creatures.Contains(c.Who) && Chance(round.Forecast, [end[c.Who]]) == 0d)
             .Select(c => $"  #{c.Who.CombatId} {c.What} {c.From} -> {c.To} by {c.Cause}")
             .ToList();
         if (causes.Count > 0)
@@ -586,8 +623,9 @@ internal static class ForecastLog
         Write(
             round.AtTurnEnd.Read(
                 round,
+                end,
                 onlyHpFits ? MismatchVerdict.BlockMismatch : MismatchVerdict.Mismatch,
-                c => comparable(c) ? Chance(round.Forecast, [c]) > 0d : null
+                c => comparable(c) ? Chance(round.Forecast, [end[c]]) > 0d : null
             )
         );
     }
@@ -599,7 +637,7 @@ internal static class ForecastLog
     /// </summary>
     [Conditional("DEBUG")]
     [Conditional("UAT")]
-    private static void LogRight(PendingForecast round, IReadOnlyList<Creature> creatures)
+    private static void LogRight(PendingForecast round, IReadOnlyList<Creature> creatures, ForecastEnd end)
     {
         Log.Info($"[VanillaPlusUI] Round {round.Number} was right: {string.Join("; ", creatures.Select(Summary))}.");
 
@@ -609,7 +647,7 @@ internal static class ForecastLog
                 changes.Where(c => c.Who == creature && c.What == HP).Select(c => $"{c.To - c.From:+0;-0} ")
             );
             string mark = IsMarked(round.Forecast, creature) ? " with a ?" : "";
-            return $"{NameOf(creature)} #{creature.CombatId} {steps}to {State(creature)}{mark}";
+            return $"{NameOf(creature)} #{creature.CombatId} {steps}to {State(end[creature])}{mark}";
         }
     }
 
@@ -676,12 +714,12 @@ internal static class ForecastLog
         }
     }
 
-    private static string Compare(ForecastResult forecast, Creature creature)
+    private static string Compare(ForecastResult forecast, Creature creature, CreatureState end)
     {
-        double chance = Chance(forecast, [creature]);
+        double chance = Chance(forecast, [end]);
         return chance > 0d
-            ? $"{State(creature)}, match at {chance:P0}"
-            : $"{State(creature)}, MISMATCH{(IsMarked(forecast, creature) ? " beside a ?" : "")}, forecast {Describe(forecast, creature)}";
+            ? $"{State(end)}, match at {chance:P0}"
+            : $"{State(end)}, MISMATCH{(IsMarked(forecast, creature) ? " beside a ?" : "")}, forecast {Describe(forecast, creature)}";
     }
 
     private static bool IsMarked(ForecastResult forecast, Creature creature)
@@ -690,18 +728,17 @@ internal static class ForecastLog
     }
 
     /// <summary>
-    ///     Returns the chance the forecast gave all the creatures' present HP together in one outcome, and
-    ///     their block when <paramref name="withBlock"/> is set. A dead creature's block doesn't count.
+    ///     Returns the chance the forecast gave the HP of all <paramref name="ends"/> together in one
+    ///     outcome, and their block when <paramref name="withBlock"/> is set. A dead creature's block
+    ///     doesn't count.
     /// </summary>
-    private static double Chance(ForecastResult forecast, IReadOnlyList<Creature> creatures, bool withBlock = true)
+    private static double Chance(ForecastResult forecast, IReadOnlyList<CreatureState> ends, bool withBlock = true)
     {
-        return forecast.Outcomes.Where(b => creatures.All(c => Fits(b.Ledger, c))).Sum(b => b.Probability);
+        return forecast.Outcomes.Where(b => ends.All(e => Fits(b.Ledger[e.Id], e))).Sum(b => b.Probability);
 
-        bool Fits(Ledger ledger, Creature creature)
+        bool Fits(CreatureState state, CreatureState end)
         {
-            CreatureState state = ledger[CreatureMap.IdOf(creature)];
-            return state.Hp == creature.CurrentHp
-                && (!withBlock || creature.IsDead || state.Block == creature.Block);
+            return state.Hp == end.Hp && (!withBlock || !end.IsAlive || state.Block == end.Block);
         }
     }
 
@@ -714,9 +751,9 @@ internal static class ForecastLog
         );
     }
 
-    private static string State(Creature creature)
+    private static string State(CreatureState creature)
     {
-        return $"{creature.CurrentHp} HP {creature.Block} block";
+        return $"{creature.Hp} HP {creature.Block} block";
     }
 
     private static string Lines(IEnumerable<Creature> creatures, Func<Creature, string> describe)
@@ -748,5 +785,11 @@ internal static class ForecastLog
         ForecastResult Forecast,
         IReadOnlyList<Creature> Creatures,
         MismatchReader AtTurnEnd
-    );
+    )
+    {
+        /// <summary>
+        ///     How everyone is as the round ends, or <see langword="null"/> while it goes on.
+        /// </summary>
+        public ForecastEnd? End { get; init; }
+    }
 }
