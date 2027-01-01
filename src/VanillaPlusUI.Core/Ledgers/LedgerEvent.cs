@@ -52,7 +52,7 @@ public sealed record HitLanded(CreatureId Creature, CreatureId? Dealer, DamageFl
     public bool WasBlocked { get; init; }
 
     /// <summary>
-    ///     Whether what answers the hit ahead of the next creature has already done so.
+    ///     Whether what answers the hit before it lands has already done so.
     /// </summary>
     public bool IsAnsweredAhead { get; init; }
 

@@ -21,4 +21,10 @@ public sealed record DamageRequest
     CreatureId? Dealer = null,
     DamageFlags Flags = DamageFlags.None,
     string? Source = null
-);
+)
+{
+    /// <summary>
+    ///     Whether the game counts the hit as an attack. See <see cref="HitLanded.IsPoweredAttack"/>.
+    /// </summary>
+    public bool IsPoweredAttack => Flags.HasFlag(DamageFlags.Move) && !Flags.HasFlag(DamageFlags.Unpowered);
+}

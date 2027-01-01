@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 
+using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 
 namespace VanillaPlusUI.Core.Rounds;
@@ -16,11 +17,11 @@ public interface IReactiveReader
     IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger);
 
     /// <summary>
-    ///     Returns what answers <paramref name="hit"/> before the same hit reaches the next creature. The
-    ///     hit comes to <see cref="React"/> as well once it has landed on them all, marked as
+    ///     Returns what answers <paramref name="hit"/> once its damage is known, and before it lands. The
+    ///     hit comes to <see cref="React"/> as well once it has landed on everyone, marked as
     ///     <see cref="HitLanded.IsAnsweredAhead"/> when anything did.
     /// </summary>
-    IEnumerable<ForecastEffect> ReactAhead(HitLanded hit, Ledger ledger)
+    IEnumerable<ForecastEffect> ReactAhead(DamageRequest hit, Ledger ledger)
     {
         return [];
     }

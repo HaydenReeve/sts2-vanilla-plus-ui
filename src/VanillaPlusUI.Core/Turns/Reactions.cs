@@ -308,17 +308,22 @@ public sealed class RetaliationReader : IReactiveReader
     }
 
     /// <inheritdoc/>
-    public IEnumerable<ForecastEffect> ReactAhead(HitLanded hit, Ledger ledger)
+    public IEnumerable<ForecastEffect> ReactAhead(DamageRequest hit, Ledger ledger)
     {
         return hit is
-            {
-                Dealer:
-                { } dealer,
-                IsPoweredAttack: true,
-            }
-            && ledger[hit.Creature].PowerAmount(thorns) is var spikes and > 0
-                ? [effects.HitBack(hit.Creature, dealer, spikes, thorns)]
-                : [];
+        {
+            Dealer:
+            { } dealer,
+            IsPoweredAttack: true,
+        }
+            ? Prick(hit.Target, dealer, ledger)
+            : [];
+    }
+
+    private IEnumerable<ForecastEffect> Prick(CreatureId owner, CreatureId dealer, Ledger ledger)
+    {
+        int spikes = ledger[owner].PowerAmount(thorns);
+        return spikes > 0 ? [effects.HitBack(owner, dealer, spikes, thorns)] : [];
     }
 
     private IEnumerable<ForecastEffect> Answers(HitLanded hit, CreatureId dealer, Ledger ledger)
@@ -327,7 +332,7 @@ public sealed class RetaliationReader : IReactiveReader
 
         if (!hit.IsAnsweredAhead)
         {
-            foreach (ForecastEffect effect in ReactAhead(hit, ledger))
+            foreach (ForecastEffect effect in Prick(hit.Creature, dealer, ledger))
                 yield return effect;
         }
 
