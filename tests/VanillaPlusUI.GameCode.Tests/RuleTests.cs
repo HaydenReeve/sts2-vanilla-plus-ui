@@ -241,7 +241,7 @@ public sealed class RuleTests : IDisposable
     }
 
     /// <summary>
-    ///     Nothing in the fight goes by Strength until the enemy moves.
+    ///     The power that goes by Strength arrives with the move of an enemy.
     /// </summary>
     [GameFact]
     public void AMoveThatBringsWhatGoesByLateStrengthLeavesAMark()
