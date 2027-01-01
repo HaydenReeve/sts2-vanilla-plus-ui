@@ -805,8 +805,8 @@ internal static class OtherMod
             ref Task<IEnumerable<DamageResult>> __result
         )
         {
-            List<Creature> targets = targetData.Select(t => t.target).ToList();
-            if (Changes != "guard" || Guarded.Value is not null || !targets.Exists(t => t.Pets.Any(p => p.Monster is BigDummy)))
+            IReadOnlyList<Creature> targets = targetData.Select(t => t.target).ToList();
+            if (Changes != "guard" || Guarded.Value is not null || !targets.Any(t => t.Pets.Any(p => p.Monster is BigDummy)))
                 return true;
 
             __result = Guard(choiceContext, targets, amount, props, dealer);
