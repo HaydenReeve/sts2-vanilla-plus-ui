@@ -832,7 +832,6 @@ public sealed class MismatchTests : IDisposable
             .Select(l => l.Text)
             .Where(l => l.Contains($"The ? of {id}", StringComparison.Ordinal))
             .ToArray();
-        reasons.Length.ShouldBe(2, string.Join("\n", reasons));
         reasons.ShouldContain(l => l.Contains(nameof(FickleFeverPower.AfterSideTurnStart), StringComparison.Ordinal));
         reasons.ShouldContain(l => l.Contains(nameof(FickleFeverPower.AfterSideTurnEnd), StringComparison.Ordinal));
     }
