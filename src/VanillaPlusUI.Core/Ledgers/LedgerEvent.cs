@@ -59,7 +59,7 @@ public sealed record HitLanded(CreatureId Creature, CreatureId? Dealer, DamageFl
     /// <summary>
     ///     Whether the game counts the hit as an attack, which Strength raises and Thorns answers.
     /// </summary>
-    public bool IsPoweredAttack => Flags.HasFlag(DamageFlags.Move) && !Flags.HasFlag(DamageFlags.Unpowered);
+    public bool IsPoweredAttack => Flags.IsPoweredAttack();
 }
 
 /// <summary>

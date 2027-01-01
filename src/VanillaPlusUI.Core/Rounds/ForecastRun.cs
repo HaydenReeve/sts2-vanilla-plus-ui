@@ -593,7 +593,7 @@ public sealed class ForecastRun
                 events.AddRange(hit.Earlier);
 
                 // The game leaves a dealer that dies partway through with all its powers until the attack is over.
-                CreatureState? spent = (hit.Earlier.Count > 0 || hit.Amount is not null)
+                CreatureState? spent = hit.Unanswered is not null
                     && hit.Requests[0].Dealer is
                         { } dealer
                     && ledger[dealer].Hp == 0
@@ -620,8 +620,8 @@ public sealed class ForecastRun
                         continue;
                     }
 
-                    decimal? amount = i == 0 ? hit.Amount : null;
-                    if (amount is null
+                    Ledger? unanswered = i == 0 ? hit.Unanswered : null;
+                    if (unanswered is null
                         && ledger[request.Target].IsAlive
                         && reactors.SelectMany(r => Listed(r.ReactAhead(request, ledger))).ToList() is
                             {
@@ -630,7 +630,7 @@ public sealed class ForecastRun
                     {
                         Hit rest = new(hit.Requests.Skip(i).ToList())
                         {
-                            Earlier = [.. events], Amount = resolver.AmountOf(request, ledger),
+                            Earlier = [.. events], Unanswered = ledger,
                         };
                         work.Push(
                             ApplyAll(
@@ -645,7 +645,7 @@ public sealed class ForecastRun
                         return;
                     }
 
-                    ledger = resolver.Resolve(ledger, request, ledger[request.Target].IsAlive ? events : [], amount);
+                    ledger = resolver.Resolve(ledger, request, ledger[request.Target].IsAlive ? events : [], unanswered);
                     trails = recorder?.Record(trails!, request, step, before, ledger);
                 }
 

@@ -24,27 +24,19 @@ public sealed class DamageResolver
     }
 
     /// <summary>
-    ///     Returns what the hit comes to, before block takes any of it.
-    /// </summary>
-    public decimal AmountOf(DamageRequest request, Ledger ledger)
-    {
-        return stages.ModifyDamage(request, ledger);
-    }
-
-    /// <summary>
     ///     Applies the hit, adds the events it caused to <paramref name="events"/> in order, and returns
     ///     the new ledger. A dead creature takes the hit as if it still stood, and the hit changes only
-    ///     its block and its aftermath. <paramref name="amount"/> is what the hit came to before something
-    ///     answered it, if anything did.
+    ///     its block and its aftermath. <paramref name="unanswered"/> is the state before something answered
+    ///     the hit, if anything did, and the damage goes by that.
     /// </summary>
-    public Ledger Resolve(Ledger ledger, DamageRequest request, List<LedgerEvent> events, decimal? amount = null)
+    public Ledger Resolve(Ledger ledger, DamageRequest request, List<LedgerEvent> events, Ledger? unanswered = null)
     {
         CreatureState target = ledger[request.Target];
 
         if (!target.IsAlive)
         {
             Ledger standing = ledger.WithStanding(target.Id, int.MaxValue);
-            Ledger after = Resolve(standing, request, events, amount);
+            Ledger after = Resolve(standing, request, events, unanswered);
 
             foreach (CreatureState fallen in ledger.Creatures.Where(c => !c.IsAlive))
             {
@@ -61,7 +53,7 @@ public sealed class DamageResolver
         // the target first, then for whoever stood in for it.
         Ledger before = ledger;
         List<LedgerEvent> redirected = [];
-        decimal remaining = amount ?? AmountOf(request, before);
+        decimal remaining = stages.ModifyDamage(request, unanswered ?? before);
 
         if (stages.RedirectBeforeBlock(request, remaining, before) is
             { } shield)
@@ -134,8 +126,9 @@ public sealed class DamageResolver
         events.Add(
             new HitLanded(target.Id, request.Dealer, request.Flags, (int)blocked, lost)
             {
-                Source = request.Source, WasBlocked = meetsBlock && (int)unblocked == 0,
-                IsAnsweredAhead = amount is not null,
+                Source = request.Source,
+                WasBlocked = meetsBlock && (int)unblocked == 0,
+                IsAnsweredAhead = unanswered is not null,
             }
         );
         events.AddRange(redirected);

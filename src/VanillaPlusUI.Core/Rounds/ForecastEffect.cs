@@ -30,10 +30,10 @@ public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
     internal IReadOnlyList<LedgerEvent> Earlier { get; init; } = [];
 
     /// <summary>
-    ///     What the first of these comes to, once something has answered it ahead. The game works that out
-    ///     before the answer.
+    ///     The state before something answered the first of these ahead, if anything did. The game works out
+    ///     the damage from that.
     /// </summary>
-    internal decimal? Amount { get; init; }
+    internal Ledger? Unanswered { get; init; }
 
     /// <summary>Creates a hit on one creature.</summary>
     public Hit(DamageRequest request) : this([request]) { }
@@ -42,7 +42,7 @@ public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
     public bool Equals(Hit? other)
     {
         return other is not null
-            && Amount == other.Amount
+            && Equals(Unanswered, other.Unanswered)
             && Requests.SequenceEqual(other.Requests)
             && Earlier.SequenceEqual(other.Earlier);
     }
