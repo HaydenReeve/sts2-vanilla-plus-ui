@@ -323,8 +323,7 @@ public class OrbTests
     public void TwoCardsThatLeaveRowsAlikeEachHaveTheirOwnPreview()
     {
         using Fight fight = Row(1, 3, typeof(LightningOrb), typeof(LightningOrb), typeof(LightningOrb));
-        fight.GiveRelic(typeof(GoldPlatedCables)).Me.PlayerCombatState!.LoseEnergy(8);
-        fight.Me.PlayerCombatState.GainEnergy(2);
+        fight.GiveRelic(typeof(GoldPlatedCables)).Me.PlayerCombatState!.Energy = 2;
         CardModel zap = fight.Add(PileType.Hand, typeof(Zap));
         CardModel tempest = fight.Add(PileType.Hand, typeof(Tempest));
         Creature enemy = fight.Enemies.Single();
