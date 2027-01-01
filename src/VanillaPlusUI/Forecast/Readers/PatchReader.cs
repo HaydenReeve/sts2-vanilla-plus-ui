@@ -109,7 +109,21 @@ internal sealed class PatchReader : IReactiveReader
         }
 
         return !changes ? [] :
-            plays ? [new NotPreviewed(played!.Card.Id.ToString())] : [new LeaveOut(change.Creature, asked.Command.Name)];
+            plays ? [new NotPreviewed(played!.Card.Id.ToString())] :
+            ReachedBy(change, ledger).Select(c => new LeaveOut(c, asked.Command.Name));
+    }
+
+    /// <summary>
+    ///     Returns whom a patch on <paramref name="change"/> may reach. A patch on a hit can move it
+    ///     between a player and their pets.
+    /// </summary>
+    private static IEnumerable<CreatureId> ReachedBy(LedgerEvent change, Ledger ledger)
+    {
+        if (change is not HitLanded)
+            return [change.Creature];
+
+        CreatureId player = ledger[change.Creature].OwnerId ?? change.Creature;
+        return ledger.Creatures.Where(c => c.Id == player || c.OwnerId == player).Select(c => c.Id);
     }
 
     private bool Changes(Question asked)

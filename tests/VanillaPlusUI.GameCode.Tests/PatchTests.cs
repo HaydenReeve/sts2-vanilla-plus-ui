@@ -21,6 +21,7 @@ using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Encounters;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
@@ -185,6 +186,27 @@ public sealed class PatchTests : IDisposable
         OtherMod.Changes = changes;
 
         Assert.Equal([source], fight.Play().Unread);
+    }
+
+    /// <summary>
+    ///     The patch moves part of a hit from one pet to the next, which the forecast never hits.
+    /// </summary>
+    [GameFact]
+    public void APatchOnAHitLeavesEachPetOfThePlayerInDoubt()
+    {
+        using Fight fight = new(playerCount: 2);
+        fight.SummonOsty(6);
+        Creature next = fight.AddPet<BigDummy>(20);
+        OtherMod.Changes = "pets";
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        fight.EndTurn();
+        next.CurrentHp.ShouldBe(16);
+        forecast
+            .Creatures.Where(c => c.Value.NotPreviewed.Count > 0)
+            .Select(c => c.Key)
+            .ShouldBe(new[] { fight.You, fight.Me.Osty!, next }.Select(CreatureMap.IdOf), true);
     }
 
     /// <summary>
@@ -647,10 +669,16 @@ internal static class OtherMod
     [HarmonyPatch(typeof(Creature), nameof(Creature.LoseHpInternal))]
     private static class Losses
     {
-        private static void Prefix(ref decimal amount)
+        private static void Prefix(Creature __instance, ref decimal amount, bool dryRun)
         {
             if (Changes == "damage")
                 amount *= 2;
+
+            if (Changes == "pets" && !dryRun && __instance.Pets.LastOrDefault(p => p.IsAlive) is { } next)
+            {
+                next.LoseHpInternal(amount);
+                amount = 0;
+            }
         }
     }
 
