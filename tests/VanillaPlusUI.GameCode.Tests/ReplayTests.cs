@@ -34,7 +34,7 @@ public class ReplayTests
     ///     The models the tests add to the game's own.
     /// </summary>
     public static IReadOnlyList<Type> Added { get; }
-        = [typeof(AgainPower), typeof(OnceMorePower), typeof(ChargesPower)];
+        = [typeof(AgainPower), typeof(OnceMorePower), typeof(ChargesPower), typeof(CoversPower)];
 
     /// <summary>
     ///     The turn's only attack comes back, with the block and the powers that come with it, and with

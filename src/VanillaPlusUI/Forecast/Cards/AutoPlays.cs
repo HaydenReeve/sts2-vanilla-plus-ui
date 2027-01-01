@@ -26,7 +26,9 @@ namespace VanillaPlusUI.Forecast.Cards;
 /// </summary>
 /// <param name="combat">The live combat.</param>
 /// <param name="map">Finds each creature of the ledger.</param>
-/// <param name="start">The fight as the round begins.</param>
+/// <param name="start">
+///     The fight as the round begins.
+/// </param>
 /// <param name="stages">Says whether the fight goes on.</param>
 /// <param name="turns">Says who takes another turn.</param>
 /// <param name="code">
