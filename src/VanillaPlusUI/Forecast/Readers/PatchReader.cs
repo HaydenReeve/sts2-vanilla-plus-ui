@@ -114,8 +114,8 @@ internal sealed class PatchReader : IReactiveReader
     }
 
     /// <summary>
-    ///     Returns whom a patch on <paramref name="change"/> may reach. A patch on a hit can move it
-    ///     between a player and their pets.
+    ///     Returns the creatures that a patch on <paramref name="change"/> may affect. A patch on a hit can
+    ///     move its damage between a player and their pets.
     /// </summary>
     private static IEnumerable<CreatureId> ReachedBy(LedgerEvent change, Ledger ledger)
     {

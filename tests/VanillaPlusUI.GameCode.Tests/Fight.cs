@@ -232,7 +232,7 @@ internal sealed class Fight : IDisposable
     }
 
     /// <summary>
-    ///     Gives you, or the player <paramref name="to"/> plays, a pet that only stands there.
+    ///     Gives you, or the player whose character is <paramref name="to"/>, a pet that only stands there.
     /// </summary>
     public Creature AddPet<T>(int hp, Creature? to = null) where T : MonsterModel
     {

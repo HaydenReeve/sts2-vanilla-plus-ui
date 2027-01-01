@@ -189,7 +189,8 @@ public sealed class PatchTests : IDisposable
     }
 
     /// <summary>
-    ///     The patch moves part of a hit from one pet to the next, which the forecast never hits.
+    ///     The patch moves the damage that gets past Osty from the player to their last living pet, which
+    ///     the forecast never hits.
     /// </summary>
     [GameFact]
     public void APatchOnAHitLeavesEachPetOfThePlayerInDoubt()
@@ -197,6 +198,7 @@ public sealed class PatchTests : IDisposable
         using Fight fight = new(playerCount: 2);
         fight.SummonOsty(6);
         Creature next = fight.AddPet<BigDummy>(20);
+        _ = fight.AddPet<BigDummy>(20, fight.Others.Single());
         OtherMod.Changes = "pets";
 
         ForecastResult forecast = fight.Forecast()!;
