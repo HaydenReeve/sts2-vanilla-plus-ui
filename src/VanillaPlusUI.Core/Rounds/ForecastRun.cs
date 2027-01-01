@@ -619,6 +619,16 @@ public sealed class ForecastRun
                 );
                 return;
 
+            case Chance chance:
+                double all = chance.Ways.Sum(w => w.Share);
+                foreach ((int part, IReadOnlyList<ForecastEffect> then) in chance.Ways.Reverse())
+                {
+                    Branch way = branch with { Probability = branch.Probability * part / all };
+                    work.Push(ApplyAll(way, then, step, depth + 1, output, actor));
+                }
+
+                return;
+
             case AutoPlay card:
                 work.Push(Play(branch, card, depth + 1, output, actor));
                 return;

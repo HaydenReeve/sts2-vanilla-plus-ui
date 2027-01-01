@@ -171,22 +171,63 @@ public class ReplayTests
     }
 
     /// <summary>
-    ///     Two of these powers each play an attack, and two attacks leave one of them to chance.
+    ///     Two of these powers each play an attack, and the second finds a fight that the first has changed.
     /// </summary>
-    [GameTheory]
-    [InlineData(1, true)]
-    [InlineData(2, false)]
-    public void WhatCannotBeToldKeepsItsMark(int attacks, bool hasTwoPowers)
+    [GameFact]
+    public void ASecondAttackThatComesBackKeepsItsMark()
+    {
+        using Fight fight = new();
+        fight.Give<AgainPower>(fight.You, 1).Give<OnceMorePower>(fight.You, 1);
+        fight.PlayNow(fight.Add(PileType.Hand, typeof(StrikeIronclad)), fight.Enemies[0]);
+
+        fight.Play().Unread.ShouldNotBeEmpty();
+    }
+
+    /// <summary>
+    ///     Chance picks one of the attacks, and one that you played twice is twice as likely.
+    /// </summary>
+    [GameFact]
+    public void AnyAttackOfTheTurnMayComeBack()
     {
         using Fight fight = new();
         fight.Give<AgainPower>(fight.You, 1);
-        if (hasTwoPowers)
-            fight.Give<OnceMorePower>(fight.You, 1);
+        CardModel strike = fight.Add(PileType.Hand, typeof(StrikeIronclad));
+        fight.PlayNow(strike, fight.Enemies[0]);
+        PileType.Discard.GetPile(fight.Me).RemoveInternal(strike);
+        PileType.Hand.GetPile(fight.Me).AddInternal(strike);
+        fight.PlayNow(strike, fight.Enemies[0]);
+        fight.PlayNow(fight.Add(PileType.Hand, typeof(Bludgeon)), fight.Enemies[0]);
+        Fight.SetHp(fight.Enemies[0], 40, 40);
+
+        ForecastResult result = fight.Forecast().ShouldNotBeNull();
+
+        result
+            .For(CreatureMap.IdOf(fight.Enemies[0]))
+            .Outcomes.Select(o => (o.Hp, Math.Round(o.Chance, 3)))
+            .ShouldBe([(34, 0.667), (8, 0.333)]);
+        fight.AssertRight();
+    }
+
+    /// <summary>
+    ///     The forecast only goes through so many ways that the round can turn out.
+    /// </summary>
+    [GameTheory]
+    [InlineData(8, 3, false)]
+    [InlineData(9, 3, true)]
+    public void TooManyWaysKeepTheirMark(int attacks, int enemies, bool isMarked)
+    {
+        using Fight fight = new(enemies);
+        fight.Give<AgainPower>(fight.You, 1);
+        foreach (Creature enemy in fight.Enemies)
+            Fight.SetHp(enemy, 400, 400);
 
         for (int i = 0; i < attacks; i++)
             fight.PlayNow(fight.Add(PileType.Hand, typeof(StrikeIronclad)), fight.Enemies[0]);
 
-        fight.Play().Unread.ShouldNotBeEmpty();
+        Comparison comparison = fight.Play();
+
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.Count.ShouldBe(isMarked ? 1 : 0);
     }
 
     /// <summary>

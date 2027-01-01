@@ -52,6 +52,12 @@ internal sealed class AutoPlays
 )
 {
     /// <summary>
+    ///     The most ways that the card and its target can turn out, each of which the rest of the round is
+    ///     worked out for.
+    /// </summary>
+    private const int MOST_WAYS = 24;
+
+    /// <summary>
     ///     A note on a player that something has played one of their cards since the turn began to end.
     /// </summary>
     private const string PLAYED = "card played again";
@@ -80,11 +86,20 @@ internal sealed class AutoPlays
     );
 
     /// <summary>
-    ///     Returns what happens as <paramref name="by"/> plays the card in <paramref name="again"/>.
+    ///     Returns what happens as <paramref name="by"/> plays one of the cards in <paramref name="again"/>.
+    ///     Everyone is in doubt past <see cref="MOST_WAYS"/>.
     /// </summary>
     public IReadOnlyList<ForecastEffect> Play(CardAgain again, AbstractModel by, Ledger ledger)
     {
-        CardModel card = again.Card;
+        List<IGrouping<CardModel, CardModel>> cards = [.. again.Cards.GroupBy(c => c)];
+        int enemies = ledger.Alive(Side.Enemy).Count();
+        return cards.Sum(c => c.Key.TargetType == TargetType.AnyEnemy ? enemies : 1) > MOST_WAYS
+            ? InDoubt(by, ledger)
+            : [new Chance([.. cards.Select(c => (c.Count(), Play(c.Key, again, by, ledger)))])];
+    }
+
+    private IReadOnlyList<ForecastEffect> Play(CardModel card, CardAgain again, AbstractModel by, Ledger ledger)
+    {
         if (!ledger[CreatureMap.IdOf(card.Owner.Creature)].IsAlive || !stages.FightContinues(ledger))
             return [];
 

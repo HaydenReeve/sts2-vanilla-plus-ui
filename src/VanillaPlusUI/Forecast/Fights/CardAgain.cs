@@ -18,15 +18,17 @@ using VanillaPlusUI.Forecast.Cards;
 namespace VanillaPlusUI.Forecast.Fights;
 
 /// <summary>
-///     A step in which the code of a model plays <paramref name="Card"/> by itself, on whom the game
-///     picks. <see cref="AutoPlays"/> forecasts it.
+///     A step in which the code of a model plays one of <paramref name="Cards"/> by itself, on whom the
+///     game picks. <see cref="AutoPlays"/> forecasts it.
 /// </summary>
-/// <param name="Card">The live card.</param>
+/// <param name="Cards">
+///     The live card, or those that chance picks from. One that is there twice is twice as likely.
+/// </param>
 /// <param name="Written">
 ///     What the code has written down by then. See <see cref="Trace.Memory"/>.
 /// </param>
 internal sealed record CardAgain
-    (CardModel Card, ImmutableDictionary<(object Holder, object Name), object?> Written)
+    (IReadOnlyList<CardModel> Cards, ImmutableDictionary<(object Holder, object Name), object?> Written)
 {
     /// <summary>
     ///     Reads a call that plays a card, or that finds the card to play, at <paramref name="step"/>. It
@@ -34,8 +36,8 @@ internal sealed record CardAgain
     ///     the fight, so code that goes on to look at it can't be read.
     /// </summary>
     /// <remarks>
-    ///     Until the players discard their hands, every card is where the live fight has it. Chance
-    ///     decides nothing when there is only one card to pick from.
+    ///     Until the players discard their hands, every card is where the live fight has it. A shuffle is
+    ///     only followed as far as the card that it puts first.
     /// </remarks>
     public static Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at, RoundStep step)
     {
@@ -46,7 +48,8 @@ internal sealed record CardAgain
         return (method.Name, arguments) switch
         {
             (nameof(ListExtensions.StableShuffle) or nameof(ListExtensions.UnstableShuffle), [object?[] items, _]) =>
-                new Call(items.Length > 1 ? CodeTracer.Unknown : items),
+                new Call(items.Length > 1 ? Shuffle(items) : items),
+            (nameof(Enumerable.First), [Shuffled cards]) => new Call(cards.First),
             ("get_" + nameof(CardModel.IsInCombat), [CardModel card]) when isEnding => new Call(
                 at.Look(card, method, () => card.IsInCombat ? 1 : 0)
             ),
@@ -59,12 +62,32 @@ internal sealed record CardAgain
 
     private static Call Play(Command command, ITracePoint at)
     {
-        return command["card"] is CardModel card
+        return CardsIn(command["card"]) is { } cards
             && command["target"] is null
             && command["type"] is (int)AutoPlayType.Default
             && command["skipXCapture"] is 0
-                ? new Call(null, [new CardAgain(card, NotesIn(at.Memory))])
+                ? new Call(null, [new CardAgain(cards, NotesIn(at.Memory))])
                 : Call.Unreadable;
+    }
+
+    private static IReadOnlyList<CardModel>? CardsIn(object? value)
+    {
+        return value switch
+        {
+            CardModel card => [card],
+            AnyCard any => any.Cards,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="items"/> in an order that chance decides, which nobody can follow unless
+    ///     they are all cards.
+    /// </summary>
+    private static object Shuffle(object?[] items)
+    {
+        List<CardModel> cards = [.. items.OfType<CardModel>()];
+        return cards.Count == items.Length ? new Shuffled(new AnyCard(cards)) : CodeTracer.Unknown;
     }
 
     /// <summary>
@@ -96,4 +119,21 @@ internal sealed record CardAgain
                 || type.Namespace == typeof(CreatureCmd).Namespace
                 || method.Name == "get_" + nameof(PowerModel.Amount));
     }
+
+    /// <summary>
+    ///     The one of <paramref name="Cards"/> that chance picks.
+    /// </summary>
+    private sealed record AnyCard(IReadOnlyList<CardModel> Cards) : AnyOf(typeof(CardModel))
+    {
+        /// <inheritdoc/>
+        public override bool MayBe(object other)
+        {
+            return other is Stub || Cards.Contains(other);
+        }
+    }
+
+    /// <summary>
+    ///     Cards in an order that chance decides, of which only the <paramref name="First"/> is known.
+    /// </summary>
+    private sealed record Shuffled(AnyCard First) : Stub(typeof(List<CardModel>));
 }

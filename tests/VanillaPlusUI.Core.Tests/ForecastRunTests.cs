@@ -276,6 +276,18 @@ public class ForecastRunTests
     }
 
     [Fact]
+    public void EachWayIsAsLikelyAsItsShare()
+    {
+        Chance chance = new([(2, [new Hit(new DamageRequest(enemyC, 1))]), (1, [new Hit(new DamageRequest(enemyC, 4))])]);
+        StepReader effects = new(RoundStep.PlayerTurnEnd, you, _ => [chance]);
+
+        ForecastResult result = Run(start, [effects]);
+
+        Assert.Equal(2d / 3, result.For(enemyC).ChanceOf(8), 9);
+        Assert.Equal(1d / 3, result.For(enemyC).ChanceOf(5), 9);
+    }
+
+    [Fact]
     public void ACardThatPlaysItselfIsAnsweredByItsOwnReactors()
     {
         LambdaReactor round = Reactor(enemyA, 1);

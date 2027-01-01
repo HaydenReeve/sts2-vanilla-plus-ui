@@ -165,6 +165,12 @@ public sealed record RandomChoice
     : ForecastEffect;
 
 /// <summary>
+///     Chance decides which of <paramref name="Ways"/> the round goes, each as likely as its share of all
+///     of them.
+/// </summary>
+public sealed record Chance(IReadOnlyList<(int Share, IReadOnlyList<ForecastEffect> Then)> Ways) : ForecastEffect;
+
+/// <summary>
 ///     Something plays a card by itself, and <paramref name="Effects"/> are what the card does. They
 ///     happen on the terms of <see cref="RoundStep.CardPlay"/>, and <paramref name="Reactors"/> answer
 ///     them in place of the run's own. Where the card can't be worked out after all, every creature is
