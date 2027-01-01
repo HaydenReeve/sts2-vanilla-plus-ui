@@ -24,10 +24,10 @@ namespace VanillaPlusUI;
 internal sealed class ReportSwitch(string address)
 {
     /// <summary>
-    ///     The address of the service, from its scheme to its host. It is empty until the service runs.
-    ///     Fill it in, and take out the sentences in the README that say that the service doesn't run.
+    ///     The address of the service, from its scheme to its host. Builds that players already have keep
+    ///     sending to the old one after a change here. An empty one takes the box out of the settings.
     /// </summary>
-    public const string SERVICE = "";
+    public const string SERVICE = "https://telemetry-receiver.haydenreeve.workers.dev";
 
     private static readonly SavedSwitch saved = new("reports.txt");
 
