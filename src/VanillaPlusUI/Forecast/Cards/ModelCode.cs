@@ -463,7 +463,7 @@ internal static class ModelCode
         List<MethodInfo> round = Hooks(listener.GetType())
             .Where(h => (terms.AsksStages || !stages.Contains(h.Name))
                 && !NextTurn.Contains(h.Name)
-                && !(terms.BesideFollowed && ReactionReader.Follows(h.Name))
+                && !(terms.BesideFollowed && ReactionReader.Follows(listener.GetType(), h.Name))
                 && !(terms.LeavesDraws && Draws.Answering.Contains(h.Name))
                 // The game runs these of a power only as it gives that to a creature.
                 && !(listener is PowerModel

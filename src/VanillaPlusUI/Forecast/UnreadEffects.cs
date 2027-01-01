@@ -246,6 +246,7 @@ internal static class UnreadEffects
                 && FightCode.HolderOf(l) is null
                 && !TurnReaders.Reads(l)
                 && ModelCode.Acts(l, combat, again, played)
+                && !IsFollowed(l, combat, again, played)
             )
             .ToLookup(l => ModelCode.ReachesPlayers(l, combat, again, played), l => l.Id.ToString());
         // This goes through every card and listener in the fight, and a fight can have hundreds of cards that ask.
@@ -276,7 +277,7 @@ internal static class UnreadEffects
                         && (m is not (RelicModel or PowerModel)
                             || LedgerListeners.IsFromGame(m)
                             || (ModelCode.Acts(m, combat, again, played)
-                                && !(MayFollow(m.GetType()) && ModelCode.IsFollowed(m, combat, again, played)))))
+                                && !IsFollowed(m, combat, again, played))))
                 );
 
             foreach (AbstractModel model in unread)
@@ -349,16 +350,27 @@ internal static class UnreadEffects
     /// <summary>
     ///     Whether a relic or a power of <paramref name="type"/>, which another mod adds, changes HP or
     ///     block in a way that <see cref="ReactionReader"/> can follow. What triggers an orb, or has a
-    ///     card or an attack played, isn't one.
+    ///     card or an attack played, isn't one. A rule of the run can hold code for far more than this
+    ///     fight runs, so only the fight itself says what it does.
     /// </summary>
     public static bool MayFollow(Type type)
     {
-        return (type.IsAssignableTo(typeof(RelicModel)) || type.IsAssignableTo(typeof(PowerModel)))
-            && type.Assembly != typeof(AbstractModel).Assembly
+        return type.Assembly != typeof(AbstractModel).Assembly
             && !GameplayMods.IsCosmetic(type)
-            && finder.Matches(type)
-            && !triggers.Matches(type)
-            && !players.Matches(type);
+            && (type.IsAssignableTo(typeof(ModifierModel))
+                || ((type.IsAssignableTo(typeof(RelicModel)) || type.IsAssignableTo(typeof(PowerModel)))
+                    && finder.Matches(type)
+                    && !triggers.Matches(type)
+                    && !players.Matches(type)));
+    }
+
+    /// <summary>
+    ///     Whether <see cref="ReactionReader"/> follows all that <paramref name="model"/> does in the round,
+    ///     on the same terms as <see cref="Find"/>.
+    /// </summary>
+    public static bool IsFollowed(AbstractModel model, ICombatState combat, bool again, PlayedCard? played)
+    {
+        return MayFollow(model.GetType()) && ModelCode.IsFollowed(model, combat, again, played);
     }
 
     /// <summary>

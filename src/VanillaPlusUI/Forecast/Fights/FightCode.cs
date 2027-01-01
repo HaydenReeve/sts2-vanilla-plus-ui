@@ -196,7 +196,10 @@ internal sealed class FightCode
         IReadOnlyList<ForecastEffect> Do(Trace part, Ledger now)
         {
             bool forgets = (plays || isFollowed) && Forgets(part, notes);
-            if (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener))
+            bool isOpen = plays ? forgets || GivesUnread(part) :
+                listener is ModifierModel ? GivesUnread(part) || part.Steps.Any(s => s is MoveAttack) :
+                isFollowed && GivesOthers(part, listener);
+            if (isOpen)
                 return unread(now);
 
             IReadOnlyList<ForecastEffect> effects = Effects(part, listener, _ => [], step, notes, now);

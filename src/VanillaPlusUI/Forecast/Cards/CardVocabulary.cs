@@ -84,7 +84,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         "PlayPowerCardFlyVfx", nameof(DynamicVar.UpdateCardPreview), "Flash", "InvokeDisplayAmountChanged",
         nameof(MelodyCmd.PlayMelodyVfx), "StartPulsing", "StopPulsing", "set_Status",
         nameof(CreatureCmd.TriggerAnim), nameof(CardCmd.Preview), nameof(CardCmd.PreviewCardPileAdd),
-        nameof(AbstractModel.InvokeExecutionFinished),
+        nameof(AbstractModel.InvokeExecutionFinished), nameof(CardModel.InvokeEnergyCostChanged),
     ];
 
     // The game runs mods' code to answer these, which only the main thread may do. They are asked for
@@ -349,7 +349,9 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     {
         return step is CardOrbs
             || step is CardPower
-            && (answersPowers ??= Listeners.OfType<AbstractModel>().Any(ReactionReader.AnswersPowers));
+            && (answersPowers ??= Listeners
+                .OfType<AbstractModel>()
+                .Any(l => ReactionReader.AnswersPowers(l) && (l is not ModifierModel || Notes?.Acts(l) != false)));
     }
 
     private bool OrbsGivePowers()

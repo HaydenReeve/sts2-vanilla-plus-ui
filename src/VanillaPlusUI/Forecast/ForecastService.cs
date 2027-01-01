@@ -184,7 +184,7 @@ internal static class ForecastService
         {
             InDoubt = (played?.InDoubt ?? Trace.Empty).Memory,
         };
-        ReactionReader reactions = new(played?.Play.CardId, combat, map, listeners, code, playerTurns);
+        ReactionReader reactions = new(played, combat, map, listeners, code, playerTurns);
         OrbEffects orbs = new(
             new GameOrbStages(played?.Play.CardId, map, listeners, code, reactions),
             new TurnEffects(stages),

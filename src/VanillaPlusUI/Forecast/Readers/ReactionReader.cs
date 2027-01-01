@@ -199,6 +199,19 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     /// </summary>
     private readonly IReadOnlyList<(AbstractModel Model, Creature Holder)> onTurn;
 
+    private readonly PlayedCard? played;
+
+    /// <summary>
+    ///     The rules of the run that other mods add, each with the first player in place of a holder.
+    /// </summary>
+    private readonly IReadOnlyList<(AbstractModel Model, Creature Holder)> modded;
+
+    /// <summary>
+    ///     Those of <see cref="modded"/> that do something in the round, all of which this follows. The game
+    ///     goes through them after every creature.
+    /// </summary>
+    private readonly IReadOnlyList<(AbstractModel Model, Creature Holder)> rules;
+
     private readonly PlayerTurns turns;
 
     /// <summary>
@@ -228,11 +241,11 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     public IReadOnlyList<(AbstractModel Model, Creature Holder)> Held { get; }
 
     /// <summary>
-    ///     Creates a reader. <paramref name="card"/> names the card being previewed, if there is one, and
+    ///     Creates a reader. <paramref name="played"/> is the card being previewed, if there is one, and
     ///     that card's own code already covers what answers its own hits and block.
     /// </summary>
     public ReactionReader(
-        string? card,
+        PlayedCard? played,
         ICombatState combat,
         CreatureMap map,
         LedgerListeners listeners,
@@ -242,12 +255,33 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     {
         this.combat = combat;
         this.listeners = listeners;
-        this.card = card;
+        this.played = played;
+        card = played?.Play.CardId;
         this.turns = turns;
         this.map = map;
         this.code = code;
         (Held, looksBack, countsPowers, onDeath, onHit, onHitWithGifts, onPower, onTurn, onOrb)
             = KnownAnswers.Keep(combat, nameof(ReactionReader), () => Sort(combat));
+        modded = KnownAnswers.Keep(
+            combat,
+            nameof(modded),
+            () => combat
+                .IterateHookListeners()
+                .Where(l => l is ModifierModel && !LedgerListeners.IsFromGame(l))
+                .Select(l => (l, combat.PlayerCreatures[0]))
+                .ToList()
+        );
+        rules = modded
+            .Where(r => ModelCode.Acts(r.Model, combat, turns.Again, played)
+                && UnreadEffects.IsFollowed(r.Model, combat, turns.Again, played)
+            )
+            .ToList();
+        if (rules.Count == 0)
+            return;
+
+        onDeath = [.. onDeath, .. rules];
+        onHit = [.. onHit, .. rules];
+        onHitWithGifts = [.. onHitWithGifts, .. rules];
     }
 
     /// <summary>
@@ -296,13 +330,16 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 
     /// <summary>
     ///     Returns what the models here do as a side's turn starts, which is how one that acts once a turn
-    ///     gets ready again.
+    ///     gets ready again. The rules of the run act at a turn boundary once every creature is done.
     /// </summary>
     public IEnumerable<ForecastEffect> Read(RoundStep step, CreatureId actor, Ledger ledger)
     {
-        return step is RoundStep.EnemyTurnStartBefore or RoundStep.PlayerTurnStartBefore
+        IEnumerable<ForecastEffect> ready = step is RoundStep.EnemyTurnStartBefore or RoundStep.PlayerTurnStartBefore
             ? GetReady(step, map[actor])
             : [];
+        return rules.Count > 0 && actor == ledger.Creatures[^1].Id
+            ? ready.Concat(turnHooks.Where(h => h.Step == step).SelectMany(h => AtTurn(rules, h.Hook, step)))
+            : ready;
     }
 
     /// <inheritdoc/>
@@ -474,12 +511,19 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
-    ///     Whether this follows all that a mod's relic does in <paramref name="hook"/>, wherever
-    ///     <see cref="UnreadEffects.MayFollow"/> it.
+    ///     Whether this follows all that a mod's model of <paramref name="type"/> does in
+    ///     <paramref name="hook"/>, wherever <see cref="UnreadEffects.MayFollow"/> it.
     /// </summary>
-    public static bool Follows(string hook)
+    public static bool Follows(Type type, string hook)
     {
-        return followed.Contains(hook);
+        return followed.Contains(hook)
+            || hook switch
+            {
+                nameof(AbstractModel.BeforePowerAmountChanged) or nameof(AbstractModel.AfterPowerAmountChanged) =>
+                    AnswersPowers(type),
+                nameof(AbstractModel.AfterDeath) => deaths.Matches(type),
+                _ => false,
+            };
     }
 
     private static bool GivesForHits(Type type)
@@ -514,7 +558,8 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     /// </summary>
     public static bool AnswersPowers(AbstractModel listener)
     {
-        return AnswersPowers(listener.GetType()) && FightCode.HolderOf(listener) is not null;
+        return AnswersPowers(listener.GetType())
+            && (listener is ModifierModel || FightCode.HolderOf(listener) is not null);
     }
 
     /// <summary>
@@ -543,7 +588,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     /// </summary>
     private bool IsPowerAnswered(Ledger ledger)
     {
-        return countsPowers || onPower.Count > 0 || Gained(AnswersPowers, ledger).Count > 0;
+        return countsPowers || onPower.Count > 0 || rules.Count > 0 || Gained(AnswersPowers, ledger).Count > 0;
     }
 
     /// <summary>
@@ -740,9 +785,16 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     ///     Returns what answers <paramref name="change"/>. The game asks some listeners right
     ///     before it, and none of its own does anything to HP or block then.
     /// </summary>
+    /// <remarks>
+    ///     While a card is played, nothing has asked yet whether a rule acts, so each of them answers.
+    /// </remarks>
     private IEnumerable<ForecastEffect> AnswerPower(PowerChanged change, RoundStep step, Ledger ledger)
     {
-        List<(AbstractModel Model, Creature Holder)> answering = [.. onPower, .. Gained(AnswersPowers, ledger)];
+        List<(AbstractModel Model, Creature Holder)> answering =
+        [
+            .. onPower, .. Gained(AnswersPowers, ledger),
+            .. (step == RoundStep.CardPlay ? modded : rules).Where(r => AnswersPowers(r.Model.GetType())),
+        ];
         if (answering.Count == 0)
             return [];
 
@@ -786,7 +838,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             .Select(l => new Deferred(ledger =>
                     {
                         CreatureId holder = CreatureMap.IdOf(l.Holder);
-                        if (!ledger[holder].IsAlive && holder != dead)
+                        if (!ledger[holder].IsAlive && holder != dead && FightCode.HolderOf(l.Model) is not null)
                             return [];
 
                         if (l.Model is PowerModel power && ledger[holder].PowerAmount(PowerKeys.Of(power)) == 0)
@@ -819,11 +871,13 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     ///     Whether <paramref name="listener"/> can change <paramref name="creature"/> in a hook at
     ///     <paramref name="step"/>, or later by what it writes down there.
     /// </summary>
-    private static bool Reaches(AbstractModel listener, RoundStep step, Creature creature)
+    private bool Reaches(AbstractModel listener, RoundStep step, Creature creature)
     {
         if (FightCode.HolderOf(listener) is not
-                { } holder
-            || holder == creature)
+            { } holder)
+            return creature.IsEnemy || ModelCode.ReachesPlayers(listener, combat, turns.Again, played);
+
+        if (holder == creature)
             return true;
 
         Reach reach = EffectReach.Of(listener.GetType(), UnreadEffects.Answering, true);

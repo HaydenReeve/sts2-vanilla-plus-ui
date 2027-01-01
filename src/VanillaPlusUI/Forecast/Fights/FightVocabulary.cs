@@ -137,6 +137,9 @@ internal sealed class FightVocabulary
             { } shared)
             return shared;
 
+        if (model is ModifierModel && UnreadEffects.TriggersOrb(method))
+            return Call.Unreadable;
+
         // The fight is still in the turn that the forecast starts from.
         if (method.Name == "get_RoundNumber" && arguments is [ICombatState])
             return new Call(turns.RoundAt(step, combat));
@@ -798,7 +801,7 @@ internal sealed class FightVocabulary
             // them, which nobody follows here.
             case (nameof(CardPileCmd) or nameof(CardCmd) or nameof(CardSelectCmd) or nameof(PlayerCmd)
                 or nameof(RewardsCmd) or nameof(PotionCmd) or nameof(RelicCmd) or nameof(ForgeCmd), _)
-                when step != RoundStep.CardPlay:
+                when step != RoundStep.CardPlay && model is not ModifierModel:
                 return new Call(CodeTracer.Unknown);
 
             default:

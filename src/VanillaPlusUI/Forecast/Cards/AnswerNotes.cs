@@ -81,6 +81,15 @@ internal sealed class AnswerNotes
     }
 
     /// <summary>
+    ///     Whether <paramref name="listener"/> may do more than write something down as it answers a hit, block,
+    ///     or a power.
+    /// </summary>
+    public bool Acts(AbstractModel listener)
+    {
+        return unknown.Contains(listener);
+    }
+
+    /// <summary>
     ///     Whether <paramref name="field"/> may hold something else once an orb or an answer has changed the
     ///     fight.
     /// </summary>
