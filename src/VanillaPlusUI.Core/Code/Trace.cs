@@ -112,6 +112,11 @@ public sealed record Trace
 public record Stub(Type? Type);
 
 /// <summary>
+///     What the static <paramref name="Field"/> of <paramref name="Type"/> keeps for the length of a call.
+/// </summary>
+internal sealed record Scope(Type Type, FieldInfo Field) : Stub(Type);
+
+/// <summary>
 ///     A struct that the code has yet to put anything in.
 /// </summary>
 internal sealed record Blank(Type Type) : Stub(Type)

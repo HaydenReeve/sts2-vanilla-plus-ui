@@ -50,6 +50,11 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     public HashSet<object> Asked { get; } = [];
 
     /// <summary>
+    ///     Whether the code may run inside one of the game's commands, to answer it.
+    /// </summary>
+    public bool IsAnswer { get; init; } = true;
+
+    /// <summary>
     ///     Whose turn the code runs in, and whether the round has moved on by then, or
     ///     <see langword="null"/> when that isn't sure.
     /// </summary>
@@ -121,6 +126,11 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
     {
         return OtherMods.NotesOf(method);
+    }
+
+    public bool IsUnset(FieldInfo scope, ITracePoint at)
+    {
+        return OtherMods.IsUnset(scope, about.CombatState, IsAnswer, at);
     }
 
     /// <summary>
