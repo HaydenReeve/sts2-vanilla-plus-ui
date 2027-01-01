@@ -90,6 +90,7 @@ public sealed class MismatchTests : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        OtherMod.Changes = "";
         ModEntry.Reports.Set(false);
         ModEntry.Reports = real;
         ForecastLog.Detach();
@@ -154,6 +155,18 @@ public sealed class MismatchTests : IDisposable
         reasons.ShouldContain(l => l.Contains(nameof(FickleFeverPower.AfterSideTurnStart), StringComparison.Ordinal));
         reasons.ShouldContain(l => l.Contains(nameof(FickleFeverPower.AfterSideTurnEnd), StringComparison.Ordinal));
     }
+
+    [GameFact]
+    public void AQuestionMarkNamesThePatchBehindIt()
+    {
+        using Fight fight = new();
+        OtherMod.Changes = "damage";
+        FinishForecast();
+
+        _ = fight.EndTurn();
+
+        Text("The ? of Damage").ShouldContain("Losses.Prefix on Creature.LoseHpInternal");
+    }
 #endif
 
     /// <summary>
@@ -180,7 +193,7 @@ public sealed class MismatchTests : IDisposable
 
         private async Task Hurt(CombatSide side)
         {
-            if (side == Owner.Side && Environment.TickCount % 2 == 0)
+            if (side == Owner.Side && System.Environment.TickCount % 2 == 0)
                 await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), Owner, Amount, ValueProp.Unpowered, null, null);
         }
     }

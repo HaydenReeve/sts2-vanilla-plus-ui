@@ -60,7 +60,7 @@ internal static class ForecastLog
     /// <summary>
     ///     What has changed each creature since the forecast that is <see cref="pending"/>, in order.
     /// </summary>
-    private static readonly List<Change> changes = [];
+    private static readonly List<(Creature Who, string What, int From, int To, string Cause)> changes = [];
 
     private static bool isAttached;
     private static PendingForecast? pending;
@@ -608,8 +608,8 @@ internal static class ForecastLog
             string steps = string.Concat(
                 changes.Where(c => c.Who == creature && c.What == HP).Select(c => $"{c.To - c.From:+0;-0} ")
             );
-            bool isMarked = round.Forecast.For(CreatureMap.IdOf(creature)).NotPreviewed.Count > 0;
-            return $"{NameOf(creature)} #{creature.CombatId} {steps}to {State(creature)}{(isMarked ? " with a ?" : "")}";
+            string mark = IsMarked(round.Forecast, creature) ? " with a ?" : "";
+            return $"{NameOf(creature)} #{creature.CombatId} {steps}to {State(creature)}{mark}";
         }
     }
 
@@ -642,7 +642,7 @@ internal static class ForecastLog
 
         static void Note(Creature creature, string what, int from, int to)
         {
-            Guard(() => changes.Add(new Change(creature, what, from, to, CauseNow())));
+            Guard(() => changes.Add((creature, what, from, to, CauseNow())));
         }
     }
 
@@ -679,10 +679,14 @@ internal static class ForecastLog
     private static string Compare(ForecastResult forecast, Creature creature)
     {
         double chance = Chance(forecast, [creature]);
-        bool isMarked = forecast.For(CreatureMap.IdOf(creature)).NotPreviewed.Count > 0;
         return chance > 0d
             ? $"{State(creature)}, match at {chance:P0}"
-            : $"{State(creature)}, MISMATCH{(isMarked ? " beside a ?" : "")}, forecast {Describe(forecast, creature)}";
+            : $"{State(creature)}, MISMATCH{(IsMarked(forecast, creature) ? " beside a ?" : "")}, forecast {Describe(forecast, creature)}";
+    }
+
+    private static bool IsMarked(ForecastResult forecast, Creature creature)
+    {
+        return forecast.For(CreatureMap.IdOf(creature)).NotPreviewed.Count > 0;
     }
 
     /// <summary>
@@ -728,11 +732,6 @@ internal static class ForecastLog
     {
         return creature.Player?.Character.Title.GetFormattedText() ?? creature.Name;
     }
-
-    /// <summary>
-    ///     A change to <paramref name="What"/> of a creature, and the code behind it.
-    /// </summary>
-    private sealed record Change(Creature Who, string What, int From, int To, string Cause);
 
     /// <summary>A round that is under way.</summary>
     /// <param name="Combat">The fight it is in.</param>
