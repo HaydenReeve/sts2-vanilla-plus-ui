@@ -742,9 +742,11 @@ internal sealed class FightVocabulary
                     Flags:
                     { } props,
                 }
-                && command["dealer"] is null or Creature:
+                && (command.Has("dealer")
+                    ? command["dealer"] is null or Creature
+                    : command["cardSource"] is null):
                 CreatureId? dealer = CreatureMap.TryIdOf(command["dealer"] as Creature);
-                return Together(all =>
+                return IsAlive(command["dealer"] as Creature) == false ? new Call(CodeTracer.Unknown) : Together(all =>
                     [
                         new Hit(all.Select(t => new DamageRequest(t, damage, dealer, props, source)).ToList()),
                     ]

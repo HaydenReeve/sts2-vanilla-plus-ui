@@ -17,6 +17,7 @@ using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -45,7 +46,7 @@ public class ModdedPowerTests
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
         typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
-        typeof(KeepsakePower),
+        typeof(KeepsakePower), typeof(GrudgePower),
     ];
 
     /// <summary>
@@ -210,6 +211,42 @@ public class ModdedPowerTests
         fight.You.CurrentHp.ShouldBe(left);
     }
 
+    /// <summary>
+    ///     The game lets nobody who has died deal damage.
+    /// </summary>
+    [GameFact]
+    public void DamageFromTheDeadIsNotForecast()
+    {
+        using Fight fight = new(2);
+        fight.Give<GrudgePower>(fight.Enemies[0], 4);
+        fight.Give<PoisonPower>(fight.Enemies[0], 999);
+
+        CreatureForecast you = fight.Forecast()!.For(CreatureMap.IdOf(fight.You));
+        Comparison comparison = fight.Play();
+
+        you.NotPreviewed.ShouldBeEmpty();
+        comparison.Differences.ShouldBeEmpty();
+        fight.You.CurrentHp.ShouldBe(70);
+    }
+
+    /// <summary>
+    ///     Your Strength adds to what a card of yours deals, and the command names only the card.
+    /// </summary>
+    [GameFact]
+    public void DamageFromACardAloneIsMarked()
+    {
+        using Fight fight = new();
+        fight.Give<StrengthPower>(fight.You, 3);
+        fight.Give<RecoilPower>(fight.Enemies[0], 4);
+        fight.Enemies[0].GetPower<RecoilPower>()!.Card = fight.Add(PileType.Draw, typeof(StrikeIronclad));
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        fight.EndTurn();
+        fight.Enemies[0].CurrentHp.ShouldBe(33);
+        forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.ShouldNotBeEmpty();
+    }
+
     [GameTheory]
     [InlineData(0, 32)]
     [InlineData(3, 29)]
@@ -365,6 +402,8 @@ public class ModdedPowerTests
         public override PowerType Type => PowerType.Debuff;
         public override PowerStackType StackType => PowerStackType.Counter;
 
+        public CardModel? Card { get; set; }
+
         public override async Task AfterSideTurnEnd(
             PlayerChoiceContext choiceContext,
             CombatSide side,
@@ -372,7 +411,7 @@ public class ModdedPowerTests
         )
         {
             if (side == Owner.Side)
-                await CreatureCmd.Damage(choiceContext, Owner, Amount, ValueProp.Move, null, null);
+                await CreatureCmd.Damage(choiceContext, Owner, Amount, ValueProp.Move, Card, null);
         }
     }
 
@@ -394,6 +433,27 @@ public class ModdedPowerTests
         {
             if (creature == Owner && Applier is not null)
                 await CreatureCmd.GainBlock(Applier, new BlockVar(Amount, ValueProp.Unpowered), null);
+        }
+    }
+
+    /// <summary>
+    ///     Has its owner hurt whoever applied it on the owner's death.
+    /// </summary>
+    private sealed class GrudgePower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterDeath(
+            PlayerChoiceContext choiceContext,
+            Creature creature,
+            CardModel? source,
+            bool wasRemovalPrevented,
+            float deathAnimLength
+        )
+        {
+            if (creature == Owner && Applier is not null)
+                await CreatureCmd.Damage(choiceContext, Applier, new DamageVar(Amount, ValueProp.Unpowered), Owner);
         }
     }
 

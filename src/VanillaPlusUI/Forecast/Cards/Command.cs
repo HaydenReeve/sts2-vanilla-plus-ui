@@ -1,10 +1,8 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Cards;
@@ -29,8 +27,7 @@ internal sealed class Command
     public string Name { get; }
 
     /// <summary>
-    ///     The amount of damage, block, or anything else, or <see langword="null"/> when it isn't known. It
-    ///     can come from a model's own variable, or from one that the code makes for this command.
+    ///     The amount of damage, block, or anything else, or <see langword="null"/> when it isn't known.
     /// </summary>
     public decimal? Amount { get; }
 
@@ -56,16 +53,14 @@ internal sealed class Command
         Targets = TargetsOf(this["target"] ?? this["targets"] ?? this["creature"] ?? this["creatures"]);
 
         object? var = this["blockVar"] ?? this["damageVar"];
-        Type? kind = var is Stub made ? made.Type : var?.GetType();
-        bool isVar = kind?.IsAssignableTo(typeof(DynamicVar)) == true;
-        Amount = Whole(isVar ? Ask("BaseValue") : this["amount"] ?? this["offset"]);
-        Flags = FlagsOf(isVar ? Ask("Props") : this["props"]);
+        Amount = Whole(var is null ? this["amount"] ?? this["offset"] : Ask("BaseValue"));
+        Flags = FlagsOf(var is null ? this["props"] : Ask("Props"));
 
         return;
 
         object? Ask(string property)
         {
-            return kind!.GetProperty(property)?.GetMethod is
+            return ((var as Stub)?.Type ?? var.GetType()).GetProperty(property)?.GetMethod is
                 { } getter
                 ? at.Follow(getter, [var])?.Result
                 : null;
