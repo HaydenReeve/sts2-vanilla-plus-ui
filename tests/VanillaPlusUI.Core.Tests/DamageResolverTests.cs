@@ -62,7 +62,7 @@ public class DamageResolverTests
         CreatureId pet = new(3);
         Ledger start = new(
             [
-                new CreatureState(you, Side.Player, 20, 70, 0),
+                new CreatureState(you, Side.Player, 20, 70),
                 new CreatureState(osty, Side.Player, 3, 3, 0, you).WithPowerDelta(FakeStages.GUARD, 1),
                 new CreatureState(pet, Side.Player, 6, 6, 0, you).WithPowerDelta(FakeStages.GUARD, 1),
             ]

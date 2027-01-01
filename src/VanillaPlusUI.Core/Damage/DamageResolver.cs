@@ -145,8 +145,8 @@ public sealed class DamageResolver
     }
 
     /// <summary>
-    ///     Returns who takes the <paramref name="left"/> damage once a creature that stood in for the target
-    ///     has died. The game gives it to the target, and never asks for another to stand in.
+    ///     Returns who takes the <paramref name="left"/> damage once a creature that stood in for the
+    ///     target has died. The game gives it to the target, and never asks for another to stand in.
     /// </summary>
     private CreatureId NextAfter(DamageRequest request, decimal left, Ledger ledger)
     {
