@@ -35,7 +35,6 @@ internal sealed class FightCode
     private readonly LedgerListeners listeners;
     private readonly CreatureMap map;
 
-
     /// <summary>
     ///     What each move and each answer has been read to do, with what it was given and what it asked
     ///     about the round. Most branches give the same, and so do most cards.
@@ -193,7 +192,7 @@ internal sealed class FightCode
         IReadOnlyList<ForecastEffect> DoRest(FightVocabulary side, Trace whole, Ledger now)
         {
             ImmutableDictionary<(object, object), object?> after = Notes(now);
-            return side.StillHolds(now) && after.Count == held.Count && after.All(held.Contains)
+            return side.StillHolds(now) && AreSameNotes(after, held)
                 ? Do(whole with { Steps = whole.Steps.RemoveRange(0, asked.Steps) }, now)
                 : unread(now);
         }
@@ -315,9 +314,9 @@ internal sealed class FightCode
         bool? lives = null
     )
     {
-        // The log says why a card has no preview, which following its code finds out.
         List<Followed>? before = null;
 
+        // The log says why a card has no preview, which following its code finds out.
         if (step != RoundStep.CardPlay && !known.TryGetValue((method, model, step, picked, lives), out before))
             known[(method, model, step, picked, lives)] = before = [];
 
