@@ -92,16 +92,16 @@ internal sealed class LedgerListeners
 
     private readonly CreatureMap map;
 
-    /// <summary>
-    ///     Whether something in the fight changes damage by a creature's HP, as Undying Sigil does.
-    /// </summary>
-    private readonly bool readsHp;
-
     private readonly IRunState run;
     private Ledger? damageLedger;
     private HookStates damageStates;
     private Ledger? lastLedger;
     private HookStates lastStates;
+
+    /// <summary>
+    ///     What in the fight may change damage by a creature's HP, as Undying Sigil does.
+    /// </summary>
+    public IReadOnlyList<AbstractModel> HpReaders { get; }
 
     /// <summary>
     ///     The damage of each hit, by the listeners asked.
@@ -133,7 +133,7 @@ internal sealed class LedgerListeners
         live = StatesOf(listeners, combat.IterateHookListeners().Where(MayAnswer).ToList());
         lastStates = live;
         damageStates = live;
-        readsHp = listeners.Any(l => ModelCode.LookupsOf(l, combat).Contains($"get_{nameof(Creature.CurrentHp)}"));
+        HpReaders = listeners.Where(l => ModelCode.LookupsOf(l, combat).Any(ModelCode.IsHp)).ToList();
 
         // Every card in every pile listens, and almost none has code for it.
         bool MayAnswer(AbstractModel listener)
@@ -241,13 +241,13 @@ internal sealed class LedgerListeners
     /// </summary>
     public HookStates ForDamage(Ledger ledger)
     {
-        if (readsHp && !ReferenceEquals(ledger, damageLedger))
+        if (HpReaders.Count > 0 && !ReferenceEquals(ledger, damageLedger))
         {
             damageLedger = ledger;
             damageStates = WithCopies(For(ledger), ledger);
         }
 
-        return readsHp ? damageStates : For(ledger);
+        return HpReaders.Count > 0 ? damageStates : For(ledger);
     }
 
     private HookStates WithCopies(HookStates states, Ledger ledger)

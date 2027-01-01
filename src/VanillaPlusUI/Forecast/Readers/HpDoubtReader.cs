@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+
+using MegaCrit.Sts2.Core.Models;
+
+using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Core.Damage;
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Forecast.Cards;
+using VanillaPlusUI.Forecast.Fights;
+
+namespace VanillaPlusUI.Forecast.Readers;
+
+/// <summary>
+///     Marks whoever takes a hit that another mod changes by the HP of a player or a pet, once the
+///     round has changed that HP.
+/// </summary>
+/// <remarks>
+///     The damage modifiers run on the game's own players and pets, which still have the HP from the
+///     start of the round. An enemy comes to them as a copy. A player can't, because a modifier tells
+///     a copy from its owner. The preview of a card that changes HP is hidden when a modifier reads
+///     any.
+/// </remarks>
+internal sealed class HpDoubtReader : IReactiveReader
+{
+    private readonly IReadOnlyList<(AbstractModel Model, MethodInfo Stage)> asked;
+    private readonly FightCode code;
+    private readonly CreatureMap map;
+    private readonly Ledger start;
+
+    /// <summary>
+    ///     Creates a reader for a round that begins from <paramref name="start"/>.
+    /// </summary>
+    public HpDoubtReader(LedgerListeners listeners, CreatureMap map, FightCode code, Ledger start)
+    {
+        this.map = map;
+        this.code = code;
+        this.start = start;
+        asked = listeners
+            .HpReaders.Where(l => !LedgerListeners.IsFromGame(l))
+            .SelectMany(l => ModelCode.StagesOf(l.GetType()).Where(IsOfDamage).Select(s => (l, s)))
+            .ToList();
+    }
+
+    /// <inheritdoc/>
+    public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
+    {
+        return [];
+    }
+
+    /// <inheritdoc/>
+    public IEnumerable<ForecastEffect> ReactAhead(DamageRequest hit, RoundStep step, Ledger ledger)
+    {
+        if (asked.Count == 0 || step == RoundStep.CardPlay)
+            return [];
+
+        Ledger stale = ledger
+            .Creatures.Where(c => c.Side == Side.Player && start.Contains(c.Id))
+            .Aggregate(ledger, (all, c) => all.With(c with { Hp = start[c.Id].Hp, MaxHp = start[c.Id].MaxHp }));
+        return stale.Equals(ledger)
+            ? []
+            : asked
+                .Where(a => !AnswersTheSame(a.Model, a.Stage, hit, step, ledger, stale))
+                .SelectMany(a => PatchReader
+                    .ReachedBy(hit.Target, hit.Dealer, ledger)
+                    .Select(c => new LeaveOut(c, a.Model.Id.ToString()))
+                );
+    }
+
+    private static bool IsOfDamage(MethodInfo stage)
+    {
+        return stage.Name.StartsWith("ModifyDamage", StringComparison.Ordinal);
+    }
+
+    private bool AnswersTheSame(
+        AbstractModel model,
+        MethodInfo stage,
+        DamageRequest hit,
+        RoundStep step,
+        Ledger ledger,
+        Ledger stale
+    )
+    {
+        object?[] given = stage
+            .GetParameters()
+            .Select(p => p.Name switch
+                {
+                    "target" => map[hit.Target],
+                    "dealer" => hit.Dealer is
+                        { } dealer
+                        ? map[dealer]
+                        : null,
+                    "props" => (int)GameDamageStages.Props(hit.Flags),
+                    "cardSource" or "cardPlay" => null,
+                    _ => ModelCode.Given,
+                }
+            )
+            .ToArray();
+        object? now = code.Ask(model, stage.Name, given, step, ledger);
+        return now is not null
+            && now != CodeTracer.Unknown
+            && now.Equals(code.Ask(model, stage.Name, given, step, stale));
+    }
+}

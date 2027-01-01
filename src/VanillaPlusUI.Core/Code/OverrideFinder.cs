@@ -52,13 +52,27 @@ public sealed class OverrideFinder
     private bool Read(Type type)
     {
         return OverridesIn(type, overrides, home)
-            .Any(m => CodeSearch.Reaches(
-                    m,
-                    MAX_METHODS,
-                    (_, code) => CodeSearch.CallsIn(code).Any(isOfInterest),
-                    called => IsOwnCode(called, type) ? [VersionIn(type, called)] : []
-                )
-            );
+            .Any(m => Reaches(m, type, home, code => CodeSearch.CallsIn(code).Any(isOfInterest)));
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="method"/> of <paramref name="type"/> leads to code that
+    ///     <paramref name="isMatch"/> accepts, through the type, its base classes, and its mod.
+    ///     <paramref name="home"/> is no mod.
+    /// </summary>
+    public static bool Reaches(
+        MethodBase method,
+        Type type,
+        Assembly home,
+        Func<IReadOnlyList<Instruction>, bool> isMatch
+    )
+    {
+        return CodeSearch.Reaches(
+            method,
+            MAX_METHODS,
+            (_, code) => isMatch(code),
+            called => IsOwnCode(called, type, home) ? [VersionIn(type, called)] : []
+        );
     }
 
     /// <summary>
@@ -93,7 +107,7 @@ public sealed class OverrideFinder
         return type.GetMethods(INSTANCE).FirstOrDefault(m => m.GetBaseDefinition() == declared) ?? called;
     }
 
-    private bool IsOwnCode(MethodBase method, Type type)
+    private static bool IsOwnCode(MethodBase method, Type type, Assembly home)
     {
         if (method.DeclaringType is not
             { } declarer)
