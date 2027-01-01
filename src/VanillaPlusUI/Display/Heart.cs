@@ -1,3 +1,5 @@
+using System;
+
 using Godot;
 
 namespace VanillaPlusUI.Display;
@@ -15,10 +17,21 @@ internal readonly record struct HeartState(float Had, float Worst, float Best, f
     ///     Whether it dies, or may die, so that the skull is in the heart's place.
     /// </summary>
     public bool Dies => Worst <= 0f;
+
+    /// <summary>
+    ///     Whether it ends with more HP than it has now.
+    /// </summary>
+    public bool Gains => Worst > Had;
+
+    /// <summary>
+    ///     The HP that it has now and keeps, as a share of its maximum.
+    /// </summary>
+    public float Kept => Math.Min(Worst, Had);
 }
 
 /// <summary>
-///     The heart at the end of a line, and the skull in its place. Each change plays once.
+///     The heart at the end of a line, and the skull in its place. Each change plays once. A gain is a
+///     green band over the red, and small crosses rise around the heart while it bobs.
 /// </summary>
 internal sealed class Heart
 {
@@ -54,44 +67,41 @@ internal sealed class Heart
     }
 
     /// <summary>
-    ///     Puts the heart, or the skull, where <paramref name="layout"/> has it.
+    ///     Puts the heart, or the skull, in <paramref name="slot"/>.
     /// </summary>
-    public void Place(LineLayout layout)
+    public void Place(Rect2 slot)
     {
-        float scale = layout.SlotScale;
-        node.Position = new Vector2(layout.Slot - (MARGIN * scale), (-ABOVE * scale) - layout.ResultUp);
-        node.Size = new Vector2(layout.SlotWidth + (2f * MARGIN * scale), (ABOVE + BELOW) * scale);
+        float scale = slot.Size.Y / LineLayout.HEART;
+        node.Position = new Vector2(slot.Position.X - (MARGIN * scale), slot.GetCenter().Y - (ABOVE * scale));
+        node.Size = new Vector2(slot.Size.X + (2f * MARGIN * scale), (ABOVE + BELOW) * scale);
         // The middle of the heart is a little below the middle of its number.
-        material.SetShaderParameter(
-            "heart",
-            HeartShader.BoxOf(MARGIN * scale, (ABOVE + 1.5f) * scale, layout.SlotHeight)
-        );
-        material.SetShaderParameter("face", new Vector2((MARGIN * scale) + (layout.SlotWidth / 2f), ABOVE * scale));
+        material.SetShaderParameter("heart", HeartShader.BoxOf(MARGIN * scale, (ABOVE + 1.5f) * scale, slot.Size.Y));
+        material.SetShaderParameter("face", new Vector2((MARGIN * scale) + (slot.Size.X / 2f), ABOVE * scale));
     }
 
     /// <summary>
-    ///     Changes to <paramref name="next"/>, and returns whether that is a change. The first state after
-    ///     <see cref="Clear"/> changes from the HP the creature has.
+    ///     Changes to <paramref name="next"/>. The first state after <see cref="Clear"/> changes from the
+    ///     HP the creature has.
     /// </summary>
-    public bool Show(HeartState next)
+    public void Show(HeartState next)
     {
         if (next == shown)
-            return false;
+            return;
 
         HeartState last = shown ?? new HeartState(next.Had, next.Had, next.Had, 0f);
         shown = next;
         node.Visible = true;
-        material.SetShaderParameter("share", new Vector2(last.Worst, next.Worst));
+        material.SetShaderParameter("share", new Vector2(last.Kept, next.Kept));
         material.SetShaderParameter("dead", new Vector2(last.Dies ? 1f : 0f, next.Dies ? 1f : 0f));
-        material.SetShaderParameter("had", next.Had);
-        material.SetShaderParameter("poison", next.Poison);
-        material.SetShaderParameter("best", next.Best);
+        material.SetShaderParameter("full", Math.Max(next.Had, next.Worst));
+        material.SetShaderParameter("gains", next.Gains ? 1f : 0f);
+        material.SetShaderParameter("poison", next.Gains ? 0f : next.Poison);
+        material.SetShaderParameter("best", Math.Min(next.Best, next.Had));
         clock.Start();
-        return true;
     }
 
     /// <summary>
-    ///     Hides the heart and forgets what it showed, because nothing is lost.
+    ///     Hides the heart and forgets what it showed, because the line doesn't end in it.
     /// </summary>
     public void Clear()
     {

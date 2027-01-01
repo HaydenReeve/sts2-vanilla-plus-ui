@@ -1,0 +1,39 @@
+# How a round ends in co-op, for a host whose Byrdpip has no health bar on screen. The party list shows a gain, a loss,
+# and the block left. Run it with -Scale 2 for pictures.
+players NECROBINDER IRONCLAD REGENT
+host: relic add BYRDPIP
+host: wait 1
+host: fight EXOSKELETONS_NORMAL 7
+all: wait combat-started
+host: damage 30 0
+host: power REGEN_POWER 8 0
+host: block 40 0
+host: block 5 1
+host: block 40 2
+host: wait 7
+host: screenshot coop-round-end-1-everyone
+host: point player 1
+host: wait 1.2
+host: screenshot coop-round-end-2-tooltip-of-a-teammate
+host: point away
+client1: screenshot coop-round-end-3-a-friend-without-the-mod
+all: endturn
+host: wait 1
+host: screenshot coop-round-end-4-the-enemies-act
+all: wait turn-started
+host: wait 2
+host: screenshot coop-round-end-5-next-turn
+all: expect in-sync
+
+host: cost start
+host: wait 10
+host: cost on
+host: switch
+host: wait 1
+host: cost switching-off
+host: wait 10
+host: cost off
+host: switch
+all: endturn
+all: wait turn-started
+all: expect in-sync

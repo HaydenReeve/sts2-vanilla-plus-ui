@@ -57,7 +57,7 @@ public class RoundInPlayTests
         round.Follow(you, 30, 0);
         Line(round).ShouldBe("1 ATTACK 3 Weak -1 = -1");
         round.Follow(you, 29, 0).ShouldBeTrue();
-        round.Left.Creatures.ShouldNotContainKey(you);
+        round.Left.For(you).Likeliest.Loss.ShouldBe(0);
         round.FinishMove(second).ShouldBeFalse();
     }
 
@@ -87,7 +87,7 @@ public class RoundInPlayTests
         Line(round).ShouldBe("6 ATTACK 5 = -0");
 
         round.Follow(you, 30, 1).ShouldBeTrue();
-        round.Left.Creatures.ShouldNotContainKey(you);
+        round.Left.For(you).Likeliest.Loss.ShouldBe(0);
     }
 
     [Theory]
@@ -173,7 +173,34 @@ public class RoundInPlayTests
         Line(round).ShouldBe("0 ATTACK 5 = -5");
         round.Left.For(you).Likeliest.Certain.ShouldBeTrue();
         round.Reach(ReceiptMoment.EnemyTurnStart).ShouldBeTrue();
-        round.Left.Creatures.ShouldNotContainKey(first);
+        round.Left.For(first).Likeliest.Loss.ShouldBe(0);
+    }
+
+    /// <summary>
+    ///     Plating has given its block. A heal of 8 is still to come, and then damage of no more than
+    ///     that.
+    /// </summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(8)]
+    public void AHealStaysUntilItComes(int damage)
+    {
+        StepReader plating = new(RoundStep.PlayerTurnEndVeryEarly, you, _ => [new GainBlock(you, 4, Source: PLATING)]);
+        StepReader regen = new(RoundStep.PlayerTurnEndEarly, you, _ => [new Heal(you, 8, "Regen")]);
+        StepReader curse = new(
+            RoundStep.PlayerTurnEnd,
+            you,
+            _ => [new Hit(new DamageRequest(you, damage, Flags: DamageFlags.Unblockable, Source: "Curse"))]
+        );
+        RoundInPlay round = Start([plating, regen, curse], Player(you, 30), Enemy(first));
+
+        round.Follow(you, 30, 4);
+        round.Left.For(you).Likeliest.Loss.ShouldBe(damage - 8);
+
+        round.Follow(you, 38, 4);
+        round.Left.For(you).Likeliest.Loss.ShouldBe(damage);
+        round.Follow(you, 38 - damage, 4);
+        round.Left.For(you).Likeliest.Loss.ShouldBe(0);
     }
 
     [Fact]
@@ -213,8 +240,12 @@ public class RoundInPlayTests
     {
         Ledger start = new([Player(you, 30), Player(friend, 30), Enemy(first)]);
         ReceiptRecorder recorder = new([friend, first], game, game);
-        ForecastRun run = new ForecastRunner(new DamageResolver(recorder), [Attack(first, 5)], [])
-            .Start(start, Steps, recorder: recorder);
+        ForecastRun run
+            = new ForecastRunner(new DamageResolver(recorder), [Attack(first, 5)], []).Start(
+                start,
+                Steps,
+                recorder: recorder
+            );
         run.Advance(TimeSpan.MaxValue);
         run.Result!.For(you).Likeliest.Loss.ShouldBe(5);
 

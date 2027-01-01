@@ -16,10 +16,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\VanillaPlusUI\VanillaPlusUI.csproj" />
+    <ProjectReference Include="..\VanillaPlusUI.Driver\VanillaPlusUI.Driver.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="..\VanillaPlusUI.Core.Tests\FakeService.cs" />
+    <None Include="..\VanillaPlusUI.Driver\scenarios\*.txt" LinkBase="scenarios" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

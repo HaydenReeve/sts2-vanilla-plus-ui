@@ -58,7 +58,7 @@ public sealed class RoundFollowerTests : IDisposable
     ///     The first enemy gives you Frail, and the second one hits twice.
     /// </summary>
     [GameFact]
-    public void TheLineStaysAfterTheTurnAndGoesWithTheHits()
+    public void TheLineStaysAfterTheTurnAndCountsTheHitsDown()
     {
         using Fight fight = FrailThenTwoHits();
         FinishForecast();
@@ -68,9 +68,10 @@ public sealed class RoundFollowerTests : IDisposable
         seen.ShouldBe(
             [
                 (nameof(PowerReceivedEntry), WHOLE), (nameof(MonsterPerformedMoveEntry), WHOLE),
-                (nameof(DamageReceivedEntry), "1 -3 ATTACK +1 WEAK_POWER = -1"), (nameof(DamageReceivedEntry), ""),
+                (nameof(DamageReceivedEntry), "1 -3 ATTACK +1 WEAK_POWER = -1"),
+                (nameof(DamageReceivedEntry), "0  = -0"),
                 // Weak wears off by one as the enemies' turn ends.
-                (nameof(PowerReceivedEntry), ""),
+                (nameof(PowerReceivedEntry), "0  = -0"),
             ]
         );
         fight.You.CurrentHp.ShouldBe(29);
@@ -265,9 +266,10 @@ public sealed class RoundFollowerTests : IDisposable
             { } receipt)
             return "";
 
-        Sum sum = Sum.Of(receipt, null, PowerKeys.Of<PoisonPower>(), Art.StandsApart);
-        return
-            $"{sum.Block} {string.Join(" ", sum.Terms.Select(t => $"{t.Amount:+0;-0} {t.Source!.Split('.')[^1]}"))} = -{sum.Loss}";
+        RoundEnd end = RoundEnd.Of(receipt, null, PowerKeys.Of<PoisonPower>(), true);
+        Sum sum = Sum.Of(receipt, null, true, Art.StandsApart);
+        string causes = string.Join(" ", sum.Terms.Select(t => $"{t.Amount:+0;-0} {t.Source!.Split('.')[^1]}"));
+        return $"{end.Block} {causes} = -{end.Loss}";
     }
 
     /// <summary>

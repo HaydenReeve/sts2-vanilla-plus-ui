@@ -14,13 +14,14 @@ namespace VanillaPlusUI.Core.Display;
 public readonly record struct ShieldBlock(int Shown, int Had)
 {
     /// <summary>
-    ///     The least of the shield that keeps its colours while any block is left, so that the
-    ///     whole shield is dark only when none is.
+    ///     The least of the shield that keeps its colours while any block is left, so that the whole
+    ///     shield is dark only when none is.
     /// </summary>
     private const float LEAST = 0.12f;
 
     /// <summary>
-    ///     How much of the block is left after the last hit, or <see langword="null"/> when no hit meets it.
+    ///     How much of the block is left at the end, or <see langword="null"/> when the forecast doesn't
+    ///     tell.
     /// </summary>
     public int? Left { get; init; }
 

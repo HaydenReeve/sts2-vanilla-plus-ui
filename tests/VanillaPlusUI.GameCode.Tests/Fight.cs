@@ -467,19 +467,19 @@ internal sealed class Fight : IDisposable
     /// <summary>
     ///     Runs the whole forecast of the round after <paramref name="card"/>, which has no target.
     /// </summary>
-    public ForecastRun Preview(CardModel card)
+    public ForecastRun Preview(CardModel card, Creature? target = null)
     {
         KnownAnswers.EndMoment();
-        return PreviewNext(card);
+        return PreviewNext(card, target);
     }
 
     /// <summary>
     ///     Runs the same while nothing has changed since the last forecast, as when the player looks from
     ///     one card to the next.
     /// </summary>
-    public ForecastRun PreviewNext(CardModel card)
+    public ForecastRun PreviewNext(CardModel card, Creature? target = null)
     {
-        ForecastRun run = Continue(card, null);
+        ForecastRun run = Continue(card, target);
         run.Advance(TimeSpan.MaxValue);
         return run;
     }

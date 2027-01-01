@@ -6,6 +6,7 @@ using Godot;
 
 using HarmonyLib;
 
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.DevConsole;
 using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
@@ -42,11 +43,14 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
         "Points at a place, measured from the right end of a creature's health bar, or at a card in your hand.";
 
     /// <inheritdoc/>
-    public override bool IsNetworked => false;
+    public override bool IsNetworked => true;
 
     /// <inheritdoc/>
     public override CmdResult Process(Player? issuingPlayer, string[] args)
     {
+        if (!LocalContext.IsMe(issuingPlayer))
+            return new CmdResult(true, "Left this copy alone.");
+
         if (NCombatRoom.Instance is not
                 { } room
             || NPlayerHand.Instance is not
@@ -71,13 +75,8 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
         switch (args)
         {
             case ["at", _, { } right, { } down] when node is not null:
-                Control bar = node.GetNode<NHealthBar>("%HealthBar/%HealthBar").HpBarContainer;
-                Vector2 from = new(bar.Size.X + Number(right), Number(down));
                 Leave();
-                return Under(room, bar.GetGlobalTransformWithCanvas() * from) is
-                    { } control
-                    ? Enter(control, Control.SignalName.MouseEntered, Control.SignalName.MouseExited)
-                    : new CmdResult(true, "Nothing is there.");
+                return At(room, node, Number(right), Number(down));
 
             case ["focus", _] when node is not null:
                 Leave();
@@ -93,11 +92,7 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
 
             case ["card" or "hold", _] when hand.ActiveHolders.ElementAtOrDefault(place) is
                 { } holder:
-                Leave();
-                // The game hears of the new card in the same frame.
-                hovered?.Call("OnUnfocus");
-                holder.Call("OnFocus");
-                hovered = holder;
+                Hover(holder);
                 if (args[0] == "hold")
                     AccessTools.Method(typeof(NPlayerHand), "StartCardPlay").Invoke(hand, [holder, true]);
 
@@ -106,6 +101,31 @@ public sealed class PointConsoleCmd : AbstractConsoleCmd
             default:
                 return new CmdResult(false, $"Usage: {CmdName} {Args}");
         }
+    }
+
+    /// <summary>
+    ///     Points at what lies <paramref name="right"/> of the end of the health bar of
+    ///     <paramref name="node"/>, and <paramref name="down"/> from its top.
+    /// </summary>
+    private static CmdResult At(Node room, NCreature node, float right, float down)
+    {
+        Control bar = node.GetNode<NHealthBar>("%HealthBar/%HealthBar").HpBarContainer;
+        return Under(room, bar.GetGlobalTransformWithCanvas() * new Vector2(bar.Size.X + right, down)) is
+            { } control
+            ? Enter(control, Control.SignalName.MouseEntered, Control.SignalName.MouseExited)
+            : new CmdResult(true, "Nothing is there.");
+    }
+
+    /// <summary>
+    ///     Points at the card in <paramref name="holder"/>. The game hears of it in the same frame as of
+    ///     the end of the last one.
+    /// </summary>
+    private static void Hover(NHandCardHolder holder)
+    {
+        Leave();
+        hovered?.Call("OnUnfocus");
+        holder.Call("OnFocus");
+        hovered = holder;
     }
 
     private static CmdResult Enter(Control control, StringName enters, StringName leaves)

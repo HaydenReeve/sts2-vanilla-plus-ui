@@ -125,23 +125,16 @@ internal sealed class BarMarks
     {
         Forecast = Creature.IsAlive && !Creature.HpDisplay.IsInfinite() ? forecast : null;
 
-        drained.Show(Forecast is not null && Forecast.WorstHp < Creature.CurrentHp ? StateOf(Forecast, before) : null);
+        drained.Show(Forecast is not null && Forecast.WorstHp != Creature.CurrentHp ? StateOf(Forecast, before) : null);
     }
 
     /// <summary>
     ///     Sets out everything beside the bar and under it, after <see cref="Draw"/>.
     ///     <paramref name="block"/> is what the shield says, <paramref name="hold"/> is the share of it
     ///     that keeps its colours, and <paramref name="room"/> is how far past the bar's right end the
-    ///     line can reach. The icons of <paramref name="saidPowers"/> lie on the line.
+    ///     line can reach.
     /// </summary>
-    public void Place(
-        LineText? text,
-        IReadOnlySet<PowerModel> saidPowers,
-        int block,
-        bool blockFromCard,
-        float hold,
-        float room
-    )
+    public void Place(LineText? text, int block, bool blockFromCard, float hold, float room)
     {
         Control bar = Bar.HpBarContainer;
         float middle = bar.Size.Y / 2f;
@@ -162,7 +155,7 @@ internal sealed class BarMarks
         );
         Vector2 end = new(bar.Size.X, middle);
         line.Show(text, end, hasShield, room);
-        said = saidPowers;
+        said = text?.Said ?? new HashSet<PowerModel>();
         powers?.Arrange(said, line);
 
         // Without a line, its area is a point on the bar.

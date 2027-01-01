@@ -188,13 +188,10 @@ internal static class Art
     ///     Returns the game's own icon for <paramref name="term"/>, or <see langword="null"/> when it has
     ///     none. An attack has the sword that the game's intent shows for that much damage. Of the
     ///     cards, one that hurts your side is a small card, and one that hurts an enemy has the
-    ///     sword.
+    ///     sword. A monster that heals itself has the intent for it.
     /// </summary>
     public static Icon? IconOf(Term term)
     {
-        if (term.DeathOdds is not null)
-            return SkullIcon;
-
         if (term.Source == HpLoss.ATTACK)
             return SwordFor(-term.Amount);
 
@@ -209,6 +206,7 @@ internal static class Art
             RelicModel relic => ModelIcon(source, () => relic.Icon, powerInk),
             CardModel card when term.ShowsCard => CardPicture.Of(card),
             CardModel => SwordFor(-term.Amount),
+            MonsterModel when term.Amount > 0 => BuiltIn.Heal,
             _ => null,
         };
     }
@@ -354,6 +352,11 @@ internal static class Art
         public static readonly Icon Arrow = new(
             Load("atlases/ui_atlas.sprites/settings_tiny_right_arrow.tres"),
             new Rect2(0.102f, 0.047f, 0.82f, 0.906f)
+        );
+
+        public static readonly Icon Heal = new(
+            Load("packed/intents/intent_heal.png"),
+            new Rect2(0.236f, 0.222f, 0.542f, 0.569f)
         );
 
         public static readonly Texture2D UnknownIcon = Load("atlases/intent_atlas.sprites/intent_unknown.tres");
