@@ -39,15 +39,15 @@ internal static class EnemyPowers
     );
 
     /// <summary>
-    ///     What costs a creature HP. The game's own powers only do that to an enemy after its move when they
-    ///     wait for the end of a turn.
+    ///     What can kill, stun, or chase off an enemy, in any hook or in one that runs before a turn ends.
     /// </summary>
-    private static readonly (OverrideFinder Game, OverrideFinder Mods) harmful = (
+    private static readonly (OverrideFinder AtAnyTime, OverrideFinder Early) stopping = (
+        new OverrideFinder(typeof(AbstractModel).Assembly, acting, Stops),
         new OverrideFinder(
             typeof(AbstractModel).Assembly,
             acting.Where(h => !h.Contains("TurnEnd", StringComparison.Ordinal)),
-            CostsHp
-        ), new OverrideFinder(typeof(AbstractModel).Assembly, acting, CostsHp));
+            Stops
+        ));
 
     /// <summary>
     ///     The questions that each of the game's own powers only answers for the creature that has it, and
@@ -76,18 +76,24 @@ internal static class EnemyPowers
     }
 
     /// <summary>
-    ///     Whether a power of <paramref name="type"/> may kill an enemy that has it before that makes its
-    ///     move, as Poison does. Whoever the move would have hit then loses nothing.
+    ///     Whether a power of <paramref name="type"/> may keep an enemy that has it from its move, as
+    ///     Poison does when it kills. Whoever the move would have hit then loses nothing. What waits for
+    ///     the end of a turn comes after the move when the enemy gets the power in its own turn,
+    ///     <paramref name="isTheirTurn"/>, and the game's own powers only wait for that turn.
     /// </summary>
-    public static bool MayKillBeforeTheMove(Type type)
+    public static bool MayStopTheMove(Type type, bool isTheirTurn)
     {
-        return (type.Assembly == typeof(AbstractModel).Assembly ? harmful.Game : harmful.Mods).Matches(type);
+        return (isTheirTurn || type.Assembly == typeof(AbstractModel).Assembly ? stopping.Early : stopping.AtAnyTime)
+            .Matches(type);
     }
 
-    private static bool CostsHp(MethodBase method)
+    private static bool Stops(MethodBase method)
     {
-        return method.DeclaringType == typeof(CreatureCmd)
-            && method.Name is nameof(CreatureCmd.Damage) or nameof(CreatureCmd.Kill) or nameof(CreatureCmd.LoseMaxHp)
-                or nameof(CreatureCmd.SetCurrentHp) or nameof(CreatureCmd.SetMaxAndCurrentHp);
+        return (method.DeclaringType == typeof(CreatureCmd)
+                && method.Name is nameof(CreatureCmd.Damage) or nameof(CreatureCmd.Kill)
+                    or nameof(CreatureCmd.LoseMaxHp)
+                    or nameof(CreatureCmd.SetCurrentHp) or nameof(CreatureCmd.SetMaxAndCurrentHp)
+                    or nameof(CreatureCmd.Stun) or nameof(CreatureCmd.Escape))
+            || method.Name == nameof(MonsterModel.SetMoveImmediate);
     }
 }

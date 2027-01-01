@@ -14,7 +14,6 @@ using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
 
-using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Forecast;
 
 using Xunit;
@@ -31,56 +30,65 @@ public class RuleGiftTests
     /// </summary>
     public static IReadOnlyList<Type> Added { get; } =
     [
-        typeof(ToxinRule), typeof(LateToxinRule), typeof(SqueezeRule), typeof(GreaseRule), typeof(ThiefPower),
-        typeof(WitnessPower), typeof(SparklePower),
+        typeof(ToxinRule), typeof(LateToxinRule), typeof(SqueezeRule), typeof(EmberRule), typeof(TrapRule),
+        typeof(GreaseRule), typeof(ThiefPower), typeof(WitnessPower), typeof(SparklePower), typeof(SelfishPower),
+        typeof(EmberPower),
     ];
 
     /// <summary>
     ///     The Poison kills the first enemy before it attacks you for 10. Constrict would only kill it
-    ///     afterwards, and so would Poison that it gets once it has attacked.
+    ///     afterwards, and so would another mod's power of that kind, and Poison that it gets once it has
+    ///     attacked.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(ToxinRule), 70, true)]
     [InlineData(typeof(SqueezeRule), 60, false)]
+    [InlineData(typeof(EmberRule), 60, false)]
     [InlineData(typeof(LateToxinRule), 60, false)]
     public void OnlyPoisonBeforeTheMoveCastsDoubtOnYou(Type rule, int hp, bool isInDoubt)
     {
         using Fight fight = new(2, rule: rule);
         Fight.SetHp(fight.Enemies[0], 2, 40);
 
-        IsInDoubt(fight).ShouldBe(isInDoubt);
-
-        fight.Play().Differences.ShouldBeEmpty();
-        if (isInDoubt)
-            fight.EndTurn();
-        fight.You.CurrentHp.ShouldBe(hp);
+        AssertDoubt(fight, isInDoubt, hp);
     }
 
     /// <summary>
-    ///     A power of yours raises what each enemy gains by one, and gives you 3 block for it. The last only
-    ///     lights up.
+    ///     The Poison costs the first enemy HP, and what the rule gave it then stuns it.
+    /// </summary>
+    [GameFact]
+    public void AGiftThatMayStunCastsDoubtOnYou()
+    {
+        using Fight fight = new(2, rule: typeof(TrapRule));
+        fight.Give<PoisonPower>(fight.Enemies[0], 3);
+
+        AssertDoubt(fight, true, 70);
+    }
+
+    /// <summary>
+    ///     A power of yours raises what each enemy gains by one, and gives you 3 block for it. One only
+    ///     lights up, and one only raises what you gain.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(ThiefPower), 66, true)]
     [InlineData(typeof(WitnessPower), 66, true)]
     [InlineData(typeof(SparklePower), 60, false)]
+    [InlineData(typeof(SelfishPower), 60, false)]
     public void APowerThatChangesWhatARuleGivesCastsDoubtOnYou(Type power, int hp, bool isInDoubt)
     {
         using Fight fight = new(2, rule: typeof(GreaseRule));
         fight.Give(fight.You, power, 1);
 
-        IsInDoubt(fight).ShouldBe(isInDoubt);
+        AssertDoubt(fight, isInDoubt, hp);
+    }
 
+    private static void AssertDoubt(Fight fight, bool isInDoubt, int hp)
+    {
+        fight.Forecast()!.For(CreatureMap.IdOf(fight.You)).NotPreviewed.Any().ShouldBe(isInDoubt);
         fight.Play().Differences.ShouldBeEmpty();
         if (isInDoubt)
             fight.EndTurn();
         fight.You.CurrentHp.ShouldBe(hp);
-    }
-
-    private static bool IsInDoubt(Fight fight)
-    {
-        CreatureForecast you = fight.Forecast()!.For(CreatureMap.IdOf(fight.You));
-        return you.NotPreviewed.Count > 0;
     }
 
     /// <summary>
@@ -121,6 +129,22 @@ public class RuleGiftTests
         }
     }
 
+    private sealed class EmberRule : GiftRule
+    {
+        protected override Task Give(PlayerChoiceContext context, Creature enemy)
+        {
+            return PowerCmd.Apply<EmberPower>(context, enemy, 3m, enemy, null);
+        }
+    }
+
+    private sealed class TrapRule : GiftRule
+    {
+        protected override Task Give(PlayerChoiceContext context, Creature enemy)
+        {
+            return PowerCmd.Apply<PlowPower>(context, enemy, 50m, enemy, null);
+        }
+    }
+
     private sealed class GreaseRule : GiftRule
     {
         protected override Task Give(PlayerChoiceContext context, Creature enemy)
@@ -148,9 +172,24 @@ public class RuleGiftTests
         }
     }
 
-    /// <summary>
-    ///     Adds one to what an enemy gains.
-    /// </summary>
+    /// <summary>Hurts its owner as their turn ends.</summary>
+    private sealed class EmberPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Debuff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side == Owner.Side)
+                await CreatureCmd.Damage(choiceContext, Owner, Amount, ValueProp.Unpowered, null, null, null);
+        }
+    }
+
+    /// <summary>Adds one to what a creature gains.</summary>
     private abstract class Meddler : PowerModel
     {
         public override PowerType Type => PowerType.Buff;
@@ -162,8 +201,13 @@ public class RuleGiftTests
         }
     }
 
-    private sealed class ThiefPower : Meddler
+    private class ThiefPower : Meddler
     {
+        protected virtual bool Raises(Creature target)
+        {
+            return target.IsEnemy;
+        }
+
         public override bool TryModifyPowerAmountReceived(
             PowerModel canonicalPower,
             Creature target,
@@ -172,8 +216,8 @@ public class RuleGiftTests
             out decimal modifiedAmount
         )
         {
-            modifiedAmount = target.IsEnemy ? amount + 1m : amount;
-            return target.IsEnemy;
+            modifiedAmount = Raises(target) ? amount + 1m : amount;
+            return Raises(target);
         }
 
         public override Task AfterModifyingPowerAmountReceived(PowerModel power)
@@ -201,20 +245,16 @@ public class RuleGiftTests
         }
     }
 
-    private sealed class SparklePower : Meddler
+    private sealed class SelfishPower : ThiefPower
     {
-        public override bool TryModifyPowerAmountReceived(
-            PowerModel canonicalPower,
-            Creature target,
-            decimal amount,
-            Creature? applier,
-            out decimal modifiedAmount
-        )
+        protected override bool Raises(Creature target)
         {
-            modifiedAmount = target.IsEnemy ? amount + 1m : amount;
-            return target.IsEnemy;
+            return target == Owner;
         }
+    }
 
+    private sealed class SparklePower : ThiefPower
+    {
         public override Task AfterModifyingPowerAmountReceived(PowerModel power)
         {
             Flash();
