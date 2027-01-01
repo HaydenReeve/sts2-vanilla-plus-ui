@@ -5,7 +5,13 @@ namespace VanillaPlusUI.Core.Ledgers;
 /// <summary>
 ///     A change the forecast applied to a creature, which reactive readers can respond to.
 /// </summary>
-public abstract record LedgerEvent(CreatureId Creature);
+public abstract record LedgerEvent(CreatureId Creature)
+{
+    /// <summary>
+    ///     Whether the change answers another, and so happens inside the command that made that one.
+    /// </summary>
+    public bool IsAnswer { get; init; }
+}
 
 /// <summary>The creature lost HP.</summary>
 public sealed record HpLost(CreatureId Creature, int Amount) : LedgerEvent(Creature);

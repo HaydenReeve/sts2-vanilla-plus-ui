@@ -207,7 +207,7 @@ public sealed class ForecastRun
                 if (takesPart?.Invoke(step, actor) == false)
                     continue;
 
-                if (step == RoundStep.EnemyActions)
+                if (step == RoundStep.EnemyActions && start[actor].IsAlive)
                     MarkDead(branches, actor);
 
                 foreach (IEffectReader reader in readers)
@@ -400,6 +400,7 @@ public sealed class ForecastRun
 
     /// <summary>
     ///     Records in each branch where <paramref name="actor"/> is dead that it died before it could act.
+    ///     One that lay dead before the round began still makes its move, which brings it back.
     /// </summary>
     private static void MarkDead(List<Branch> branches, CreatureId actor)
     {
@@ -457,7 +458,7 @@ public sealed class ForecastRun
     /// <summary>
     ///     Applies <paramref name="effects"/> in order to a branch, and adds every branch that comes of it
     ///     to <paramref name="output"/>. They are what <paramref name="actor"/> does, or an answer when
-    ///     that is <see langword="null"/>.
+    ///     that is <see langword="null"/>. The first <paramref name="answers"/> of them are answers too.
     /// </summary>
     private IEnumerator ApplyAll(
         Branch branch,
@@ -465,7 +466,8 @@ public sealed class ForecastRun
         RoundStep step,
         int depth,
         BranchSet output,
-        CreatureId? actor = null
+        CreatureId? actor = null,
+        int answers = 0
     )
     {
         if (IsTooDeep(depth))
@@ -480,17 +482,18 @@ public sealed class ForecastRun
         {
             bool last = i == effects.Count - 1;
             BranchSet next = last ? output : new BranchSet();
+            CreatureId? by = i < answers ? null : actor;
 
             foreach (Branch current in branches)
             {
                 try
                 {
-                    Apply(current, effects[i], step, depth, next, actor);
+                    Apply(current, effects[i], step, depth, next, by);
                 }
                 catch (Exception ex) when (onFault is not null)
                 {
                     // The output is still empty, because that comes last.
-                    work.Push(ApplyAll(current, Missed(ex, step, current.Ledger), step, depth + 1, next, actor));
+                    work.Push(ApplyAll(current, Missed(ex, step, current.Ledger), step, depth + 1, next, by));
                 }
 
                 yield return null;
@@ -626,16 +629,8 @@ public sealed class ForecastRun
                     if (i < hit.Requests.Count - 1 && AnswersAhead(ledger) is { Count: > 0 } ahead)
                     {
                         Hit rest = new(hit.Requests.Skip(i + 1).ToList()) { Earlier = [.. events] };
-                        work.Push(
-                            ApplyAll(
-                                branch with { Ledger = Settled(ledger), Trails = trails },
-                                [.. ahead, rest],
-                                step,
-                                depth + 1,
-                                output,
-                                actor
-                            )
-                        );
+                        Branch hurt = branch with { Ledger = Settled(ledger), Trails = trails };
+                        work.Push(ApplyAll(hurt, [.. ahead, rest], step, depth + 1, output, actor, ahead.Count));
                         return;
                     }
                 }
@@ -802,8 +797,11 @@ public sealed class ForecastRun
         Branch applied = branch with { Ledger = ledger, Trails = trails };
         List<ForecastEffect>? reactions = null;
 
-        foreach (LedgerEvent change in events)
+        foreach (LedgerEvent raised in events)
         {
+            LedgerEvent change = actor is null || (raised is Died && effect is Hit)
+                ? raised with { IsAnswer = true }
+                : raised;
             if (change is Died died && step != RoundStep.CardPlay)
                 DoubtDeath(ledger[died.Creature], ledger);
 

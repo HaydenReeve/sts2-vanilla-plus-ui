@@ -135,6 +135,9 @@ public static class SystemCalls
             && !acted)
             return new Call(Run(method, arguments, reads));
 
+        if (type == typeof(Array) && method.Name == nameof(Array.Empty))
+            return new Call(Array.Empty<object?>());
+
         if (method.IsStatic || method.IsConstructor)
             return new Call(CodeTracer.Unknown);
 

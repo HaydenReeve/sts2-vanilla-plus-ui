@@ -148,7 +148,7 @@ public class ModdedAnswerTests
     }
 
     /// <summary>
-    ///     One looks whether its owner is dead, one stays with them, and one only stops listening.
+    ///     The power sees that its owner is dead, stays with them, or only stops listening.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(CarefulFusePower))]
@@ -187,7 +187,7 @@ public class ModdedAnswerTests
 
     /// <summary>
     ///     The Poison kills the first enemy. The game has taken that out of the fight before its power
-    ///     goes, so the power finds nobody to hit.
+    ///     goes. The power finds nobody to hit.
     /// </summary>
     [GameFact]
     public void APowerOfAnEnemyFindsNobodyOnceThatIsDead()
@@ -217,7 +217,7 @@ public class ModdedAnswerTests
     }
 
     /// <summary>
-    ///     It gives the enemies Strength as it goes, before they attack or once they have.
+    ///     It gives the enemies Strength as it goes. That only counts before they attack.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(BequestPower), 1, true, 54)]
