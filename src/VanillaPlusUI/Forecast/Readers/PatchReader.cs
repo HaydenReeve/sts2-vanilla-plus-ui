@@ -102,18 +102,16 @@ internal sealed class PatchReader : IReactiveReader
         if (!known.TryGetValue(asked, out bool changes))
             known[asked] = changes = Changes(asked) || (asked.IsNew && IsScaleChanged(asked));
 
-        if (changes)
-            ForecastLog.IsPatched(asked.Command.Name, asked.Command);
+        if (!changes)
+            return [];
 
-        if (changes && plays)
-        {
-            ForecastLog.RecallsChange(asked.Command);
-            ForecastLog.Stops("what the card does");
-        }
+        ForecastLog.IsPatched(asked.Command.Name, asked.Command);
+        if (!plays)
+            return ReachedBy(change, ledger).Select(c => new LeaveOut(c, asked.Command.Name));
 
-        return !changes ? [] :
-            plays ? [new NotPreviewed(played!.Card.Id.ToString())] :
-            ReachedBy(change, ledger).Select(c => new LeaveOut(c, asked.Command.Name));
+        ForecastLog.RecallsChange(asked.Command);
+        ForecastLog.Stops("what the card does");
+        return [new NotPreviewed(played!.Card.Id.ToString())];
     }
 
     /// <summary>

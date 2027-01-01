@@ -249,11 +249,11 @@ internal static class ForecastLog
         return stopped switch
         {
             null => string.Empty,
-            (var place, MemberInfo met) => $", where {NameOf(place)} meets {NameOf(met)}",
-            var (place, _) => $", where {NameOf(place)} can't be read",
+            (var place, MemberInfo met) => $", where {PathOf(place)} meets {PathOf(met)}",
+            var (place, _) => $", where {PathOf(place)} can't be read",
         };
 
-        static string NameOf(MemberInfo member)
+        static string PathOf(MemberInfo member)
         {
             string kinds = member is MethodInfo { IsGenericMethod: true } made
                 ? $"<{string.Join(", ", made.GetGenericArguments().Select(t => t.Name))}>"
