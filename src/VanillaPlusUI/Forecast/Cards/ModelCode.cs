@@ -970,6 +970,9 @@ internal static class ModelCode
                     self,
                     .. parameters.Select(p => p.ParameterType == typeof(CombatSide) ? (int)side! :
                         p.ParameterType == typeof(AttackCommand) ? attack :
+                        p.Name == "participants" ? owner
+                            .CombatState!.Creatures.Where(c => c.Side == side)
+                            .ToArray<object?>() :
                         p.Name == "fromHandDraw" ? 1 : CodeTracer.Unknown
                     ),
                 ],

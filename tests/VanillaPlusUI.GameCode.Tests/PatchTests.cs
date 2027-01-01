@@ -19,6 +19,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Afflictions;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Monsters;
@@ -98,6 +99,44 @@ public sealed class PatchTests : IDisposable
         OtherMod.Changes = changes;
 
         Assert.NotNull(fight.Play(card, fight.TargetFor(card)).Refused);
+    }
+
+    /// <summary>
+    ///     The other mod does more as Vital Spark grows or goes away, and a card does neither. Inflame gives
+    ///     another power.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(StrikeIronclad))]
+    [InlineData(typeof(Inflame))]
+    public void APatchOnAnotherHookOfAPowerLeavesThePreview(Type type)
+    {
+        using Fight fight = new(2);
+        fight.Give<VitalSparkPower>(fight.Enemies[1], 3);
+        CardModel card = fight.Add(PileType.Hand, type);
+        OtherMod.Changes = "spark";
+
+        Comparison comparison = fight.Play(card, fight.TargetFor(card));
+
+        Assert.Null(comparison.Refused);
+        Assert.Empty(comparison.Differences);
+    }
+
+    /// <summary>
+    ///     The same mod, and a card that Vital Spark answers by making each hit on you worse.
+    /// </summary>
+    [GameFact]
+    public void APatchOnAnotherHookOfAPowerLeavesItsAnswer()
+    {
+        using Fight fight = new(2);
+        fight.Give<VitalSparkPower>(fight.Enemies[1], 3);
+        CardModel card = fight.Add(PileType.Hand, typeof(DefendIronclad));
+        card.AfflictInternal(ModelDb.Affliction<Tainted>().ToMutable(), 3);
+        OtherMod.Changes = "spark";
+
+        Comparison comparison = fight.Play(card);
+
+        Assert.Null(comparison.Refused);
+        Assert.Empty(comparison.Differences);
     }
 
     /// <summary>
@@ -511,6 +550,7 @@ internal static class OtherMod
                      typeof(Confirms), typeof(Quiets), typeof(Marks), typeof(Echoes),
                      typeof(Scales), typeof(Hushes), typeof(Remembers), typeof(Again), typeof(Hold),
                      typeof(Heals), typeof(Grows), typeof(Swaps), typeof(Weighs),
+                     typeof(SparkGrows), typeof(SparkEnds),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -895,6 +935,26 @@ internal static class OtherMod
         {
             if (Changes == "regen")
                 __result = CreatureCmd.GainBlock(__instance.Owner, __instance.Amount, ValueProp.Unpowered, null);
+        }
+    }
+
+    [HarmonyPatch(typeof(VitalSparkPower), nameof(VitalSparkPower.AfterPowerAmountChanged))]
+    private static class SparkGrows
+    {
+        private static void Postfix(VitalSparkPower __instance, PowerModel power, ref Task __result)
+        {
+            if (Changes == "spark" && power == __instance)
+                __result = CreatureCmd.Heal(__instance.Owner, 1m);
+        }
+    }
+
+    [HarmonyPatch(typeof(VitalSparkPower), nameof(VitalSparkPower.AfterRemoved))]
+    private static class SparkEnds
+    {
+        private static void Postfix(Creature oldOwner, ref Task __result)
+        {
+            if (Changes == "spark")
+                __result = CreatureCmd.Heal(oldOwner, 1m);
         }
     }
 

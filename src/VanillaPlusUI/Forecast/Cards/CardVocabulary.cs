@@ -20,6 +20,7 @@ using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
@@ -304,7 +305,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
         bool answered = acted && at.Steps.Any(IsAnswered);
         bool damaged = answered || (acted && at.Steps.Any(s => s is CardDamage or CardMaxHp));
-        bool empowered = acted && at.Steps.Any(s => s is CardPower || (s is CardOrbs && OrbsGivePowers()));
+        bool orbed = acted && OrbsGivePowers() && at.Steps.Any(s => s is CardOrbs);
 
         return holder switch
         {
@@ -312,10 +313,10 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             {
                 "_currentHp" or "_maxHp" => !damaged,
                 "_block" => !damaged && !(acted && at.Steps.Any(s => s is CardBlock)),
-                "_powers" => !empowered && !(acted && MayHit(at.Steps, creature)),
+                "_powers" => !orbed && !(acted && at.Steps.Any(s => s is CardPower)) && !(acted && MayHit(at.Steps, creature)),
                 _ => true,
             },
-            PowerModel power => (!empowered && !(acted && MayHit(at.Steps, power.Owner)))
+            PowerModel power => (!orbed && !(acted && (MayChange(at.Steps, power) || MayHit(at.Steps, power.Owner))))
                 || field.Name is "_owner" or "_applier" or "_target" or "_dynamicVars",
             CombatHistory => !acted && !Played,
             CardPile => field.Name != "_cards",
@@ -530,6 +531,27 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             && type != typeof(CombatState)
             && type != typeof(PlayerCombatState)
             && type != typeof(CardPile);
+    }
+
+    /// <summary>
+    ///     Whether a power that <paramref name="steps"/> give may change <paramref name="power"/>. It does when
+    ///     that is the same one, and Artifact goes down for a debuff. Anything may when something answers it.
+    /// </summary>
+    private bool MayChange(IEnumerable<object> steps, PowerModel power)
+    {
+        return steps
+            .OfType<CardPower>()
+            .Any(s => power is ArtifactPower || IsAnswered(s) || GivenBy(s).Any(g => g.GetType() == power.GetType()));
+    }
+
+    /// <summary>
+    ///     Returns the power that <paramref name="step"/> gives, and then the one that it gives for a time,
+    ///     if any.
+    /// </summary>
+    public static IEnumerable<PowerModel> GivenBy(CardPower step)
+    {
+        PowerModel given = PowerKeys.ModelOf(step.PowerId);
+        return given is ITemporaryPower lent ? [given, lent.InternallyAppliedPower] : [given];
     }
 
     private static bool MayHit(IEnumerable<object> steps, Creature creature)
@@ -766,7 +788,8 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             case nameof(PowerCmd.Apply) when method.IsGenericMethod
                 && amount is not null
                 && isKnown
-                && command["applier"] == owner
+                && command["applier"] is var giver
+                && (giver is null || giver == owner)
                 && PowerKeys.ModelOf(method.GetGenericArguments()[0]) is
                     { } power
                 && Holder(command["target"] ?? command["targets"]) is var holder
@@ -776,7 +799,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
                 return Each(t => new CardPower(t, PowerKeys.Of(power), (int)amount)
                     {
-                        FromCard = source is not null, Applier = CreatureMap.IdOf(owner),
+                        FromCard = source is not null, Applier = CreatureMap.TryIdOf(giver as Creature),
                     }
                 );
 

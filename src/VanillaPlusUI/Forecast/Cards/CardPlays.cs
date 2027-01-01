@@ -112,6 +112,12 @@ internal sealed class CardPlays
     private readonly CardVocabulary vocabulary;
 
     /// <summary>
+    ///     The power whose change the listeners are told of, or <see langword="null"/> while they are told
+    ///     of something else.
+    /// </summary>
+    private AnyPower? changed;
+
+    /// <summary>
     ///     Who deals all the damage while the card is played, or <see langword="null"/> when that isn't
     ///     sure.
     /// </summary>
@@ -732,18 +738,47 @@ internal sealed class CardPlays
                 if (!hooks.Contains(hook) || (hook == empowering[^1] && ReactionReader.AnswersPowers(listener)))
                     continue;
 
-                // The card has already read its own numbers by now.
-                if (Answer(listener, method, from) is not
-                        { } noted
-                    || noted.Steps.Count > from.Steps.Count
-                    || (listener == card && noted.Memory.Count > from.Memory.Count))
+                if (NotesIn(listener, hook, method, from) is not
+                    { } noted)
                 {
                     ForecastLog.Stops($"the {hook} hook", listener, tracer.Stopped);
                     return null;
                 }
 
-                from = from.Or(noted);
+                from = noted;
             }
+        }
+
+        return from;
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="from"/> with what <paramref name="listener"/> may write down in
+    ///     <paramref name="hook"/>, or <see langword="null"/> when it may do anything else there. It is told
+    ///     of each power that changes, because most listeners only answer one of them.
+    /// </summary>
+    private Trace? NotesIn(AbstractModel listener, string hook, MethodInfo method, Trace from)
+    {
+        IEnumerable<AnyPower?> told = empowering.Contains(hook)
+            ? from
+                .Steps.OfType<CardPower>()
+                .SelectMany(CardVocabulary.GivenBy)
+                .Select<PowerModel, AnyPower?>(p => new AnyPower(p.GetType()))
+                .Distinct()
+            : [null];
+
+        foreach (AnyPower? power in told.ToList())
+        {
+            changed = power;
+            Trace? noted = Answer(listener, method, from);
+            changed = null;
+            // The card has already read its own numbers by now.
+            if (noted is null
+                || noted.Steps.Count > from.Steps.Count
+                || (listener == card && noted.Memory.Count > from.Memory.Count))
+                return null;
+
+            from = from.Or(noted);
         }
 
         return from;
@@ -803,6 +838,7 @@ internal sealed class CardPlays
             type == typeof(CardModel) && parameter.Name == "cardSource" ? card :
             type == typeof(CardModel) && parameter.Name == "card" && (isCertain || !vocabulary.Moves.MovesCards) ? card :
             type == typeof(Player) && isCertain ? card.Owner :
+            type == typeof(PowerModel) && changed is not null ? changed :
             type.IsInstanceOfType(combat) ? combat :
             type == typeof(AttackCommand) || type == typeof(PlayerChoiceContext) ? new Stub(type) : CodeTracer.Unknown;
     }
@@ -815,8 +851,7 @@ internal sealed class CardPlays
         if (trace.Steps.OfType<CardPower>().Any(s => combat.Creatures.Any(c => c.Powers.Any(p => IsStuck(p, s)))))
             return true;
 
-        List<PowerModel> given = trace.Steps.OfType<CardPower>().Select(p => PowerKeys.ModelOf(p.PowerId)).ToList();
-        given.AddRange(given.OfType<ITemporaryPower>().Select(p => p.InternallyAppliedPower).ToList());
+        List<PowerModel> given = trace.Steps.OfType<CardPower>().SelectMany(CardVocabulary.GivenBy).ToList();
         bool answered = trace.Steps.Any(vocabulary.IsAnswered);
         bool damages = answered || trace.Steps.Any(s => s is CardDamage or CardMaxHp);
         bool blocks = answered || trace.Steps.Any(s => s is CardBlock);

@@ -335,7 +335,7 @@ internal static class OtherMods
         {
             return PatchesBehind(method)
                 .GroupBy(p => p.Mod)
-                .Select(mod => Deciding(mod.ToList()))
+                .Select(mod => Deciding(mod.ToList(), method))
                 .Where(mod => mod.Count > 0)
                 .ToList();
         }
@@ -370,16 +370,17 @@ internal static class OtherMods
     }
 
     /// <summary>
-    ///     Returns those of a mod's <paramref name="patches"/> that may do something, and those that write
-    ///     what these read.
+    ///     Returns those of a mod's <paramref name="patches"/> that may do something when the game calls
+    ///     <paramref name="method"/>, and those that write what these read. A call to one hook of a model
+    ///     runs none of the patches on its others.
     /// </summary>
-    private static IReadOnlyList<Patch> Deciding(IReadOnlyList<Patch> patches)
+    private static IReadOnlyList<Patch> Deciding(IReadOnlyList<Patch> patches, MethodBase method)
     {
         // Nothing reads around a change to the code itself, so such a mod needs no more to be in doubt.
         if (patches.Any(p => p.Method is null))
             return patches;
 
-        HashSet<Patch> deciding = [.. patches.Where(p => !IsHarmless(p.Method!))];
+        HashSet<Patch> deciding = [.. patches.Where(p => !IsHarmless(p.Method!) && !IsApart(p.On, method))];
         int count;
 
         do
@@ -398,6 +399,24 @@ internal static class OtherMods
         } while (deciding.Count > count);
 
         return patches.Where(deciding.Contains).ToList();
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="method"/> is a hook of a model, and <paramref name="patched"/> belongs to
+    ///     another one.
+    /// </summary>
+    private static bool IsApart(MethodBase patched, MethodBase method)
+    {
+        return IsHook(method) && patched != method && patched != Instruction.BodyOf(method);
+    }
+
+    private static bool IsHook(MethodBase called)
+    {
+        return called is MethodInfo
+            {
+                IsVirtual: true,
+            } hook
+            && hook.GetBaseDefinition().DeclaringType == typeof(AbstractModel);
     }
 
     /// <summary>
@@ -456,15 +475,6 @@ internal static class OtherMods
         }
 
         return found.SelectMany(m => new[] { m, Instruction.BodyOf(m) }).Distinct().ToList();
-
-        static bool IsHook(MethodBase called)
-        {
-            return called is MethodInfo
-                {
-                    IsVirtual: true,
-                } hook
-                && hook.GetBaseDefinition().DeclaringType == typeof(AbstractModel);
-        }
 
         // Harmony patches a generic method by its definition.
         static MethodBase Definition(MethodBase called)
@@ -898,7 +908,7 @@ internal static class OtherMods
     /// <summary>
     ///     Whether none of a mod's <paramref name="patches"/> does anything in <paramref name="now"/>, and
     ///     the game's own code runs. What they write down for each other can hold anything by the time
-    ///     they run again.
+    ///     they run again. A patch on another hook of the same model only matters for what it wrote down.
     /// </summary>
     private static bool PassBy(IReadOnlyList<Patch> patches, Situation now)
     {
@@ -919,6 +929,16 @@ internal static class OtherMods
 
                 on = patch.On;
                 Trace? next = patch.Method is null ? null : PassBy(patch.Method, on, now, states, last);
+
+                if (next is null
+                    && patch.Method is not null
+                    && IsApart(on, now.Called)
+                    && CodeOf(patch.Method) is
+                    {
+                        IsRead: true,
+                    } code)
+                    next = (last ?? new Trace(now.At.Steps, null, now.At.Memory)).Forget(code.Notes);
+
                 if (next is null)
                 {
                     ForecastLog.Meets(patch.Method, on);
