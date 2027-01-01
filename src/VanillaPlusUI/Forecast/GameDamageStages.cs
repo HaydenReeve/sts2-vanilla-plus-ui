@@ -30,17 +30,14 @@ namespace VanillaPlusUI.Forecast;
 /// </remarks>
 internal sealed class GameDamageStages : IDamageStages
 {
-    private readonly CardModel? card;
     private readonly LedgerListeners ledgerListeners;
     private readonly CreatureMap map;
 
     /// <summary>
-    ///     Creates the stages. <paramref name="card"/> is the card being previewed, which modifiers see on
-    ///     the hits it deals.
+    ///     Creates the stages.
     /// </summary>
-    public GameDamageStages(CreatureMap map, LedgerListeners listeners, CardModel? card = null)
+    public GameDamageStages(CreatureMap map, LedgerListeners listeners)
     {
-        this.card = card;
         this.map = map;
         ledgerListeners = listeners;
     }
@@ -152,9 +149,9 @@ internal sealed class GameDamageStages : IDamageStages
 
     /// <summary>
     ///     Returns the damage of one hit of <paramref name="step"/> before it has a target, as the game
-    ///     writes it on the card. <paramref name="owner"/> plays the card.
+    ///     writes it on <paramref name="card"/>.
     /// </summary>
-    public int DamageWithoutTarget(CardDamage step, Creature owner, Ledger ledger)
+    public int DamageWithoutTarget(CardDamage step, CardModel card, Ledger ledger)
     {
         HookStates states = ledgerListeners.For(ledger);
         return (int)Hook.ModifyDamage(
@@ -164,7 +161,7 @@ internal sealed class GameDamageStages : IDamageStages
             step.Dealer is
                 { } dealer
                 ? map[dealer]
-                : owner,
+                : card.Owner.Creature,
             step.Amount,
             Props(step.Flags),
             card,
@@ -225,9 +222,9 @@ internal sealed class GameDamageStages : IDamageStages
     /// <summary>
     ///     Returns the card that modifiers see on the hit <paramref name="request"/> asks for, if any.
     /// </summary>
-    public CardModel? Card(DamageRequest request)
+    public static CardModel? Card(DamageRequest request)
     {
-        return request.Flags.HasFlag(DamageFlags.Card) ? card : null;
+        return request.Card as CardModel;
     }
 
     /// <summary>

@@ -165,6 +165,18 @@ public sealed record RandomChoice
     : ForecastEffect;
 
 /// <summary>
+///     Something plays a card by itself, and <paramref name="Effects"/> are what the card does. They
+///     happen on the terms of <see cref="RoundStep.CardPlay"/>, and <paramref name="Reactors"/> answer
+///     them in place of the run's own. Where the card can't be worked out after all, every creature is
+///     in doubt, and the run goes on.
+/// </summary>
+public sealed record AutoPlay(
+    string Source,
+    IReadOnlyList<ForecastEffect> Effects,
+    IReadOnlyList<IReactiveReader> Reactors
+) : ForecastEffect;
+
+/// <summary>
 ///     A hit that killed a player is answered as if they had stood, with all of its damage, for what
 ///     keeps count of the damage they take.
 /// </summary>

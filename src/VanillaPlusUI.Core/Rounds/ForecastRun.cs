@@ -46,7 +46,6 @@ public sealed class ForecastRun
     /// </summary>
     private readonly HashSet<CreatureId> players;
 
-    private readonly IReactiveReader[] reactors;
     private readonly IEffectReader[] readers;
     private readonly ReceiptRecorder? recorder;
     private readonly DamageResolver resolver;
@@ -58,6 +57,16 @@ public sealed class ForecastRun
     ///     pushes another resumes once that one has finished.
     /// </summary>
     private readonly Stack<IEnumerator> work = new();
+
+    /// <summary>
+    ///     The card that something in the round is playing now, or <see langword="null"/>.
+    /// </summary>
+    private AutoPlay? playing;
+
+    /// <summary>
+    ///     What answers a change now, which is the card's own while one is <see cref="playing"/>.
+    /// </summary>
+    private IReactiveReader[] reactors;
 
     private int steps;
     private bool truncated;
@@ -311,7 +320,7 @@ public sealed class ForecastRun
     private IReadOnlyList<ForecastEffect> Missed(Exception fault, RoundStep step, Ledger ledger)
     {
         onFault!(fault);
-        return step == RoundStep.CardPlay
+        return MayRefuse(step)
             ? [new NotPreviewed(FAULT)]
             : ledger.Creatures.Select(c => new LeaveOut(c.Id, FAULT)).ToList();
     }
@@ -374,6 +383,15 @@ public sealed class ForecastRun
             else if (PauseAt(i))
                 yield return null;
         }
+    }
+
+    /// <summary>
+    ///     Whether what can't be read at <paramref name="step"/> ends the run, as it does for the card that
+    ///     is previewed.
+    /// </summary>
+    private bool MayRefuse(RoundStep step)
+    {
+        return step == RoundStep.CardPlay && playing is null;
     }
 
     private void MarkLeftOut(CreatureId creature, string source)
@@ -509,6 +527,23 @@ public sealed class ForecastRun
     }
 
     /// <summary>
+    ///     Applies a card that something plays in the round, with what answers that card in place of what
+    ///     answers the round. This only goes on once all of the card is done.
+    /// </summary>
+    private IEnumerator Play(Branch branch, AutoPlay card, int depth, BranchSet output, CreatureId? actor)
+    {
+        (AutoPlay? Card, IReactiveReader[] Reactors) outer = (playing, reactors);
+        (playing, reactors) = (card, [.. card.Reactors]);
+        BranchSet played = new();
+        work.Push(ApplyAll(branch, card.Effects, RoundStep.CardPlay, depth, played, actor));
+        yield return null;
+
+        (playing, reactors) = outer;
+        work.Push(Copy(played.Branches, played.Branches.Count, output));
+        yield return null;
+    }
+
+    /// <summary>
     ///     Applies one effect to a branch. The branches that come of it reach <paramref name="output"/>
     ///     now, or once the work this pushes has finished.
     /// </summary>
@@ -582,6 +617,17 @@ public sealed class ForecastRun
                         ? Endure(branch, landed.Creature, Answers(landed, step, branch), step, depth)
                         : branch
                 );
+                return;
+
+            case AutoPlay card:
+                work.Push(Play(branch, card, depth + 1, output, actor));
+                return;
+
+            case NotPreviewed _ when playing is not null:
+                foreach (CreatureState creature in ledger.Creatures)
+                    MarkLeftOut(creature.Id, playing.Source);
+
+                output.Add(branch);
                 return;
 
             case NotPreviewed unknown:
@@ -742,7 +788,7 @@ public sealed class ForecastRun
 
             case LeaveOut missed:
                 MarkLeftOut(missed.Target, missed.Source);
-                if (step != RoundStep.CardPlay && ledger[missed.Target] is { IsAlive: false } dead)
+                if (!MayRefuse(step) && ledger[missed.Target] is { IsAlive: false } dead)
                     DoubtDeath(dead, ledger);
 
                 break;
@@ -804,7 +850,7 @@ public sealed class ForecastRun
 
         foreach (LedgerEvent change in events)
         {
-            if (change is Died died && step != RoundStep.CardPlay)
+            if (change is Died died && !MayRefuse(step))
                 DoubtDeath(ledger[died.Creature], ledger);
 
             foreach (IReactiveReader reactor in reactors)

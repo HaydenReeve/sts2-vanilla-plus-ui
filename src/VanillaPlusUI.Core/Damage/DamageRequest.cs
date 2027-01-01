@@ -21,4 +21,10 @@ public sealed record DamageRequest
     CreatureId? Dealer = null,
     DamageFlags Flags = DamageFlags.None,
     string? Source = null
-);
+)
+{
+    /// <summary>
+    ///     The adapter's card that deals the hit, or <see langword="null"/> when none does.
+    /// </summary>
+    public object? Card { get; init; }
+}

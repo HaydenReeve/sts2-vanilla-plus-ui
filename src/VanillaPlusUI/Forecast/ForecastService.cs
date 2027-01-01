@@ -180,27 +180,17 @@ internal static class ForecastService
         GameTurnStages stages = new(combat, map, listeners);
 
         PlayerTurns playerTurns = new(combat, card);
-        FightCode code = new(combat, map, listeners, stages, playerTurns)
-        {
-            InDoubt = (played?.InDoubt ?? Trace.Empty).Memory,
-        };
-        ReactionReader reactions = new(played?.Play.CardId, combat, map, listeners, code, playerTurns);
-        OrbEffects orbs = new(
-            new GameOrbStages(played?.Play.CardId, map, listeners, code, reactions),
-            new TurnEffects(stages),
-            PowerKeys.Of<HibernatePower>()
-        );
-        code.Orbs = orbs;
-        TurnReaders turns = new(combat, map, stages, playerTurns, reactions, orbs, played);
-        PatchReader patches = new(combat, map, played);
-        if (played is not null)
-        {
-            GameCardStages modifiers = new(played.Card, combat, map, listeners);
-            extra = [.. extra, new CardReader(played.Play, modifiers, stages.FightContinues, orbs)];
-        }
+        CardScope scope = ScopeFor(played);
+        TurnReaders turns = new(combat, map, stages, playerTurns, scope.Reactions, scope.Orbs, played);
+        IReadOnlyList<IReactiveReader> shared =
+        [
+            new SlipperyReader(), new BufferReader(), new NewDebuffReader(), .. counters, .. turns.Reactions,
+        ];
+        if (played is null)
+            scope.Code.AutoPlays = new AutoPlays(combat, map, ledger, stages, playerTurns, scope.Code, ScopeFor, shared);
 
         Action<Exception> contain = ex => ForecastLog.Contain(ex, combat);
-        GameDamageStages damage = new(map, listeners, card);
+        GameDamageStages damage = new(map, listeners);
         ReceiptRecorder recorder = new(
             ledger.Creatures.Select(c => c.Id).ToList(),
             damage,
@@ -210,14 +200,10 @@ internal static class ForecastService
         ForecastRunner runner = new(
             new DamageResolver(recorder),
             [
-                new BlockClearReader(map, listeners), new IntentReader(map, stages, code), .. turns.Effects,
-                .. counters, reactions, .. extra,
+                new BlockClearReader(map, listeners), new IntentReader(map, stages, scope.Code), .. turns.Effects,
+                .. counters, scope.Reactions, .. extra, .. scope.Effects,
             ],
-            // The counts go up before an effect that answers the same loss can deal more damage.
-            [
-                new SlipperyReader(), new BufferReader(), new NewDebuffReader(), .. counters, .. turns.Reactions,
-                reactions, new DeathReader(played?.Play.CardId, run, combat, map, code, reactions), patches,
-            ]
+            [.. shared, .. scope.Reactors]
         )
         {
             OnFault = contain,
@@ -235,18 +221,23 @@ internal static class ForecastService
             forecast.RandomHits = RandomHits.Of(
                 played.Play.Steps,
                 ledger.Alive(Side.Enemy).Count(),
-                hit => damage.DamageWithoutTarget(hit, played.Card.Owner.Creature, ledger)
+                hit => damage.DamageWithoutTarget(hit, played.Card, ledger)
             );
         }
 
         return forecast;
+
+        CardScope ScopeFor(PlayedCard? of)
+        {
+            return new CardScope(run, combat, map, listeners, stages, playerTurns, of);
+        }
 
         IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> Unread()
         {
             IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> changed = KnownAnswers.Keep(
                 combat,
                 nameof(PatchReader),
-                () => patches.Find(reactions.Held)
+                () => scope.Patches.Find(scope.Reactions.Held)
             );
             IReadOnlyDictionary<CreatureId, IReadOnlyList<string>> held
                 = UnreadEffects.Find(combat, playerTurns.Again, played);
