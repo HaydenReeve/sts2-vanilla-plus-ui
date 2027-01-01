@@ -102,9 +102,12 @@ internal sealed class PatchReader : IReactiveReader
         if (!known.TryGetValue(asked, out bool changes))
             known[asked] = changes = Changes(asked) || (asked.IsNew && IsScaleChanged(asked));
 
+        if (changes)
+            ForecastLog.IsPatched(asked.Command.Name, asked.Command);
+
         if (changes && plays)
         {
-            ForecastLog.FindsChange(asked.Command);
+            ForecastLog.RecallsChange(asked.Command);
             ForecastLog.Stops("what the card does");
         }
 
@@ -261,7 +264,7 @@ internal sealed class PatchReader : IReactiveReader
                 .ToList())
             )
             .Where(l => l.Methods.Count > 0)
-            .Select(l => (Named(l.Model), l.Holder, ReachOf(l.Model, l.Holder, l.Methods)))
+            .Select(l => (Named(l.Model.Id.ToString(), l.Methods), l.Holder, ReachOf(l.Model, l.Holder, l.Methods)))
             .ToList();
         return combat
             .Creatures.Select(c => (Id: CreatureMap.IdOf(c),
@@ -272,16 +275,16 @@ internal sealed class PatchReader : IReactiveReader
                         .Select(m => m.Source),
                     .. turns
                         .Where(t => Changes(t, c, Enumerable.Repeat(CodeTracer.Unknown, t.GetParameters().Length + 1)))
-                        .Select(t => t.Name),
+                        .Select(t => Named(t.Name, [t])),
                 ])
             )
             .Where(c => c.Changed.Count > 0)
             .ToDictionary(c => c.Id, c => c.Changed);
 
-        static string Named(AbstractModel model)
+        static string Named(string source, IEnumerable<MethodInfo> patched)
         {
-            ForecastLog.IsPatched(model);
-            return model.Id.ToString();
+            ForecastLog.IsPatched(source, patched);
+            return source;
         }
     }
 

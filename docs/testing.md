@@ -41,6 +41,8 @@ Each round's forecast is the last one of the players' turn, taken once every pla
 
 A round that ends the fight still compares block. When only the HP fits, the result is `BLOCK MISMATCH`.
 
+- **After a right round**, debug and play-test builds log each creature's gains and losses of HP, and what it ends on.
+- **When a round has a `?`**, debug and play-test builds log every reason for it, once in a fight.
 - **After a wrong round**, a `Mismatch report` line holds the round as JSON. `MismatchReport` lists its fields. The report names creatures and cards by the game's identifiers, and mods by their manifest IDs. The mod sends it only if you ticked the box and no `?` warned of the wrong round.
 - **As the fight ends**, debug and play-test builds log how many rounds were right, wrong, and without a forecast. A `PARTIAL` round counts as right.
 - **After a lost fight**, the log leaves out the living enemies. It doesn't judge the round of an abandoned run.

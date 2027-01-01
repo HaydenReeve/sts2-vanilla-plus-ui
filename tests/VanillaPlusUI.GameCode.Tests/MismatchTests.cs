@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -13,15 +14,20 @@ using Godot;
 using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Powers;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Screens.Settings;
 using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
 
@@ -45,6 +51,11 @@ namespace VanillaPlusUI.GameCode.Tests;
 public sealed class MismatchTests : IDisposable
 {
     private const string FRIEND = "A friend's account";
+
+    /// <summary>
+    ///     The power the tests add to the game's own.
+    /// </summary>
+    public static Type Added { get; } = typeof(FickleFeverPower);
 
     private static string folder = "";
     private static bool tick;
@@ -103,6 +114,75 @@ public sealed class MismatchTests : IDisposable
         Level("Forecast as round 1 ends").ShouldBe(LogLevel.Debug);
         Level("Result of round 1: MATCH at 100%").ShouldBe(LogLevel.Debug);
         lines.ShouldNotContain(l => l.Text.Contains("Mismatch report", StringComparison.Ordinal));
+    }
+
+#if DEBUG
+    /// <summary>
+    ///     A heal that the attack takes away again shows, and so does HP lost with block left.
+    /// </summary>
+    [GameFact]
+    public void ARoundThatComesOutRightSaysWhatHappenedToEveryone()
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.You, 30, 80);
+        _ = fight.Give<RegenPower>(fight.You, 10);
+        FinishForecast();
+
+        _ = fight.EndTurn();
+
+        string right = Text("Round 1 was right");
+        Level(right).ShouldBe(LogLevel.Info);
+        right.ShouldContain($"#{fight.You.CombatId} +10 -10 to 30 HP 0 block;");
+        right.ShouldContain($"#{fight.Enemies[0].CombatId} to 40 HP 0 block.");
+    }
+
+    /// <summary>
+    ///     Two hooks of one power do something that the forecast can't follow.
+    /// </summary>
+    [GameFact]
+    public void AQuestionMarkGetsEveryReasonForIt()
+    {
+        using Fight fight = new();
+        _ = fight.Give<FickleFeverPower>(fight.Enemies[0], 3);
+        FinishForecast();
+
+        _ = fight.EndTurn();
+
+        string id = ModelDb.Power<FickleFeverPower>().Id.ToString();
+        string[] reasons = lines.Select(l => l.Text).Where(l => l.Contains($"The ? of {id}", StringComparison.Ordinal)).ToArray();
+        reasons.Length.ShouldBe(2);
+        reasons.ShouldContain(l => l.Contains(nameof(FickleFeverPower.AfterSideTurnStart), StringComparison.Ordinal));
+        reasons.ShouldContain(l => l.Contains(nameof(FickleFeverPower.AfterSideTurnEnd), StringComparison.Ordinal));
+    }
+#endif
+
+    /// <summary>
+    ///     Hurts its owner as their turn starts and as it ends, or not.
+    /// </summary>
+    internal sealed class FickleFeverPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Debuff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override Task AfterSideTurnStart(CombatSide side, IReadOnlyList<Creature> participants, ICombatState combatState)
+        {
+            return Hurt(side);
+        }
+
+        public override Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            return Hurt(side);
+        }
+
+        private async Task Hurt(CombatSide side)
+        {
+            if (side == Owner.Side && Environment.TickCount % 2 == 0)
+                await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), Owner, Amount, ValueProp.Unpowered, null, null);
+        }
     }
 
     /// <summary>
