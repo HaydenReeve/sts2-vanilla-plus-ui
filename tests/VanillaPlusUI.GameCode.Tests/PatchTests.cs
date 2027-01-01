@@ -477,6 +477,23 @@ internal static class OtherMod
     public static string Changes { get; set; } = "";
     public static int Hits { get; private set; }
 
+    /// <summary>
+    ///     The number of the last command that dealt damage.
+    /// </summary>
+    public static int Numbered { get; set; }
+
+    /// <summary>
+    ///     What another card left for the next third command to act on.
+    /// </summary>
+    public static List<int> Left { get; } = [];
+
+    /// <summary>
+    ///     Whether the next command acts, when <see cref="Combo"/> says so too.
+    /// </summary>
+    public static bool IsArmed { get; set; }
+
+    public static int Combo { get; set; }
+
     /// <summary>The creature that gains more block.</summary>
     public static Creature? Chosen { get; set; }
 
@@ -510,7 +527,7 @@ internal static class OtherMod
                      typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters), typeof(Upgrades),
                      typeof(Confirms), typeof(Quiets), typeof(Marks), typeof(Echoes),
                      typeof(Scales), typeof(Hushes), typeof(Remembers), typeof(Again), typeof(Hold),
-                     typeof(Heals), typeof(Grows), typeof(Swaps), typeof(Weighs),
+                     typeof(Heals), typeof(Grows), typeof(Swaps), typeof(Weighs), typeof(Numbers),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -644,6 +661,66 @@ internal static class OtherMod
         {
             if (__state >= 0)
                 Count();
+        }
+    }
+
+    /// <summary>
+    ///     Gives every command that deals damage the next number, and watches for its end.
+    /// </summary>
+    [HarmonyPatch]
+    private static class Numbers
+    {
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.FirstMethod(
+                typeof(CreatureCmd),
+                m => m.Name == nameof(CreatureCmd.Damage)
+                    && m.GetParameters().Any(p => p.Name == "targets")
+                    && m.GetParameters().Any(p => p.Name == "modifyDamageHookType")
+            );
+        }
+
+        private static void Prefix(out int __state)
+        {
+            __state = ++Numbered;
+
+            if (Changes == "third")
+            {
+                if (Numbered % 3 == 0 && Left.Count > 0)
+                    Act();
+
+                Left.Clear();
+            }
+
+            if (Changes == "combo")
+            {
+                if (IsArmed && Combo > 0)
+                    Act();
+
+                if (Combo >= 3)
+                    IsArmed = true;
+
+                Combo = 0;
+            }
+        }
+
+        private static void Act()
+        {
+            _ = CreatureCmd.GainBlock(Chosen!, 5m, ValueProp.Unpowered, null);
+        }
+
+        private static void Postfix(int __state, ref Task<IEnumerable<DamageResult>> __result)
+        {
+            __result = Watch(__result, __state);
+        }
+
+        private static async Task<IEnumerable<DamageResult>> Watch(Task<IEnumerable<DamageResult>> damage, int number)
+        {
+            IEnumerable<DamageResult> done = await damage;
+            if (number == Numbered)
+                Count();
+
+            return done;
         }
     }
 

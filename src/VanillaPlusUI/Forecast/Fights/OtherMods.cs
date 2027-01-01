@@ -897,13 +897,26 @@ internal static class OtherMods
 
     /// <summary>
     ///     Whether none of a mod's <paramref name="patches"/> does anything in <paramref name="now"/>, and
-    ///     the game's own code runs. What they write down for each other can hold anything by the time
-    ///     they run again.
+    ///     the game's own code runs. A mod that counts every hit would be asked again after each of them,
+    ///     so this first asks for any number in place of what it has counted.
     /// </summary>
     private static bool PassBy(IReadOnlyList<Patch> patches, Situation now)
     {
-        Trace? from = null;
+        List<FieldInfo> counts = patches
+            .SelectMany(p => p.Method is null ? Enumerable.Empty<FieldInfo>() : CodeOf(p.Method).Notes)
+            .Where(f => f.FieldType == typeof(int) || f.FieldType == typeof(long))
+            .Distinct()
+            .ToList();
+        return (counts.Count > 0 && PassBy(patches, now, new Trace(now.At.Steps, null, now.At.Memory).Forget(counts)))
+            || PassBy(patches, now, (Trace?)null);
+    }
 
+    /// <summary>
+    ///     Whether the same holds after <paramref name="from"/>. What the patches write down for each other
+    ///     can hold anything by the time they run again.
+    /// </summary>
+    private static bool PassBy(IReadOnlyList<Patch> patches, Situation now, Trace? from)
+    {
         while (true)
         {
             Trace? last = from;
@@ -954,7 +967,8 @@ internal static class OtherMods
         object? Before(object holder, FieldInfo field)
         {
             return from?.Memory.TryGetValue((holder, field), out object? noted) == true
-                || now.At.Memory.TryGetValue((holder, field), out noted) ? noted :
+                || now.At.Memory.TryGetValue((holder, field), out noted)
+                || from?.Memory.TryGetValue((CodeTracer.Anything, field), out noted) == true ? noted :
                 ReferenceEquals(holder, CodeTracer.Anything) ? null :
                 holder is Stub ? CodeTracer.Unknown : now.At.Look(
                     holder,

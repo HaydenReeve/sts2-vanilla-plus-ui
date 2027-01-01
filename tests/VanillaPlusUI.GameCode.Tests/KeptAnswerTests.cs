@@ -139,6 +139,60 @@ public class KeptAnswerTests
     }
 
     /// <summary>
+    ///     The other mod gives every hit a number. It does the same for each of them, so its code is only
+    ///     read again once something else has changed.
+    /// </summary>
+    [GameFact]
+    public void ACountOfEveryHitAsksNothingAgain()
+    {
+        using Fight fight = new();
+        fight.Attack(fight.Enemies[0], 10, 1);
+        HpAfter(fight).ShouldBe(fight.You.CurrentHp - 10);
+
+        OtherMod.Numbered++;
+        KnownAnswers.EndMoment();
+
+        KnownAnswers.TryWith(() => ForecastService.TryForecast(longEnough)).ShouldBeTrue();
+    }
+
+    /// <summary>
+    ///     Nothing acts on the first hit, which also takes back what the other mod waits for. It acts on
+    ///     the second one all the same, if that comes with the other half of what it waits for.
+    /// </summary>
+    [GameTheory]
+    [InlineData("third")]
+    [InlineData("combo")]
+    public void APatchThatTakesBackWhatItWaitsForIsStillAskedAgain(string changes)
+    {
+        using Fight fight = new();
+        fight.Attack(fight.Enemies[0], 10, 1);
+        OtherMod.Changes = changes;
+        OtherMod.Chosen = fight.You;
+        OtherMod.Left.Add(1);
+        (OtherMod.Numbered, OtherMod.Combo, OtherMod.IsArmed) = (1, 1, false);
+
+        try
+        {
+            NotPreviewed().ShouldBe(0);
+
+            (OtherMod.Numbered, OtherMod.IsArmed) = (2, true);
+            KnownAnswers.EndMoment();
+
+            NotPreviewed().ShouldBeGreaterThan(0);
+        }
+        finally
+        {
+            OtherMod.Changes = "";
+            OtherMod.Left.Clear();
+        }
+
+        int NotPreviewed()
+        {
+            return After(fight).NotPreviewed.Count;
+        }
+    }
+
+    /// <summary>
     ///     The game tells of a change a frame late, and no frame comes after the turn has ended.
     /// </summary>
     [GameFact]
@@ -177,11 +231,16 @@ public class KeptAnswerTests
     /// </summary>
     private static int HpAfter(Fight fight)
     {
+        return After(fight).Likeliest.Hp;
+    }
+
+    private static CreatureForecast After(Fight fight)
+    {
         ForecastResult? result = null;
 
         for (int i = 0; i < 100 && !KnownAnswers.TryWith(() => result = ForecastService.TryForecast(longEnough)); i++)
             SpinWait.SpinUntil(() => !KnownAnswers.AreComing(), longEnough).ShouldBeTrue();
 
-        return result.ShouldNotBeNull().For(CreatureMap.IdOf(fight.You)).Likeliest.Hp;
+        return result.ShouldNotBeNull().For(CreatureMap.IdOf(fight.You));
     }
 }
