@@ -42,6 +42,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
         nameof(AbstractModel.AfterCurrentHpChanged), nameof(AbstractModel.BeforeBlockGained),
         nameof(AbstractModel.AfterModifyingBlockAmount), nameof(AbstractModel.AfterBlockGained),
         nameof(AbstractModel.BeforePowerAmountChanged), nameof(AbstractModel.AfterPowerAmountChanged),
+        nameof(AbstractModel.AfterModifyingPowerAmountGiven), nameof(AbstractModel.AfterModifyingPowerAmountReceived),
     ];
 
     /// <summary>
@@ -175,6 +176,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
                 ? GiftOf(method, arguments) is
                     { } kind
                 && EnemyPowers.KeepToTheirOwner(kind)
+                && (IsAfterAttacks || Turn?.IsNext == true || !EnemyPowers.MayKillBeforeTheMove(kind))
                 : helping.Contains(method.Name))
             && !IsAnswered(at);
     }
@@ -236,7 +238,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
                 .CombatState!.IterateHookListeners()
                 .Any(l => !LedgerListeners.IsFromGame(l)
                     && FightCode.HolderOf(l) is not null
-                    && gains.Any(h => ModelCode.Answers(l.GetType(), h))
+                    && gains.Any(ModelCode.AnswersOf(l.GetType()).ContainsKey)
                 )
         ) is not false;
     }

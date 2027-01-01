@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 
 using MegaCrit.Sts2.Core.Commands;
@@ -38,6 +39,17 @@ internal static class EnemyPowers
     );
 
     /// <summary>
+    ///     What costs a creature HP. The game's own powers only do that to an enemy after its move when they
+    ///     wait for the end of a turn.
+    /// </summary>
+    private static readonly (OverrideFinder Game, OverrideFinder Mods) harmful = (
+        new OverrideFinder(
+            typeof(AbstractModel).Assembly,
+            acting.Where(h => !h.Contains("TurnEnd", StringComparison.Ordinal)),
+            CostsHp
+        ), new OverrideFinder(typeof(AbstractModel).Assembly, acting, CostsHp));
+
+    /// <summary>
     ///     The questions that each of the game's own powers only answers for the creature that has it, and
     ///     that don't change anything it does to others.
     /// </summary>
@@ -61,5 +73,21 @@ internal static class EnemyPowers
                 .All(h => h.ReturnType == typeof(Task)
                     || (own.Contains(h.Name) && type.Assembly == typeof(AbstractModel).Assembly)
                 );
+    }
+
+    /// <summary>
+    ///     Whether a power of <paramref name="type"/> may kill an enemy that has it before that makes its
+    ///     move, as Poison does. Whoever the move would have hit then loses nothing.
+    /// </summary>
+    public static bool MayKillBeforeTheMove(Type type)
+    {
+        return (type.Assembly == typeof(AbstractModel).Assembly ? harmful.Game : harmful.Mods).Matches(type);
+    }
+
+    private static bool CostsHp(MethodBase method)
+    {
+        return method.DeclaringType == typeof(CreatureCmd)
+            && method.Name is nameof(CreatureCmd.Damage) or nameof(CreatureCmd.Kill) or nameof(CreatureCmd.LoseMaxHp)
+                or nameof(CreatureCmd.SetCurrentHp) or nameof(CreatureCmd.SetMaxAndCurrentHp);
     }
 }
