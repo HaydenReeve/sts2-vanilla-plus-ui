@@ -611,7 +611,11 @@ internal static class ModelCode
             || hook.Name.Contains("Die", StringComparison.Ordinal);
     }
 
-    private static bool SaysSide(MethodInfo hook)
+    /// <summary>
+    ///     Whether <paramref name="hook"/> says whose turn it is. The game only runs such a hook as a turn
+    ///     starts or ends, and never from inside a command.
+    /// </summary>
+    public static bool SaysSide(MethodBase hook)
     {
         return Array.Exists(hook.GetParameters(), p => p.ParameterType == typeof(CombatSide));
     }

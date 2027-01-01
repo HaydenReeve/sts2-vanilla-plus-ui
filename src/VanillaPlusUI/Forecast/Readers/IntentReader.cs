@@ -51,10 +51,34 @@ internal sealed class IntentReader : IEffectReader
         Creature monster = map[actor];
 
         if (ledger[actor].NewMove is Lambda replaced)
-            return Replaced(monster, replaced, actor, ledger);
+            return Patched(monster, replaced, Replaced(monster, replaced, actor, ledger), ledger);
 
         // One that was dead before the round is waiting to come back.
-        return ledger[actor].IsAlive || monster.IsDead ? Planned(monster, actor, ledger) : [];
+        if (!ledger[actor].IsAlive && !monster.IsDead)
+            return [];
+
+        IEnumerable<ForecastEffect> planned = InPlan(monster, actor, ledger);
+        return monster.Monster?.NextMove is
+            { } next
+            ? Patched(monster, FightCode.Of(next), planned, ledger)
+            : planned;
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="effects"/>, which <paramref name="move"/> has, with everyone in doubt when
+    ///     another mod has a patch on the move. The patch can do anything, and no intent says so. The move
+    ///     itself is still the likeliest guess.
+    /// </summary>
+    private static IEnumerable<ForecastEffect> Patched(
+        Creature monster,
+        Lambda move,
+        IEnumerable<ForecastEffect> effects,
+        Ledger ledger
+    )
+    {
+        return PatchReader.ChangesMove(monster, move)
+            ? [.. effects, .. ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)))]
+            : effects;
     }
 
     /// <summary>
@@ -78,18 +102,6 @@ internal sealed class IntentReader : IEffectReader
                 ledger
             )
             ?? (IEnumerable<ForecastEffect>)ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)));
-    }
-
-    private IEnumerable<ForecastEffect> Planned(Creature monster, CreatureId actor, Ledger ledger)
-    {
-        IEnumerable<ForecastEffect> planned = InPlan(monster, actor, ledger);
-        // Another mod's patch on the move can do anything, and no intent says so. The move itself is still
-        // the likeliest guess.
-        return monster.Monster?.NextMove is
-                { } next
-            && PatchReader.ChangesMove(monster, FightCode.Of(next))
-                ? [.. planned, .. ledger.Creatures.Select(c => new LeaveOut(c.Id, SourceOf(monster)))]
-                : planned;
     }
 
     /// <summary>
