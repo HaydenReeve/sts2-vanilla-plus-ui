@@ -96,14 +96,13 @@ internal static class CallScopes
         {
             code = AccessTools
                 .GetTypesFromAssembly(module.Assembly)
-                .SelectMany(t => AccessTools.GetDeclaredMethods(t).Concat<MethodBase>(AccessTools.GetDeclaredConstructors(t)))
+                .SelectMany(t =>
+                    AccessTools.GetDeclaredMethods(t).Concat<MethodBase>(AccessTools.GetDeclaredConstructors(t))
+                )
                 .Select(m => (m, m.GetMethodBody()?.GetILAsByteArray() ?? []))
                 .Where(m => m.Item2.Length > 0)
                 .ToList();
-            starts = code
-                .Select(m => m.Method)
-                .Where(m => Instruction.BodyOf(m) != m)
-                .ToDictionary(Instruction.BodyOf);
+            starts = code.Select(m => m.Method).Where(m => Instruction.BodyOf(m) != m).ToDictionary(Instruction.BodyOf);
             patched = Harmony
                 .GetAllPatchedMethods()
                 .SelectMany(on => OtherMods.PatchesOn(on).Where(p => p.Module == module).Select(p => (on, p)))

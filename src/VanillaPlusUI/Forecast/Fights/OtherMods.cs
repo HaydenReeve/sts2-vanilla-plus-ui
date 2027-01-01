@@ -48,6 +48,15 @@ internal static class OtherMods
     /// </summary>
     private const int MAX_WAYS = 16;
 
+    /// <summary>
+    ///     Tells whether two ways through the same patches have handed on the same states.
+    /// </summary>
+    private static readonly IEqualityComparer<ImmutableDictionary<Type, object?>> sameStates
+        = EqualityComparer<ImmutableDictionary<Type, object?>>.Create(
+            (one, other) => !one!.Except(other!).Any(),
+            s => s.Count
+        );
+
     private static readonly Assembly game = typeof(AbstractModel).Assembly;
 
     /// <summary>
@@ -1012,8 +1021,8 @@ internal static class OtherMods
 
     /// <summary>
     ///     Whether a mod's <paramref name="patches"/> do nothing to the fight in <paramref name="now"/> but
-    ///     change the call itself. A patch can hand the next one different notes for each way through it, and
-    ///     they only make sense together, so this follows every way apart.
+    ///     change the call itself. A patch can hand the next one of its class on the same method a different
+    ///     state for each way through it, and they only make sense together, so this follows every way apart.
     /// </summary>
     private static bool OnlyChangeCall(IReadOnlyList<Patch> patches, Situation now)
     {
@@ -1021,30 +1030,33 @@ internal static class OtherMods
 
         while (true)
         {
-            List<(Trace? After, object? State)> ways = [(from, null)];
+            List<(Trace? After, ImmutableDictionary<Type, object?> States)> ways
+                = [(from, ImmutableDictionary<Type, object?>.Empty)];
 
             for (int i = 0; i < patches.Count; i++)
             {
                 Patch patch = patches[i];
-                bool isSame = i > 0
-                    && patches[i - 1].On == patch.On
-                    && patches[i - 1].Method?.DeclaringType == patch.Method?.DeclaringType;
-                List<(Trace? After, object? State)> next = [];
+                Type? owner = patch.Method?.DeclaringType;
+                bool handsOn = patches.Skip(i + 1).Any(p => p.On == patch.On && p.Method?.DeclaringType == owner);
+                List<(Trace? After, ImmutableDictionary<Type, object?> States)> next = [];
 
-                foreach ((Trace? after, object? state) in ways)
+                foreach ((Trace? after, ImmutableDictionary<Type, object?> states) in ways)
                 {
-                    if (patch.Method is null || Ways(patch.Method, patch.On, now, isSame ? state : null, after) is not
-                        { } ends)
+                    if (patch.Method is null
+                        || Ways(patch.Method, patch.On, now, states.GetValueOrDefault(owner!), after) is not
+                            { } ends)
                     {
                         ForecastLog.Meets(patch.Method, patch.On);
                         return false;
                     }
 
-                    next.AddRange(ends);
+                    next.AddRange(
+                        ends.Select(e => (e.After, handsOn ? states.SetItem(owner!, e.State) : states.Remove(owner!)))
+                    );
                 }
 
                 ways = next
-                    .GroupBy(w => w.State)
+                    .GroupBy(w => w.States, sameStates)
                     .Select(g => (g.Select(w => w.After).Aggregate((one, other) => one!.Or(other!)), g.Key))
                     .ToList();
                 if (ways.Count > MAX_WAYS)

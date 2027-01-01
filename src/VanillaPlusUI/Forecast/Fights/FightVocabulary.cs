@@ -96,8 +96,8 @@ internal sealed class FightVocabulary
     private int? told;
 
     /// <summary>
-    ///     Whether the code may run inside one of the game's commands, to answer it. A hook for the start or
-    ///     the end of a turn never does, and nor does the move of an enemy.
+    ///     Whether the code may run inside one of the game's commands, to answer it. A hook for the start
+    ///     or the end of a turn never does, and nor does the move of an enemy.
     /// </summary>
     public bool IsAnswer { get; init; }
 
