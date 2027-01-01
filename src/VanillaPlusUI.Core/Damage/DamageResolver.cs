@@ -97,7 +97,7 @@ public sealed class DamageResolver
         (ledger, decimal overkill) = LoseHp(
             ledger,
             receiver,
-            unblocked,
+            receiver == request.Target && request.IsSpared ? 0m : unblocked,
             request.Source,
             receiver == request.Target ? events : redirected
         );
@@ -112,7 +112,13 @@ public sealed class DamageResolver
                 before,
                 out IReadOnlyList<PowerRef> spillModifiers
             );
-            (ledger, overkill) = LoseHp(ledger, request.Target, spill, request.Source, events);
+            (ledger, overkill) = LoseHp(
+                ledger,
+                request.Target,
+                request.IsSpared ? 0m : spill,
+                request.Source,
+                events
+            );
             modifiers = [.. modifiers, .. spillModifiers];
         }
 
@@ -150,7 +156,9 @@ public sealed class DamageResolver
         if (lost > 0)
         {
             ledger = ledger.With(creature.WithHpLost(lost, source));
-            events.Add(new HpLost(id, lost));
+            events.Add(
+                new HpLost(id, lost) { Overkill = (int)Math.Max(Math.Floor(amount) - creature.Hp, 0m) }
+            );
         }
 
         if (creature.IsAlive && amount >= creature.Hp)

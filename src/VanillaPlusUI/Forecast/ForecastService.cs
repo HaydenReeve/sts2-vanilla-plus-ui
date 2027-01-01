@@ -220,7 +220,7 @@ internal static class ForecastService
             ]
         )
         {
-            OnFault = contain,
+            OnFault = contain, TakesOver = new RelayReader(combat, map, listeners, playerTurns).Take,
         };
         ForecastRun forecast = runner.Start(
             ledger,

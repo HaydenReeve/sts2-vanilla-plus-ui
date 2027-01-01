@@ -89,6 +89,11 @@ public interface ITracePoint
     IReadOnlyList<Trace>? FollowEach(MethodBase method, IReadOnlyList<object?> values, Trace? after = null);
 }
 
+/// <summary>
+///     A step that the reader has played out already, so what it answers from then on counts it.
+/// </summary>
+public abstract record PlayedStep;
+
 /// <summary>What one call does.</summary>
 /// <param name="Result">
 ///     What the call returns, once awaited if it is a task. Two equal values must mean the same thing.
@@ -117,4 +122,9 @@ public sealed record Call(object? Result, IReadOnlyList<object>? Steps = null, b
     ///     A call that does something nobody can read for certain.
     /// </summary>
     public static Call Unreadable { get; } = new((object?)null);
+
+    /// <summary>
+    ///     A call where the way through the code ends for now.
+    /// </summary>
+    public static Call Ends { get; } = new((object?)null);
 }

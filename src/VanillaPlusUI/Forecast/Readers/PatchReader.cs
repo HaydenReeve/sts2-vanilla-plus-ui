@@ -79,6 +79,7 @@ internal sealed class PatchReader : IReactiveReader
 
         Question? asked = change switch
         {
+            HitLanded { IsPart: true } => null,
             HitLanded hit => new Question(damage, change.Creature) { Dealer = hit.Dealer },
             BlockGained or PowerChanged
             {

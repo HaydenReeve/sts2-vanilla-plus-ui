@@ -14,7 +14,13 @@ public abstract record LedgerEvent(CreatureId Creature)
 }
 
 /// <summary>The creature lost HP.</summary>
-public sealed record HpLost(CreatureId Creature, int Amount) : LedgerEvent(Creature);
+public sealed record HpLost(CreatureId Creature, int Amount) : LedgerEvent(Creature)
+{
+    /// <summary>
+    ///     The damage that was left once the creature had no HP.
+    /// </summary>
+    public int Overkill { get; init; }
+}
 
 /// <summary>
 ///     The creature's HP reached zero. Something can still bring it back, unless the death is
@@ -61,6 +67,11 @@ public sealed record HitLanded(CreatureId Creature, CreatureId? Dealer, DamageFl
     ///     Whether what answers the hit ahead of the next creature has already done so.
     /// </summary>
     public bool IsAnsweredAhead { get; init; }
+
+    /// <summary>
+    ///     Whether this is a part of a hit that a mod took over, so the mod's hand in it is counted.
+    /// </summary>
+    public bool IsPart { get; init; }
 
     /// <summary>
     ///     Whether the game counts the hit as an attack, which Strength raises and Thorns answers.

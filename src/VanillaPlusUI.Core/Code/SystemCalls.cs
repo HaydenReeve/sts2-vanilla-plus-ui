@@ -33,7 +33,7 @@ public static class SystemCalls
     /// <summary>What needs the items of a collection.</summary>
     private static readonly HashSet<string> listing =
     [
-        "GetEnumerator", "get_Count", "get_Length", "get_Item", "Contains",
+        "GetEnumerator", "get_Count", "get_Length", "get_Item", "Contains", "IndexOf",
     ];
 
     /// <summary>
@@ -135,6 +135,9 @@ public static class SystemCalls
             && !acted)
             return new Call(Run(method, arguments, reads));
 
+        if (method.IsConstructor && IsList(type) && (arguments.Count == 0 || arguments[0] is int))
+            return new Call(new object?[0]);
+
         if (type == typeof(Array) && method.Name == nameof(Array.Empty))
             return new Call(Array.Empty<object?>());
 
@@ -201,6 +204,9 @@ public static class SystemCalls
 
                 case "Contains" when IsKnown(arguments[1]):
                     return new Call(items.Contains(arguments[1]) ? 1 : 0);
+
+                case "IndexOf" when IsKnown(arguments[1]):
+                    return new Call(Array.IndexOf(items, arguments[1]));
             }
         }
 
@@ -238,6 +244,41 @@ public static class SystemCalls
             "Add" or "AddRange" or "Insert" or "InsertRange" or "set_Item" or "ForEach" => null,
             _ => new Call(CodeTracer.Unknown),
         };
+    }
+
+    private static bool IsList(Type type)
+    {
+        return type.IsGenericType
+            && (type.GetGenericTypeDefinition() == typeof(List<>) || type.GetGenericTypeDefinition() == typeof(HashSet<>));
+    }
+
+    /// <summary>
+    ///     Returns a list of its own with <paramref name="items"/>, which no other list is mistaken for.
+    /// </summary>
+    private static object?[] Copy(IReadOnlyCollection<object?> items)
+    {
+        object?[] copy = new object?[items.Count];
+        int at = 0;
+        foreach (object? item in items)
+            copy[at++] = item;
+
+        return copy;
+    }
+
+    /// <summary>
+    ///     Returns what a <paramref name="list"/> of the code's own holds once <paramref name="method"/> has
+    ///     put <paramref name="added"/> in it, or <see langword="null"/> when that isn't what it does.
+    ///     Nobody knows what is in one that takes an unknown thing.
+    /// </summary>
+    internal static object? Grown(MethodBase method, object?[] list, object? added, Reads? reads)
+    {
+        if (!IsList(method.DeclaringType!) || method.Name is not ("Add" or "AddRange"))
+            return null;
+
+        object?[]? more = method.Name == "Add" ? [added] : Items(added, reads);
+        bool isSet = method.DeclaringType!.GetGenericTypeDefinition() == typeof(HashSet<>);
+        return more?.All(IsKnown) != true ? new Stub(method.DeclaringType) :
+            isSet && list.Contains(added) ? list : Copy([.. list, .. more]);
     }
 
     /// <summary>
@@ -409,7 +450,13 @@ public static class SystemCalls
                 { } more:
                 return items.Concat(more).ToArray();
 
-            case nameof(Enumerable.ToList) or nameof(Enumerable.ToArray) or nameof(Enumerable.Cast)
+            case nameof(Enumerable.Skip) when others is [int passed]:
+                return items.Skip(passed).ToArray();
+
+            case nameof(Enumerable.ToList):
+                return Copy(items);
+
+            case nameof(Enumerable.ToArray) or nameof(Enumerable.Cast)
                 or nameof(Enumerable.AsEnumerable):
                 return items;
 

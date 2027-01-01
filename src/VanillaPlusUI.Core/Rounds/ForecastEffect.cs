@@ -29,6 +29,12 @@ public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
     /// </summary>
     internal IReadOnlyList<LedgerEvent> Earlier { get; init; } = [];
 
+    /// <summary>
+    ///     Returns what the code that deals the hit goes on to do, from what the hit did and the state once
+    ///     everything has answered it, or <see langword="null"/> when nothing waits for it.
+    /// </summary>
+    public Func<IReadOnlyList<LedgerEvent>, Ledger, IReadOnlyList<ForecastEffect>>? Then { get; init; }
+
     /// <summary>Creates a hit on one creature.</summary>
     public Hit(DamageRequest request) : this([request]) { }
 

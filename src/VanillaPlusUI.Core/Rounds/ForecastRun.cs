@@ -59,6 +59,9 @@ public sealed class ForecastRun
     /// </summary>
     private readonly Stack<IEnumerator> work = new();
 
+    /// <inheritdoc cref="ForecastRunner.TakesOver"/>
+    internal Func<Hit, RoundStep, bool, Ledger, IReadOnlyList<ForecastEffect>?>? TakesOver { get; init; }
+
     private int steps;
     private bool truncated;
 
@@ -534,6 +537,41 @@ public sealed class ForecastRun
         }
     }
 
+    private void MarkPart()
+    {
+        for (int i = 0; i < events.Count; i++)
+        {
+            if (events[i] is HitLanded landed)
+                events[i] = landed with { IsPart = true };
+        }
+    }
+
+    /// <summary>
+    ///     Applies the <paramref name="answers"/> to a hit, and then what <paramref name="then"/> makes of
+    ///     what it did.
+    /// </summary>
+    private IEnumerator ApplyThen(
+        Branch branch,
+        IReadOnlyList<ForecastEffect> answers,
+        IReadOnlyList<LedgerEvent> did,
+        Func<IReadOnlyList<LedgerEvent>, Ledger, IReadOnlyList<ForecastEffect>> then,
+        RoundStep step,
+        int depth,
+        BranchSet output,
+        CreatureId? actor
+    )
+    {
+        BranchSet answered = new();
+        work.Push(ApplyAll(branch, answers, step, depth, answered));
+        yield return null;
+
+        foreach (Branch next in Likeliest(answered.Branches))
+        {
+            work.Push(ApplyAll(next, then(did, next.Ledger), step, depth, output, actor));
+            yield return null;
+        }
+    }
+
     /// <summary>
     ///     Applies one effect to a branch. The branches that come of it reach <paramref name="output"/>
     ///     now, or once the work this pushes has finished.
@@ -615,6 +653,11 @@ public sealed class ForecastRun
                 work.Clear();
                 return;
 
+            case Hit { Then: null } whole when TakesOver?.Invoke(whole, step, actor is null, ledger) is
+                { } parts:
+                work.Push(ApplyAll(branch, parts, step, depth + 1, output, actor));
+                return;
+
             case Hit hit:
                 events.AddRange(hit.Earlier);
 
@@ -647,6 +690,9 @@ public sealed class ForecastRun
                     }
 
                     ledger = resolver.Resolve(ledger, request, ledger[request.Target].IsAlive ? events : []);
+                    if (hit.Then is not null)
+                        MarkPart();
+
                     trails = recorder?.Record(trails!, request, step, before, ledger);
 
                     if (i < hit.Requests.Count - 1 && AnswersAhead(ledger) is { Count: > 0 } ahead)
@@ -843,6 +889,12 @@ public sealed class ForecastRun
 
             int past = ledger[killer.Creature].Histories[0].Aftermath.Overkill;
             (reactions ??= new List<ForecastEffect>()).Add(new Outlived(killer with { HpLost = killer.HpLost + past }));
+        }
+
+        if (effect is Hit { Then: { } then })
+        {
+            work.Push(ApplyThen(applied, reactions ?? [], [.. events], then, step, depth + 1, output, actor));
+            return;
         }
 
         if (reactions is null)

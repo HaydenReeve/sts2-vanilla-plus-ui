@@ -187,7 +187,10 @@ public sealed class PatchTests : IDisposable
         ForecastResult forecast = fight.Forecast()!;
 
         fight.EndTurn();
-        InDoubt(fight, forecast).ShouldBe(hasOsty ? [fight.You, other] : [other]);
+        InDoubt(fight, forecast).ShouldBeEmpty();
+        foreach (Creature hurt in other.Pets.Prepend(other))
+            forecast.For(CreatureMap.IdOf(hurt)).Outcomes.Single().Hp.ShouldBe(hurt.CurrentHp);
+
         forecast.For(CreatureMap.IdOf(fight.You)).Outcomes.Single().Hp.ShouldBe(fight.You.CurrentHp);
         forecast.For(CreatureMap.IdOf(fight.Enemies[0])).Outcomes.Single().Hp.ShouldBe(fight.Enemies[0].CurrentHp);
     }

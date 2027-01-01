@@ -21,4 +21,10 @@ public sealed record DamageRequest
     CreatureId? Dealer = null,
     DamageFlags Flags = DamageFlags.None,
     string? Source = null
-);
+)
+{
+    /// <summary>
+    ///     Whether a mod keeps the target itself from losing any HP to the hit, whoever else takes it.
+    /// </summary>
+    public bool IsSpared { get; init; }
+}

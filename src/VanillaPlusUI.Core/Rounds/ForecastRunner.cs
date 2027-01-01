@@ -50,6 +50,11 @@ public sealed class ForecastRunner
     public Action<Exception>? OnFault { get; init; }
 
     /// <summary>
+    ///     Returns what becomes of a hit that a mod takes over, or <see langword="null"/> when none does.
+    /// </summary>
+    public Func<Hit, RoundStep, bool, Ledger, IReadOnlyList<ForecastEffect>?>? TakesOver { get; init; }
+
+    /// <summary>
     ///     Creates a runner over the game's damage resolution and the registered readers.
     /// </summary>
     public ForecastRunner(
@@ -109,6 +114,6 @@ public sealed class ForecastRunner
             takesPart,
             recorder,
             OnFault
-        );
+        ) { TakesOver = TakesOver };
     }
 }

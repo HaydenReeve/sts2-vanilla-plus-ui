@@ -1436,6 +1436,21 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             Call? call = !tracer.calls.IsChanged(method, values, path) ? tracer.calls.Read(method, values, path) :
                 isGetter ? new Call(Unknown) : Call.Unreadable;
 
+            if (ReferenceEquals(call, Call.Ends))
+                return true;
+
+            if (call is null
+                && self == 1
+                && values.Length == 2
+                && values[0] is object?[] list
+                && SystemCalls.Grown(method, list, values[1], tracer.noted) is
+                    { } grown)
+            {
+                path.Replace(list, grown);
+                open.Push(HasResult(method) ? path.Push(ReferenceEquals(grown, list) ? no : yes) : path);
+                return true;
+            }
+
             if (call is null && SystemCalls.Owns(method))
             {
                 call = ReadSystemCall(path, method, values, out bool? reads);
@@ -2112,7 +2127,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
         /// </summary>
         private bool MayBeStale(Path path, object?[] values)
         {
-            if (path.Steps.Count == 0)
+            if (path.Steps.TrueForAll(static s => s is PlayedStep))
                 return false;
 
             bool isKnown = false;
