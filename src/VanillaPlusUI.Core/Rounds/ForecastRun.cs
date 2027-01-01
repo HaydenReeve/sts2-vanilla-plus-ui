@@ -394,6 +394,12 @@ public sealed class ForecastRun
         return step == RoundStep.CardPlay && playing is null;
     }
 
+    private void DoubtEveryone(Ledger ledger, string source)
+    {
+        foreach (CreatureState creature in ledger.Creatures)
+            MarkLeftOut(creature.Id, source);
+    }
+
     private void MarkLeftOut(CreatureId creature, string source)
     {
         leftOut[creature] = (leftOut.GetValueOrDefault(creature) ?? []).Append(source).Distinct().ToList();
@@ -620,13 +626,14 @@ public sealed class ForecastRun
                 return;
 
             case AutoPlay card:
+                if (leftOut.Count > 0)
+                    DoubtEveryone(ledger, card.Source);
+
                 work.Push(Play(branch, card, depth + 1, output, actor));
                 return;
 
             case NotPreviewed _ when playing is not null:
-                foreach (CreatureState creature in ledger.Creatures)
-                    MarkLeftOut(creature.Id, playing.Source);
-
+                DoubtEveryone(ledger, playing.Source);
                 output.Add(branch);
                 return;
 

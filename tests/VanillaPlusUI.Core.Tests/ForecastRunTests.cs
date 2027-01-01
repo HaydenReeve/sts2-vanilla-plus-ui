@@ -316,6 +316,20 @@ public class ForecastRunTests
         Assert.Equal(7, result.For(enemyC).Likeliest.Hp);
     }
 
+    [Fact]
+    public void ACardThatPlaysItselfMayGoByACreatureInDoubt()
+    {
+        StepReader effects = new(
+            RoundStep.PlayerTurnEnd,
+            you,
+            _ => [new LeaveOut(you, "BLOCK"), new AutoPlay("CARD", [new Hit(new DamageRequest(enemyC, 2))], [])]
+        );
+
+        ForecastResult result = Run(start, [effects]);
+
+        Assert.Equal(["CARD"], result.For(enemyC).NotPreviewed);
+    }
+
     private static ForecastRunner BranchingRound()
     {
         StepReader orbs = new(

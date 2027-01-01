@@ -6,7 +6,7 @@ namespace VanillaPlusUI.Forecast.Cards;
 ///     How something in the round plays a card by itself, in place of its owner.
 /// </summary>
 /// <param name="Before">
-///     What the model that plays the card has written down by then. All of it is in
+///     What the model that plays the card has written down by then. It is all in
 ///     <see cref="Trace.Memory"/>.
 /// </param>
 /// <param name="HasChanges">

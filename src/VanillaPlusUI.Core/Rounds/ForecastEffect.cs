@@ -167,8 +167,8 @@ public sealed record RandomChoice
 /// <summary>
 ///     Something plays a card by itself, and <paramref name="Effects"/> are what the card does. They
 ///     happen on the terms of <see cref="RoundStep.CardPlay"/>, and <paramref name="Reactors"/> answer
-///     them in place of the run's own. Where the card can't be worked out after all, every creature is
-///     in doubt, and the run goes on.
+///     them in place of the run's own. Every creature is in doubt where nobody can work out the card, or
+///     where one is in doubt already, because the card may go by that one. The run goes on either way.
 /// </summary>
 public sealed record AutoPlay
     (string Source, IReadOnlyList<ForecastEffect> Effects, IReadOnlyList<IReactiveReader> Reactors) : ForecastEffect;

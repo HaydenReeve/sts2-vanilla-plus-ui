@@ -21,8 +21,8 @@ namespace VanillaPlusUI.Forecast.Cards;
 /// <summary>
 ///     Forecasts a card that something plays by itself as the players' turn ends. It reads the card as
 ///     <see cref="CardPlays"/> does for a preview, and plays it among the other effects of the turn.
-///     The live fight still has to answer for the card. So everyone is in doubt once a creature has
-///     died, a power has come or gone, or another card has been played since the turn began to end.
+///     The live fight still has to answer for the card. So everyone is in doubt once the end of the
+///     turn has killed a creature, given or taken a power, or played another card.
 /// </summary>
 /// <param name="combat">The live combat.</param>
 /// <param name="map">Finds each creature of the ledger.</param>
