@@ -425,13 +425,15 @@ internal sealed class ForecastTip
 
     /// <summary>
     ///     Adds one part of an effect: its picture, its name in gold when it is <paramref name="isNamed"/>
-    ///     or has no picture, how many there are when it is more than one, and its figure.
+    ///     or has no picture, how many there are when it is more than one, and its figure. A figure for
+    ///     each card in a hand has the game's sign for a card after it, and how many there are.
     /// </summary>
     private void AddPart(TipLines to, TipPart part, bool isNamed, float height, float before)
     {
         const float PAST_ICON = 4f;
         const float PAST_NAME = 5f;
         const float PAST_LAST = 9f;
+        const float CARD = 19f;
 
         (Term? cause, string figure, TipColor tone) = part;
         Icon? icon = cause is null ? null : Art.IconOf(cause.Value);
@@ -463,6 +465,12 @@ internal sealed class ForecastTip
             _ => StsColors.blue,
         };
         to.Add(TextOf(figure, color, hasName ? PAST_LAST : 0f) with { IsWords = tone == TipColor.None });
+
+        if (part.Cards == 0)
+            return;
+
+        to.Add(PictureOf(Art.CardIcon, CARD, (CARD * Art.CardIcon.Shape) + PAST_ICON) with { Before = PAST_ICON });
+        to.Add(TextOf($"x{part.Cards}", StsColors.cream));
     }
 
     /// <summary>

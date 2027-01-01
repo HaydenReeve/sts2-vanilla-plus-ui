@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -52,6 +53,11 @@ internal sealed record TipPart(Term? Cause, string Figure, TipColor Color)
     ///     no name.
     /// </summary>
     public int Count { get; init; }
+
+    /// <summary>
+    ///     How many cards in a hand the figure is for each of, or 0 when it is the whole amount.
+    /// </summary>
+    public int Cards { get; init; }
 }
 
 /// <summary>
@@ -287,9 +293,9 @@ internal sealed record TipText
         [
             new TipPart(
                 new Term(line.Source, isHit ? -whole : whole),
-                (isAttack ? $"{line.Amount}" : Signed(sign * line.Amount * each)) + times,
+                (isAttack ? $"{line.Amount}" : Signed(sign * line.Amount * each / Math.Max(1, line.Cards))) + times,
                 color
-            ) { Count = named ? line.Times : 0 },
+            ) { Count = named ? line.Times : 0, Cards = line.Cards },
             .. line.Modifiers.Select(m => Change(m with { Share = m.Share * each }, times)), .. stopped,
             .. line.HpModifiers.Select(m => Change(m, "")),
         ];

@@ -1,0 +1,29 @@
+# The line beside your bar when a relic counts the cards in your hand: with no card hovered, with one
+# that gives block, with an attack, and when the result alone says it all. The breakdown counts the
+# same cards.
+fight NIBBITS_WEAK 7
+wait combat-started
+relic add CLOAK_CLASP
+card INFECTION
+card INFECTION
+wait 5
+screenshot hand-count-1-no-card
+point at 0 -100 8
+wait 1.2
+screenshot hand-count-2-breakdown
+point away
+wait 1
+point card 0
+wait 1.5
+screenshot hand-count-3-first-card
+point card 4
+wait 1.5
+screenshot hand-count-4-fifth-card
+point away
+wait 1
+power REGEN_POWER 5 0
+block 9
+wait 4
+screenshot hand-count-5-healing-and-block
+endturn
+wait turn-started

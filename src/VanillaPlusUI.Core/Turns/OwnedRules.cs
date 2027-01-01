@@ -22,10 +22,12 @@ public sealed class OwnedRules
         this.effects = effects;
     }
 
-    /// <summary>The owner gains block.</summary>
-    public OwnedEffect Block(RoundStep step, CreatureId owner, decimal amount, string source)
+    /// <summary>
+    ///     The owner gains block. <paramref name="cards"/> is how many cards in a hand the amount counts.
+    /// </summary>
+    public OwnedEffect Block(RoundStep step, CreatureId owner, decimal amount, string source, int cards = 0)
     {
-        return new OwnedEffect(step, owner, _ => [effects.Block(owner, amount, source)]);
+        return new OwnedEffect(step, owner, _ => [effects.Block(owner, amount, source, cards: cards)]);
     }
 
     /// <summary>
@@ -74,10 +76,13 @@ public sealed class OwnedRules
         return new OwnedEffect(step, owner, _ => [effects.HitAll(owner, damage, source)]);
     }
 
-    /// <summary>The owner hits a random enemy.</summary>
-    public OwnedEffect HitRandom(RoundStep step, CreatureId owner, decimal damage, string source)
+    /// <summary>
+    ///     The owner hits a random enemy. <paramref name="cards"/> is how many cards in a hand the damage
+    ///     counts.
+    /// </summary>
+    public OwnedEffect HitRandom(RoundStep step, CreatureId owner, decimal damage, string source, int cards = 0)
     {
-        return new OwnedEffect(step, owner, _ => [effects.HitRandom(owner, damage, source)]);
+        return new OwnedEffect(step, owner, _ => [effects.HitRandom(owner, damage, source, cards: cards)]);
     }
 
     /// <summary>

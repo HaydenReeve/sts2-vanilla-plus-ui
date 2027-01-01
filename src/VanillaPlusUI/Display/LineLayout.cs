@@ -125,6 +125,9 @@ internal sealed record LineLayout(float EqualsSign, float Up, Rect2 Heart, Rect2
     ///     Sets out a line. When it would end past <paramref name="room"/>, all of it goes above, and back
     ///     over the creature's own bar.
     /// </summary>
+    /// <param name="sum">
+    ///     How wide the sum before the equals sign is, with the gap after it.
+    /// </param>
     /// <param name="hp">
     ///     How wide the number in the heart or the skull is, or <see langword="null"/> when the line has
     ///     neither.
@@ -140,12 +143,20 @@ internal sealed record LineLayout(float EqualsSign, float Up, Rect2 Heart, Rect2
     ///     The distance past the bar's right end. The line can reach that far.
     /// </param>
     /// <param name="size">The line's sizes.</param>
-    public static LineLayout Of(float? hp, bool hasBlock, float mark, bool pastShield, float room, LineSize size)
+    public static LineLayout Of(
+        float sum,
+        float? hp,
+        bool hasBlock,
+        float mark,
+        bool pastShield,
+        float room,
+        LineSize size
+    )
     {
         float scale = size.Scale;
         bool both = hp is not null && hasBlock;
         float start = pastShield ? size.PastShield : size.PastBar;
-        float left = start + size.PastEquals;
+        float left = start + sum + size.PastEquals;
         Rect2 heart = default;
         Rect2 shield = default;
 
@@ -172,7 +183,7 @@ internal sealed record LineLayout(float EqualsSign, float Up, Rect2 Heart, Rect2
         Rect2 icon = both ? heart.Merge(shield) : hasBlock ? shield : heart;
         float from = Math.Min(0f, start + move.X);
         return new LineLayout(
-            start + move.X,
+            start + sum + move.X,
             -move.Y,
             heart,
             shield,

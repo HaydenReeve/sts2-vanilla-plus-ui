@@ -26,6 +26,12 @@ namespace VanillaPlusUI.Display;
 /// </param>
 internal sealed record RoundEnd(int Block, int Loss, int PoisonLoss, int? BlockLeft, bool InDoubt)
 {
+    /// <summary>
+    ///     What takes <see cref="Block"/> to <see cref="BlockLeft"/> less <see cref="Loss"/>. It is empty
+    ///     for an enemy.
+    /// </summary>
+    public Sum Sum { get; init; }
+
     /// <summary>Adds up <paramref name="worst"/>.</summary>
     /// <param name="worst">The worst way the round can go.</param>
     /// <param name="card">
@@ -40,16 +46,21 @@ internal sealed record RoundEnd(int Block, int Loss, int PoisonLoss, int? BlockL
         List<ReceiptLine> counted = hasBlockLeft
             ? worst.Lines.Where(l => l.Moment < ReceiptMoment.PlayerTurnStart).ToList()
             : [];
-        int fromCard = worst
-            .Lines.Where(l => card is not null && l.Source == card && l.Event == ReceiptEvent.BlockGained)
-            .Sum(l => l.BlockChange);
+        ILookup<bool, ReceiptLine> lines = worst.Lines.ToLookup(l =>
+            card is not null && l.Source == card && l.Event == ReceiptEvent.BlockGained
+        );
         return new RoundEnd(
-            worst.Block + fromCard,
+            worst.Block + lines[true].Sum(l => l.BlockChange),
             worst.Lines.Sum(Cost),
             -worst.Lines.Where(l => l.Source == poison).Sum(l => l.HpChange),
             hasBlockLeft ? counted.LastOrDefault()?.BlockAfter ?? worst.Block : null,
             worst.Lines.Any(l => !l.Certain && Cost(l) != 0) || counted.Exists(l => !l.Certain && l.BlockChange != 0)
-        );
+        )
+        {
+            Sum = hasBlockLeft
+                ? Sum.Of(lines[false].Select(l => (l.Cards, (counted.Contains(l) ? l.BlockChange : 0) - Cost(l))))
+                : default(Sum),
+        };
     }
 
     private static int Cost(ReceiptLine line)

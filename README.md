@@ -24,7 +24,11 @@ The game uses a separate `modded` save profile when a mod loads. The first time,
 
 ## The line beside a health bar
 
-After an `=`, the line beside your health bar shows the block left and the HP gained or lost when the round ends. An enemy has a line when its HP will change.
+The line beside your health bar adds up the round. Before the `=` is the block and healing you get, then the damage. After it is the block left and the HP gained or lost when the round ends.
+
+When something counts the cards in your hand, the line starts with it. With Cloak Clasp and seven cards, it says `+1`, a card, and `x7`, so you can see what playing one costs you.
+
+An enemy has a line when its HP will change, with the result alone.
 
 <img src="assets/readme/line.webp" width="640" alt="A health bar with 10 block. After an equals sign, a small heart shows a gain of 8 HP on the corner of a shield with 2 block left.">
 

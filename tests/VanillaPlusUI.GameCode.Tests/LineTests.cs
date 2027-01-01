@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 
 using Shouldly;
 
@@ -42,7 +43,10 @@ public class LineTests
     {
         ReceiptLine[] lines = [Gain(PLATING, 4), Hit(HpLoss.ATTACK, 12, 18, 6, 2), Cleared(0), Hit(POISON, 3, 0, 3)];
 
-        EndOf(14, lines).ShouldBe(new RoundEnd(14, 9, 3, 0, false));
+        EndOf(14, lines)
+            .ShouldBe(
+                new RoundEnd(14, 9, 3, 0, false) { Sum = new Sum(default, default, new SumTerm(4, 0), new SumTerm(-27, 0)) }
+            );
         // A hovered card's block is in the shield already.
         EndOf(14, [Gain(DEFEND, 5), .. lines], DEFEND).Block.ShouldBe(19);
     }
@@ -172,6 +176,55 @@ public class LineTests
     }
 
     /// <summary>
+    ///     Cloak Clasp gives 1 block for each of 7 cards, two Infections take 3 each, and an enemy attacks
+    ///     for 12. A card that you play takes one of the 7 away, and the breakdown says the same.
+    /// </summary>
+    [GameFact]
+    public void TheLineCountsTheCardsInYourHand()
+    {
+        using Fight fight = new(1, 12);
+        fight.GiveRelic(typeof(CloakClasp));
+        CardModel defend = fight.Add(PileType.Hand, typeof(DefendIronclad));
+        foreach (Type card in (Type[])[typeof(Infection), typeof(Infection), .. Enumerable.Repeat(typeof(Dazed), 4)])
+            fight.Add(PileType.Hand, card);
+
+        ForecastResult round = fight.Forecast()!;
+        LineText line = GainTests.LineOf(fight.You, round)!;
+        LineText played = GainTests.LineOf(fight.You, fight.Preview(defend).Result!, round, defend)!;
+        TipText tip = TipText.Of(
+            round.For(CreatureMap.IdOf(fight.You)),
+            round.Receipts[CreatureMap.IdOf(fight.You)],
+            fight.You.CurrentHp,
+            null
+        )!;
+
+        (line.Sum, line.Loss).ShouldBe((new Sum(new SumTerm(7, 7), default, default, new SumTerm(-18, 0)), 11));
+        (played.Sum.FromHand, played.SumBefore).ShouldBe((new SumTerm(6, 6), line.Sum));
+        TipPart clasp = tip.Moments[0].Effects[0][0];
+        (clasp.Figure, clasp.Cards).ShouldBe(("+1", 7));
+    }
+
+    /// <summary>
+    ///     One number with no block before it says the same as the heart, so the line leaves it out. After
+    ///     a death that leaves block, the sum with that block wouldn't add up to the loss.
+    /// </summary>
+    [GameTheory]
+    [InlineData(40, 0, false, 0)]
+    [InlineData(40, 5, false, -7)]
+    [InlineData(40, 9, true, -13)]
+    [InlineData(2, 9, true, 0)]
+    public void TheSumIsThereWhenItSaysMoreThanTheHeart(int hp, int block, bool hasBeckon, int damage)
+    {
+        using Fight fight = new(1, 7);
+        Fight.SetHp(fight.You, hp, 80);
+        fight.You.GainBlockInternal(block);
+        if (hasBeckon)
+            fight.Add(PileType.Hand, typeof(Beckon));
+
+        GainTests.LineOf(fight.You, fight.Forecast()!)!.Sum.Damage.Amount.ShouldBe(damage);
+    }
+
+    /// <summary>
     ///     An equals sign and then one icon, past the shield when there is one.
     /// </summary>
     [Theory]
@@ -179,8 +232,8 @@ public class LineTests
     [InlineData(true, 38f)]
     public void TheIconStandsAfterTheEqualsSign(bool pastShield, float start)
     {
-        LineLayout loss = LineLayout.Of(30f, false, 10f, pastShield, 1000f, LineSize.Beside);
-        LineLayout blocked = LineLayout.Of(null, true, 0f, pastShield, 1000f, LineSize.Beside);
+        LineLayout loss = LineLayout.Of(0f, 30f, false, 10f, pastShield, 1000f, LineSize.Beside);
+        LineLayout blocked = LineLayout.Of(0f, null, true, 0f, pastShield, 1000f, LineSize.Beside);
 
         (loss.EqualsSign, loss.Up).ShouldBe((start, 0f));
         Near(loss.Heart, new Rect2(start + 17f, -19f, 46.81f, 38f));
@@ -189,6 +242,7 @@ public class LineTests
         loss.Shield.HasArea().ShouldBeFalse();
         Near(blocked.Shield, new Rect2(start + 17f, -20.5f, 39.82f, 42f));
         blocked.Heart.HasArea().ShouldBeFalse();
+        LineLayout.Of(60f, 30f, false, 10f, pastShield, 1000f, LineSize.Beside).EqualsSign.ShouldBe(start + 60f);
     }
 
     /// <summary>
@@ -197,7 +251,7 @@ public class LineTests
     [Fact]
     public void TheHeartIsOnTheCornerOfTheShield()
     {
-        LineLayout line = LineLayout.Of(24f, true, 0f, true, 1000f, LineSize.Beside);
+        LineLayout line = LineLayout.Of(0f, 24f, true, 0f, true, 1000f, LineSize.Beside);
 
         Near(line.Heart, new Rect2(55f, -27.5f, 35.72f, 29f));
         Near(line.Shield, new Rect2(77.15f, -22.5f, 43.61f, 46f));
@@ -211,14 +265,14 @@ public class LineTests
     [Fact]
     public void ALineBesideACloseNeighbourGoesAboveAndEndsBeforeIt()
     {
-        LineLayout line = LineLayout.Of(26f, false, 10f, false, 20f, LineSize.Beside);
+        LineLayout line = LineLayout.Of(0f, 26f, false, 10f, false, 20f, LineSize.Beside);
 
         (line.Up, line.Heart.GetCenter().Y).ShouldBe((56f, -56f));
         line.Area.End.X.ShouldBe(20f, 0.01f);
         (line.Heart.Position.X - line.EqualsSign).ShouldBe(17f, 0.01f);
         line.Area.Position.X.ShouldBe(line.EqualsSign, 0.01f);
-        LineLayout.Of(26f, false, 10f, false, 82f, LineSize.Beside).Up.ShouldBe(0f);
-        LineLayout.Of(26f, true, 0f, false, 20f, LineSize.Beside).Shield.End.Y.ShouldBeLessThan(-31.3f);
+        LineLayout.Of(0f, 26f, false, 10f, false, 82f, LineSize.Beside).Up.ShouldBe(0f);
+        LineLayout.Of(0f, 26f, true, 0f, false, 20f, LineSize.Beside).Shield.End.Y.ShouldBeLessThan(-31.3f);
     }
 
     /// <summary>
@@ -227,8 +281,8 @@ public class LineTests
     [Fact]
     public void AChangeOfThreeDigitsWidensTheHeart()
     {
-        LineLayout loss = LineLayout.Of(60f, false, 0f, false, 1000f, LineSize.Beside);
-        LineLayout gain = LineLayout.Of(48f, true, 0f, false, 1000f, LineSize.Beside);
+        LineLayout loss = LineLayout.Of(0f, 60f, false, 0f, false, 1000f, LineSize.Beside);
+        LineLayout gain = LineLayout.Of(0f, 48f, true, 0f, false, 1000f, LineSize.Beside);
 
         loss.Heart.Size.Y.ShouldBeGreaterThan(38f);
         loss.Heart.Size.X.ShouldBe(60f - 0.76f, 0.01f);
@@ -238,8 +292,8 @@ public class LineTests
 
     /// <summary>
     ///     Makes rounds at random out of what can hurt a creature, heal it, or block for it, and compares
-    ///     the end of the worst way each can go with the forecast and the tooltip. The line has no causes,
-    ///     so the tooltip has to name each of them.
+    ///     the end of the worst way each can go with the forecast and the tooltip. The line adds its
+    ///     causes up, so the tooltip has to name each of them.
     /// </summary>
     [GameFact]
     public void EveryLineIsTrueAndTheTooltipExplainsIt()
@@ -272,6 +326,8 @@ public class LineTests
                 fight.Add(PileType.Hand, typeof(Beckon));
             if (random.Next(0, 2) == 0)
                 fight.AddOrb(typeof(LightningOrb), 3);
+            if (seed % 2 == 0)
+                fight.GiveRelic(typeof(CloakClasp)).Add(PileType.Hand, typeof(Regret));
 
             ForecastResult result = fight.Forecast()!;
 
@@ -281,6 +337,13 @@ public class LineTests
                 RoundEnd end = RoundEnd.Of(worst, null, PowerKeys.Of<PoisonPower>(), creature.IsPlayer);
                 CreatureForecast forecast = result.For(CreatureMap.IdOf(creature));
                 Math.Sign(end.Loss).ShouldBe(Math.Sign(forecast.Outcomes.Max(o => o.Loss)));
+
+                if (creature.IsPlayer)
+                {
+                    Sum sum = end.Sum;
+                    (end.Block + sum.FromHand.Amount + sum.ToHand.Amount + sum.Gain.Amount + sum.Damage.Amount)
+                        .ShouldBe(end.BlockLeft!.Value - end.Loss);
+                }
 
                 TipText? tip = TipText.Of(forecast, worst, creature.CurrentHp, null);
 

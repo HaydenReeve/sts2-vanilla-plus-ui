@@ -59,6 +59,11 @@ public sealed record GainBlock(CreatureId Target, int Amount, bool Shared = fals
     ///     say.
     /// </summary>
     public decimal? Unmodified { get; init; }
+
+    /// <summary>
+    ///     How many cards in a hand the block counts, or 0 when it doesn't count them.
+    /// </summary>
+    public int Cards { get; init; }
 }
 
 /// <summary>

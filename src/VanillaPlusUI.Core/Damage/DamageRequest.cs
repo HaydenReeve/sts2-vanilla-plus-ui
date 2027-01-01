@@ -21,4 +21,10 @@ public sealed record DamageRequest
     CreatureId? Dealer = null,
     DamageFlags Flags = DamageFlags.None,
     string? Source = null
-);
+)
+{
+    /// <summary>
+    ///     How many cards in a hand <see cref="Amount"/> counts, or 0 when it doesn't count them.
+    /// </summary>
+    public int Cards { get; init; }
+}

@@ -634,6 +634,8 @@ internal static class ForecastDisplay
         float max = creature.MaxHp;
         // A death doesn't show the shield, and neither does a loss with no block left.
         bool showsBlock = forecast.WorstHp > 0 && (end.Loss <= 0 || end.BlockLeft > 0);
+        // Block that a death leaves unused isn't on the line, so a sum with it wouldn't add up.
+        bool hasSum = (showsBlock || end.BlockLeft == 0) && !(end.Block == 0 && end.Sum.IsOneNumber);
         LineText line = new(
             end.Loss,
             showsBlock ? end.BlockLeft : null,
@@ -644,7 +646,11 @@ internal static class ForecastDisplay
                 forecast.BestHp / max,
                 end.PoisonLoss / max
             )
-        );
+        )
+        {
+            Sum = hasSum ? end.Sum : default(Sum),
+            SumBefore = hasSum ? (before ?? end).Sum : default(Sum),
+        };
         if (IsLeftToChance(creature))
             return WithOdds(line, forecast, max);
 

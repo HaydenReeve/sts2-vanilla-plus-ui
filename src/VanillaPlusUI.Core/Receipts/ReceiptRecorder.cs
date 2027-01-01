@@ -191,6 +191,7 @@ public sealed class ReceiptRecorder : IDamageStages
             line with
             {
                 Dealer = request.Dealer,
+                Cards = request.Cards,
                 Modifiers = modifiers.OfDamage(request, read!),
                 OthersBlock = OthersBlock(creature, request, before, after),
                 HpModifiers = Modifier.Totals(
@@ -242,7 +243,7 @@ public sealed class ReceiptRecorder : IDamageStages
                     { } unmodified,
                 } gain => Line(ReceiptEvent.BlockGained, gain.Source, unmodified, step, was, now) with
                 {
-                    Modifiers = modifiers.OfBlock(creature, unmodified, before),
+                    Cards = gain.Cards, Modifiers = modifiers.OfBlock(creature, unmodified, before),
                 },
                 GainBlock gain => Line(ReceiptEvent.BlockGained, gain.Source, gain.Amount, step, was, now),
                 Heal heal => Line(ReceiptEvent.Healed, heal.Source, heal.Amount, step, was, now),

@@ -395,7 +395,7 @@ internal sealed class TurnReaders
             ),
             CloakClasp when hand > 0 =>
             [
-                owned.Block(RoundStep.PlayerTurnEnd, owner, (int)(hand * vars.Block.BaseValue), source),
+                owned.Block(RoundStep.PlayerTurnEnd, owner, (int)(hand * vars.Block.BaseValue), source, hand),
             ],
             RippleBasin when !AttackedThisTurn(player) =>
             [
@@ -411,7 +411,7 @@ internal sealed class TurnReaders
             ],
             ObsidianVice when hand > 0 =>
             [
-                owned.HitRandom(RoundStep.PlayerTurnEnd, owner, vars.Damage.BaseValue * hand, source),
+                owned.HitRandom(RoundStep.PlayerTurnEnd, owner, vars.Damage.BaseValue * hand, source, hand),
             ],
             LunarPastry => [owned.GivesStars(RoundStep.PlayerAfterTurnEnd, owner, PowerKeys.Of<BlackHolePower>())],
             ParryingShield => [owned.ParryingShield(owner, vars.Block.BaseValue, vars.Damage.BaseValue, source)],
@@ -502,7 +502,7 @@ internal sealed class TurnReaders
             return new HandCard(source, 0m, DamageFlags.None, exhausts);
 
         if (card is Regret)
-            return new HandCard(source, handCount, hpLoss, exhausts);
+            return new HandCard(source, handCount, hpLoss, exhausts) { Cards = handCount };
 
         if (card.DynamicVars.Values.OfType<DamageVar>().FirstOrDefault() is
             { } damage)

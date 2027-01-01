@@ -27,8 +27,9 @@ public sealed class TurnEffects
     /// <summary>
     ///     <paramref name="target"/> gains block from <paramref name="source"/>, after the game's
     ///     modifiers. <paramref name="shared"/> marks block that Beacon of Hope passes on.
+    ///     <paramref name="cards"/> is how many cards in a hand the amount counts.
     /// </summary>
-    public ForecastEffect Block(CreatureId target, decimal amount, string source, bool shared = false)
+    public ForecastEffect Block(CreatureId target, decimal amount, string source, bool shared = false, int cards = 0)
     {
         return While(
             target,
@@ -36,7 +37,7 @@ public sealed class TurnEffects
             [
                 new GainBlock(target, (int)stages.ModifyBlock(target, amount, ledger), shared, source)
                 {
-                    Unmodified = amount,
+                    Unmodified = amount, Cards = cards,
                 },
             ]
         );
@@ -95,13 +96,15 @@ public sealed class TurnEffects
 
     /// <summary>
     ///     <paramref name="owner"/> hits one opponent at random. <paramref name="then"/> returns what comes
-    ///     after the hit on the one that chance picked, or on nobody.
+    ///     after the hit on the one that chance picked, or on nobody. <paramref name="cards"/> is how many
+    ///     cards in a hand the amount counts.
     /// </summary>
     public ForecastEffect HitRandom(
         CreatureId owner,
         decimal amount,
         string source,
-        Func<IReadOnlyList<CreatureId>, IReadOnlyList<ForecastEffect>>? then = null
+        Func<IReadOnlyList<CreatureId>, IReadOnlyList<ForecastEffect>>? then = null,
+        int cards = 0
     )
     {
         return While(
@@ -114,7 +117,9 @@ public sealed class TurnEffects
                         ledger => Opponents(owner, ledger),
                         t =>
                         [
-                            new Hit(new DamageRequest(t, amount, owner, DamageFlags.Unpowered, source)),
+                            new Hit(
+                                new DamageRequest(t, amount, owner, DamageFlags.Unpowered, source) { Cards = cards }
+                            ),
                             .. then?.Invoke([t]) ?? [],
                         ]
                     ),

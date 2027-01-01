@@ -150,6 +150,12 @@ public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, strin
     public int Times { get; init; } = 1;
 
     /// <summary>
+    ///     How many cards in a hand <see cref="Amount"/> counts, or 0 when it doesn't count them. Cloak
+    ///     Clasp, for one, gives block for each.
+    /// </summary>
+    public int Cards { get; init; }
+
+    /// <summary>
     ///     How much more HP this adds to what the creature needs. Over all lines it adds up to
     ///     <see cref="HpOutcome.Overkill"/>, so it is below zero on a line that brings the creature back.
     /// </summary>

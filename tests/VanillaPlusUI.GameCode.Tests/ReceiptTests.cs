@@ -4,12 +4,16 @@ using System.Linq;
 
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 
+using Shouldly;
+
 using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Receipts;
 using VanillaPlusUI.Forecast;
 
 using Xunit;
@@ -87,6 +91,36 @@ public class ReceiptTests
                     Orders(all.Where((_, j) => j != i).ToList()).Select(rest => (T[])[first, .. rest])
                 );
         }
+    }
+
+    /// <summary>
+    ///     These give or take 1 for each card left in your hand, which the next card you play changes.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(CloakClasp), 3)]
+    [InlineData(typeof(ObsidianVice), 3)]
+    [InlineData(typeof(Regret), 3)]
+    [InlineData(typeof(RippleBasin), 0)]
+    public void AReceiptSaysHowManyCardsAnAmountCounts(Type source, int cards)
+    {
+        using Fight fight = new();
+        bool isCard = typeof(CardModel).IsAssignableFrom(source);
+        for (int i = isCard ? 1 : 0; i < 3; i++)
+            fight.Add(PileType.Hand, typeof(DefendIronclad));
+
+        if (isCard)
+            fight.Add(PileType.Hand, source);
+        else
+            fight.GiveRelic(source);
+
+        ReceiptLine line = fight
+            .Forecast()!
+            .Receipts.Values.SelectMany(r => r.Lines)
+            .Single(l => l.Source == ModelDb.GetId(source).ToString());
+
+        line.Cards.ShouldBe(cards);
+        if (cards > 0)
+            line.Amount.ShouldBe(cards);
     }
 
     /// <summary>

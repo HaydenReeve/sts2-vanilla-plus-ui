@@ -45,6 +45,16 @@ internal sealed record LineText(int Loss, int? BlockLeft, bool InDoubt, HeartSta
     public Change BlockChange { get; init; }
 
     /// <summary>
+    ///     What comes before the equals sign. It is empty when it would say the same as what comes after.
+    /// </summary>
+    public Sum Sum { get; init; }
+
+    /// <summary>
+    ///     The sum without the hovered card.
+    /// </summary>
+    public Sum SumBefore { get; init; }
+
+    /// <summary>
     ///     What the heart or the skull has in place of <see cref="Loss"/> when chance decides: the HP that
     ///     is likely to go, as in <c>5–10</c>, or the odds of a death.
     /// </summary>
@@ -57,10 +67,10 @@ internal sealed record LineText(int Loss, int? BlockLeft, bool InDoubt, HeartSta
 }
 
 /// <summary>
-///     The line beside a health bar: an equals sign, and then how the round ends. The heart has the
-///     change in HP in it, the skull stands in for it at a death, and the shield has the block left.
-///     When a creature has both, the heart is on the shield's corner. The line keeps its nodes, and
-///     touches them only when what they show changes.
+///     The line beside a health bar: what the round adds to block and HP, an equals sign, and then how
+///     the round ends. The heart has the change in HP in it, the skull stands in for it at a death, and
+///     the shield has the block left. When a creature has both, the heart is on the shield's corner. The
+///     line keeps its nodes, and touches them only when what they show changes.
 /// </summary>
 internal sealed class Line
 {
@@ -98,6 +108,7 @@ internal sealed class Line
     };
 
     private readonly LineSize size;
+    private readonly SumRow sum;
     private Tween? blockPop;
     private Tween? hpPop;
     private (bool PastShield, float Room) place;
@@ -125,6 +136,7 @@ internal sealed class Line
         equals = Digits.Add(root, like, size.Font);
         equals.Text = "=";
         mark = Digits.AddMark(root, like, size.Font);
+        sum = new SumRow(root, like, size);
     }
 
     /// <summary>
@@ -219,7 +231,9 @@ internal sealed class Line
         int hpFont = text.Odds is not null ? ODDS_FONT :
             both ? (int)Math.Max(size.Font * 0.75f, SMALLEST_FONT) : size.Font;
         string change = text.Odds ?? TipText.Signed(-text.Loss);
+        float before = sum.Write(text.Sum, text.SumBefore);
         LineLayout layout = LineLayout.Of(
+            before,
             text.HasHeart ? Digits.WidthOf(hp, change, hpFont) : null,
             text.BlockLeft is not null,
             text.InDoubt ? Digits.WidthOf(mark, "?", size.Font) : 0f,
@@ -228,6 +242,7 @@ internal sealed class Line
             size
         );
 
+        sum.Place(layout.EqualsSign - before, -layout.Up);
         Digits.Place(equals, layout.EqualsSign, -layout.Up, size.Font);
         Digits.Place(mark, layout.Mark, -layout.Up, size.Font);
         Area = layout.Area;

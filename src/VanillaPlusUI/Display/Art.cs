@@ -113,6 +113,11 @@ internal static class Art
     /// <inheritdoc cref="HeartIcon"/>
     public static Icon ArrowIcon => BuiltIn.Arrow;
 
+    /// <summary>
+    ///     The game's sign for a card, as in the text of a run's history.
+    /// </summary>
+    public static Icon CardIcon => BuiltIn.Card;
+
     /// <summary>The question mark on an icon.</summary>
     public static Texture2D Unknown => BuiltIn.UnknownIcon;
 
@@ -315,6 +320,11 @@ internal static class Art
         public static readonly Icon Arrow = new(
             Load("atlases/ui_atlas.sprites/settings_tiny_right_arrow.tres"),
             new Rect2(0.102f, 0.047f, 0.82f, 0.906f)
+        );
+
+        public static readonly Icon Card = new(
+            Load("packed/sprite_fonts/card_icon.png"),
+            new Rect2(new Vector2(5f, 1f) / 24f, new Vector2(14f, 21f) / 24f)
         );
 
         public static readonly Texture2D UnknownIcon = Load("atlases/intent_atlas.sprites/intent_unknown.tres");

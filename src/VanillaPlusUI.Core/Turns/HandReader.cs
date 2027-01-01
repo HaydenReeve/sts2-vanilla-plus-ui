@@ -17,7 +17,13 @@ namespace VanillaPlusUI.Core.Turns;
 ///     How block and modifiers treat the damage.
 /// </param>
 /// <param name="Exhausts">Whether the card exhausts afterwards.</param>
-public sealed record HandCard(string Source, decimal Damage, DamageFlags Flags, bool Exhausts = false);
+public sealed record HandCard(string Source, decimal Damage, DamageFlags Flags, bool Exhausts = false)
+{
+    /// <summary>
+    ///     How many cards in the hand <see cref="Damage"/> counts, or 0 when it doesn't count them.
+    /// </summary>
+    public int Cards { get; init; }
+}
 
 /// <summary>
 ///     The part of a player's hand that acts as their turn ends.
@@ -79,7 +85,7 @@ public sealed class HandReader : IEffectReader
 
         foreach (HandCard card in hand.Cards)
         {
-            Hit hit = new(new DamageRequest(owner, card.Damage, owner, card.Flags, card.Source));
+            Hit hit = new(new DamageRequest(owner, card.Damage, owner, card.Flags, card.Source) { Cards = card.Cards });
             yield return new Deferred(ledger => ledger[owner].IsAlive ? [hit] : []);
 
             if (card.Exhausts)
