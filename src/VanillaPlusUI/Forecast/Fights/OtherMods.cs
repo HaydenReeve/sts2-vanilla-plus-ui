@@ -908,7 +908,7 @@ internal static class OtherMods
     /// <summary>
     ///     Whether none of a mod's <paramref name="patches"/> does anything in <paramref name="now"/>, and
     ///     the game's own code runs. What they write down for each other can hold anything by the time
-    ///     they run again. A patch on another hook of the same model only matters for what it wrote down.
+    ///     they run again.
     /// </summary>
     private static bool PassBy(IReadOnlyList<Patch> patches, Situation now)
     {
@@ -928,16 +928,9 @@ internal static class OtherMods
                     states.Clear();
 
                 on = patch.On;
-                Trace? next = patch.Method is null ? null : PassBy(patch.Method, on, now, states, last);
-
-                if (next is null
-                    && patch.Method is not null
-                    && IsApart(on, now.Called)
-                    && CodeOf(patch.Method) is
-                    {
-                        IsRead: true,
-                    } code)
-                    next = (last ?? new Trace(now.At.Steps, null, now.At.Memory)).Forget(code.Notes);
+                Trace? next = patch.Method is null
+                    ? null
+                    : PassBy(patch.Method, on, now, states, last) ?? NotesApart(patch.Method, on, now, last);
 
                 if (next is null)
                 {
@@ -953,6 +946,22 @@ internal static class OtherMods
 
             from = last;
         }
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="from"/> with what <paramref name="patch"/> may have written down in an
+    ///     earlier hook, or <see langword="null"/> when that can't be read or <paramref name="on"/> isn't
+    ///     another hook of the same model. Nothing else it does there is part of this call.
+    /// </summary>
+    private static Trace? NotesApart(MethodInfo patch, MethodBase on, Situation now, Trace? from)
+    {
+        return IsApart(on, now.Called)
+            && CodeOf(patch) is
+            {
+                IsRead: true,
+            } code
+                ? (from ?? new Trace(now.At.Steps, null, now.At.Memory)).Forget(code.Notes)
+                : null;
     }
 
     /// <summary>

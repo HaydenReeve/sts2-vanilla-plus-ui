@@ -754,12 +754,13 @@ internal sealed class CardPlays
 
     /// <summary>
     ///     Returns <paramref name="from"/> with what <paramref name="listener"/> may write down in
-    ///     <paramref name="hook"/>, or <see langword="null"/> when it may do anything else there. It is told
-    ///     of each power that changes, because most listeners only answer one of them.
+    ///     <paramref name="hook"/>, or <see langword="null"/> when it may do anything else there, or the
+    ///     card writes in itself, as it has read its own numbers by now. Most listeners only answer one
+    ///     power, so this names each one that the card gives, unless what answers those may give others.
     /// </summary>
     private Trace? NotesIn(AbstractModel listener, string hook, MethodInfo method, Trace from)
     {
-        IEnumerable<AnyPower?> told = empowering.Contains(hook)
+        IEnumerable<AnyPower?> told = empowering.Contains(hook) && !from.Steps.Any(vocabulary.IsAnswered)
             ? from
                 .Steps.OfType<CardPower>()
                 .SelectMany(CardVocabulary.GivenBy)
@@ -772,7 +773,6 @@ internal sealed class CardPlays
             changed = power;
             Trace? noted = Answer(listener, method, from);
             changed = null;
-            // The card has already read its own numbers by now.
             if (noted is null
                 || noted.Steps.Count > from.Steps.Count
                 || (listener == card && noted.Memory.Count > from.Memory.Count))

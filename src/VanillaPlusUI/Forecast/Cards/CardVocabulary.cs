@@ -305,7 +305,6 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
         bool answered = acted && at.Steps.Any(IsAnswered);
         bool damaged = answered || (acted && at.Steps.Any(s => s is CardDamage or CardMaxHp));
-        bool orbed = acted && OrbsGivePowers() && at.Steps.Any(s => s is CardOrbs);
 
         return holder switch
         {
@@ -313,10 +312,10 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             {
                 "_currentHp" or "_maxHp" => !damaged,
                 "_block" => !damaged && !(acted && at.Steps.Any(s => s is CardBlock)),
-                "_powers" => !orbed && !(acted && at.Steps.Any(s => s is CardPower)) && !(acted && MayHit(at.Steps, creature)),
+                "_powers" => !(acted && MayChangePowers(at.Steps, creature)),
                 _ => true,
             },
-            PowerModel power => (!orbed && !(acted && (MayChange(at.Steps, power) || MayHit(at.Steps, power.Owner))))
+            PowerModel power => !(acted && MayChange(at.Steps, power))
                 || field.Name is "_owner" or "_applier" or "_target" or "_dynamicVars",
             CombatHistory => !acted && !Played,
             CardPile => field.Name != "_cards",
@@ -534,14 +533,24 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     }
 
     /// <summary>
-    ///     Whether a power that <paramref name="steps"/> give may change <paramref name="power"/>. It does when
-    ///     that is the same one, and Artifact goes down for a debuff. Anything may when something answers it.
+    ///     Whether <paramref name="steps"/> may give <paramref name="creature"/> a power, or take one away.
+    /// </summary>
+    private bool MayChangePowers(IEnumerable<object> steps, Creature creature)
+    {
+        return steps.Any(s => s is CardPower || (s is CardOrbs && OrbsGivePowers()) || MayHit(s, creature));
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="steps"/> may change <paramref name="power"/>. A power that they give does
+    ///     when it is the same one, and Artifact goes down for a debuff. Anything may when something answers
+    ///     the power that they give.
     /// </summary>
     private bool MayChange(IEnumerable<object> steps, PowerModel power)
     {
-        return steps
-            .OfType<CardPower>()
-            .Any(s => power is ArtifactPower || IsAnswered(s) || GivenBy(s).Any(g => g.GetType() == power.GetType()));
+        return steps.Any(s => s is CardPower given
+            ? power is ArtifactPower || IsAnswered(s) || GivenBy(given).Any(g => g.GetType() == power.GetType())
+            : (s is CardOrbs && OrbsGivePowers()) || MayHit(s, power.Owner)
+        );
     }
 
     /// <summary>
@@ -552,11 +561,6 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     {
         PowerModel given = PowerKeys.ModelOf(step.PowerId);
         return given is ITemporaryPower lent ? [given, lent.InternallyAppliedPower] : [given];
-    }
-
-    private static bool MayHit(IEnumerable<object> steps, Creature creature)
-    {
-        return steps.Any(s => MayHit(s, creature));
     }
 
     /// <summary>
