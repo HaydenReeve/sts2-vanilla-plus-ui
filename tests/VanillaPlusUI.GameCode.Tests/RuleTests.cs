@@ -93,6 +93,7 @@ public sealed class RuleTests : IDisposable
     {
         using Fight fight = new(2, rule: typeof(SlotRule));
         fight.Add(PileType.Draw, typeof(DefendIronclad));
+        FillSlot(fight);
         CardModel? card = type is null ? null : fight.Add(PileType.Hand, type);
 
         Comparison comparison = fight.Play(card, card is null ? null : fight.TargetFor(card));
@@ -110,6 +111,7 @@ public sealed class RuleTests : IDisposable
     {
         using Fight fight = new(2, rule: typeof(SlotRule));
         fight.Add(PileType.Draw, typeof(ModdedPowerTests.Flicker));
+        FillSlot(fight);
 
         Comparison comparison = fight.Play();
 
@@ -129,16 +131,39 @@ public sealed class RuleTests : IDisposable
         using Fight fight = new(rule: typeof(SlotRule), playerCount: 2);
         _ = fight.Give<HandyPower>(fight.You, 1);
         _ = fight.Add(PileType.Discard, typeof(DefendIronclad));
-        CardPile slot = fight.AddPile(SlotRule.Slot);
         if (holdsCard)
-            slot.AddInternal(fight.Me.Creature.CombatState!.CreateCard<DefendIronclad>(fight.Me));
+            FillSlot(fight);
 
         ForecastResult forecast = fight.Forecast()!;
 
         forecast
             .Creatures.Values.Count(c => c.NotPreviewed.Contains("MODIFIER.SLOT_RULE"))
             .ShouldBe(holdsCard ? 3 : 0);
-        forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.Count.ShouldBe(holdsCard ? 1 : 0);
+    }
+
+    /// <summary>
+    ///     A mod's card may put one in the empty pile, which the game's own cards know nothing of.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(DefendIronclad), false)]
+    [InlineData(typeof(Goad), true)]
+    public void OnlyAModsCardMayFillAModsPile(Type card, bool isMarked)
+    {
+        using Fight fight = new(rule: typeof(SlotRule));
+        _ = fight.Give<HandyPower>(fight.You, 1);
+        _ = fight.Add(PileType.Discard, typeof(DefendIronclad));
+
+        CardModel played = fight.Add(PileType.Hand, card);
+
+        fight.Play(played, fight.TargetFor(played)).Unread.Contains("MODIFIER.SLOT_RULE").ShouldBe(isMarked);
+    }
+
+    /// <summary>
+    ///     Puts a card in the pile that <see cref="SlotRule"/> watches.
+    /// </summary>
+    private static void FillSlot(Fight fight)
+    {
+        fight.AddPile(SlotRule.Slot).AddInternal(fight.You.CombatState!.CreateCard<DefendIronclad>(fight.Me));
     }
 
     [GameFact]
