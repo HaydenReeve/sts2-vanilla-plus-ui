@@ -145,6 +145,27 @@ public class ModdedPowerTests
     }
 
     /// <summary>
+    ///     The power takes HP as the enemy's turn starts and gives it back as that ends, but no more than
+    ///     it took. Nobody can say how much that is. The enemy therefore stays in doubt. You don't.
+    /// </summary>
+    [GameTheory]
+    [InlineData(5, 70)]
+    [InlineData(40, 80)]
+    public void APowerThatHurtsAnEnemyBeforeItsMoveIsForecast(int amount, int left)
+    {
+        using Fight fight = new();
+        fight.Give<SappedPower>(fight.Enemies[0], amount);
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        CreatureForecast you = forecast.For(CreatureMap.IdOf(fight.You));
+        (you.Likeliest.Hp, you.NotPreviewed.Count).ShouldBe((left, 0));
+        forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NeverActs.ShouldBe(amount == 40);
+        fight.EndTurn();
+        fight.You.CurrentHp.ShouldBe(left);
+    }
+
+    /// <summary>
     ///     The power writes down the first hit. Its Block stops the second, and every hit after that finds
     ///     the same as the one before it, so the power's code is followed once for all of them.
     /// </summary>
@@ -170,27 +191,6 @@ public class ModdedPowerTests
             result!.For(CreatureMap.IdOf(fight.You)).Likeliest.Hp.ShouldBe(fight.You.CurrentHp - hits + 1);
             return follows.Made;
         }
-    }
-
-    /// <summary>
-    ///     The power takes HP as the enemy's turn starts and gives it back as that ends, but no more than
-    ///     it took. Nobody can say how much that is. The enemy therefore stays in doubt. You don't.
-    /// </summary>
-    [GameTheory]
-    [InlineData(5, 70)]
-    [InlineData(40, 80)]
-    public void APowerThatHurtsAnEnemyBeforeItsMoveIsForecast(int amount, int left)
-    {
-        using Fight fight = new();
-        fight.Give<SappedPower>(fight.Enemies[0], amount);
-
-        ForecastResult forecast = fight.Forecast()!;
-
-        CreatureForecast you = forecast.For(CreatureMap.IdOf(fight.You));
-        (you.Likeliest.Hp, you.NotPreviewed.Count).ShouldBe((left, 0));
-        forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NeverActs.ShouldBe(amount == 40);
-        fight.EndTurn();
-        fight.You.CurrentHp.ShouldBe(left);
     }
 
     [GameTheory]
