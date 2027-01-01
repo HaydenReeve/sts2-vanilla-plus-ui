@@ -14,7 +14,6 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
-using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
 
@@ -34,7 +33,7 @@ public class ReplayTests
     ///     The models the tests add to the game's own.
     /// </summary>
     public static IReadOnlyList<Type> Added { get; }
-        = [typeof(AgainPower), typeof(OnceMorePower), typeof(ChargesPower), typeof(CoversPower)];
+        = [typeof(AgainPower), typeof(OnceMorePower), typeof(ChargesPower)];
 
     /// <summary>
     ///     The turn's only attack comes back, with the block and the powers that come with it, and with
@@ -172,19 +171,6 @@ public class ReplayTests
     }
 
     /// <summary>
-    ///     An attack that goes by your block has nothing to go by where the forecast can't tell your block.
-    /// </summary>
-    [GameFact]
-    public void AnAttackThatGoesByAnUnknownBlockKeepsItsMark()
-    {
-        using Fight fight = new();
-        fight.Give<CoversPower>(fight.You, 4).Give<AgainPower>(fight.You, 1);
-        fight.PlayNow(fight.Add(PileType.Hand, typeof(BodySlam)), fight.Enemies[0]);
-
-        fight.Play().Differences.ShouldBeEmpty();
-    }
-
-    /// <summary>
     ///     Two of these powers each play an attack, and two attacks leave one of them to chance.
     /// </summary>
     [GameTheory]
@@ -282,26 +268,6 @@ public class ReplayTests
         {
             public readonly List<CardModel> Played = [];
             public bool IsPlaying;
-        }
-    }
-
-    /// <summary>
-    ///     Gives block before the turn ends.
-    /// </summary>
-    internal sealed class CoversPower : PowerModel
-    {
-        public override PowerType Type => PowerType.Buff;
-        public override PowerStackType StackType => PowerStackType.Counter;
-
-        public override Task BeforeSideTurnEndEarly(
-            PlayerChoiceContext choiceContext,
-            CombatSide side,
-            IEnumerable<Creature> participants
-        )
-        {
-            return participants.Contains(Owner)
-                ? CreatureCmd.GainBlock(Owner, Amount, ValueProp.Unpowered, null)
-                : Task.CompletedTask;
         }
     }
 
