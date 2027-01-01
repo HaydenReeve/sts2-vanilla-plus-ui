@@ -22,10 +22,9 @@ namespace VanillaPlusUI.Forecast.Cards;
 ///     Forecasts a card that something plays by itself as the players' turn ends. It reads the card as
 ///     <see cref="CardPlays"/> does for a preview, and plays it among the other effects of the turn.
 ///     The live fight still has to answer for the card. So everyone is in doubt once the end of the
-///     turn has killed a creature, given or taken a power, or played another card. What
-///     <c>shared</c> contains answers a change first, whatever card is played. That is for the
-///     counts of what a turn has seen. They go up before an effect that answers the same loss deals
-///     more damage.
+///     turn has killed a creature, given or taken a power, or played another card. What <c>shared</c>
+///     contains answers a change first, whatever card is played. That is for the counts of what a turn
+///     has seen. They go up before an effect that answers the same loss deals more damage.
 /// </summary>
 internal sealed class AutoPlays
 (

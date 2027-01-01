@@ -271,9 +271,7 @@ public class ReplayTests
         }
     }
 
-    /// <summary>
-    ///     Gives energy before the turn ends.
-    /// </summary>
+    /// <summary>Gives energy before the turn ends.</summary>
     internal sealed class ChargesPower : PowerModel
     {
         public override PowerType Type => PowerType.Buff;
