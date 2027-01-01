@@ -24,6 +24,7 @@ using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
 
+using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Forecast;
 using VanillaPlusUI.Forecast.Fights;
@@ -44,12 +45,18 @@ public class ModdedPowerTests
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
         typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
+        typeof(StirredPower),
     ];
 
     /// <summary>
     ///     How often something has asked who listens in the fight.
     /// </summary>
     private static int listens;
+
+    /// <summary>
+    ///     How often the forecast has followed some code.
+    /// </summary>
+    private static int follows;
 
     /// <summary>
     ///     The Strength changes only the enemy's next attacks.
@@ -164,6 +171,51 @@ public class ModdedPowerTests
     private static void CountListen()
     {
         listens++;
+    }
+
+    /// <summary>
+    ///     The power writes down the first hit. Its Block stops the second, and every hit after that finds
+    ///     the same as the one before it, so the power's code is followed once for all of them.
+    /// </summary>
+    [GameFact]
+    public void MoreHitsAfterANoteFollowNoMoreCode()
+    {
+        Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Follows");
+        harmony.Patch(
+            AccessTools.Method(typeof(CodeTracer), nameof(CodeTracer.Trace)),
+            new HarmonyMethod(typeof(ModdedPowerTests), nameof(CountFollow))
+        );
+
+        try
+        {
+            int few = FollowsWith(3);
+            few.ShouldBePositive();
+            FollowsWith(12).ShouldBe(few);
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+
+        static int FollowsWith(int hits)
+        {
+            using Fight fight = new();
+            fight.Attack(fight.Enemies[0], 1, hits).Give<StirredPower>(fight.You, 1);
+            fight.Forecast();
+            KnownAnswers.EndMoment();
+            follows = 0;
+            ForecastResult? result = null;
+            KnownAnswers
+                .TryWith(() => result = ForecastService.TryForecast(TimeSpan.FromSeconds(30)))
+                .ShouldBeTrue();
+            result!.For(CreatureMap.IdOf(fight.You)).Likeliest.Hp.ShouldBe(fight.You.CurrentHp - hits + 1);
+            return follows;
+        }
+    }
+
+    private static void CountFollow()
+    {
+        follows++;
     }
 
     /// <summary>
@@ -350,6 +402,33 @@ public class ModdedPowerTests
         {
             if (side == Owner.Side)
                 await CreatureCmd.Damage(choiceContext, Owner, Amount, ValueProp.Move, null, null);
+        }
+    }
+
+    /// <summary>
+    ///     Gives its owner Block the first time that something hurts them.
+    /// </summary>
+    private sealed class StirredPower : PowerModel
+    {
+        private int hurt;
+
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterDamageReceived(
+            PlayerChoiceContext choiceContext,
+            Creature target,
+            DamageResult result,
+            ValueProp props,
+            Creature? dealer,
+            CardModel? cardSource
+        )
+        {
+            if (target != Owner || hurt > 0)
+                return;
+
+            hurt = 1;
+            await CreatureCmd.GainBlock(Owner, Amount, ValueProp.Unpowered, null);
         }
     }
 

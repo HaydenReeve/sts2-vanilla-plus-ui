@@ -624,10 +624,15 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             ["dealer"] = dealer,
             ["cardSource"] = null,
             ["props"] = (int)props,
-            ["result"] = new DamageResult(target, props)
-            {
-                BlockedDamage = hit.Blocked, UnblockedDamage = hit.HpLost, WasFullyBlocked = hit.WasBlocked,
-            },
+            // The same result each time, so that FightCode knows the hit again.
+            ["result"] = KnownAnswers.Keep(
+                combat,
+                (nameof(DamageResult), target, props, hit.Blocked, hit.HpLost, hit.WasBlocked),
+                () => new DamageResult(target, props)
+                {
+                    BlockedDamage = hit.Blocked, UnblockedDamage = hit.HpLost, WasFullyBlocked = hit.WasBlocked,
+                }
+            ),
         };
     }
 
