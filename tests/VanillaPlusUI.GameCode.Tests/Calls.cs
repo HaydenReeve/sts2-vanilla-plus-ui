@@ -5,7 +5,7 @@ using HarmonyLib;
 namespace VanillaPlusUI.GameCode.Tests;
 
 /// <summary>
-///     Counts the calls of one method, for a test of how much work something takes. Only one can count
+///     Counts the calls of one method, for a test of how much work something does. Only one can count
 ///     at a time.
 /// </summary>
 internal sealed class Calls : IDisposable

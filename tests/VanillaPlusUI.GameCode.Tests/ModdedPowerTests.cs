@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 
 using Godot;
 
+using HarmonyLib;
+
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
