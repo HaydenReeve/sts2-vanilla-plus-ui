@@ -127,7 +127,8 @@ internal static class Headless
                      .Concat(HoveredCardTests.Added)
                      .Concat(ModdedRelicTests.Added)
                      .Concat(WaningPowerTests.Added)
-                     .Append(CostTests.Added))
+                     .Append(CostTests.Added)
+                     .Append(MismatchTests.Added))
             ModelDb.Inject(added);
 
         AssemblyInfo.Init();

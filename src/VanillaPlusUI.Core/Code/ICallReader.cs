@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Threading;
 
 namespace VanillaPlusUI.Core.Code;
 
@@ -41,6 +42,15 @@ public interface ICallReader
     ///     what they hold, or <see langword="null"/> when it may do anything else.
     /// </summary>
     IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method);
+
+    /// <summary>
+    ///     Whether nothing around the code has filled in <paramref name="scope"/>, an
+    ///     <see cref="AsyncLocal{T}"/> that keeps a value for the length of a call.
+    /// </summary>
+    bool IsUnset(FieldInfo scope, ITracePoint at)
+    {
+        return false;
+    }
 }
 
 /// <summary>Where a trace is when it meets a call.</summary>

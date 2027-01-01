@@ -368,6 +368,27 @@ public class CodeTracerTests
     }
 
     [Fact]
+    public void WhatIsKeptForACallIsNothingWhereNothingAroundItSetsIt()
+    {
+        TraceAlone(nameof(Cards.HitsDuringACall)).ShouldBeEmpty();
+        TraceAlone(nameof(Cards.HitsDuringItsOwnCall)).ShouldBe(["Hit 6"]);
+    }
+
+    /// <summary>
+    ///     .NET puts back what an <c>async</c> method was called with once the method returns.
+    /// </summary>
+    [Fact]
+    public void WhatIsKeptForACallIsGoneOnceItEnds()
+    {
+        TraceAlone(nameof(Cards.HitsAfterACallThatEnded)).ShouldBe(["Hit 6"]);
+    }
+
+    private static IEnumerable<object>? TraceAlone(string card)
+    {
+        return new CodeTracer(new HitReader { IsAlone = true }).Trace(typeof(Cards).GetMethod(card)!, [])?.Steps;
+    }
+
+    [Fact]
     public void CodeThatSetsAFieldOfSomethingUnknownCannotBeRead()
     {
         Assert.Null(Trace(nameof(Cards.SetsAField)));
@@ -495,6 +516,11 @@ public class CodeTracerTests
     {
         public int Hits { get; private set; }
 
+        /// <summary>
+        ///     Whether nothing runs around the code.
+        /// </summary>
+        public bool IsAlone { get; init; }
+
         public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
         {
             if (method.Name == nameof(Cards.Later))
@@ -520,6 +546,11 @@ public class CodeTracerTests
         public bool CanWrite(FieldInfo field)
         {
             return !field.IsStatic;
+        }
+
+        public bool IsUnset(FieldInfo scope, ITracePoint at)
+        {
+            return IsAlone;
         }
 
         public IReadOnlyCollection<FieldInfo>? NotesOf(MethodBase method)
@@ -830,6 +861,20 @@ public class CodeTracerTests
         {
             if (calling.Value)
                 await Hit(6);
+        }
+
+        public static async Task HitsDuringItsOwnCall()
+        {
+            calling.Value = true;
+            if (calling.Value)
+                await Hit(6);
+        }
+
+        public static async Task HitsAfterACallThatEnded()
+        {
+            await HitsDuringItsOwnCall();
+            if (calling.Value)
+                await Hit(3);
         }
 
         public static async Task SetsAField(object pile)
