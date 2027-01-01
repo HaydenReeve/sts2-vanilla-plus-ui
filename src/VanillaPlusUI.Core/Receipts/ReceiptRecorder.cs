@@ -17,7 +17,7 @@ namespace VanillaPlusUI.Core.Receipts;
 public sealed class ReceiptRecorder : IDamageStages
 {
     private readonly IReadOnlyList<CreatureId> creatures;
-    private readonly List<(CreatureId Receiver, decimal Amount, HpLossPhase Phase)> hpLosses = new();
+    private readonly List<(CreatureId Receiver, decimal Amount, HpLossPhase Phase, Ledger Read)> hpLosses = new();
     /// <summary>
     ///     The creatures that have no receipt, because something in theirs threw.
     /// </summary>
@@ -34,7 +34,8 @@ public sealed class ReceiptRecorder : IDamageStages
     private CreatureId? ahead;
 
     /// <summary>
-    ///     The state the hit in progress reads. A hit after the creature's death reads it as alive.
+    ///     The state that the damage of the hit in progress goes by. A hit after the creature's death reads
+    ///     it as alive.
     /// </summary>
     private Ledger? read;
 
@@ -97,7 +98,7 @@ public sealed class ReceiptRecorder : IDamageStages
         out IReadOnlyList<PowerRef> modifiers
     )
     {
-        hpLosses.Add((receiver, amount, phase));
+        hpLosses.Add((receiver, amount, phase, ledger));
         return stages.ModifyHpLost(request, receiver, amount, phase, ledger, out modifiers);
     }
 
@@ -194,7 +195,7 @@ public sealed class ReceiptRecorder : IDamageStages
                 Modifiers = modifiers.OfDamage(request, read!),
                 OthersBlock = OthersBlock(creature, request, before, after),
                 HpModifiers = Modifier.Totals(
-                    hpLosses.SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, read!))
+                    hpLosses.SelectMany(l => modifiers.OfHpLost(request, l.Receiver, l.Amount, l.Phase, l.Read))
                 ),
             },
             Aftermath(was, now)

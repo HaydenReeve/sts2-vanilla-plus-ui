@@ -162,14 +162,13 @@ internal static class UnreadEffects
     );
 
     /// <summary>
-    ///     What plays a card or attacks by itself.
+    ///     What attacks by itself, or plays a card that only the game can find.
     /// </summary>
     private static readonly OverrideFinder players = new(
         typeof(AbstractModel).Assembly,
         [.. hooks, nameof(AbstractModel.AfterDamageGiven), nameof(AbstractModel.AfterDamageReceived)],
         m => m.DeclaringType == typeof(DamageCmd)
-            || ((m.DeclaringType == typeof(CardCmd) || m.DeclaringType == typeof(CardPileCmd))
-                && m.Name.StartsWith("AutoPlay", StringComparison.Ordinal))
+            || (m.DeclaringType == typeof(CardPileCmd) && m.Name.StartsWith("AutoPlay", StringComparison.Ordinal))
     );
 
     private static readonly (OverrideFinder Starts, OverrideFinder Answers) discards = Chain(
@@ -365,8 +364,8 @@ internal static class UnreadEffects
 
     /// <summary>
     ///     Whether a relic or a power of <paramref name="type"/>, which another mod adds, changes HP or
-    ///     block in a way that <see cref="ReactionReader"/> can follow. What triggers an orb, or has a
-    ///     card or an attack played, isn't one.
+    ///     block in a way that <see cref="ReactionReader"/> can follow. What triggers an orb, attacks, or
+    ///     plays a card from a pile isn't one.
     /// </summary>
     public static bool MayFollow(Type type)
     {

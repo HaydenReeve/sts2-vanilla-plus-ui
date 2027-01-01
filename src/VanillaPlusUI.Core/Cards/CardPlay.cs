@@ -15,4 +15,10 @@ namespace VanillaPlusUI.Core.Cards;
 /// <param name="Steps">
 ///     What the card does, in order, or <see langword="null"/> when that can't be read for certain.
 /// </param>
-public sealed record CardPlay(string CardId, CreatureId Owner, IReadOnlyList<CardStep>? Steps);
+public sealed record CardPlay(string CardId, CreatureId Owner, IReadOnlyList<CardStep>? Steps)
+{
+    /// <summary>
+    ///     The adapter's own card, which the modifiers of its hits look at.
+    /// </summary>
+    public object? Card { get; init; }
+}

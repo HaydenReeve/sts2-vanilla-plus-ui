@@ -31,3 +31,17 @@ public enum DamageFlags
     /// </summary>
     Card = 8,
 }
+
+/// <summary>
+///     What the properties of a hit say together.
+/// </summary>
+public static class DamageFlagsExtensions
+{
+    /// <summary>
+    ///     Whether the game counts a hit with these <paramref name="flags"/> as an attack.
+    /// </summary>
+    public static bool IsPoweredAttack(this DamageFlags flags)
+    {
+        return flags.HasFlag(DamageFlags.Move) && !flags.HasFlag(DamageFlags.Unpowered);
+    }
+}

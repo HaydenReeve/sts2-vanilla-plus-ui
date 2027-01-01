@@ -36,13 +36,19 @@ internal sealed class FightCode
     private readonly LedgerListeners listeners;
     private readonly CreatureMap map;
 
+    /// <summary>
+    ///     What each move and each answer has been read to do after the same notes, with what it was given
+    ///     and what it asked about the round. Most branches give the same, and so do most cards.
+    /// </summary>
+    private readonly Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?, bool?, KnownAnswers.Values),
+        List<(object?[] Given, FightVocabulary Asked, Trace? Trace)>> known;
 
     /// <summary>
-    ///     What each move and each answer has been read to do, with what it was given and what it asked
-    ///     about the round. Most branches give the same, and so do most cards.
+    ///     What <see cref="Notes"/> has read of each creature with the powers and notes it has by then. Few
+    ///     creatures have any notes, and the code of everything that answers something asks for them.
     /// </summary>
-    private readonly Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?, bool?),
-        List<(object?[] Given, FightVocabulary Asked, Trace? Trace)>> known;
+    private readonly Dictionary<(CreatureId, ImmutableSortedDictionary<string, int>),
+        IReadOnlyList<KeyValuePair<(object, object), object?>>> noted = new();
 
     private readonly ITurnStages stages;
     private readonly PlayerTurns turns;
@@ -54,10 +60,16 @@ internal sealed class FightCode
     public OrbEffects? Orbs { get; set; }
 
     /// <summary>
-    ///     What the card being previewed may have written down by the time something answers it. See
-    ///     <see cref="PlayedCard.InDoubt"/>.
+    ///     Plays the cards that the code plays by itself. This is <see langword="null"/> while a card is
+    ///     previewed, because that one would change what the other meets, and everyone is in doubt.
     /// </summary>
-    public ImmutableDictionary<(object Holder, object Name), object?> InDoubt { get; init; } = Trace.Empty.Memory;
+    public AutoPlays? AutoPlays { get; set; }
+
+    /// <summary>
+    ///     What a card that has been played may have written down by the time something answers it or the
+    ///     round goes on. See <see cref="PlayedCard.InDoubt"/>.
+    /// </summary>
+    public ImmutableDictionary<(object Holder, object Name), object?> InDoubt { get; set; } = Trace.Empty.Memory;
 
     /// <summary>
     ///     Creates a reader of the code in one fight.
@@ -81,7 +93,7 @@ internal sealed class FightCode
             : KnownAnswers.Keep(
                 combat,
                 nameof(FightCode),
-                () => new Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?, bool?),
+                () => new Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?, bool?, KnownAnswers.Values),
                     List<(object?[], FightVocabulary, Trace?)>>()
             );
     }
@@ -196,6 +208,7 @@ internal sealed class FightCode
 
         IReadOnlyList<ForecastEffect> Do(Trace part, Ledger now)
         {
+            part = LeaveOwnData(part, listener, step);
             bool forgets = (plays || isFollowed) && Forgets(part, notes);
             if (part.Steps.Any(s => s is MoveAttack)
                 || (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener, step)))
@@ -215,6 +228,25 @@ internal sealed class FightCode
                 ? unread(now)
                 : effects;
         }
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="trace"/> without what <paramref name="listener"/> has written in the data
+    ///     that is its alone. Its later hooks read that as <see cref="InDoubt"/>, and none of them may ask
+    ///     for it again in the round.
+    /// </summary>
+    private Trace LeaveOwnData(Trace trace, AbstractModel listener, RoundStep step)
+    {
+        if (step == RoundStep.CardPlay
+            || !UnreadEffects.MayFollow(listener.GetType())
+            || listener is not PowerModel power
+            || LedgerListeners.DataOf(power) is not
+                { } data
+            || ModelCode.HasStages(power.GetType()))
+            return trace;
+
+        InDoubt = InDoubt.SetItems(Trace.Empty.Or(trace).Memory.Where(m => m.Key.Holder == data));
+        return trace with { Memory = trace.Memory.RemoveRange(trace.Memory.Keys.Where(k => k.Holder == data)) };
     }
 
     private static bool IsLeft(ForecastEffect effect, Ledger ledger)
@@ -298,7 +330,9 @@ internal sealed class FightCode
 
     /// <summary>
     ///     Follows <paramref name="method"/> of <paramref name="model"/>, or returns what it did the last
-    ///     time that it was given the same and the round gave it the same answers.
+    ///     time that it was given the same after the same <paramref name="notes"/>, and the round gave it
+    ///     the same answers. It follows a card's own play every time, because that finds out why the card
+    ///     has no preview, which the log says.
     /// </summary>
     private (FightVocabulary Asked, Trace? Trace) Follow(
         AbstractModel model,
@@ -311,12 +345,13 @@ internal sealed class FightCode
         bool? lives = null
     )
     {
-        // The log says why a card has no preview, which following its code finds out.
-        bool isKept = notes.Count == 0 && step != RoundStep.CardPlay;
+        Trace from = Trace.Empty with { Memory = notes };
+        (MethodBase, AbstractModel, RoundStep, Creature?, bool?, KnownAnswers.Values) question
+            = (method, model, step, picked, lives, KnownAnswers.Values.Of(from));
         List<(object?[] Given, FightVocabulary Asked, Trace? Trace)>? before = null;
 
-        if (isKept && !known.TryGetValue((method, model, step, picked, lives), out before))
-            known[(method, model, step, picked, lives)] = before = [];
+        if (step != RoundStep.CardPlay && !known.TryGetValue(question, out before))
+            known[question] = before = [];
 
         foreach ((object?[] given, FightVocabulary asked, Trace? found) in before ?? [])
         {
@@ -330,7 +365,7 @@ internal sealed class FightCode
             IsAnswer = method.IsVirtual && !ModelCode.SaysSide(method),
         };
         CodeTracer tracer = new(vocabulary);
-        Trace? trace = ModelCode.Follow(tracer, method, values, Trace.Empty with { Memory = notes });
+        Trace? trace = ModelCode.Follow(tracer, method, values, from);
         if (trace is null && step != RoundStep.CardPlay && (lives is not null || vocabulary.Asked is null))
             ForecastLog.Acts(model, method, tracer.Stopped);
 
@@ -371,6 +406,10 @@ internal sealed class FightCode
             {
                 MoveAttack hits => attack(hits),
                 OrbCommand command => [Orbs!.Do(command, at)],
+                CardAgain card =>
+                [
+                    new Deferred(l => AutoPlays?.Play(card, model, l) ?? AutoPlays.InDoubt(model, l)),
+                ],
                 CardStep
                 {
                     Target: CardTarget.One
@@ -409,28 +448,33 @@ internal sealed class FightCode
     /// </summary>
     private ImmutableDictionary<(object, object), object?> Notes(Ledger ledger)
     {
-        // Few rounds hold any, and the code of everything that answers something asks for them.
-        if (!ledger.Creatures.Any(HasNotes))
-            return Trace.Empty.Memory;
+        ImmutableDictionary<(object, object), object?> notes = Trace.Empty.Memory;
 
-        return Trace.Empty.Memory.SetItems(
-            from state in ledger.Creatures
-            where HasNotes(state)
-            from model in ModelsOf(map[state.Id])
-            from note in LedgerListeners.NotesOn(model, state)
-            select KeyValuePair.Create<(object, object), object?>((model, note.Field), note.Value)
-        );
-
-        static bool HasNotes(CreatureState state)
+        foreach (CreatureState state in ledger.Creatures)
         {
-            foreach ((string key, _) in state.Powers)
-            {
-                if (PowerKeys.IsNote(key))
-                    return true;
-            }
+            if (!noted.TryGetValue(
+                    (state.Id, state.Powers),
+                    out IReadOnlyList<KeyValuePair<(object, object), object?>>? found
+                ))
+                noted[(state.Id, state.Powers)] = found = NotesOf(state);
 
-            return false;
+            if (found.Count > 0)
+                notes = notes.SetItems(found);
         }
+
+        return notes;
+    }
+
+    private IReadOnlyList<KeyValuePair<(object, object), object?>> NotesOf(CreatureState state)
+    {
+        return state.Powers.Keys.Any(PowerKeys.IsNote)
+            ? ModelsOf(map[state.Id])
+                .SelectMany(m => LedgerListeners
+                    .NotesOn(m, state)
+                    .Select(n => KeyValuePair.Create<(object, object), object?>((m, n.Field), n.Value))
+                )
+                .ToList()
+            : [];
     }
 
     /// <summary>

@@ -46,7 +46,6 @@ public sealed class ForecastRun
     /// </summary>
     private readonly HashSet<CreatureId> players;
 
-    private readonly IReactiveReader[] reactors;
     private readonly IEffectReader[] readers;
     private readonly ReceiptRecorder? recorder;
     private readonly DamageResolver resolver;
@@ -58,6 +57,16 @@ public sealed class ForecastRun
     ///     pushes another resumes once that one has finished.
     /// </summary>
     private readonly Stack<IEnumerator> work = new();
+
+    /// <summary>
+    ///     The card that something in the round is playing now, or <see langword="null"/>.
+    /// </summary>
+    private AutoPlay? playing;
+
+    /// <summary>
+    ///     What answers a change now, which is the card's own while one is <see cref="playing"/>.
+    /// </summary>
+    private IReactiveReader[] reactors;
 
     private int steps;
     private bool truncated;
@@ -311,7 +320,7 @@ public sealed class ForecastRun
     private IReadOnlyList<ForecastEffect> Missed(Exception fault, RoundStep step, Ledger ledger)
     {
         onFault!(fault);
-        return step == RoundStep.CardPlay
+        return MayRefuse(step)
             ? [new NotPreviewed(FAULT)]
             : ledger.Creatures.Select(c => new LeaveOut(c.Id, FAULT)).ToList();
     }
@@ -374,6 +383,21 @@ public sealed class ForecastRun
             else if (PauseAt(i))
                 yield return null;
         }
+    }
+
+    /// <summary>
+    ///     Whether what can't be read at <paramref name="step"/> ends the run, as it does for the card that
+    ///     is previewed.
+    /// </summary>
+    private bool MayRefuse(RoundStep step)
+    {
+        return step == RoundStep.CardPlay && playing is null;
+    }
+
+    private void DoubtEveryone(Ledger ledger, string source)
+    {
+        foreach (CreatureState creature in ledger.Creatures)
+            MarkLeftOut(creature.Id, source);
     }
 
     private void MarkLeftOut(CreatureId creature, string source)
@@ -512,6 +536,23 @@ public sealed class ForecastRun
     }
 
     /// <summary>
+    ///     Applies a card that something plays in the round, with what answers that card in place of what
+    ///     answers the round. This only goes on once the whole card is done.
+    /// </summary>
+    private IEnumerator Play(Branch branch, AutoPlay card, int depth, BranchSet output, CreatureId? actor)
+    {
+        (AutoPlay? Card, IReactiveReader[] Reactors) outer = (playing, reactors);
+        (playing, reactors) = (card, [.. card.Reactors]);
+        BranchSet played = new();
+        work.Push(ApplyAll(branch, card.Effects, RoundStep.CardPlay, depth, played, actor));
+        yield return null;
+
+        (playing, reactors) = outer;
+        work.Push(Copy(played.Branches, played.Branches.Count, output));
+        yield return null;
+    }
+
+    /// <summary>
     ///     Applies one effect to a branch. The branches that come of it reach <paramref name="output"/>
     ///     now, or once the work this pushes has finished.
     /// </summary>
@@ -587,6 +628,18 @@ public sealed class ForecastRun
                 );
                 return;
 
+            case AutoPlay card:
+                if (leftOut.Count > 0)
+                    DoubtEveryone(ledger, card.Source);
+
+                work.Push(Play(branch, card, depth + 1, output, actor));
+                return;
+
+            case NotPreviewed _ when playing is not null:
+                DoubtEveryone(ledger, playing.Source);
+                output.Add(branch);
+                return;
+
             case NotPreviewed unknown:
                 NotPreviewed = unknown.Source;
                 work.Clear();
@@ -596,7 +649,7 @@ public sealed class ForecastRun
                 events.AddRange(hit.Earlier);
 
                 // The game leaves a dealer that dies partway through with all its powers until the attack is over.
-                CreatureState? spent = hit.Earlier.Count > 0
+                CreatureState? spent = hit.Unanswered is not null
                     && hit.Requests[0].Dealer is
                         { } dealer
                     && ledger[dealer].Hp == 0
@@ -623,16 +676,25 @@ public sealed class ForecastRun
                         continue;
                     }
 
-                    ledger = resolver.Resolve(ledger, request, ledger[request.Target].IsAlive ? events : []);
-                    trails = recorder?.Record(trails!, request, step, before, ledger);
-
-                    if (i < hit.Requests.Count - 1 && AnswersAhead(ledger) is { Count: > 0 } ahead)
+                    Ledger? unanswered = i == 0 ? hit.Unanswered : null;
+                    if (unanswered is null
+                        && ledger[request.Target].IsAlive
+                        && reactors.SelectMany(r => Listed(r.ReactAhead(request, step, ledger))).ToList() is
+                            {
+                                Count: > 0,
+                            } ahead)
                     {
-                        Hit rest = new(hit.Requests.Skip(i + 1).ToList()) { Earlier = [.. events] };
+                        Hit rest = new(hit.Requests.Skip(i).ToList())
+                        {
+                            Earlier = [.. events], Unanswered = ledger,
+                        };
                         Branch hurt = branch with { Ledger = Settled(ledger), Trails = trails };
                         work.Push(ApplyAll(hurt, [.. ahead, rest], step, depth + 1, output, actor, ahead.Count));
                         return;
                     }
+
+                    ledger = resolver.Resolve(ledger, request, ledger[request.Target].IsAlive ? events : [], unanswered);
+                    trails = recorder?.Record(trails!, request, step, before, ledger);
                 }
 
                 ledger = Settled(ledger);
@@ -737,7 +799,7 @@ public sealed class ForecastRun
 
             case LeaveOut missed:
                 MarkLeftOut(missed.Target, missed.Source);
-                if (step != RoundStep.CardPlay && ledger[missed.Target] is { IsAlive: false } dead)
+                if (!MayRefuse(step) && ledger[missed.Target] is { IsAlive: false } dead)
                     DoubtDeath(dead, ledger);
 
                 break;
@@ -802,7 +864,7 @@ public sealed class ForecastRun
             LedgerEvent change = actor is null || (raised is Died && effect is Hit)
                 ? raised with { IsAnswer = true }
                 : raised;
-            if (change is Died died && step != RoundStep.CardPlay)
+            if (change is Died died && !MayRefuse(step))
                 DoubtDeath(ledger[died.Creature], ledger);
 
             foreach (IReactiveReader reactor in reactors)
@@ -826,23 +888,6 @@ public sealed class ForecastRun
             output.Add(applied);
         else
             work.Push(ApplyAll(applied, reactions, step, depth + 1, output));
-    }
-
-    /// <summary>
-    ///     Returns what answers the last hit in <see cref="events"/> before the next creature is hit, and
-    ///     marks that hit when anything does.
-    /// </summary>
-    private List<ForecastEffect> AnswersAhead(Ledger ledger)
-    {
-        int at = events.FindLastIndex(e => e is HitLanded);
-        if (at < 0 || events[at] is not HitLanded { IsAnsweredAhead: false } hit)
-            return [];
-
-        List<ForecastEffect> answers = reactors.SelectMany(r => Listed(r.ReactAhead(hit, ledger))).ToList();
-        if (answers.Count > 0)
-            events[at] = hit with { IsAnsweredAhead = true };
-
-        return answers;
     }
 
     /// <summary>

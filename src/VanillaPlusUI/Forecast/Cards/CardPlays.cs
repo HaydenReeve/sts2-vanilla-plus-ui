@@ -92,6 +92,11 @@ internal sealed class CardPlays
     /// </summary>
     private const string HOW_IT_ENDS = "GetResultLocationForCardPlay";
 
+    /// <summary>
+    ///     How something plays the card by itself, or <see langword="null"/> when its owner does.
+    /// </summary>
+    private readonly AutoPlayed? again;
+
     private readonly CardModel card;
     private readonly ICombatState combat;
     private readonly bool exhausts;
@@ -110,6 +115,12 @@ internal sealed class CardPlays
     private readonly CardLocation? usual;
 
     private readonly CardVocabulary vocabulary;
+
+    /// <summary>
+    ///     The power whose change the listeners are told of, or <see langword="null"/> while they are told
+    ///     of something else.
+    /// </summary>
+    private AnyPower? changed;
 
     /// <summary>
     ///     Who deals all the damage while the card is played, or <see langword="null"/> when that isn't
@@ -145,8 +156,15 @@ internal sealed class CardPlays
     /// <summary>
     ///     Asks the game for what runs its code or a mod's, which only the main thread may do.
     /// </summary>
-    private CardPlays(CardModel card, Creature? target, ICombatState combat, AnswerNotes notes)
+    private CardPlays(
+        CardModel card,
+        Creature? target,
+        ICombatState combat,
+        AnswerNotes notes,
+        AutoPlayed? again
+    )
     {
+        this.again = again;
         this.card = card;
         this.combat = combat;
         CardVocabulary.NoteKeywords(card);
@@ -154,7 +172,7 @@ internal sealed class CardPlays
         usual = AccessTools.Method(card.GetType(), HOW_IT_ENDS).DeclaringType == typeof(CardModel)
             ? new CardLocation(card.Owner, UsualPile(), CardPilePosition.Bottom)
             : null;
-        vocabulary = new CardVocabulary(card) { Notes = notes };
+        vocabulary = new CardVocabulary(card, again) { Notes = notes };
         listeners = vocabulary.Listeners.Cast<AbstractModel>().ToList();
         tracer = new CodeTracer(vocabulary);
         play = new GamePlay
@@ -164,7 +182,7 @@ internal sealed class CardPlays
             Target = target,
             ResultPile = default(PileType),
             Resources = vocabulary.Paid ?? default(ResourceInfo),
-            IsAutoPlay = false,
+            IsAutoPlay = again is not null,
             PlayIndex = 0,
             PlayCount = 1,
         };
@@ -173,12 +191,23 @@ internal sealed class CardPlays
     /// <summary>
     ///     Reads <paramref name="card"/> as its owner would play it on <paramref name="target"/>. Inside
     ///     <see cref="KnownAnswers.TryWith"/> it returns <see langword="null"/> while the background
-    ///     thread is still to do so.
+    ///     thread is still to do so. <paramref name="again"/> says how something else plays the card, if
+    ///     anything does. Only one card that its owner plays is kept at a time, and every one that plays by
+    ///     itself is.
     /// </summary>
-    public static PlayedCard? Read(CardModel card, Creature? target, ICombatState combat)
+    public static PlayedCard? Read(
+        CardModel card,
+        Creature? target,
+        ICombatState combat,
+        AutoPlayed? again = null
+    )
     {
+        object question = again is null ? nameof(CardPlays)
+            : (nameof(CardPlays), card, target, again.HasChanges, again.HasSamePiles);
+        object subject = again is null ? (card, target) : KnownAnswers.Values.Of(again.Before);
+
         // Every listener has a say in whether a creature can be hit, so a card that has been read isn't asked about.
-        if (!KnownAnswers.TryGetForNow(combat, nameof(CardPlays), (card, target), out CardPlays? read))
+        if (!KnownAnswers.TryGetForNow(combat, question, subject, out CardPlays? read))
         {
             if (card.GetEnchantedReplayCount() == 0
                 && combat.Creatures.Where(c => c.IsAlive).All(c => CanBeHit(c, combat)))
@@ -187,8 +216,8 @@ internal sealed class CardPlays
                 if (notes.AreComing)
                     return null;
 
-                CardPlays asked = new(card, target, combat, notes);
-                read = KnownAnswers.GetForNow(combat, nameof(CardPlays), (card, target), null, asked.Follow);
+                CardPlays asked = new(card, target, combat, notes, again);
+                read = KnownAnswers.GetForNow(combat, question, subject, null, asked.Follow);
                 if (read is null)
                     return null;
             }
@@ -206,7 +235,7 @@ internal sealed class CardPlays
                 card.Id.ToString(),
                 CreatureMap.IdOf(card.Owner.Creature),
                 trace?.Steps.Cast<CardStep>().ToList()
-            )
+            ) { Card = card }
         )
         {
             InDoubt = trace is null ? Trace.Empty : read!.DoubtsOf(trace),
@@ -246,6 +275,7 @@ internal sealed class CardPlays
         ForecastLog.ReadsCard();
         tracer = new CodeTracer(vocabulary, reads);
         played = Follow();
+        played = played is null ? null : played with { Steps = played.Steps.RemoveAll(s => s is EarlierChanges) };
         return this;
     }
 
@@ -304,8 +334,15 @@ internal sealed class CardPlays
         pile = OwnPile();
         vocabulary.Started = true;
         redirecting.AddRange(listeners.Where(Redirects));
-        Trace? trace = OtherMods.NotesOnPlay(card, ArgumentsFor, tracer.GoOn(Trace.Empty));
-        trace = Answers([nameof(AbstractModel.AfterEnergySpent)], trace, listeners);
+        Trace? trace = again is null ? Trace.Empty
+            : Answers([nameof(AbstractModel.BeforeCardAutoPlayed)], again.Start, listeners);
+        if (trace is null)
+            return null;
+
+        trace = OtherMods.NotesOnPlay(card, ArgumentsFor, tracer.GoOn(trace));
+        if (again is null)
+            trace = Answers([nameof(AbstractModel.AfterEnergySpent)], trace, listeners);
+
         if (vocabulary.Paid is not
             {
                 StarsSpent: 0,
@@ -349,7 +386,8 @@ internal sealed class CardPlays
     private bool IsPlayChanged()
     {
         return Changes(typeof(CardModel), nameof(CardModel.OnPlayWrapper))
-            || Changes(typeof(Hook), nameof(Hook.BeforeCardPlayed));
+            || Changes(typeof(Hook), nameof(Hook.BeforeCardPlayed))
+            || (again is not null && Changes(typeof(Hook), nameof(Hook.BeforeCardAutoPlayed)));
 
         bool Changes(Type type, string name)
         {
@@ -399,7 +437,10 @@ internal sealed class CardPlays
     /// </summary>
     private IReadOnlyList<object?> ArgumentsFor(MethodInfo method)
     {
-        IEnumerable<object?> given = method.GetParameters().Select(p => p.Name == "isAutoPlay" ? 0 : ArgumentFor(p));
+        int isAutoPlay = again is null ? 0 : 1;
+        IEnumerable<object?> given = method
+            .GetParameters()
+            .Select(p => p.Name == "isAutoPlay" ? isAutoPlay : ArgumentFor(p));
         return method.IsStatic ? [.. given] : [card, .. given];
     }
 
@@ -732,18 +773,47 @@ internal sealed class CardPlays
                 if (!hooks.Contains(hook) || (hook == empowering[^1] && ReactionReader.AnswersPowers(listener)))
                     continue;
 
-                // The card has already read its own numbers by now.
-                if (Answer(listener, method, from) is not
-                        { } noted
-                    || noted.Steps.Count > from.Steps.Count
-                    || (listener == card && noted.Memory.Count > from.Memory.Count))
+                if (NotesIn(listener, hook, method, from) is not
+                    { } noted)
                 {
                     ForecastLog.Stops($"the {hook} hook", listener, tracer.Stopped);
                     return null;
                 }
 
-                from = from.Or(noted);
+                from = noted;
             }
+        }
+
+        return from;
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="from"/> with what <paramref name="listener"/> may write down in
+    ///     <paramref name="hook"/>, or <see langword="null"/> when it may do anything else there, or the
+    ///     card writes in itself, as it has read its own numbers by now. Most listeners only answer one
+    ///     power, so this names each one that the card gives, unless what answers those may give others.
+    /// </summary>
+    private Trace? NotesIn(AbstractModel listener, string hook, MethodInfo method, Trace from)
+    {
+        IEnumerable<AnyPower?> told = empowering.Contains(hook) && !from.Steps.Any(vocabulary.IsAnswered)
+            ? from
+                .Steps.OfType<CardPower>()
+                .SelectMany(CardVocabulary.GivenBy)
+                .Select<PowerModel, AnyPower?>(p => new AnyPower(p.GetType()))
+                .Distinct()
+            : [null];
+
+        foreach (AnyPower? power in told)
+        {
+            changed = power;
+            Trace? noted = Answer(listener, method, from);
+            changed = null;
+            if (noted is null
+                || noted.Steps.Count > from.Steps.Count
+                || (listener == card && noted.Memory.Count > from.Memory.Count))
+                return null;
+
+            from = from.Or(noted);
         }
 
         return from;
@@ -803,6 +873,7 @@ internal sealed class CardPlays
             type == typeof(CardModel) && parameter.Name == "cardSource" ? card :
             type == typeof(CardModel) && parameter.Name == "card" && (isCertain || !vocabulary.Moves.MovesCards) ? card :
             type == typeof(Player) && isCertain ? card.Owner :
+            type == typeof(PowerModel) && changed is not null ? changed :
             type.IsInstanceOfType(combat) ? combat :
             type == typeof(AttackCommand) || type == typeof(PlayerChoiceContext) ? new Stub(type) : CodeTracer.Unknown;
     }
@@ -815,8 +886,7 @@ internal sealed class CardPlays
         if (trace.Steps.OfType<CardPower>().Any(s => combat.Creatures.Any(c => c.Powers.Any(p => IsStuck(p, s)))))
             return true;
 
-        List<PowerModel> given = trace.Steps.OfType<CardPower>().Select(p => PowerKeys.ModelOf(p.PowerId)).ToList();
-        given.AddRange(given.OfType<ITemporaryPower>().Select(p => p.InternallyAppliedPower).ToList());
+        List<PowerModel> given = trace.Steps.OfType<CardPower>().SelectMany(CardVocabulary.GivenBy).ToList();
         bool answered = trace.Steps.Any(vocabulary.IsAnswered);
         bool damages = answered || trace.Steps.Any(s => s is CardDamage or CardMaxHp);
         bool blocks = answered || trace.Steps.Any(s => s is CardBlock);

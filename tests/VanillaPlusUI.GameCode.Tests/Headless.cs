@@ -120,12 +120,14 @@ internal static class Headless
         );
         foreach (Type added in ModdedPowerTests
                      .Added.Concat(RuleTests.Added)
+                     .Concat(RuleGiftTests.Added)
                      .Concat(ModdedCardTests.Added)
                      .Concat(PartyTests.Added)
                      .Concat(PowerAnswerTests.Added)
                      .Concat(CardPowerTests.Added)
                      .Concat(HoveredCardTests.Added)
                      .Concat(ModdedRelicTests.Added)
+                     .Concat(ReplayTests.Added)
                      .Concat(WaningPowerTests.Added)
                      .Concat(ModdedAnswerTests.Added)
                      .Append(CostTests.Added)

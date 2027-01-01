@@ -23,12 +23,14 @@ public sealed record HandCard(string Source, decimal Damage, DamageFlags Flags, 
 ///     The part of a player's hand that acts as their turn ends.
 /// </summary>
 /// <param name="Exhausted">
-///     How many cards exhaust from it before its other cards act, such as Ethereal ones.
+///     How many cards exhaust from it before its other cards act, such as Ethereal ones. Everything in
+///     the fight has a say in each card. Only an owner who answers a card that exhausts therefore has
+///     them counted.
 /// </param>
 /// <param name="Cards">
 ///     The cards that hurt their owner, in hand order.
 /// </param>
-public sealed record Hand(int Exhausted, IReadOnlyList<HandCard> Cards);
+public sealed record Hand(Lazy<int> Exhausted, IReadOnlyList<HandCard> Cards);
 
 /// <summary>
 ///     Forecasts the cards left in each player's hand as their turn ends, after their orbs.
@@ -65,16 +67,17 @@ public sealed class HandReader : IEffectReader
     // Apart from Read, where the lambda's captures would be made at every step.
     private ForecastEffect Play(CreatureId owner, Hand hand)
     {
-        return effects.While(owner, _ => Effects(owner, hand).ToList());
+        return effects.While(owner, ledger => Effects(owner, hand, ledger).ToList());
     }
 
     /// <summary>
     ///     Returns what the hand does, once the fight has reached it. Its cards go on hitting their owner
     ///     when something that answers them kills the last enemy partway through.
     /// </summary>
-    private IEnumerable<ForecastEffect> Effects(CreatureId owner, Hand hand)
+    private IEnumerable<ForecastEffect> Effects(CreatureId owner, Hand hand, Ledger now)
     {
-        for (int i = 0; i < hand.Exhausted; i++)
+        int exhausted = onExhaust(owner, now).Count > 0 ? hand.Exhausted.Value : 0;
+        for (int i = 0; i < exhausted; i++)
             yield return Exhaust(owner);
 
         foreach (HandCard card in hand.Cards)

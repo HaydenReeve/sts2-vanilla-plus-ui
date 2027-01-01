@@ -469,21 +469,42 @@ internal sealed class Fight : IDisposable
     /// </summary>
     public ForecastRun Preview(CardModel card)
     {
-        ForecastRun run = Start(card, null);
+        KnownAnswers.EndMoment();
+        return PreviewNext(card);
+    }
+
+    /// <summary>
+    ///     Runs the same while nothing has changed since the last forecast, as when the player looks from
+    ///     one card to the next.
+    /// </summary>
+    public ForecastRun PreviewNext(CardModel card)
+    {
+        ForecastRun run = Continue(card, null);
         run.Advance(TimeSpan.MaxValue);
         return run;
     }
 
     /// <summary>
     ///     Starts a forecast as the game's frames do, with what takes long read on the background thread.
+    ///     It waits for that thread without sleeping, because Windows can turn each sleep into 15 ms.
     /// </summary>
     private ForecastRun Start(CardModel? card, Creature? target, params IEffectReader[] extra)
     {
-        ForecastRun? run = null;
         KnownAnswers.EndMoment();
+        return Continue(card, target, extra);
+    }
+
+    private ForecastRun Continue(CardModel? card, Creature? target, params IEffectReader[] extra)
+    {
+        ForecastRun? run = null;
 
         for (int i = 0; i < 100 && !TryStart(); i++)
-            SpinWait.SpinUntil(() => !KnownAnswers.AreComing());
+        {
+            SpinWait wait = new();
+
+            while (KnownAnswers.AreComing())
+                wait.SpinOnce(-1);
+        }
 
         return run ?? throw new InvalidOperationException("The background thread never found every answer.");
 

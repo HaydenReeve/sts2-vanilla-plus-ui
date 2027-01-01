@@ -988,6 +988,9 @@ internal static class ModelCode
                     self,
                     .. parameters.Select(p => p.ParameterType == typeof(CombatSide) ? (int)side! :
                         p.ParameterType == typeof(AttackCommand) ? attack :
+                        p.Name == "participants" ? owner
+                            .CombatState!.Creatures.Where(c => c.Side == side)
+                            .ToArray<object?>() :
                         p.Name == "fromHandDraw" ? 1 : CodeTracer.Unknown
                     ),
                 ],
@@ -1107,7 +1110,7 @@ internal static class ModelCode
     ///     Whether the forecast runs the hook itself. Only the game's own stages are sure to change
     ///     nothing when they are asked.
     /// </summary>
-    private static bool IsStage(MethodInfo hook)
+    public static bool IsStage(MethodInfo hook)
     {
         return stages.Contains(hook.Name) && hook.DeclaringType!.Assembly == typeof(AbstractModel).Assembly;
     }

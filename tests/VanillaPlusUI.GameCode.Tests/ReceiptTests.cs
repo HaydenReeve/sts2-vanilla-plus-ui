@@ -189,6 +189,9 @@ public class ReceiptTests
                 "Hit POWER.DEMISE_POWER 2 = 19/0", "Killed POWER.DOOM_POWER 0 = 0/0, 1 past the death",
                 "Hit ATTACK 10 = 0/0", "Hit ATTACK 10 = 0/0",
             ]);
+        yield return ("an attack by an enemy that loses less to your Thorns",
+            f => f.Give<ThornsPower>(f.You, 3).Give<IntangiblePower>(f.Enemies[0], 1),
+            ["Hit ATTACK 10 = 70/0", "Hit ATTACK 10 = 60/0"]);
         yield return ("Plating, Vulnerable, and Poison that comes after the forecast's end", f =>
             {
                 f.You.GainBlockInternal(14);

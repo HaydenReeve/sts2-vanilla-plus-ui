@@ -19,7 +19,7 @@ public abstract record ForecastEffect
 
 /// <summary>
 ///     One hit of damage, resolved through the game's damage stages. A hit can land on several
-///     creatures at once. Little answers it before it has landed on them all. See
+///     creatures at once. Most of what answers it waits until it has landed on them all. See
 ///     <see cref="IReactiveReader.ReactAhead"/>.
 /// </summary>
 public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
@@ -29,13 +29,22 @@ public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
     /// </summary>
     internal IReadOnlyList<LedgerEvent> Earlier { get; init; } = [];
 
+    /// <summary>
+    ///     The state before something answered the first of these ahead, if anything did. The game works
+    ///     out the damage from that.
+    /// </summary>
+    internal Ledger? Unanswered { get; init; }
+
     /// <summary>Creates a hit on one creature.</summary>
     public Hit(DamageRequest request) : this([request]) { }
 
     /// <inheritdoc/>
     public bool Equals(Hit? other)
     {
-        return other is not null && Requests.SequenceEqual(other.Requests) && Earlier.SequenceEqual(other.Earlier);
+        return other is not null
+            && Equals(Unanswered, other.Unanswered)
+            && Requests.SequenceEqual(other.Requests)
+            && Earlier.SequenceEqual(other.Earlier);
     }
 
     /// <inheritdoc/>
@@ -163,6 +172,16 @@ public sealed record Deferred(Func<Ledger, IReadOnlyList<ForecastEffect>> Resolv
 public sealed record RandomChoice
     (Func<Ledger, IReadOnlyList<CreatureId>> Candidates, Func<CreatureId, IReadOnlyList<ForecastEffect>> Then)
     : ForecastEffect;
+
+/// <summary>
+///     Something plays a card by itself, and <paramref name="Effects"/> are what the card does. They
+///     happen on the terms of <see cref="RoundStep.CardPlay"/>, and <paramref name="Reactors"/> answer
+///     them in place of the run's own. Every creature is in doubt where nobody can work out the card,
+///     or where one is in doubt already, because the card may go by that one. The run goes on either
+///     way.
+/// </summary>
+public sealed record AutoPlay
+    (string Source, IReadOnlyList<ForecastEffect> Effects, IReadOnlyList<IReactiveReader> Reactors) : ForecastEffect;
 
 /// <summary>
 ///     A hit that killed a player is answered as if they had stood, with all of its damage, for what

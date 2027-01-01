@@ -110,6 +110,55 @@ public class WaningPowerTests
     }
 
     /// <summary>
+    ///     Scald hurts Osty as your turn ends. The enemy then attacks you for 10, and Osty takes what he
+    ///     can of that if he still stands.
+    /// </summary>
+    [GameTheory]
+    [InlineData(30, 30 - 8 - 10, 80)]
+    [InlineData(12, 0, 80 - 6)]
+    [InlineData(8, 0, 80 - 10)]
+    public void OstyLosesHpBeforeHeTakesAHitForYou(int hp, int left, int yours)
+    {
+        using Fight fight = new();
+        fight.SummonOsty(hp);
+        Creature osty = fight.Me.Osty!;
+        fight.Give<ScaldPower>(osty, 8);
+
+        fight.AssertRight(yours);
+
+        osty.CurrentHp.ShouldBe(left);
+    }
+
+    /// <summary>
+    ///     The game leaves Osty out of whose turn ends, so his Plating doesn't give him block.
+    /// </summary>
+    [GameFact]
+    public void OstyOnlyActsForAPowerThatAsksNobody()
+    {
+        using Fight fight = new(damage: 0);
+        fight.SummonOsty(30).Give<PlatingPower>(fight.Me.Osty!, 4).Give<ScaldPower>(fight.Me.Osty!, 8);
+
+        fight.AssertRight();
+
+        fight.Me.Osty!.CurrentHp.ShouldBe(30 - 8);
+    }
+
+    /// <summary>
+    ///     Osty only steps in for an attack, and Scald isn't one.
+    /// </summary>
+    [GameFact]
+    public void OstyDoesNotTakeWhatHurtsYou()
+    {
+        using Fight fight = new();
+        fight.SummonOsty(30);
+        fight.Give<ScaldPower>(fight.You, 8);
+
+        fight.AssertRight(80 - 8);
+
+        fight.Me.Osty!.CurrentHp.ShouldBe(30 - 10);
+    }
+
+    /// <summary>
     ///     Scab also gives its owner a power that nobody can follow. Fester goes by its owner's Strength
     ///     once the hit has landed, and Spite answers the hit with more of that.
     /// </summary>
