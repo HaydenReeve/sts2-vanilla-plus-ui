@@ -62,8 +62,8 @@ internal sealed class Command
         {
             return ((var as Stub)?.Type ?? var.GetType()).GetProperty(property)?.GetMethod is
                 { } getter
-                ? at.Follow(getter, [var])?.Result
-                : null;
+                    ? at.Follow(getter, [var])?.Result
+                    : null;
         }
     }
 

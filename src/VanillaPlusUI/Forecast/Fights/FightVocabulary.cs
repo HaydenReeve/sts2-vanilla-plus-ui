@@ -742,15 +742,15 @@ internal sealed class FightVocabulary
                     Flags:
                     { } props,
                 }
-                && (command.Has("dealer")
-                    ? command["dealer"] is null or Creature
-                    : command["cardSource"] is null):
+                && (command.Has("dealer") ? command["dealer"] is null or Creature : command["cardSource"] is null):
                 CreatureId? dealer = CreatureMap.TryIdOf(command["dealer"] as Creature);
-                return IsAlive(command["dealer"] as Creature) == false ? new Call(CodeTracer.Unknown) : Together(all =>
-                    [
-                        new Hit(all.Select(t => new DamageRequest(t, damage, dealer, props, source)).ToList()),
-                    ]
-                );
+                return IsAlive(command["dealer"] as Creature) == false
+                    ? new Call(CodeTracer.Unknown)
+                    : Together(all =>
+                        [
+                            new Hit(all.Select(t => new DamageRequest(t, damage, dealer, props, source)).ToList()),
+                        ]
+                    );
 
             // The game cuts a fraction once, as the HP goes up.
             case (nameof(CreatureCmd), nameof(CreatureCmd.Heal)) when (command["amount"] as decimal?
