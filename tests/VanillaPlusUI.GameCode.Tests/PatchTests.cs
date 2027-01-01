@@ -41,6 +41,7 @@ using VanillaPlusUI.Forecast.Fights;
 
 using Xunit;
 
+using Byrdpip = MegaCrit.Sts2.Core.Models.Monsters.Byrdpip;
 using CardPlay = MegaCrit.Sts2.Core.Entities.Cards.CardPlay;
 
 namespace VanillaPlusUI.GameCode.Tests;
@@ -189,8 +190,8 @@ public sealed class PatchTests : IDisposable
     }
 
     /// <summary>
-    ///     The patch moves the damage that gets past Osty from the player to their last living pet, which
-    ///     the forecast never hits.
+    ///     The patch moves the damage that gets past Osty from you to your other pet, which the forecast
+    ///     never hits. It does nothing for the other player, whose pet is of another kind.
     /// </summary>
     [GameFact]
     public void APatchOnAHitLeavesEachPetOfThePlayerInDoubt()
@@ -198,7 +199,7 @@ public sealed class PatchTests : IDisposable
         using Fight fight = new(playerCount: 2);
         fight.SummonOsty(6);
         Creature next = fight.AddPet<BigDummy>(20);
-        _ = fight.AddPet<BigDummy>(20, fight.Others.Single());
+        _ = fight.AddPet<Byrdpip>(20, fight.Others.Single());
         OtherMod.Changes = "pets";
 
         ForecastResult forecast = fight.Forecast()!;
@@ -676,7 +677,7 @@ internal static class OtherMod
             if (Changes == "damage")
                 amount *= 2;
 
-            if (Changes == "pets" && !dryRun && __instance.Pets.LastOrDefault(p => p.IsAlive) is { } next)
+            if (Changes == "pets" && !dryRun && __instance.Pets.LastOrDefault(p => p.IsAlive && p.Monster is BigDummy) is { } next)
             {
                 next.LoseHpInternal(amount);
                 amount = 0;
