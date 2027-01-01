@@ -109,7 +109,7 @@ public class PlayerHpTests
     public void AHitThatYouReflectLeavesAMarkOnTheEnemyToo()
     {
         using Fight fight = new();
-        fight.Attack(fight.Enemies[0], 10).Give<DemisePower>(fight.You, 8).Give<ReflectPower>(fight.You, 1);
+        fight.Attack(fight.Enemies[0], 10, 1).Give<DemisePower>(fight.You, 8).Give<ReflectPower>(fight.You, 1);
         fight.GiveRelic(typeof(Gavel));
         fight.You.GainBlockInternal(20);
         Fight.SetHp(fight.You, 45, 80);
