@@ -758,7 +758,7 @@ internal sealed class FightVocabulary
                 return Each(t => new ClearBlock(t, Math.Max(0, Ask(l => l[t].Block) - (int)lost)));
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when IsLongDead(command["dealer"])
-                || !MayHurt(at) && IsAlive(command["dealer"] as Creature) == false:
+                || (!MayHurt(at) && IsAlive(command["dealer"] as Creature) == false):
                 return new Call(CodeTracer.Unknown);
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when command is
