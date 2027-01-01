@@ -110,8 +110,8 @@ public class WaningPowerTests
     }
 
     /// <summary>
-    ///     Scald hurts Osty as your turn ends. The enemy then attacks you for 10, and Osty takes what he can
-    ///     of that if he still stands.
+    ///     Scald hurts Osty as your turn ends. The enemy then attacks you for 10, and Osty takes what he
+    ///     can of that if he still stands.
     /// </summary>
     [GameTheory]
     [InlineData(30, 30 - 8 - 10, 80)]
