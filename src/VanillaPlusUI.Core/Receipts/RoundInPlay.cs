@@ -17,9 +17,8 @@ public sealed class RoundInPlay
     private readonly Dictionary<CreatureId, Followed> creatures;
 
     /// <summary>
-    ///     The forecast of what is still to come. A creature leaves it once nothing left costs it
-    ///     HP or meets its block. It also leaves once the game has done what no way of its round
-    ///     foretold.
+    ///     The forecast of what is still to come. A creature leaves it once it is dead, or once the game
+    ///     has done what no way of its round foretold.
     /// </summary>
     public ForecastResult Left { get; private set; }
 
@@ -53,8 +52,8 @@ public sealed class RoundInPlay
     }
 
     /// <summary>
-    ///     Leaves behind the move that <paramref name="enemy"/> has now made, and returns whether
-    ///     that changed <see cref="Left"/>. A way with an attack that it didn't land is wrong.
+    ///     Leaves behind the move that <paramref name="enemy"/> has now made, and returns whether that
+    ///     changed <see cref="Left"/>. A way with an attack that it didn't land is wrong.
     /// </summary>
     public bool FinishMove(CreatureId enemy)
     {
@@ -190,11 +189,14 @@ public sealed class RoundInPlay
         }
 
         /// <summary>
-        ///     Returns what is still to come, or <see langword="null"/> when nothing costs HP or meets block,
-        ///     or no way is left.
+        ///     Returns what is still to come, or <see langword="null"/> when the creature is dead or no way is
+        ///     left.
         /// </summary>
         public (CreatureForecast, Receipt)? Left()
         {
+            if (IsGone || ways.Count == 0)
+                return null;
+
             double whole = ways.Values.Sum() + unknown;
             List<HpOutcome> outcomes = ways
                 .GroupBy(w => w.Key.EndFrom(hp))
@@ -202,8 +204,6 @@ public sealed class RoundInPlay
                 .OrderByDescending(o => Math.Round(o.Chance, 9))
                 .ThenBy(o => o.Hp)
                 .ToList();
-            if (IsGone || (outcomes.TrueForAll(o => o.Loss <= 0) && !Has(l => l.MeetsBlock)))
-                return null;
 
             ReceiptWriter writer = new(hp, block, ways);
             foreach ((Trail way, double chance) in ways)

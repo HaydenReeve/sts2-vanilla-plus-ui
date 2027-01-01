@@ -81,6 +81,11 @@ internal sealed class Shield
                """,
     };
 
+    /// <summary>
+    ///     The paint of a shield with no block left, for one that stays so.
+    /// </summary>
+    public static readonly ShaderMaterial Spent = NewSpent();
+
     private readonly NHealthBar bar;
     private readonly Clock clock;
     private readonly Creature creature;
@@ -179,6 +184,13 @@ internal sealed class Shield
 
         MoveTo(gameRest);
         movedRest = null;
+    }
+
+    private static ShaderMaterial NewSpent()
+    {
+        ShaderMaterial spent = new() { Shader = shader };
+        spent.SetShaderParameter("hold", Vector2.Zero);
+        return spent;
     }
 
     private void Hold(float hold)

@@ -1,12 +1,12 @@
 # Vanilla+ UI
 
 <p align="center">
-  <img src="assets/readme/hero.webp" width="100%" alt="The Ironclad facing four enemies. A line beside the Ironclad's health bar shows a loss of 14 HP, and lines above two enemies show the HP they lose.">
+  <img src="assets/readme/hero.webp" width="100%" alt="The Ironclad facing four enemies. A line beside the Ironclad's health bar shows a loss of 5 HP, and lines above two enemies show the HP they lose.">
 </p>
 
 A Slay the Spire 2 mod that shows what the round will cost before you end your turn.
 
-It shows the damage each player and enemy takes, the block that covers it, and the HP lost. It is built to be cosmetic only, so your co-op teammates don't need it.
+It shows the damage each player and enemy takes, the block that covers it, and the HP gained or lost. It is built to be cosmetic only, so your co-op teammates don't need it.
 
 > **Beta.** When a number is wrong, [open an issue](https://github.com/HaydenReeve/sts2-vanilla-plus-ui/issues) with a screenshot of the turn.
 
@@ -24,16 +24,16 @@ The game uses a separate `modded` save profile when a mod loads. The first time,
 
 ## The line beside a health bar
 
-A line appears beside a creature's health bar when it will lose HP, or when its block stops every hit. The line reads as a sum that starts with the creature's current block, the number in its shield icon.
+The line beside your health bar starts from your current block, lists what the round does to you, and ends in the block left and the HP gained or lost. An enemy has a line when its HP will change.
 
-<img src="assets/readme/line.webp" width="640" alt="A health bar with 7 block, then 3 more block, 19 damage, 8 damage from Vulnerable, and 3 healing, for a total of 14 HP lost.">
+<img src="assets/readme/line.webp" width="640" alt="A health bar with 10 block. After an equals sign, a small heart shows a gain of 8 HP on the corner of a shield with 2 block left.">
 
 | You see | It means |
 | --- | --- |
 | An icon with a number | Something that hits, hurts, blocks, or heals, and by how much |
-| A heart after `=` | The HP lost |
+| A shield after `=` | The block left |
+| A heart after `=` | The HP gained or lost |
 | A skull after `=` | The creature dies, or may die when a `?` follows |
-| A shield after `=` | Your block stops every hit, and this much is left |
 
 When the outcome depends on chance, each creature's line shows the result that costs it the most HP.
 
@@ -45,7 +45,7 @@ Point at the bar or the line to read the round in order. With a controller, focu
 
 The tooltip follows the game's language, in every language the game offers. AI wrote the translations. Corrections to the files in `src/VanillaPlusUI.Core/Localization/` are welcome.
 
-The forecast covers the end of your turn and the enemies' turn. It leaves out what happens as your next turn starts. After you end your turn, the line stays, and each part of it disappears as the game plays it. If the round goes differently, the line disappears.
+The forecast covers the end of your turn and the enemies' turn. It leaves out what happens as your next turn starts. After you end your turn, the line stays and shows what is still to come. If the round goes differently, the line disappears.
 
 ## Hovering a card
 
@@ -105,7 +105,7 @@ Its manifest sets `affects_gameplay` to `false`. The mod doesn't add game conten
 
 Teammates' lines show in the party list.
 
-<img src="assets/readme/party-list.webp" width="560" alt="The party list, with a line beside each of three players.">
+<img src="assets/readme/party-list.webp" width="560" alt="The party list. The first line shows a gain of 8 HP with 21 block left, the second a loss of 14 HP, and the third 21 block left.">
 
 ## Other mods
 

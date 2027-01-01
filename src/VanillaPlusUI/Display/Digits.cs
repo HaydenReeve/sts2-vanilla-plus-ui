@@ -17,11 +17,10 @@ internal static class Digits
     private const float MIDDLE = 0.34375f;
 
     /// <summary>
-    ///     Adds a label to <paramref name="parent"/> with the font of <paramref name="like"/>.
-    ///     <paramref name="outline"/> is how wide its outline is for each pixel of font size, and a
-    ///     power's amount has the default.
+    ///     Adds a label to <paramref name="parent"/> with the font of <paramref name="like"/> and the
+    ///     outline of a power's amount.
     /// </summary>
-    public static MegaLabel Add(Node parent, MegaLabel like, int size, float outline = 10f / 18f)
+    public static MegaLabel Add(Node parent, MegaLabel like, int size)
     {
         MegaLabel label = (MegaLabel)like.Duplicate();
         label.AutoSizeEnabled = false;
@@ -34,7 +33,7 @@ internal static class Digits
         label.Visible = true;
         label.MouseFilter = Control.MouseFilterEnum.Ignore;
         label.Text = "";
-        SetSize(label, size, outline);
+        SetSize(label, size, 10f / 18f);
         label.AddThemeConstantOverride("shadow_offset_x", size / 6);
         label.AddThemeConstantOverride("shadow_offset_y", size / 6);
         label.AddThemeConstantOverride("shadow_outline_size", 1);

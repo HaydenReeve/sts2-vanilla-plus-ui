@@ -29,11 +29,6 @@ internal readonly record struct Term(string? Source, int Amount)
     public bool IsAttack => Source == HpLoss.ATTACK || Of == HpLoss.ATTACK;
 
     /// <summary>
-    ///     The chance that the creature dies, which such a term has in place of a number.
-    /// </summary>
-    public string? DeathOdds { get; init; }
-
-    /// <summary>
     ///     Whether a card that causes it is drawn as one, and not as a sword.
     /// </summary>
     public bool ShowsCard { get; init; }
@@ -56,51 +51,21 @@ internal readonly record struct Term(string? Source, int Amount)
 }
 
 /// <summary>
-///     What the worst way the round can go costs a creature, as the sum on the line beside its bar.
-///     The terms add up to the loss, together with <see cref="Block"/> when that is used up. Block
-///     that stops every hit in full isn't part of the sum, because nothing that costs HP met it. When
-///     nothing costs HP, the terms, and the block can add up to <see cref="Left"/>.
+///     What the worst way the round can go does to a creature, as the line beside its bar lists it.
+///     When the line has the block left, the block on the shield and the terms add up to that and the
+///     change in HP. Otherwise they add up to the change in HP alone, and an attack that block stops in
+///     full isn't there, because nothing that costs HP met it.
 /// </summary>
-/// <param name="Block">
-///     The block the shield shows: what the creature has now, and what the hovered card gives.
-/// </param>
 /// <param name="Terms">
 ///     The terms from left to right: block still to come, attacks with their modifiers, attacks in
-///     doubt, and every other cause. A cause that costs nothing has none.
+///     doubt, and every other cause. A cause without an effect has none.
 /// </param>
-/// <param name="Loss">
-///     The HP lost, plus all that would still have to be stopped after a death.
-/// </param>
-/// <param name="PoisonLoss">
-///     The part of the HP lost that Poison takes.
-/// </param>
-internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int PoisonLoss)
+internal sealed record Sum(IReadOnlyList<Term> Terms)
 {
     /// <summary>
     ///     The sum of a creature that nothing happens to.
     /// </summary>
-    public static readonly Sum Nothing = new(0, [], 0, 0);
-
-    /// <summary>
-    ///     How much of <see cref="Block"/> is left after the last hit that meets it, or
-    ///     <see langword="null"/> when no hit does.
-    /// </summary>
-    public int? Left { get; private init; }
-
-    /// <summary>
-    ///     Whether block stops every hit, so that the terms and the block add up to <see cref="Left"/>.
-    /// </summary>
-    public bool EndsInBlock { get; private init; }
-
-    /// <summary>
-    ///     Whether the terms add up to something: a loss, or the block left.
-    /// </summary>
-    public bool HasResult => Loss > 0 || EndsInBlock;
-
-    /// <summary>
-    ///     What the creature is left with, to compare two sums: its block, or the HP lost below zero.
-    /// </summary>
-    public int Balance => Loss > 0 ? -Loss : Left ?? Block;
+    public static readonly Sum Nothing = new([]);
 
     /// <summary>
     ///     What the attacks do in all, with everything that changes them, and whether block stops
@@ -116,18 +81,37 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
     /// <summary>
     ///     Returns how much more HP and block the cause of <paramref name="term"/> leaves than in
     ///     <paramref name="before"/>. A cause that has no term there, because block stops it, is compared
-    ///     by all that it does.
+    ///     by all that it does. When an attack splits from its modifiers in only one of the two, they
+    ///     count as one. More block can meet more of an attack, and a card can make the attack less
+    ///     certain. Neither makes it worse.
     /// </summary>
     public int GainOver(Sum before, Term term)
     {
-        return before.Terms.Any(term.HasCauseOf)
-            ? AmountIn(Terms) - AmountIn(before.Terms)
-            : AmountIn(Whole) - AmountIn(before.Whole);
+        Func<Term, bool> isPart = SplitsAsIn(before, term.Source)
+            ? term.HasCauseOf
+            : t => (t.Of ?? t.Source) == term.Source;
+        int whole = AmountIn(Whole) - AmountIn(before.Whole);
+        if (!before.Terms.Any(isPart))
+            return whole;
+
+        int told = AmountIn(Terms) - AmountIn(before.Terms);
+        return told < 0 && whole >= 0 ? 0 : told;
 
         int AmountIn(IReadOnlyList<Term> terms)
         {
-            return terms.Where(term.HasCauseOf).Sum(t => t.Amount);
+            return terms.Where(isPart).Sum(t => t.Amount);
         }
+    }
+
+    /// <summary>
+    ///     Whether each modifier that changes <paramref name="source"/> in both rounds has a term either
+    ///     in both lines or in neither. What a summon takes of an attack leaves the rest in one piece.
+    /// </summary>
+    private bool SplitsAsIn(Sum before, string? source)
+    {
+        return Whole
+            .Where(t => t.Of is not null && t.Of == source && before.Whole.Any(t.HasCauseOf))
+            .All(t => Terms.Any(t.HasCauseOf) == before.Terms.Any(t.HasCauseOf));
     }
 
     /// <summary>
@@ -140,60 +124,20 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
     /// <param name="card">
     ///     The hovered card's identifier, whose block is in the shield already.
     /// </param>
-    /// <param name="poison">The identifier of the game's Poison.</param>
+    /// <param name="endsInBlock">
+    ///     Whether the line tells the block left, so that everything which changes it counts.
+    /// </param>
     /// <param name="standsApart">
     ///     Whether a modifier has a term of its own.
     /// </param>
-    /// <param name="mayEndInBlock">
-    ///     Whether the sum <see cref="EndsInBlock"/> when it can.
-    /// </param>
-    public static Sum Of(
-        Receipt worst,
-        string? card,
-        string poison,
-        Func<string, bool> standsApart,
-        bool mayEndInBlock = false
-    )
+    public static Sum Of(Receipt worst, string? card, bool endsInBlock, Func<string, bool> standsApart)
     {
-        ILookup<bool, ReceiptLine> lines = worst.Lines.ToLookup(l => IsBlockOf(card, l));
-        int block = worst.Block + lines[true].Sum(l => l.BlockChange);
-        int loss = worst.Lines.Sum(Cost);
-        int poisoned = -worst.Lines.Where(l => l.Source == poison).Sum(l => l.HpChange);
-
-        (HashSet<ReceiptLine> spent, bool blockIsSpent) = Spent(worst.Lines);
-        List<Term> terms = TermsOf(lines[false], spent, standsApart);
-
-        // An effect that takes or gives block in some other way would leave a sum that isn't true. What each cause
-        // costs always adds up.
-        if (terms.Sum(t => t.Amount) + (blockIsSpent ? block : 0) != -loss)
-            terms = TermsOf(worst.Lines, [], standsApart);
-
-        List<ReceiptLine> uncleared = worst.Lines.TakeWhile(l => l.Event != ReceiptEvent.BlockCleared).ToList();
-        int last = uncleared.FindLastIndex(l => l.MeetsBlock);
-        // A hit that a summon or Buffer takes the rest of gets past the block too.
-        bool endsInBlock = mayEndInBlock
-            && loss <= 0
-            && last >= 0
-            && uncleared.TrueForAll(l => l.Event != ReceiptEvent.Hit || Damage(l) == -l.BlockChange);
-
-        if (endsInBlock)
-        {
-            List<ReceiptLine> met = uncleared
-                .Take(last + 1)
-                .Where(l => l.BlockChange != 0 && !IsBlockOf(card, l))
-                .ToList();
-            terms = TermsOf(met, [.. met], standsApart);
-        }
-
-        return new Sum(block, terms, loss, poisoned)
-        {
-            Left = last < 0
-                ? null
-                : uncleared[last].BlockAfter
-                + uncleared.Skip(last + 1).Where(l => IsBlockOf(card, l)).Sum(l => l.BlockChange),
-            EndsInBlock = endsInBlock,
-            Whole = WholeOf(lines[false], standsApart),
-        };
+        ILookup<bool, ReceiptLine> lines = worst.Lines.ToLookup(l => l.IsBlockFrom(card));
+        return new Sum(
+            endsInBlock
+                ? TermsOf(lines[false], l => l.Moment < ReceiptMoment.PlayerTurnStart, standsApart)
+                : LossOf(worst, lines, standsApart)
+        ) { Whole = WholeOf(lines[false], standsApart) };
     }
 
     /// <summary>
@@ -208,7 +152,28 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
                     { } dealer
                 && dealers(dealer)
             )
-            .Sum(Damage);
+            .Sum(l => l.Damage);
+    }
+
+    /// <summary>
+    ///     Returns the terms that make up the HP lost in <paramref name="worst"/>. Its
+    ///     <paramref name="lines"/> are apart by whether they are a hovered card's block.
+    /// </summary>
+    private static List<Term> LossOf(
+        Receipt worst,
+        ILookup<bool, ReceiptLine> lines,
+        Func<string, bool> standsApart
+    )
+    {
+        (HashSet<ReceiptLine> spent, bool blockIsSpent) = Spent(worst.Lines);
+        List<Term> terms = TermsOf(lines[false], spent.Contains, standsApart);
+        int shield = worst.Block + lines[true].Sum(l => l.BlockChange);
+
+        // An effect that takes or gives block in some other way would leave a sum that isn't true. What each cause
+        // costs always adds up.
+        return terms.Sum(t => t.Amount) + (blockIsSpent ? shield : 0) == -worst.Lines.Sum(l => l.Loss)
+            ? terms
+            : TermsOf(worst.Lines, _ => false, standsApart);
     }
 
     /// <summary>
@@ -240,7 +205,7 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
                 blocked.Add(line.Source);
 
             // Damage that no block stops gets past a full shield and says nothing about it.
-            if (Cost(line) <= 0 || !blocked.Contains(line.Source))
+            if (line.Loss <= 0 || !blocked.Contains(line.Source))
                 continue;
 
             spent.UnionWith(pool);
@@ -251,12 +216,12 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
     }
 
     /// <summary>
-    ///     Returns a term for each cause among <paramref name="lines"/>. The block in
-    ///     <paramref name="spent"/> counts, and the rest of it is left out.
+    ///     Returns a term for each cause among <paramref name="lines"/>. The block of a line counts when
+    ///     <paramref name="counts"/> says so, and is left out otherwise.
     /// </summary>
     private static List<Term> TermsOf(
         IEnumerable<ReceiptLine> lines,
-        HashSet<ReceiptLine> spent,
+        Func<ReceiptLine, bool> counts,
         Func<string, bool> standsApart
     )
     {
@@ -267,9 +232,8 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
 
         foreach (ReceiptLine line in lines)
         {
-            bool counts = spent.Contains(line);
             bool inDoubt = !line.Certain;
-            int amount = -Cost(line) + (counts ? line.BlockChange : 0);
+            int amount = -line.Loss + (counts(line) ? line.BlockChange : 0);
 
             if (line.Event == ReceiptEvent.BlockGained)
             {
@@ -279,7 +243,7 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
 
             List<Term> group = line.Source != HpLoss.ATTACK ? others : inDoubt ? attacksInDoubt : attacks;
             // Only the whole damage of a hit splits into its parts. What a hit costs after a cap doesn't.
-            List<Term> apart = !inDoubt && -amount == Damage(line) ? ApartFrom(line, standsApart) : [];
+            List<Term> apart = !inDoubt && -amount == line.Damage ? ApartFrom(line, standsApart) : [];
             Add(group, new Term(line.Source, amount - apart.Sum(t => t.Amount)) { InDoubt = inDoubt });
             foreach (Term modifier in apart)
                 Add(group, modifier);
@@ -300,7 +264,7 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
         {
             bool isHit = line.Event == ReceiptEvent.Hit;
             List<Term> apart = isHit ? ApartFrom(line, standsApart) : [];
-            int amount = isHit ? -Damage(line) : line.HpChange + line.BlockChange;
+            int amount = isHit ? -line.Damage : line.HpChange + line.BlockChange;
             Add(whole, new Term(line.Source, amount - apart.Sum(t => t.Amount)));
             foreach (Term modifier in apart)
                 Add(whole, modifier);
@@ -310,14 +274,17 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
     }
 
     /// <summary>
-    ///     Returns the terms of the modifiers of <paramref name="line"/> that stand apart from it.
+    ///     Returns the terms of the modifiers of <paramref name="line"/> that stand apart from it. None
+    ///     does when they are more than the damage that Intangible leaves, because the hit would have a
+    ///     plus then.
     /// </summary>
     private static List<Term> ApartFrom(ReceiptLine line, Func<string, bool> standsApart)
     {
-        return line
+        List<Term> apart = line
             .Modifiers.Where(m => m.Source is not null && standsApart(m.Source))
             .Select(m => new Term(m.Source, -m.Share * line.Times) { Of = line.Source })
             .ToList();
+        return -apart.Sum(t => t.Amount) > line.Damage ? [] : apart;
     }
 
     /// <summary>
@@ -333,23 +300,5 @@ internal sealed record Sum(int Block, IReadOnlyList<Term> Terms, int Loss, int P
             terms.Add(term);
         else
             terms[same] = term with { Amount = terms[same].Amount + term.Amount };
-    }
-
-    /// <summary>
-    ///     Whether <paramref name="line"/> is block that the hovered <paramref name="card"/> gives.
-    /// </summary>
-    private static bool IsBlockOf(string? card, ReceiptLine line)
-    {
-        return card is not null && line.Source == card && line.Event == ReceiptEvent.BlockGained;
-    }
-
-    private static int Cost(ReceiptLine line)
-    {
-        return line.Overkill - line.HpChange;
-    }
-
-    private static int Damage(ReceiptLine line)
-    {
-        return (line.Amount + line.Modifiers.Sum(m => m.Share)) * line.Times;
     }
 }

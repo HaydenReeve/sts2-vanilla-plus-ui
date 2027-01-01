@@ -266,7 +266,7 @@ internal sealed record TipText
             line.HpChange < line.Overkill && !isAttack ? TipColor.Loss : TipColor.Block;
         int each = named ? line.Times : 1;
         string times = line.Times > each ? $"x{line.Times}" : "";
-        int whole = (line.Amount + line.Modifiers.Sum(m => m.Share)) * line.Times;
+        int whole = line.Damage;
 
         TipPart[] stopped = line.OthersBlock > 0
             ? [new TipPart(null, Signed(-sign * line.OthersBlock), TipColor.Block)]
@@ -285,11 +285,7 @@ internal sealed record TipText
 
         TipPart Change(Modifier modifier, string suffix)
         {
-            return new TipPart(
-                new Term(modifier.Source, 0) { Of = line.Source ?? "" },
-                Signed(sign * modifier.Share) + suffix,
-                color
-            );
+            return new TipPart(new Term(modifier.Source, 0), Signed(sign * modifier.Share) + suffix, color);
         }
     }
 }

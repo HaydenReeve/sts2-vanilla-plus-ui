@@ -185,4 +185,22 @@ public sealed record ReceiptLine(ReceiptMoment Moment, ReceiptEvent Event, strin
     ///     Whether the creature's own block stopped the hits, or a part of them.
     /// </summary>
     public bool MeetsBlock => Event == ReceiptEvent.Hit && BlockChange < 0;
+
+    /// <summary>
+    ///     The HP it costs, with what would still have to be stopped after a death.
+    /// </summary>
+    public int Loss => Overkill - HpChange;
+
+    /// <summary>
+    ///     The damage of every hit, with what modifiers do to it, before any block.
+    /// </summary>
+    public int Damage => (Amount + Modifiers.Sum(m => m.Share)) * Times;
+
+    /// <summary>
+    ///     Whether it is block that <paramref name="source"/> gives.
+    /// </summary>
+    public bool IsBlockFrom(string? source)
+    {
+        return source is not null && Source == source && Event == ReceiptEvent.BlockGained;
+    }
 }
