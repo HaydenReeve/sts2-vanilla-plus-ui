@@ -26,16 +26,12 @@ public sealed record OwnedEffect
     ///     Which pass of the step it comes in. See <see cref="TurnPoints.Pass"/>.
     /// </summary>
     public int Pass { get; init; }
-
-    /// <summary>
-    ///     Whether the effect comes from running the code itself, which decides who takes part in a turn.
-    /// </summary>
-    public bool RunsCode { get; init; }
 }
 
 /// <summary>
 ///     Forecasts effects that act at a set point of the round. Within one pass of a step, a creature's
-///     powers act in the order it gained them, then its relics act in theirs.
+///     powers act in the order it gained them, then its relics act in theirs. The game leaves pets out of
+///     the players' turn, so a pet's <see cref="PowerEffect"/>s don't act in it.
 /// </summary>
 public sealed class TurnReader : IEffectReader
 {
@@ -71,7 +67,7 @@ public sealed class TurnReader : IEffectReader
             return [];
 
         List<(int Pass, int Place, IReadOnlyList<ForecastEffect> Effects)>? acting = null;
-        bool isLeftOut = IsLeftOut(owner, step);
+        bool isLeftOut = owner.OwnerId is not null && step.IsTurnOf(owner.Side);
 
         foreach ((TurnPoint point, PowerEffect[] effects) in powers)
         {
@@ -102,7 +98,7 @@ public sealed class TurnReader : IEffectReader
 
         void AddOwned(OwnedEffect effect)
         {
-            if (effect.Step == step && (effect.RunsCode || !isLeftOut))
+            if (effect.Step == step)
                 Add(effect.Power, effect.Pass, effect.Effects(ledger));
         }
 
@@ -111,15 +107,6 @@ public sealed class TurnReader : IEffectReader
             // A power that the round has given comes after those before it, and still ahead of any relic.
             (acting ??= []).Add((pass, power is null ? int.MaxValue : PlaceOf(actor, power), effects));
         }
-    }
-
-    /// <summary>
-    ///     Whether the game leaves <paramref name="creature"/> out of those whose turn ends at
-    ///     <paramref name="step"/>, as it does a pet when the players' turn ends.
-    /// </summary>
-    private static bool IsLeftOut(CreatureState creature, RoundStep step)
-    {
-        return creature.OwnerId is not null && !step.IsTurnOf(Side.Enemy);
     }
 
     private int PlaceOf(CreatureId owner, string power)
