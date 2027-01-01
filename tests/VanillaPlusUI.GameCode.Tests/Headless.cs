@@ -129,6 +129,7 @@ internal static class Headless
                      .Concat(ModdedRelicTests.Added)
                      .Concat(ReplayTests.Added)
                      .Concat(WaningPowerTests.Added)
+                     .Concat(ModdedAnswerTests.Added)
                      .Append(CostTests.Added)
                      .Append(MismatchTests.Added))
             ModelDb.Inject(added);

@@ -125,6 +125,12 @@ internal sealed class FightVocabulary
     /// </summary>
     public bool? Lives { get; init; }
 
+    /// <summary>
+    ///     Whether the code is what a power does as it goes. The game has taken a dead enemy out of the
+    ///     fight by then.
+    /// </summary>
+    public bool IsGone { get; init; }
+
     /// <inheritdoc/>
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
@@ -597,6 +603,9 @@ internal sealed class FightVocabulary
             case "get_IsDead":
                 return new Call(Ask(l => l[id].IsAlive) ? 0 : 1);
 
+            case "get_CombatState" when IsGone && creature.IsEnemy && !Ask(l => l[id].IsAlive):
+                return new Call(null);
+
             case "get_MaxHp":
                 return new Call(Ask(l => l[id].MaxHp));
 
@@ -748,8 +757,8 @@ internal sealed class FightVocabulary
                 && !at.Steps.Any(s => s is CardBlock or MoveAttack or Hit):
                 return Each(t => new ClearBlock(t, Math.Max(0, Ask(l => l[t].Block) - (int)lost)));
 
-            case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when !MayHurt(at)
-                && IsAlive(command["dealer"] as Creature) == false:
+            case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when IsLongDead(command["dealer"])
+                || (!MayHurt(at) && IsAlive(command["dealer"] as Creature) == false):
                 return new Call(CodeTracer.Unknown);
 
             case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when command is
@@ -821,7 +830,7 @@ internal sealed class FightVocabulary
             // them, which nobody follows here.
             case (nameof(CardPileCmd) or nameof(CardCmd) or nameof(CardSelectCmd) or nameof(PlayerCmd)
                 or nameof(RewardsCmd) or nameof(PotionCmd) or nameof(RelicCmd) or nameof(ForgeCmd), _)
-                when step != RoundStep.CardPlay:
+                when step != RoundStep.CardPlay && !UnreadEffects.ChangesHpOrBlock(method):
                 return new Call(CodeTracer.Unknown);
 
             default:
@@ -850,9 +859,22 @@ internal sealed class FightVocabulary
     }
 
     /// <summary>
+    ///     Whether <paramref name="dealer"/> is a creature that died before the round, which has left the
+    ///     ledger. The game lets the dead deal no damage.
+    /// </summary>
+    private bool IsLongDead(object? dealer)
+    {
+        return dealer is Creature
+            {
+                IsDead: true,
+            } gone
+            && IdOf(gone) is null;
+    }
+
+    /// <summary>
     ///     Changes the amount of <paramref name="target"/> by <paramref name="delta"/> for
-    ///     <paramref name="applier"/>, or takes all of it away. A power that goes may do something as it
-    ///     does.
+    ///     <paramref name="applier"/>, or takes all of it away. The game also takes away a power that
+    ///     would have less than nothing left. A power that goes may do something as it does.
     /// </summary>
     private Call Change(object? target, int? delta, ITracePoint at, Creature? applier = null)
     {
@@ -864,6 +886,9 @@ internal sealed class FightVocabulary
                 { } owner
             || AmountOf(power, at) is not int amount)
             return Call.Unreadable;
+
+        if (amount + delta < 0 && !power.AllowNegative)
+            delta = -amount;
 
         List<object> steps =
         [

@@ -35,8 +35,9 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 {
     private static readonly OverrideFinder deaths = new(
         typeof(AbstractModel).Assembly,
-        [nameof(AbstractModel.AfterDeath)],
-        m => m.DeclaringType == typeof(CreatureCmd)
+        [nameof(AbstractModel.BeforeDeath), nameof(AbstractModel.AfterDeath)],
+        m => UnreadEffects.ChangesHpOrBlock(m)
+            || m.DeclaringType == typeof(CreatureCmd)
             || m.DeclaringType == typeof(PowerCmd)
             || m.Name is nameof(MonsterModel.SetMoveImmediate) or nameof(AbstractModel.AssertMutable)
     );
@@ -415,6 +416,24 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
+    ///     Returns what the powers of <paramref name="dead"/> from other mods do as the game takes them
+    ///     away.
+    /// </summary>
+    public IEnumerable<ForecastEffect> OnLoss(Creature dead, RoundStep step, Ledger ledger)
+    {
+        const string hook = nameof(PowerModel.AfterRemoved);
+        Dictionary<string, object?> arguments = new() { ["oldOwner"] = dead };
+        CreatureState state = ledger[CreatureMap.IdOf(dead)];
+        return dead
+            .Powers.Concat(listeners.Gained(state, UnreadEffects.ActsAsItGoes))
+            .Where(p => UnreadEffects.ActsAsItGoes(p.GetType())
+                && state.PowerAmount(PowerKeys.Of(p)) != 0
+                && p.ShouldPowerBeRemovedAfterOwnerDeath()
+            )
+            .SelectMany(p => code.React(p, hook, step, arguments, ledger, now => Unknown(p, hook, step, now)));
+    }
+
+    /// <summary>
     ///     Returns what the game asks in <paramref name="hook"/> of an orb, or tells there.
     /// </summary>
     public IEnumerable<(AbstractModel Model, Creature Holder)> OnOrbs(string hook, Ledger ledger)
@@ -479,7 +498,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     /// </summary>
     public static bool Follows(string hook)
     {
-        return followed.Contains(hook);
+        return followed.Contains(hook) || hook == nameof(PowerModel.AfterRemoved);
     }
 
     private static bool GivesForHits(Type type)
@@ -531,7 +550,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             && AnswerHooks.Any(ModelCode.AnswersOf(model).ContainsKey);
     }
 
-    private static bool GivesPower(MethodBase method)
+    internal static bool GivesPower(MethodBase method)
     {
         return method.DeclaringType == typeof(PowerCmd)
             && method.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount);
@@ -841,7 +860,11 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         return holder.Side == creature.Side ? reach.Friends : reach.Foes;
     }
 
-    private IReadOnlyList<ForecastEffect> Unknown(AbstractModel listener, string hook, RoundStep step, Ledger ledger)
+    /// <summary>
+    ///     Returns marks for everyone that <paramref name="listener"/> can reach, as nobody knows what it
+    ///     does in <paramref name="hook"/>.
+    /// </summary>
+    public IReadOnlyList<ForecastEffect> Unknown(AbstractModel listener, string hook, RoundStep step, Ledger ledger)
     {
         if (step != RoundStep.CardPlay)
         {

@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Models.Relics;
 using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast.Cards;
 using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
@@ -55,6 +56,7 @@ internal static class UnreadEffects
         .. hooks, nameof(AbstractModel.AfterCardExhausted), nameof(AbstractModel.AfterCardDiscarded),
         nameof(AbstractModel.AfterCardGeneratedForCombat), nameof(AbstractModel.AfterPowerAmountChanged),
         nameof(AbstractModel.AfterStarsGained), nameof(AbstractModel.AfterOrbChanneled),
+        nameof(PowerModel.AfterRemoved),
     ];
 
     /// <summary>
@@ -76,6 +78,7 @@ internal static class UnreadEffects
         .. acting, .. ReactionReader.TurnHooks, .. ReactionReader.AnswerHooks,
         nameof(AbstractModel.BeforePowerAmountChanged), nameof(AbstractModel.AfterOrbEvoked),
         nameof(AbstractModel.BeforeDeath), nameof(AbstractModel.AfterDeath),
+        nameof(AbstractModel.AfterPreventingDeath),
     ];
 
     private static readonly HashSet<string> creatureChanges =
@@ -139,10 +142,24 @@ internal static class UnreadEffects
     private static readonly OverrideFinder givers = new(
         typeof(AbstractModel).Assembly,
         [.. hooks.TakeWhile(h => h != nameof(AbstractModel.AfterBlockCleared))],
-        m => m.DeclaringType == typeof(PowerCmd) && m.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount)
+        ReactionReader.GivesPower
     );
 
-    private static readonly OverrideFinder triggers = new(typeof(AbstractModel).Assembly, hooks, TriggersOrb);
+    /// <summary>
+    ///     What changes HP or block, or gives a power, as it goes. Code that takes away its own power
+    ///     follows that.
+    /// </summary>
+    private static readonly OverrideFinder endings = new(
+        typeof(AbstractModel).Assembly,
+        [nameof(PowerModel.AfterRemoved)],
+        m => ChangesHpOrBlock(m) || ReactionReader.GivesPower(m)
+    );
+
+    private static readonly OverrideFinder triggers = new(
+        typeof(AbstractModel).Assembly,
+        [.. hooks, nameof(PowerModel.AfterRemoved)],
+        TriggersOrb
+    );
 
     /// <summary>
     ///     What attacks by itself, or plays a card that only the game can find.
@@ -355,7 +372,7 @@ internal static class UnreadEffects
         return (type.IsAssignableTo(typeof(RelicModel)) || type.IsAssignableTo(typeof(PowerModel)))
             && type.Assembly != typeof(AbstractModel).Assembly
             && !GameplayMods.IsCosmetic(type)
-            && finder.Matches(type)
+            && (finder.Matches(type) || HasEnding(type))
             && !triggers.Matches(type)
             && !players.Matches(type);
     }
@@ -364,9 +381,27 @@ internal static class UnreadEffects
     ///     Whether a model of <paramref name="type"/> may give a power while the enemies' turn is still to
     ///     come.
     /// </summary>
-    public static bool MayGive(Type type)
+    public static bool MayGive(Type type, RoundStep step)
     {
-        return givers.Matches(type);
+        return givers.Matches(type) || (step <= RoundStep.EnemyActions && HasEnding(type));
+    }
+
+    /// <summary>
+    ///     Whether a power of <paramref name="type"/>, which another mod adds, does something as it goes,
+    ///     in a way that <see cref="ReactionReader"/> can follow while its owner lives.
+    /// </summary>
+    public static bool ActsAsItGoes(Type type)
+    {
+        return HasEnding(type) && MayFollow(type);
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="type"/> is a power that matches <see cref="endings"/>. A relic has a
+    ///     method of the same name, which never runs in a round.
+    /// </summary>
+    private static bool HasEnding(Type type)
+    {
+        return type.IsAssignableTo(typeof(PowerModel)) && endings.Matches(type);
     }
 
     private static bool Acts(Type type)
@@ -374,7 +409,7 @@ internal static class UnreadEffects
         return !GameplayMods.IsCosmetic(type)
             && ((finder.Matches(type) && !ReactionReader.FollowsOrbs(type))
                 || (type.Assembly != typeof(AbstractModel).Assembly
-                    && (givers.Matches(type) || triggers.Matches(type))));
+                    && (givers.Matches(type) || triggers.Matches(type) || HasEnding(type))));
     }
 
     /// <summary>

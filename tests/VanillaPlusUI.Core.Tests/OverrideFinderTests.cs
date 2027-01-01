@@ -29,6 +29,7 @@ public class OverrideFinderTests
     [InlineData(typeof(OnlyDraws))]
     [InlineData(typeof(HurtsAtAnotherTime))]
     [InlineData(typeof(CallsAStranger))]
+    [InlineData(typeof(StopsListening))]
     public void ATypeWhoseOverrideDoesNotReachItDoesNotMatch(Type type)
     {
         Assert.False(finder.Matches(type));
@@ -85,6 +86,28 @@ public class OverrideFinderTests
         public override Task TurnEnd()
         {
             return (Task)Array.Find(found, m => m.GetParameters().Length == 0)!.Invoke(null, null)!;
+        }
+    }
+
+    private sealed class StopsListening : Model
+    {
+        private static event Func<Task>? Rang;
+
+        public override Task TurnEnd()
+        {
+            Rang -= OnRang;
+            return Task.CompletedTask;
+        }
+
+        public override Task TurnStart()
+        {
+            Rang += OnRang;
+            return Rang();
+        }
+
+        private Task OnRang()
+        {
+            return Command.Hurt();
         }
     }
 

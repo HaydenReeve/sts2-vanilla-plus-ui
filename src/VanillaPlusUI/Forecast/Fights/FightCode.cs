@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
 using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Turns;
@@ -209,7 +210,8 @@ internal sealed class FightCode
         {
             part = LeaveOwnData(part, listener, step);
             bool forgets = (plays || isFollowed) && Forgets(part, notes);
-            if (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener))
+            if (part.Steps.Any(s => s is MoveAttack)
+                || (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener, step)))
                 return unread(now);
 
             IReadOnlyList<ForecastEffect> effects = Effects(part, listener, _ => [], step, notes, now);
@@ -286,9 +288,9 @@ internal sealed class FightCode
     ///     Whether <paramref name="trace"/> of <paramref name="listener"/> changes any power but its own
     ///     stacks while the enemies' turn is still to come. The rest of the round asks its code for those.
     /// </summary>
-    private static bool GivesOthers(Trace trace, AbstractModel listener)
+    private static bool GivesOthers(Trace trace, AbstractModel listener, RoundStep step)
     {
-        return UnreadEffects.MayGive(listener.GetType())
+        return UnreadEffects.MayGive(listener.GetType(), step)
             && trace.Steps.Any(s => s switch
                 {
                     CardPower given => given.Target is not CardTarget.One one || !IsOwn(given.PowerId, one.Id),
@@ -359,7 +361,7 @@ internal sealed class FightCode
 
         FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, model)
         {
-            Picked = picked, Lives = lives,
+            Picked = picked, Lives = lives, IsGone = method.Name == nameof(PowerModel.AfterRemoved),
             IsAnswer = method.IsVirtual && !ModelCode.SaysSide(method),
         };
         CodeTracer tracer = new(vocabulary);
@@ -416,12 +418,28 @@ internal sealed class FightCode
                     },
                 } given => [CardReader.Give(given, target, model.Id.ToString(), modifiers, stages.FightContinues)],
                 // The game passes over the dead.
-                Hit hit => [new Deferred(l => [new Hit(hit.Requests.Where(r => l[r.Target].IsAlive).ToList())])],
+                Hit hit =>
+                [
+                    new Deferred(l =>
+                        [new Hit(hit.Requests.Where(r => l[r.Target].IsAlive && IsAbleToDeal(r, l)).ToList())]
+                    ),
+                ],
                 // One that dies partway through has left, but one that starts out dead comes back.
                 Heal heal => [heal with { Revives = !ledger[heal.Target].IsAlive }],
                 _ => [(ForecastEffect)step],
             };
         }
+    }
+
+    /// <summary>
+    ///     Whether the dealer that <paramref name="request"/> names, if any, still has HP. The game lets
+    ///     the dead deal no damage.
+    /// </summary>
+    private static bool IsAbleToDeal(DamageRequest request, Ledger ledger)
+    {
+        return request.Dealer is not
+                { } dealer
+            || ledger[dealer].Hp > 0;
     }
 
     /// <summary>
