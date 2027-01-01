@@ -114,8 +114,8 @@ public sealed class TurnReader : IEffectReader
     }
 
     /// <summary>
-    ///     Whether the game leaves <paramref name="creature"/> out of those whose turn starts or ends at
-    ///     <paramref name="step"/>, as it does a pet in the players' turn.
+    ///     Whether the game leaves <paramref name="creature"/> out of those whose turn ends at
+    ///     <paramref name="step"/>, as it does a pet when the players' turn ends.
     /// </summary>
     private static bool IsLeftOut(CreatureState creature, RoundStep step)
     {
