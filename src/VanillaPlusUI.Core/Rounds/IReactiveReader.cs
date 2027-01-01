@@ -18,8 +18,7 @@ public interface IReactiveReader
 
     /// <summary>
     ///     Returns what answers <paramref name="hit"/> once its damage is known, and before it lands. The
-    ///     hit comes to <see cref="React"/> as well once it has landed on everyone, marked as
-    ///     <see cref="HitLanded.IsAnsweredAhead"/> when anything did.
+    ///     hit comes to <see cref="React"/> as well once it has landed on everyone.
     /// </summary>
     IEnumerable<ForecastEffect> ReactAhead(DamageRequest hit, Ledger ledger)
     {

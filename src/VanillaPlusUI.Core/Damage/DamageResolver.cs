@@ -126,9 +126,7 @@ public sealed class DamageResolver
         events.Add(
             new HitLanded(target.Id, request.Dealer, request.Flags, (int)blocked, lost)
             {
-                Source = request.Source,
-                WasBlocked = meetsBlock && (int)unblocked == 0,
-                IsAnsweredAhead = unanswered is not null,
+                Source = request.Source, WasBlocked = meetsBlock && (int)unblocked == 0,
             }
         );
         events.AddRange(redirected);
