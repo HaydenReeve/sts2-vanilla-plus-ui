@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -44,6 +45,7 @@ public class ModdedPowerTests
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
         typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
+        typeof(RedrawPower), typeof(WearPower),
     ];
 
     /// <summary>
@@ -63,6 +65,25 @@ public class ModdedPowerTests
         fight.AssertRight();
 
         fight.Enemies[0].GetPowerAmount<StrengthPower>().ShouldBe(2);
+    }
+
+    /// <summary>
+    ///     One power draws the cost of the card again, which changes nothing else. The other counts down a
+    ///     number of its mod's own, which Strike doesn't have.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(RedrawPower))]
+    [InlineData(typeof(WearPower))]
+    public void APowerThatLeavesTheCardAloneLeavesThePreview(Type power)
+    {
+        using Fight fight = new(2);
+        fight.Give(fight.You, power, 1);
+
+        Comparison comparison = fight.TryPlay(fight.Add(PileType.Hand, typeof(StrikeIronclad)))!;
+
+        comparison.Refused.ShouldBeNull();
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.ShouldBeEmpty();
     }
 
     /// <summary>
@@ -314,6 +335,32 @@ public class ModdedPowerTests
     }
 
     private sealed class BruisedPower : Bruise;
+
+    private sealed class WearPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+        {
+            if (cardPlay.Card.DynamicVars.ContainsKey("Wear"))
+                cardPlay.Card.DynamicVars["Wear"].BaseValue--;
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RedrawPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+        {
+            cardPlay.Card.InvokeEnergyCostChanged();
+            return Task.CompletedTask;
+        }
+    }
 
     /// <summary>
     ///     Gives its owner Strength as their turn ends.

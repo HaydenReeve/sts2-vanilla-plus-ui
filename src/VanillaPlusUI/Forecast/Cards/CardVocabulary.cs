@@ -84,7 +84,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         "PlayPowerCardFlyVfx", nameof(DynamicVar.UpdateCardPreview), "Flash", "InvokeDisplayAmountChanged",
         nameof(MelodyCmd.PlayMelodyVfx), "StartPulsing", "StopPulsing", "set_Status",
         nameof(CreatureCmd.TriggerAnim), nameof(CardCmd.Preview), nameof(CardCmd.PreviewCardPileAdd),
-        nameof(AbstractModel.InvokeExecutionFinished),
+        nameof(AbstractModel.InvokeExecutionFinished), nameof(CardModel.InvokeEnergyCostChanged),
     ];
 
     // The game runs mods' code to answer these, which only the main thread may do. They are asked for
@@ -406,7 +406,9 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
         if (method.Name == "CreateCard" && method.IsGenericMethod)
             return new Call(new Stub(method.GetGenericArguments()[0]));
 
-        return type == typeof(DynamicVarSet) && method.IsSpecialName && arguments.All(a => a is DynamicVarSet or string)
+        return type == typeof(DynamicVarSet)
+            && (method.IsSpecialName || method.Name == nameof(DynamicVarSet.ContainsKey))
+            && arguments.All(a => a is DynamicVarSet or string)
             ? ReadVar(method, arguments, at)
             : null;
     }
@@ -487,7 +489,8 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     }
 
     /// <summary>
-    ///     Reads a var of a model, which stays the same object for as long as the model does.
+    ///     Reads a var of a model, which stays the same object for as long as the model does, or whether the
+    ///     model has one.
     /// </summary>
     private static Call ReadVar(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
@@ -495,7 +498,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             at.Look(
                 arguments[0]!,
                 (method, arguments.ElementAtOrDefault(1)),
-                () => method.Invoke(arguments[0], arguments.Skip(1).ToArray())
+                () => SystemCalls.Plain(method.Invoke(arguments[0], arguments.Skip(1).ToArray()))
             )
         );
     }
