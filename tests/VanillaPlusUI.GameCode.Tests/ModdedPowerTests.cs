@@ -43,13 +43,27 @@ public class ModdedPowerTests
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
-        typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower),
+        typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
     ];
 
     /// <summary>
     ///     How often something has asked who listens in the fight.
     /// </summary>
     private static int listens;
+
+    /// <summary>
+    ///     The Strength changes only the enemy's next attacks.
+    /// </summary>
+    [GameFact]
+    public void StrengthForTheNextTurnLeavesNoMark()
+    {
+        using Fight fight = new(2);
+        fight.Give<ZealPower>(fight.Enemies[0], 2);
+
+        fight.AssertRight();
+
+        fight.Enemies[0].GetPowerAmount<StrengthPower>().ShouldBe(2);
+    }
 
     /// <summary>
     ///     One orb only stores up its evoke as the turn ends, so nobody is in doubt. The other hits the
@@ -300,6 +314,25 @@ public class ModdedPowerTests
     }
 
     private sealed class BruisedPower : Bruise;
+
+    /// <summary>
+    ///     Gives its owner Strength as their turn ends.
+    /// </summary>
+    internal sealed class ZealPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side == Owner.Side)
+                await PowerCmd.Apply<StrengthPower>(choiceContext, Owner, Amount, Owner, null);
+        }
+    }
 
     /// <summary>
     ///     Hits its owner with an attack as their turn ends.
