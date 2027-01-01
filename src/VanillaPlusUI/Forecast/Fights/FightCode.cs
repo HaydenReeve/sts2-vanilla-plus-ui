@@ -36,14 +36,15 @@ internal sealed class FightCode
     private readonly CreatureMap map;
 
     /// <summary>
-    ///     What each move and each answer has been read to do, with what it was given and what it asked
-    ///     about the round. Most branches give the same, and so do most cards.
+    ///     What each move and each answer has been read to do after the same notes, with what it was given
+    ///     and what it asked about the round. Most branches give the same, and so do most cards.
     /// </summary>
-    private readonly Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?, bool?), List<Followed>> known;
+    private readonly Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?, bool?, KnownAnswers.Values),
+        List<(object?[] Given, FightVocabulary Asked, Trace? Trace)>> known;
 
     /// <summary>
-    ///     What the round has changed in the fields of each creature's models, by the powers and notes it
-    ///     has by then.
+    ///     What <see cref="Notes"/> has read of each creature with the powers and notes it has by then. Few
+    ///     creatures have any notes, and the code of everything that answers something asks for them.
     /// </summary>
     private readonly Dictionary<(CreatureId, ImmutableSortedDictionary<string, int>),
         IReadOnlyList<KeyValuePair<(object, object), object?>>> noted = new();
@@ -85,7 +86,8 @@ internal sealed class FightCode
             : KnownAnswers.Keep(
                 combat,
                 nameof(FightCode),
-                () => new Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?, bool?), List<Followed>>()
+                () => new Dictionary<(MethodBase, AbstractModel, RoundStep, Creature?, bool?, KnownAnswers.Values),
+                    List<(object?[], FightVocabulary, Trace?)>>()
             );
     }
 
@@ -192,7 +194,7 @@ internal sealed class FightCode
         IReadOnlyList<ForecastEffect> DoRest(FightVocabulary side, Trace whole, Ledger now)
         {
             ImmutableDictionary<(object, object), object?> after = Notes(now);
-            return side.StillHolds(now) && AreSameNotes(after, held)
+            return side.StillHolds(now) && after.Count == held.Count && after.All(held.Contains)
                 ? Do(whole with { Steps = whole.Steps.RemoveRange(0, asked.Steps) }, now)
                 : unread(now);
         }
@@ -300,8 +302,9 @@ internal sealed class FightCode
 
     /// <summary>
     ///     Follows <paramref name="method"/> of <paramref name="model"/>, or returns what it did the last
-    ///     time that it was given the same, with the same <paramref name="notes"/>, and the round gave it
-    ///     the same answers.
+    ///     time that it was given the same after the same <paramref name="notes"/>, and the round gave it
+    ///     the same answers. It follows a card's own play every time, because that finds out why the card
+    ///     has no preview, which the log says.
     /// </summary>
     private (FightVocabulary Asked, Trace? Trace) Follow(
         AbstractModel model,
@@ -314,16 +317,18 @@ internal sealed class FightCode
         bool? lives = null
     )
     {
-        List<Followed>? before = null;
+        Trace from = Trace.Empty with { Memory = notes };
+        (MethodBase, AbstractModel, RoundStep, Creature?, bool?, KnownAnswers.Values) question
+            = (method, model, step, picked, lives, KnownAnswers.Values.Of(from));
+        List<(object?[] Given, FightVocabulary Asked, Trace? Trace)>? before = null;
 
-        // The log says why a card has no preview, which following its code finds out.
-        if (step != RoundStep.CardPlay && !known.TryGetValue((method, model, step, picked, lives), out before))
-            known[(method, model, step, picked, lives)] = before = [];
+        if (step != RoundStep.CardPlay && !known.TryGetValue(question, out before))
+            known[question] = before = [];
 
-        foreach (Followed last in before ?? [])
+        foreach ((object?[] given, FightVocabulary asked, Trace? found) in before ?? [])
         {
-            if (AreAllSame(last.Given, values) && AreSameNotes(last.Notes, notes) && last.Asked.Holds(ledger))
-                return (last.Asked, last.Trace);
+            if (AreAllSame(given, values) && asked.Holds(ledger))
+                return (asked, found);
         }
 
         FightVocabulary vocabulary = new(combat, ledger, listeners, turns, step, model)
@@ -331,11 +336,11 @@ internal sealed class FightCode
             Picked = picked, Lives = lives,
         };
         CodeTracer tracer = new(vocabulary);
-        Trace? trace = ModelCode.Follow(tracer, method, values, Trace.Empty with { Memory = notes });
+        Trace? trace = ModelCode.Follow(tracer, method, values, from);
         if (trace is null && step != RoundStep.CardPlay && (lives is not null || vocabulary.Asked is null))
             ForecastLog.Acts(model, method, tracer.Stopped);
 
-        before?.Add(new Followed(values, notes, vocabulary, trace));
+        before?.Add((values, vocabulary, trace));
         return (vocabulary, trace);
     }
 
@@ -352,16 +357,6 @@ internal sealed class FightCode
         }
 
         return true;
-    }
-
-    private static bool AreSameNotes(
-        ImmutableDictionary<(object, object), object?> ones,
-        ImmutableDictionary<(object, object), object?> others
-    )
-    {
-        return ReferenceEquals(ones, others)
-            || (ones.Count == others.Count
-                && ones.All(n => others.TryGetValue(n.Key, out object? other) && Reads.AreSame(n.Value, other)));
     }
 
     private IReadOnlyList<ForecastEffect> Effects(
@@ -406,7 +401,6 @@ internal sealed class FightCode
     {
         ImmutableDictionary<(object, object), object?> notes = Trace.Empty.Memory;
 
-        // The code of everything that answers something asks for these, and few creatures have any.
         foreach (CreatureState state in ledger.Creatures)
         {
             if (!noted.TryGetValue(
@@ -506,15 +500,4 @@ internal sealed class FightCode
             _ => null,
         };
     }
-
-    /// <summary>
-    ///     What some code did the last time, with the values and the notes it was given, and what it asked
-    ///     about the round.
-    /// </summary>
-    private sealed record Followed(
-        object?[] Given,
-        ImmutableDictionary<(object, object), object?> Notes,
-        FightVocabulary Asked,
-        Trace? Trace
-    );
 }
