@@ -350,6 +350,24 @@ internal static class ModelCode
     /// </summary>
     private static bool MayUseLateGifts(ICombatState combat, bool again, PlayedCard? played)
     {
+        return MayUseGifts(
+            combat,
+            played,
+            l => DeedsOf(l, combat, again, played, new Terms { AsksStages = true }) == Deeds.Any
+        );
+    }
+
+    /// <summary>
+    ///     Whether a stage of another mod may look up a power that a rule of the run gives in the round. It
+    ///     would see the powers of the live fight. What a card or the move of an enemy still brings may too.
+    /// </summary>
+    public static bool MayLookUpPowers(ICombatState combat, PlayedCard? played)
+    {
+        return MayUseGifts(combat, played, l => LookupsOf(l, combat).Any(IsPowers));
+    }
+
+    private static bool MayUseGifts(ICombatState combat, PlayedCard? played, Func<AbstractModel, bool> uses)
+    {
         return played?.Play.Steps?.OfType<CardPower>()
                 .Any(p => !LedgerListeners.IsFromGame(PowerKeys.ModelOf(p.PowerId))) == true
             || combat.Enemies.Any(e => e.Monster?.NextMove is
@@ -359,8 +377,7 @@ internal static class ModelCode
                 .IterateHookListeners()
                 .Any(l => l is not BadgeModel
                     && !LedgerListeners.IsFromGame(l)
-                    && (l is CardModel { HasTurnEndInHandEffect: true }
-                        || DeedsOf(l, combat, again, played, new Terms { AsksStages = true }) == Deeds.Any)
+                    && (l is CardModel { HasTurnEndInHandEffect: true } || uses(l))
                 )
             || (GameplayMods.Any
                 && combat
@@ -821,6 +838,16 @@ internal static class ModelCode
         {
             return Instruction.Read(method).Select(i => i.Operand).Where(o => o is MethodInfo or FieldInfo)!;
         }
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="lookup"/>, one of <see cref="LookupsOf(Type)"/>, goes by a creature's
+    ///     powers.
+    /// </summary>
+    public static bool IsPowers(object lookup)
+    {
+        return lookup is Type or "get_Powers" or nameof(Creature.HasPower) or nameof(Creature.GetPower)
+            or nameof(Creature.GetPowerInstances) or nameof(Creature.GetPowerAmount);
     }
 
     /// <summary>

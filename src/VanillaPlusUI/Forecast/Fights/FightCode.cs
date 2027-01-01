@@ -53,10 +53,16 @@ internal sealed class FightCode
     public OrbEffects? Orbs { get; set; }
 
     /// <summary>
-    ///     What the card being previewed may have written down by the time something answers it. See
+    ///     The card being previewed, if there is one.
+    /// </summary>
+    public PlayedCard? Played { get; init; }
+
+    /// <summary>
+    ///     What <see cref="Played"/> may have written down by the time something answers it. See
     ///     <see cref="PlayedCard.InDoubt"/>.
     /// </summary>
-    public ImmutableDictionary<(object Holder, object Name), object?> InDoubt { get; init; } = Trace.Empty.Memory;
+    private ImmutableDictionary<(object Holder, object Name), object?> InDoubt =>
+        (Played?.InDoubt ?? Trace.Empty).Memory;
 
     /// <summary>
     ///     Creates a reader of the code in one fight.
@@ -197,8 +203,7 @@ internal sealed class FightCode
         {
             bool forgets = (plays || isFollowed) && Forgets(part, notes);
             bool isOpen = plays ? forgets || GivesUnread(part) :
-                listener is ModifierModel ? GivesUnread(part) || part.Steps.Any(s => s is MoveAttack) :
-                isFollowed && GivesOthers(part, listener);
+                listener is ModifierModel ? LosesRule(part) : isFollowed && GivesOthers(part, listener);
             if (isOpen)
                 return unread(now);
 
@@ -251,6 +256,26 @@ internal sealed class FightCode
             .Any(p => p.Target is not CardTarget.One one
                 || !ModelCode.CanForecast(PowerKeys.ModelOf(p.PowerId), map[one.Id])
             );
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="trace"/> of a rule of the run attacks, or gives a power that the rest of
+    ///     the round may not go by as the game does.
+    /// </summary>
+    private bool LosesRule(Trace trace)
+    {
+        return trace.Steps.Any(s => s is MoveAttack)
+            || GivesUnread(trace)
+            || (trace.Steps.OfType<CardPower>().ToList() is
+                {
+                    Count: > 0,
+                } given
+                && (given.Any(p => !LedgerListeners.IsFromGame(PowerKeys.ModelOf(p.PowerId)))
+                    || KnownAnswers.Keep(
+                        combat,
+                        (nameof(ModelCode.MayLookUpPowers), Played?.Card),
+                        () => ModelCode.MayLookUpPowers(combat, Played)
+                    )));
     }
 
     /// <summary>

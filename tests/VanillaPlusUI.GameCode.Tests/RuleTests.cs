@@ -133,14 +133,13 @@ public sealed class RuleTests : IDisposable
 
     /// <summary>
     ///     Slippery only makes the enemy itself lose less HP. Strength makes it hit you harder, and Suck gives
-    ///     it Strength. Bristle answers your hit, and Leer looks for an enemy before it does anything to you.
+    ///     it Strength. Leer looks for an enemy before it does anything to you.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(Mending), false)]
     [InlineData(typeof(Varnish), false)]
     [InlineData(typeof(Rage), true)]
     [InlineData(typeof(Hunger), true)]
-    [InlineData(typeof(Bristle), true)]
     [InlineData(typeof(Leer), true)]
     public void ARuleOnlyMarksWhomItCanChange(Type charm, bool reachesYou)
     {
@@ -154,20 +153,32 @@ public sealed class RuleTests : IDisposable
     }
 
     /// <summary>
-    ///     Strength and Draw Cards Next Turn don't change anything before the next turn. The forecast can't
-    ///     rule out that the others do.
+    ///     Bristle hurts you for each hit of your Thorns.
+    /// </summary>
+    [GameFact]
+    public void ARuleThatAnswersAHitIsForecast()
+    {
+        CharmRule.Charms = [new Bristle()];
+        using Fight fight = new(2, rule: typeof(CharmRule));
+        fight.Give<ThornsPower>(fight.You, 3);
+
+        fight.AssertRight(80 - 10 - 10 - 1 - 1);
+    }
+
+    /// <summary>
+    ///     The forecast follows each of these to the end of the round, except Barricade.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(Dusk<StrengthPower>), false)]
     [InlineData(typeof(Dusk<DrawCardsNextTurnPower>), false)]
-    [InlineData(typeof(Dusk<PlatingPower>), true)]
-    [InlineData(typeof(Dusk<DexterityPower>), true)]
-    [InlineData(typeof(Dusk<VulnerablePower>), true)]
-    [InlineData(typeof(Dusk<PoisonPower>), true)]
+    [InlineData(typeof(Dusk<PlatingPower>), false)]
+    [InlineData(typeof(Dusk<DexterityPower>), false)]
+    [InlineData(typeof(Dusk<VulnerablePower>), false)]
+    [InlineData(typeof(Dusk<PoisonPower>), false)]
     [InlineData(typeof(Dusk<BarricadePower>), true)]
-    [InlineData(typeof(Dusk<FlexPotionPower>), true)]
-    [InlineData(typeof(Dusk<SmokestackPower>), true)]
-    public void OnlyAPowerThatWaitsForTheNextTurnLeavesNoMark(Type charm, bool isInDoubt)
+    [InlineData(typeof(Dusk<FlexPotionPower>), false)]
+    [InlineData(typeof(Dusk<SmokestackPower>), false)]
+    public void APowerThatARuleGivesLeavesAMarkOnlyWhenNobodyCanFollowIt(Type charm, bool isInDoubt)
     {
         CharmRule.Charms = [(Charm)Activator.CreateInstance(charm, CombatSide.Enemy)!];
 
@@ -178,14 +189,15 @@ public sealed class RuleTests : IDisposable
     }
 
     /// <summary>
-    ///     The enemies have yet to attack as your turn ends, and what answers them can use your Strength.
+    ///     The enemies have yet to attack as your turn ends, and hit you harder for it.
     /// </summary>
     [GameFact]
-    public void StrengthAsYourTurnEndsLeavesAMark()
+    public void StrengthAsYourTurnEndsIsForecast()
     {
         CharmRule.Charms = [new Dusk<StrengthPower>(CombatSide.Player)];
+        using Fight fight = new(2, rule: typeof(CharmRule));
 
-        Play(null).Unread.ShouldBe(["MODIFIER.CHARM_RULE"]);
+        fight.AssertRight(80 - 11 - 11);
     }
 
     [GameFact]
@@ -317,20 +329,19 @@ public sealed class RuleTests : IDisposable
     }
 
     /// <summary>
-    ///     The poison would kill the first enemy before it hits you, and the rule heals it first.
+    ///     The poison would kill the first enemy before it hits you, and the rule heals it first. Another
+    ///     mod may change the heal, which leaves a mark on the enemy.
     /// </summary>
-    [GameTheory]
-    [InlineData(3, true)]
-    [InlineData(1, false)]
-    public void ARuleThatKeepsAnEnemyAliveMarksWhoItHits(int poison, bool isInDoubt)
+    [GameFact]
+    public void ARuleThatKeepsAnEnemyAliveHasItHitYou()
     {
         CharmRule.Charms = [new Mending()];
         using Fight fight = new(2, rule: typeof(CharmRule));
         Fight.SetHp(fight.Enemies[0], 3, 40);
-        fight.Give<PoisonPower>(fight.Enemies[0], poison);
+        fight.Give<PoisonPower>(fight.Enemies[0], 3);
 
-        fight.Forecast()!.For(CreatureMap.IdOf(fight.You)).NotPreviewed.Any().ShouldBe(isInDoubt);
-        fight.EndTurn();
+        fight.Forecast()!.For(CreatureMap.IdOf(fight.You)).NotPreviewed.ShouldBeEmpty();
+        fight.Play().Differences.ShouldBeEmpty();
         fight.You.CurrentHp.ShouldBe(60);
     }
 

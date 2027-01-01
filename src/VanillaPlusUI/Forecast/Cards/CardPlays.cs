@@ -849,8 +849,7 @@ internal sealed class CardPlays
                 Type power => given.Any(power.IsInstanceOfType),
                 "get_CurrentHp" or nameof(Creature.GetHpPercentRemaining) => damages,
                 "get_Block" => damages || blocks,
-                "get_Powers" or nameof(Creature.HasPower) or nameof(Creature.GetPower)
-                    or nameof(Creature.GetPowerInstances) => given.Count > 0,
+                _ when ModelCode.IsPowers(lookup) => given.Count > 0,
                 _ => false,
             };
         }

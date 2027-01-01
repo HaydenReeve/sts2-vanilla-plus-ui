@@ -182,7 +182,7 @@ internal static class ForecastService
         PlayerTurns playerTurns = new(combat, card);
         FightCode code = new(combat, map, listeners, stages, playerTurns)
         {
-            InDoubt = (played?.InDoubt ?? Trace.Empty).Memory,
+            Played = played,
         };
         ReactionReader reactions = new(played, combat, map, listeners, code, playerTurns);
         OrbEffects orbs = new(
