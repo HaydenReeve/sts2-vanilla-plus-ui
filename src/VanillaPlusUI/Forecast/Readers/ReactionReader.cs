@@ -360,7 +360,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
                         : []
                 )
                 {
-                    Pass = h.Pass,
+                    Pass = h.Pass, RunsCode = true,
                     Power = model is PowerModel power ? PowerKeys.Of(power) : null,
                 }
             );

@@ -26,6 +26,11 @@ public sealed record OwnedEffect
     ///     Which pass of the step it comes in. See <see cref="TurnPoints.Pass"/>.
     /// </summary>
     public int Pass { get; init; }
+
+    /// <summary>
+    ///     Whether the effect comes from running the code itself, which decides who takes part in a turn.
+    /// </summary>
+    public bool RunsCode { get; init; }
 }
 
 /// <summary>
@@ -66,10 +71,11 @@ public sealed class TurnReader : IEffectReader
             return [];
 
         List<(int Pass, int Place, IReadOnlyList<ForecastEffect> Effects)>? acting = null;
+        bool isLeftOut = IsLeftOut(owner, step);
 
         foreach ((TurnPoint point, PowerEffect[] effects) in powers)
         {
-            if (point.StepFor(owner.Side) != step)
+            if (isLeftOut || point.StepFor(owner.Side) != step)
                 continue;
 
             foreach (PowerEffect power in effects)
@@ -96,7 +102,7 @@ public sealed class TurnReader : IEffectReader
 
         void AddOwned(OwnedEffect effect)
         {
-            if (effect.Step == step)
+            if (effect.Step == step && (effect.RunsCode || !isLeftOut))
                 Add(effect.Power, effect.Pass, effect.Effects(ledger));
         }
 
@@ -105,6 +111,15 @@ public sealed class TurnReader : IEffectReader
             // A power that the round has given comes after those before it, and still ahead of any relic.
             (acting ??= []).Add((pass, power is null ? int.MaxValue : PlaceOf(actor, power), effects));
         }
+    }
+
+    /// <summary>
+    ///     Whether the game leaves <paramref name="creature"/> out of those whose turn starts or ends at
+    ///     <paramref name="step"/>, as it does a pet in the players' turn.
+    /// </summary>
+    private static bool IsLeftOut(CreatureState creature, RoundStep step)
+    {
+        return creature.OwnerId is not null && !step.IsTurnOf(Side.Enemy);
     }
 
     private int PlaceOf(CreatureId owner, string power)
