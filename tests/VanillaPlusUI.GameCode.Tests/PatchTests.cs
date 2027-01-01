@@ -41,6 +41,7 @@ using VanillaPlusUI.Forecast.Fights;
 
 using Xunit;
 
+using Byrdpip = MegaCrit.Sts2.Core.Models.Monsters.Byrdpip;
 using CardPlay = MegaCrit.Sts2.Core.Entities.Cards.CardPlay;
 
 namespace VanillaPlusUI.GameCode.Tests;
@@ -285,6 +286,29 @@ public sealed class PatchTests : IDisposable
         OtherMod.Changes = changes;
 
         Assert.Equal([source], fight.Play().Unread);
+    }
+
+    /// <summary>
+    ///     The patch moves the damage that gets past Osty from you to your other pet, which the forecast
+    ///     never hits. It does nothing for the other player, whose pet is of another kind.
+    /// </summary>
+    [GameFact]
+    public void APatchOnAHitLeavesEachPetOfThePlayerInDoubt()
+    {
+        using Fight fight = new(playerCount: 2);
+        fight.SummonOsty(6);
+        Creature next = fight.AddPet<BigDummy>(20);
+        _ = fight.AddPet<Byrdpip>(20, fight.Others.Single());
+        OtherMod.Changes = "pets";
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        fight.EndTurn();
+        next.CurrentHp.ShouldBe(16);
+        forecast
+            .Creatures.Where(c => c.Value.NotPreviewed.Count > 0)
+            .Select(c => c.Key)
+            .ShouldBe(new[] { fight.You, fight.Me.Osty!, next }.Select(CreatureMap.IdOf), true);
     }
 
     /// <summary>
@@ -751,10 +775,16 @@ internal static class OtherMod
     [HarmonyPatch(typeof(Creature), nameof(Creature.LoseHpInternal))]
     private static class Losses
     {
-        private static void Prefix(ref decimal amount)
+        private static void Prefix(Creature __instance, ref decimal amount, bool dryRun)
         {
             if (Changes == "damage")
                 amount *= 2;
+
+            if (Changes == "pets" && !dryRun && __instance.Pets.LastOrDefault(p => p.IsAlive && p.Monster is BigDummy) is { } next)
+            {
+                next.LoseHpInternal(amount);
+                amount = 0;
+            }
         }
     }
 
