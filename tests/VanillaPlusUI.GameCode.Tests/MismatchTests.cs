@@ -151,7 +151,7 @@ public sealed class MismatchTests : IDisposable
 
         string id = ModelDb.Power<FickleFeverPower>().Id.ToString();
         string[] reasons = lines.Select(l => l.Text).Where(l => l.Contains($"The ? of {id}", StringComparison.Ordinal)).ToArray();
-        reasons.Length.ShouldBe(2);
+        reasons.Length.ShouldBe(2, string.Join("\n", reasons));
         reasons.ShouldContain(l => l.Contains(nameof(FickleFeverPower.AfterSideTurnStart), StringComparison.Ordinal));
         reasons.ShouldContain(l => l.Contains(nameof(FickleFeverPower.AfterSideTurnEnd), StringComparison.Ordinal));
     }
@@ -166,11 +166,12 @@ public sealed class MismatchTests : IDisposable
         _ = fight.EndTurn();
 
         Text("The ? of Damage").ShouldContain("Losses.Prefix on Creature.LoseHpInternal");
+        Report().ShouldNotBeEmpty();
     }
 #endif
 
     /// <summary>
-    ///     Hurts its owner as their turn starts and as it ends, or not.
+    ///     Would hurt its owner as their turn starts and as it ends, if the process had a negative ID.
     /// </summary>
     internal sealed class FickleFeverPower : PowerModel
     {
@@ -193,7 +194,7 @@ public sealed class MismatchTests : IDisposable
 
         private async Task Hurt(CombatSide side)
         {
-            if (side == Owner.Side && System.Environment.TickCount % 2 == 0)
+            if (side == Owner.Side && System.Environment.ProcessId < 0)
                 await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), Owner, Amount, ValueProp.Unpowered, null, null);
         }
     }
