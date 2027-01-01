@@ -224,24 +224,32 @@ public sealed class RuleTests : IDisposable
 
     /// <summary>
     ///     Nettle hits you back when an enemy is hurt, Mourn hits you when one dies, and Ward heals one that
-    ///     it keeps from dying. Sum makes the enemies lose more HP, and Brawn gives its owner more block. Echo
-    ///     hurts you when its owner gains Strength, and Lunge attacks with that Strength.
+    ///     it keeps from dying. Echo hurts you when its owner gains Strength, and Lunge attacks with that
+    ///     Strength.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(NettlePower), 40)]
     [InlineData(typeof(MournPower), 3)]
     [InlineData(typeof(WardPower), 3)]
-    [InlineData(typeof(SumPower), 40)]
-    [InlineData(typeof(BrawnPower), 40)]
     [InlineData(typeof(EchoPower), 40)]
     [InlineData(typeof(LungePower), 40)]
-    public void APowerThatGoesByLateStrengthLeavesAMark(Type power, int hp)
+    public void APowerThatActsByLateStrengthIsForecast(Type power, int hp)
     {
-        using Fight fight = StartDusk(new Dusk<StrengthPower>(CombatSide.Enemy));
-        Fight.SetHp(fight.Enemies[0], hp, 40);
-        fight.Give(fight.Enemies[1], power, 1);
+        Comparison comparison = PlayWithLateStrength(power, hp);
 
-        AssertMarked(fight.Play());
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     Sum makes the enemies lose more HP, and Brawn gives its owner more block.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(SumPower))]
+    [InlineData(typeof(BrawnPower))]
+    public void ANumberThatGoesByLateStrengthLeavesAMark(Type power)
+    {
+        AssertMarked(PlayWithLateStrength(power, 40));
     }
 
     [GameFact]
@@ -584,6 +592,14 @@ public sealed class RuleTests : IDisposable
         CharmRule.Charms = charms;
         Fight fight = new(2, rule: typeof(CharmRule));
         return fight.Give<DemisePower>(fight.Enemies[0], 3);
+    }
+
+    private static Comparison PlayWithLateStrength(Type power, int hp)
+    {
+        using Fight fight = StartDusk(new Dusk<StrengthPower>(CombatSide.Enemy));
+        Fight.SetHp(fight.Enemies[0], hp, 40);
+        fight.Give(fight.Enemies[1], power, 1);
+        return fight.Play();
     }
 
     private static void AssertMarked(Comparison comparison)
