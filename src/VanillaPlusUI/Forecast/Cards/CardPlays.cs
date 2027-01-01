@@ -54,12 +54,19 @@ internal sealed class CardPlays
 
     private static readonly string[] damaging =
     [
-        nameof(AbstractModel.ModifyAttackHitCount), nameof(AbstractModel.BeforeAttack),
-        nameof(AbstractModel.AfterAttack), nameof(AbstractModel.AfterModifyingDamageAmount),
+        nameof(AbstractModel.ModifyAttackHitCount), nameof(AbstractModel.AfterModifyingDamageAmount),
         nameof(AbstractModel.AfterModifyingHpLostBeforeOsty), nameof(AbstractModel.AfterModifyingHpLostAfterOsty),
         nameof(AbstractModel.BeforeDamageReceived), nameof(AbstractModel.AfterBlockBroken),
         nameof(AbstractModel.AfterCurrentHpChanged), nameof(AbstractModel.AfterDamageGiven),
         nameof(AbstractModel.AfterDamageReceived), nameof(AbstractModel.AfterDamageReceivedLate),
+    ];
+
+    /// <summary>
+    ///     The hooks that come once for each attack, whatever it hits.
+    /// </summary>
+    private static readonly string[] attacking =
+    [
+        nameof(AbstractModel.BeforeAttack), nameof(AbstractModel.AfterAttack),
     ];
 
     /// <summary>
@@ -112,6 +119,11 @@ internal sealed class CardPlays
     private readonly CardVocabulary vocabulary;
 
     /// <summary>
+    ///     The attack that the card makes, or <see langword="null"/> when it makes another number of them.
+    /// </summary>
+    private CardDamage? attack;
+
+    /// <summary>
     ///     Who deals all the damage while the card is played, or <see langword="null"/> when that isn't
     ///     sure.
     /// </summary>
@@ -129,10 +141,10 @@ internal sealed class CardPlays
     private Trace? played;
 
     /// <summary>
-    ///     Who takes all the damage while the card is played, or <see langword="null"/> when that isn't
-    ///     sure.
+    ///     Who takes all the damage while the card is played, which can be any of the enemies, or
+    ///     <see langword="null"/> when that isn't sure.
     /// </summary>
-    private Creature? struck;
+    private object? struck;
 
     /// <summary>
     ///     Where the card goes once it is played, unless something redirects it, or
@@ -317,15 +329,14 @@ internal sealed class CardPlays
         trace = Answers(before, trace, listeners);
         Trace? started = trace;
         vocabulary.CostHolds = false;
-        trace = OnPlay(card, trace);
-        trace = OnPlay(card.Enchantment, trace);
-        trace = OnPlay(card.Affliction, trace);
+        trace = PlayOut(trace);
         vocabulary.Played = true;
 
         // What answers the parts of the card may or may not have happened by the time the card is done.
-        trace = Notes(trace);
-        during = trace is null ? [] : [started!, trace];
         int own = trace?.Steps.Count ?? 0;
+        attack = OnlyAttackOf(trace);
+        trace = AfterAttack(started, Notes(AroundAttack(nameof(AbstractModel.BeforeAttack), trace)));
+        during = trace is null ? [] : [started!, trace];
         int raised = vocabulary.Moves.Raised.Count;
         trace = Answers(after, trace, listeners);
         if (ExhaustsOnlyItself())
@@ -534,6 +545,11 @@ internal sealed class CardPlays
         }
     }
 
+    private Trace? PlayOut(Trace? from)
+    {
+        return OnPlay(card.Affliction, OnPlay(card.Enchantment, OnPlay(card, from)));
+    }
+
     private Trace? OnPlay(AbstractModel? model, Trace? from)
     {
         if (model is null || from is null)
@@ -580,6 +596,68 @@ internal sealed class CardPlays
     }
 
     /// <summary>
+    ///     Returns the attack that the card makes, or <see langword="null"/> when it makes another number of
+    ///     them, or changes itself around one.
+    /// </summary>
+    private CardDamage? OnlyAttackOf(Trace? trace)
+    {
+        return trace?.Steps.OfType<CardDamage>().Where(d => d.IsAttack).Take(2).ToList() is [var only]
+            && !attacking.Any(ModelCode.AnswersOf(card.GetType()).ContainsKey)
+                ? only
+                : null;
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="from"/> with what answers the end of the card's only attack. The code
+    ///     after the attack was followed without that, so this starts the card again from
+    ///     <paramref name="started"/> to see that it does the same.
+    /// </summary>
+    private Trace? AfterAttack(Trace? started, Trace? from)
+    {
+        Trace? answered = AroundAttack(nameof(AbstractModel.AfterAttack), from);
+        if (from is null || answered is null || answered.Steps.Count == from.Steps.Count || from.Steps[^1].Equals(attack))
+            return answered;
+
+        vocabulary.AnsweredAttack = attack;
+        vocabulary.Played = false;
+        bool isSame = PlayOut(started)?.Steps.SequenceEqual(from.Steps) == true;
+        vocabulary.Played = true;
+        if (isSame)
+            return answered;
+
+        ForecastLog.Stops("what the card does after an attack that something answers");
+        return null;
+    }
+
+    /// <summary>
+    ///     Follows each listener through <paramref name="hook"/>, which runs once, right before or after the
+    ///     card's only attack. What they do comes there, ahead of what the card goes on to do.
+    /// </summary>
+    private Trace? AroundAttack(string hook, Trace? from)
+    {
+        if (attack is null || from is null)
+            return from;
+
+        bool isOver = hook == nameof(AbstractModel.AfterAttack);
+        int at = from.Steps.IndexOf(attack) + (isOver ? 1 : 0);
+        Stub command = new(typeof(AttackCommand));
+        Trace until = (from!) with { Steps = from.Steps.GetRange(0, at) };
+        Trace? there = until
+            .With(command, "<Attacker>k__BackingField", AttackerOf(from))
+            .With(command, "<DamageProps>k__BackingField", (int)GameDamageStages.Props(attack.Flags));
+        there = Answers([hook], there, listeners);
+        if (there is null)
+            return null;
+
+        // The card has already worked out its damage by now.
+        if (isOver || there.Steps.Count == at)
+            return there with { Steps = there.Steps.AddRange(from.Steps.Skip(at)) };
+
+        ForecastLog.Stops("what answers the start of its attack");
+        return null;
+    }
+
+    /// <summary>
     ///     Follows each listener through the hooks that the card's steps raise. They can run many times
     ///     while the card resolves, so all they may do is write something down. What answers a power is
     ///     left to <see cref="ReactionReader"/>, which does it as the power is given.
@@ -592,7 +670,7 @@ internal sealed class CardPlays
         HashSet<string> hooks = [.. always];
         // ReactionReader follows what answers the hits of anything else.
         if (OwnHits(from).Any() || from.Steps.Any(s => s is CardMaxHp))
-            hooks.UnionWith(damaging);
+            hooks.UnionWith(attack is null ? [.. damaging, .. attacking] : damaging);
 
         if (from.Steps.Any(s => s is CardBlock))
             hooks.UnionWith(blocking);
@@ -617,7 +695,7 @@ internal sealed class CardPlays
         );
         List<AbstractModel> hitting = listeners.Where(HitsInACard).ToList();
         dealer = hitting.All(l => FightCode.HolderOf(l) == attacker) ? attacker : null;
-        struck = hitting.Count == 0 ? OnlyOneHitBy(from) : null;
+        struck = hitting.Count == 0 ? HitBy(from) : null;
 
         // What a listener wrote down can make it act the next time, as an arrow that falls after three
         // hits does, and one that draws a card raises more hooks. So it goes on until the listeners do
@@ -663,21 +741,29 @@ internal sealed class CardPlays
     }
 
     /// <summary>
-    ///     Returns the only creature that the card can hit, or <see langword="null"/> when something may
+    ///     Returns the only creature that the card can hit, or any enemy when it can hit more than one of
+    ///     them. This is <see langword="null"/> when it can hit somebody else as well, or something may
     ///     pass a hit on or answer a death with another.
     /// </summary>
-    private Creature? OnlyOneHitBy(Trace trace)
+    private object? HitBy(Trace trace)
     {
-        if (trace.Steps.Any(s => s is CardMaxHp)
-            || OwnHits(trace).Select(d => d.Target).Distinct().ToList() is not
-                [CardTarget.One { Id: var id }]
+        List<CardTarget> targets = OwnHits(trace).Select(d => d.Target).Distinct().ToList();
+        object? hit = targets switch
+        {
+            [] => null,
+            [CardTarget.One only] => Find(only.Id),
+            _ => targets.All(t => t is not CardTarget.One one || Find(one.Id).IsEnemy)
+                ? new AnyCreature(CombatSide.Enemy)
+                : null,
+        };
+        if (hit is null
+            || trace.Steps.Any(s => s is CardMaxHp)
             || listeners.Any(l =>
                 ModelCode.ReactionsOf(l.GetType()).ContainsKey(nameof(AbstractModel.AfterDeath))
                 && vocabulary.Notes?.IsIdleAtDeath(l) != true
             ))
             return null;
 
-        Creature hit = Find(id);
         return listeners.All(l => passingOn.All(h => StaysOn(hit, l, h))) ? hit : null;
     }
 
@@ -698,14 +784,14 @@ internal sealed class CardPlays
     ///     Whether <paramref name="listener"/> surely leaves a hit on <paramref name="target"/> there when
     ///     it is asked in <paramref name="hook"/>.
     /// </summary>
-    private bool StaysOn(Creature target, AbstractModel listener, string hook)
+    private bool StaysOn(object target, AbstractModel listener, string hook)
     {
         if (!ModelCode.Answers(listener.GetType(), hook))
             return true;
 
         MethodInfo method = ModelCode.HookOf(listener.GetType(), hook);
         IEnumerable<object?> given = method.GetParameters().Select(p => p.Name == "target" ? target : ArgumentFor(p));
-        return ModelCode.Follow(tracer, method, [listener, .. given])?.Result == target;
+        return ModelCode.Follow(tracer, method, [listener, .. given])?.Result is { } hit && hit.Equals(target);
     }
 
     /// <summary>

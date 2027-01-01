@@ -35,6 +35,11 @@ public sealed record CardDamage
     public CreatureId? Dealer { get; init; }
 
     /// <summary>
+    ///     Whether the hits are one attack, which a power can wait for the end of, as Vigor does.
+    /// </summary>
+    public bool IsAttack { get; init; }
+
+    /// <summary>
     ///     What hurts the target when nobody deals the damage, such as a rule of the run that answers the
     ///     card, or <see langword="null"/> when somebody does. See <see cref="HpLoss.Source"/>.
     /// </summary>

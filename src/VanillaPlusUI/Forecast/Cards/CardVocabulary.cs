@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Orbs;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
@@ -115,6 +116,11 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     ///     looked while this is <see langword="null"/>.
     /// </summary>
     private bool? orbsGivePowers;
+
+    /// <summary>
+    ///     The attack that something answers before the card goes on, if any.
+    /// </summary>
+    public CardDamage? AnsweredAttack { get; set; }
 
     /// <summary>
     ///     What answers the card with the code being read, or <see langword="null"/> for the card's own.
@@ -304,7 +310,10 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
         bool answered = acted && at.Steps.Any(IsAnswered);
         bool damaged = answered || (acted && at.Steps.Any(s => s is CardDamage or CardMaxHp));
-        bool empowered = acted && at.Steps.Any(s => s is CardPower || (s is CardOrbs && OrbsGivePowers()));
+        bool empowered = acted && at.Steps.Any(s => s is CardPower
+            || s.Equals(AnsweredAttack)
+            || (s is CardOrbs && OrbsGivePowers())
+        );
 
         return holder switch
         {
@@ -342,12 +351,13 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     }
 
     /// <summary>
-    ///     Whether <paramref name="step"/> evokes an orb, or gives a power that something may answer. Either
-    ///     can change the HP and the block of anyone.
+    ///     Whether <paramref name="step"/> evokes an orb, gives a power that something may answer, or is the
+    ///     <see cref="AnsweredAttack"/>. Each can change the HP and the block of anyone.
     /// </summary>
     public bool IsAnswered(object step)
     {
         return step is CardOrbs
+            || step.Equals(AnsweredAttack)
             || step is CardPower
             && (answersPowers ??= Listeners.OfType<AbstractModel>().Any(ReactionReader.AnswersPowers));
     }
@@ -645,7 +655,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 { } flags
                 ? new CardDamage(Command.TargetOf(attack.Target!), damage, hits, flags)
                 {
-                    Dealer = CreatureMap.TryIdOf(attack.Dealer),
+                    Dealer = CreatureMap.TryIdOf(attack.Dealer), IsAttack = true,
                 }
                 : null;
     }
@@ -779,6 +789,21 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                         FromCard = source is not null, Applier = CreatureMap.IdOf(owner),
                     }
                 );
+
+            // What a power does to another one is left to ReactionReader.
+            case nameof(PowerCmd.ModifyAmount) or nameof(PowerCmd.Decrement) when command["applier"] is null
+                && command["power"] is PowerModel
+                {
+                    InstanceType: PowerInstanceType.None,
+                } spent
+                && spent == Answering
+                && spent is not ITemporaryPower
+                && (method.Name == nameof(PowerCmd.Decrement) ? -1 : (int?)amount) is
+                    { } change:
+                return
+                [
+                    new CardPower(CreatureMap.IdOf(spent.Owner), PowerKeys.Of(spent), change) { FromCard = false },
+                ];
 
             case nameof(OstyCmd.Summon) when amount is not null
                 && command["summoner"] == card.Owner

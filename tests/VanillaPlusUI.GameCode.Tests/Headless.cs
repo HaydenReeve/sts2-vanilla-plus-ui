@@ -124,6 +124,7 @@ internal static class Headless
                      .Concat(PartyTests.Added)
                      .Concat(PowerAnswerTests.Added)
                      .Concat(CardPowerTests.Added)
+                     .Concat(AttackAnswerTests.Added)
                      .Concat(HoveredCardTests.Added)
                      .Concat(ModdedRelicTests.Added)
                      .Concat(WaningPowerTests.Added)
