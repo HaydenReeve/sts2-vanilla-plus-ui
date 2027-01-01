@@ -45,7 +45,7 @@ public sealed class RuleTests : IDisposable
         typeof(CharmRule), typeof(TollRule), typeof(DebtRule), typeof(PanelRule), typeof(DawnRule), typeof(GraspRule),
         typeof(DetourRule), typeof(ReturnRule), typeof(FuryRule), typeof(SlotRule), typeof(EchoPower),
         typeof(LungePower), typeof(BrawnPower), typeof(NettlePower), typeof(MournPower), typeof(WardPower),
-        typeof(SumPower), typeof(HoardPower), typeof(Goad), typeof(Fret),
+        typeof(SumPower), typeof(HoardPower), typeof(Goad), typeof(Fret), typeof(HandyPower),
     ];
 
     public void Dispose()
@@ -93,6 +93,7 @@ public sealed class RuleTests : IDisposable
     {
         using Fight fight = new(2, rule: typeof(SlotRule));
         fight.Add(PileType.Draw, typeof(DefendIronclad));
+        FillSlot(fight);
         CardModel? card = type is null ? null : fight.Add(PileType.Hand, type);
 
         Comparison comparison = fight.Play(card, card is null ? null : fight.TargetFor(card));
@@ -110,11 +111,59 @@ public sealed class RuleTests : IDisposable
     {
         using Fight fight = new(2, rule: typeof(SlotRule));
         fight.Add(PileType.Draw, typeof(ModdedPowerTests.Flicker));
+        FillSlot(fight);
 
         Comparison comparison = fight.Play();
 
         comparison.Unread.ShouldBeEmpty();
         comparison.Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     The power moves a card as the turn ends, which the rule only answers for a card from the mod's
+    ///     own pile. While that pile is empty, none can come from there.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEmptyPileOfAModsOwnLeavesNoMark(bool holdsCard)
+    {
+        using Fight fight = new(rule: typeof(SlotRule), playerCount: 2);
+        _ = fight.Give<HandyPower>(fight.You, 1);
+        _ = fight.Add(PileType.Discard, typeof(DefendIronclad));
+        if (holdsCard)
+            FillSlot(fight);
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        forecast
+            .Creatures.Values.Count(c => c.NotPreviewed.Contains("MODIFIER.SLOT_RULE"))
+            .ShouldBe(holdsCard ? 3 : 0);
+    }
+
+    /// <summary>
+    ///     A mod's card may put one in the empty pile, which the game's own cards know nothing of.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(DefendIronclad), false)]
+    [InlineData(typeof(Goad), true)]
+    public void OnlyAModsCardMayFillAModsPile(Type card, bool isMarked)
+    {
+        using Fight fight = new(rule: typeof(SlotRule));
+        _ = fight.Give<HandyPower>(fight.You, 1);
+        _ = fight.Add(PileType.Discard, typeof(DefendIronclad));
+
+        CardModel played = fight.Add(PileType.Hand, card);
+
+        fight.Play(played, fight.TargetFor(played)).Unread.Contains("MODIFIER.SLOT_RULE").ShouldBe(isMarked);
+    }
+
+    /// <summary>
+    ///     Puts a card in the pile that <see cref="SlotRule"/> watches.
+    /// </summary>
+    private static void FillSlot(Fight fight)
+    {
+        fight.AddPile(SlotRule.Slot).AddInternal(fight.You.CombatState!.CreateCard<DefendIronclad>(fight.Me));
     }
 
     [GameFact]
@@ -1148,7 +1197,7 @@ public sealed class RuleTests : IDisposable
     /// </summary>
     private sealed class SlotRule : ModifierModel
     {
-        private static PileType Slot { get; set; } = (PileType)4_711;
+        public static PileType Slot { get; set; } = (PileType)4_711;
 
         public override async Task AfterCardChangedPilesLate(
             CardModel card,
@@ -1158,6 +1207,25 @@ public sealed class RuleTests : IDisposable
         {
             if (oldPileType == Slot && card.Pile?.Type != Slot)
                 await CreatureCmd.Heal(card.Owner.Creature, 1m);
+        }
+    }
+
+    /// <summary>
+    ///     Moves a card from its owner's discard pile to their hand as their turn ends.
+    /// </summary>
+    private sealed class HandyPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side == Owner.Side && PileType.Discard.GetPile(Owner.Player!).Cards.FirstOrDefault() is { } card)
+                _ = await CardPileCmd.Add(card, PileType.Hand);
         }
     }
 
