@@ -35,16 +35,6 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     ];
 
     /// <summary>
-    ///     The commands that give a creature other HP by some means besides a hit or a kill. That
-    ///     no longer matters to anyone else once the enemies have acted.
-    /// </summary>
-    private static readonly HashSet<string> setting =
-    [
-        nameof(CreatureCmd.SetCurrentHp), nameof(CreatureCmd.SetMaxAndCurrentHp), nameof(CreatureCmd.LoseMaxHp),
-        nameof(Creature.SetCurrentHpInternal),
-    ];
-
-    /// <summary>
     ///     What the game tells everyone when a creature gains HP, block, or a power.
     /// </summary>
     private static readonly string[] gains =
@@ -71,12 +61,19 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     /// </summary>
     public bool PassesEnemies { get; init; }
 
+    /// <summary>
+    ///     The side whose attacks were the last to end before the code runs, or <see langword="null"/>
+    ///     when that isn't sure. The players attack first.
+    /// </summary>
+    public CombatSide? Acted { get; init; }
+
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         if (method.DeclaringType == typeof(Creature))
             Asked.Add(method.Name);
 
-        if (PassesEnemies && ReadSide(method, arguments, at) is
+        if ((PassesEnemies || Acted is not null)
+            && ReadSide(method, arguments, at) is
                 { } side)
             return side;
 
@@ -101,7 +98,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
 
     public bool IsChanged(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
-        return PassesEnemies && Spares(method, arguments, at)
+        return IsPassed(method, arguments, at)
             ? OtherMods.Act(method, arguments, at)
             : CardVocabulary.IsChanged(method, arguments, card, at, about);
     }
@@ -122,7 +119,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     }
 
     /// <summary>
-    ///     Reads a call that goes by the side a creature is on, or that does something to an enemy.
+    ///     Reads a call that goes by the side a creature is on, or that this passes by.
     /// </summary>
     private Call? ReadSide(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
@@ -146,7 +143,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
             ("get_Owner", [AnyModel owned]) => new Call(
                 owned.Kind == typeof(CardModel) ? new AnyPlayer() : new AnyCreature(owned.Side)
             ),
-            _ => Spares(method, arguments, at) ? new Call(CodeTracer.Unknown) : null,
+            _ => IsPassed(method, arguments, at) ? new Call(CodeTracer.Unknown) : null,
         };
 
         static Call Every(CombatSide side)
@@ -157,14 +154,14 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
 
     /// <summary>
     ///     Whether a call is a command that only changes enemies, in a way that doesn't matter to
-    ///     anyone else while they all live. <see cref="ReactionReader"/> looks out for the deaths.
-    ///     What comes after the enemies' turn can also weaken them, or strengthen their next
-    ///     attack.
+    ///     anyone else while they all live, or that gives anyone a power that only changes attacks they
+    ///     no longer make in the round. <see cref="ReactionReader"/> looks out for the deaths.
     /// </summary>
-    private bool Spares(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
+    private bool IsPassed(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         Type type = method.DeclaringType!;
-        if (type != typeof(CreatureCmd) && type != typeof(PowerCmd) && type != typeof(Creature))
+        if ((!PassesEnemies && Acted is null)
+            || (type != typeof(CreatureCmd) && type != typeof(PowerCmd) && type != typeof(Creature)))
             return false;
 
         ParameterInfo? target = Array.Find(
@@ -172,23 +169,46 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
             p => p.Name is "target" or "targets" or "creature" or "creatures"
         );
         object? changed = !method.IsStatic ? arguments[0] : target is null ? null : arguments[target.Position];
-        if (AnyCreature.SideOf(changed) != CombatSide.Enemy)
+        if (AnyCreature.SideOf(changed) is not
+            { } side)
             return false;
 
-        bool isAfter = Turn is (CombatSide.Player, true);
+        bool passes = PassesEnemies && side == CombatSide.Enemy;
         if (type != typeof(PowerCmd))
-            return (helping.Contains(method.Name) || (isAfter && setting.Contains(method.Name))) && !IsAnswered(at);
+            return passes && helping.Contains(method.Name) && !IsAnswered(at);
 
         // Some powers of the players answer one that they give.
         ParameterInfo? applier = Array.Find(method.GetParameters(), p => p.Name == "applier");
         return method.Name == nameof(PowerCmd.Apply)
             && applier is not null
             && (arguments[applier.Position] is null
-                || AnyCreature.SideOf(arguments[applier.Position]) == CombatSide.Enemy)
+                || AnyCreature.SideOf(arguments[applier.Position]) == side)
             && KindOf(method, arguments) is
                 { } kind
-            && EnemyPowers.KeepToTheirOwner(kind, isAfter)
+            && ((passes && EnemyPowers.KeepToTheirOwner(kind))
+                || ((Acted == side || Acted == CombatSide.Enemy)
+                    && ModelCode.OnlyChangesAttacks(kind, at)
+                    && !IsUsedLater(side, at)))
             && !IsAnswered(at);
+    }
+
+    /// <summary>
+    ///     Whether a relic, a power, or a card in the fight may still use what strengthens the attacks of
+    ///     <paramref name="side"/>, after that side has acted.
+    /// </summary>
+    private bool IsUsedLater(CombatSide side, ITracePoint at)
+    {
+        return at.Look(
+            about.CombatState!,
+            (nameof(IsUsedLater), side),
+            () => about
+                .CombatState!.IterateHookListeners()
+                .Any(l => FightCode.HolderOf(l) is
+                        { } holder
+                    && (holder.Side == side || !LedgerListeners.IsFromGame(l))
+                    && UnreadEffects.MayUseStrength(l.GetType())
+                )
+        ) is not false;
     }
 
     /// <summary>

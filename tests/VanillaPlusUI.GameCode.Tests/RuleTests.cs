@@ -41,7 +41,8 @@ public sealed class RuleTests : IDisposable
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(CharmRule), typeof(TollRule), typeof(DebtRule), typeof(PanelRule), typeof(DawnRule), typeof(GraspRule),
-        typeof(DetourRule), typeof(ReturnRule), typeof(FuryRule), typeof(SlotRule),
+        typeof(DetourRule), typeof(ReturnRule), typeof(FuryRule), typeof(SlotRule), typeof(EchoPower),
+        typeof(LungePower),
     ];
 
     public void Dispose()
@@ -145,6 +146,87 @@ public sealed class RuleTests : IDisposable
         forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.ShouldBe(["MODIFIER.CHARM_RULE"]);
         forecast.For(CreatureMap.IdOf(fight.You)).NotPreviewed.Any().ShouldBe(reachesYou);
         fight.Play().Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     Strength and Draw Cards Next Turn change nothing before the next turn. The others leave another
+    ///     number for HP or block by then.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(Dusk<StrengthPower>), false)]
+    [InlineData(typeof(Dusk<DrawCardsNextTurnPower>), false)]
+    [InlineData(typeof(Dusk<PlatingPower>), true)]
+    [InlineData(typeof(Dusk<DexterityPower>), true)]
+    [InlineData(typeof(Dusk<VulnerablePower>), true)]
+    [InlineData(typeof(Dusk<PoisonPower>), true)]
+    [InlineData(typeof(Dusk<BarricadePower>), true)]
+    [InlineData(typeof(Dusk<FlexPotionPower>), true)]
+    public void APowerThatWaitsForTheNextTurnLeavesNoMark(Type charm, bool isInDoubt)
+    {
+        foreach (CombatSide side in (CombatSide[])[CombatSide.Player, CombatSide.Enemy])
+        {
+            CharmRule.Charms = [(Charm)Activator.CreateInstance(charm, side, side)!];
+
+            Comparison comparison = Play(null);
+
+            comparison.Differences.ShouldBeEmpty();
+            comparison.Unread.ShouldBe(isInDoubt ? ["MODIFIER.CHARM_RULE"] : [], $"{side}");
+        }
+    }
+
+    /// <summary>
+    ///     The enemies have yet to attack when your turn ends. Nothing says who gains it when the charm
+    ///     gives it to everyone, so that always leaves a mark.
+    /// </summary>
+    [GameTheory]
+    [InlineData(CombatSide.Player, CombatSide.Enemy, true)]
+    [InlineData(CombatSide.Player, CombatSide.None, true)]
+    [InlineData(CombatSide.Enemy, CombatSide.Player, false)]
+    [InlineData(CombatSide.Enemy, CombatSide.None, true)]
+    public void StrengthMattersToWhoHasYetToAttack(CombatSide turn, CombatSide gaining, bool isInDoubt)
+    {
+        CharmRule.Charms = [new Dusk<StrengthPower>(turn, gaining)];
+
+        Comparison comparison = Play(null);
+
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.ShouldBe(isInDoubt ? ["MODIFIER.CHARM_RULE"] : []);
+    }
+
+    [GameFact]
+    public void ACharmBehindOneThatWaitsStillMarks()
+    {
+        CharmRule.Charms = [new Dusk<StrengthPower>(CombatSide.Enemy, CombatSide.Enemy), new Mending()];
+
+        Play(null).Unread.ShouldBe(["MODIFIER.CHARM_RULE"]);
+    }
+
+    /// <summary>
+    ///     Echo answers the Strength with damage to you, and Lunge attacks with it.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(EchoPower))]
+    [InlineData(typeof(LungePower))]
+    public void StrengthThatAnotherPowerUsesMarks(Type power)
+    {
+        CharmRule.Charms = [new Dusk<StrengthPower>(CombatSide.Enemy, CombatSide.Enemy)];
+        using Fight fight = new(2, rule: typeof(CharmRule));
+        fight.Give(fight.Enemies[0], power, 2);
+
+        fight.Play().Unread.ShouldContain("MODIFIER.CHARM_RULE");
+    }
+
+    /// <summary>
+    ///     You attack once more after your turn ends.
+    /// </summary>
+    [GameFact]
+    public void StrengthBeforeAnExtraTurnMarks()
+    {
+        CharmRule.Charms = [new Dusk<StrengthPower>(CombatSide.Player, CombatSide.Player)];
+        using Fight fight = new(2, rule: typeof(CharmRule));
+        fight.Give<ExtraTurnPower>(fight.You, 1);
+
+        fight.Play().Unread.ShouldContain("MODIFIER.CHARM_RULE");
     }
 
     /// <summary>
@@ -410,7 +492,7 @@ public sealed class RuleTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public virtual Task OnTurnEnd(CharmRule rule, CombatSide side)
+        public virtual Task OnTurnEnd(CharmRule rule, CombatSide side, IEnumerable<Creature> participants)
         {
             return Task.CompletedTask;
         }
@@ -510,9 +592,32 @@ public sealed class RuleTests : IDisposable
         }
     }
 
+    /// <summary>
+    ///     Gives a power as the turn of <paramref name="turn"/> ends, to everyone unless
+    ///     <paramref name="gaining"/> is a side.
+    /// </summary>
+    private sealed class Dusk<T>(CombatSide turn, CombatSide gaining) : Charm where T : PowerModel
+    {
+        public override async Task OnTurnEnd(CharmRule rule, CombatSide side, IEnumerable<Creature> participants)
+        {
+            if (side != turn)
+                return;
+
+            ICombatState combat = participants.First().CombatState!;
+            IEnumerable<Creature> given = gaining switch
+            {
+                CombatSide.Enemy => combat.Enemies,
+                CombatSide.Player => combat.PlayerCreatures,
+                _ => combat.Creatures,
+            };
+            foreach (Creature creature in given.ToList())
+                await PowerCmd.Apply<T>(new BlockingPlayerChoiceContext(), creature, 1m, null, null);
+        }
+    }
+
     private sealed class Momentum : Charm
     {
-        public override async Task OnTurnEnd(CharmRule rule, CombatSide side)
+        public override async Task OnTurnEnd(CharmRule rule, CombatSide side, IEnumerable<Creature> participants)
         {
             if (side != CombatSide.Enemy)
                 return;
@@ -599,7 +704,7 @@ public sealed class RuleTests : IDisposable
         {
             Walk walk = new(Charms);
             while (walk.Next(out Charm? charm))
-                await charm!.OnTurnEnd(this, side);
+                await charm!.OnTurnEnd(this, side, participants);
         }
 
         public override Task AfterDamageGiven(
@@ -731,6 +836,46 @@ public sealed class RuleTests : IDisposable
                 await CreatureCmd.Damage(choiceContext, player, owed, ValueProp.Unblockable, null, null, null);
 
             owed = 0;
+        }
+    }
+
+    /// <summary>
+    ///     Hurts the players when its owner gains Strength.
+    /// </summary>
+    private sealed class EchoPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterPowerAmountChanged(
+            PlayerChoiceContext choiceContext,
+            PowerModel power,
+            decimal amount,
+            Creature? applier,
+            CardModel? cardSource
+        )
+        {
+            if (power is StrengthPower && power.Owner == Owner)
+                await CreatureCmd.Damage(choiceContext, CombatState.PlayerCreatures, Amount, ValueProp.Unpowered, Owner);
+        }
+    }
+
+    /// <summary>
+    ///     Attacks the players after its owner's turn has ended.
+    /// </summary>
+    private sealed class LungePower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterSideTurnEndLate(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side == Owner.Side)
+                await CreatureCmd.Damage(choiceContext, CombatState.PlayerCreatures, Amount, ValueProp.Move, Owner);
         }
     }
 

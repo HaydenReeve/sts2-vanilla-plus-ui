@@ -20,6 +20,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
+using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Forecast.Fights;
@@ -405,7 +406,7 @@ internal static class ModelCode
     )
     {
         Creature about = FightCode.HolderOf(listener) ?? FirstPlayer(combat, reads);
-        Dictionary<((CombatSide, bool)?, bool), CodeTracer> tracers = new();
+        Dictionary<((CombatSide, bool)?, bool, CombatSide?), CodeTracer> tracers = new();
         List<MethodInfo> round = Hooks(listener.GetType())
             .Where(h => !stages.Contains(h.Name)
                 && !NextTurn.Contains(h.Name)
@@ -460,7 +461,11 @@ internal static class ModelCode
             int turn = Array.FindIndex(hook.GetParameters(), p => p.ParameterType == typeof(CombatSide));
             CombatSide side = turn < 0 ? CombatSide.Player : (CombatSide)(int)values[turn + 1]!;
             // An enemy that comes back is no longer the one the forecast saw die.
-            CodeTracer tracer = TracerFor(TurnOf(hook, side), terms.PassesEnemies && !IsAboutDeath(hook));
+            CodeTracer tracer = TracerFor(
+                TurnOf(hook, side),
+                terms.PassesEnemies && !IsAboutDeath(hook),
+                again ? null : LastToAct(hook, side)
+            );
             bool isTask = hook.ReturnType == typeof(Task);
             // The shortcuts go by the last trace, so that has to be the one that may stop.
             object? usual = isTask ? null : Follow(tracer, hook.GetBaseDefinition(), values)?.Result;
@@ -473,15 +478,15 @@ internal static class ModelCode
         }
 
         // The number of the round doesn't change for a turn that a player takes again.
-        CodeTracer TracerFor((CombatSide Side, bool IsNext)? turn, bool passes)
+        CodeTracer TracerFor((CombatSide Side, bool IsNext)? turn, bool passes, CombatSide? acted)
         {
             if (again && turn?.IsNext == true)
                 turn = null;
 
-            if (!tracers.TryGetValue((turn, passes), out CodeTracer? tracer))
+            if (!tracers.TryGetValue((turn, passes, acted), out CodeTracer? tracer))
             {
-                AnyMoment moment = new(about, null, null) { Turn = turn, PassesEnemies = passes };
-                tracers[(turn, passes)] = tracer = new CodeTracer(moment, reads) { Shortcuts = shortcuts };
+                AnyMoment moment = new(about, null, null) { Turn = turn, PassesEnemies = passes, Acted = acted };
+                tracers[(turn, passes, acted)] = tracer = new CodeTracer(moment, reads) { Shortcuts = shortcuts };
             }
 
             return tracer;
@@ -547,6 +552,25 @@ internal static class ModelCode
         return NextTurn.Contains(hook.Name) ? (CombatSide.Player, true) :
             !SaysSide(hook) ? null :
             (side, side == CombatSide.Player && !hook.Name.Contains("TurnEnd", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Returns the side whose attacks are the last to be over when the game runs a
+    ///     <paramref name="hook"/> in the turn of <paramref name="side"/>, or <see langword="null"/> when
+    ///     the hook doesn't say whose turn it is or the players may still attack. Some cards play
+    ///     themselves as the players' turn ends.
+    /// </summary>
+    private static CombatSide? LastToAct(MethodInfo hook, CombatSide side)
+    {
+        if (!SaysSide(hook))
+            return null;
+
+        if (side == CombatSide.Enemy)
+            return hook.Name.Contains("TurnEnd", StringComparison.Ordinal) ? CombatSide.Enemy : CombatSide.Player;
+
+        return hook.Name.StartsWith(nameof(AbstractModel.AfterSideTurnEnd), StringComparison.Ordinal)
+            ? CombatSide.Player
+            : null;
     }
 
     /// <summary>
@@ -813,6 +837,55 @@ internal static class ModelCode
     }
 
     /// <summary>
+    ///     Whether a power of <paramref name="type"/> changes nothing before the forecast ends but what
+    ///     its owner's attacks do, as Strength does.
+    /// </summary>
+    public static bool OnlyChangesAttacks(Type type, ITracePoint at)
+    {
+        return HasHooks(type)
+            && !IsForecast(type)
+            && !type.IsAssignableTo(typeof(ITemporaryPower))
+            && ReactionsOf(type).Keys.All(idle.Contains)
+            && Hooks(type)
+                .Where(h => h.ReturnType != typeof(Task)
+                    && (!idle.Contains(h.Name) || h.Name == nameof(AbstractModel.ShouldClearBlock))
+                )
+                .All(LeavesTheRest);
+
+        // Some powers deal damage in their owner's name as a turn ends, and that is no attack.
+        bool LeavesTheRest(MethodInfo hook)
+        {
+            Stub self = new(type);
+            Someone owner = new(true);
+            Trace held = Trace.Empty.With(self, "_owner", owner);
+            return Same(null, CodeTracer.Unknown)
+                && Same(new Someone(false), CodeTracer.Unknown)
+                && Same(owner, (int)ValueProp.Unpowered);
+
+            bool Same(object? dealer, object? props)
+            {
+                object?[] values =
+                [
+                    self,
+                    .. hook
+                        .GetParameters()
+                        .Select(p => p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) :
+                            p.Name == "dealer" ? dealer :
+                            p.ParameterType == typeof(ValueProp) ? props :
+                            p.ParameterType == hook.ReturnType ? Given : CodeTracer.Unknown
+                        ),
+                ];
+                return at.Follow(hook, values, held) is
+                    {
+                        Steps.Count: 0,
+                    } trace
+                    && trace.Result != CodeTracer.Unknown
+                    && Equals(trace.Result, at.Follow(hook.GetBaseDefinition(), values)?.Result);
+            }
+        }
+    }
+
+    /// <summary>
     ///     Whether a power that gives another for a time adds to it, rather than takes from it, or
     ///     <see langword="null"/> when it doesn't say.
     /// </summary>
@@ -1032,6 +1105,11 @@ internal static class ModelCode
                 && method.Name != nameof(AbstractModel.CompareTo))
             || (method.DeclaringType == typeof(PowerModel) && method.ReturnType == typeof(Task));
     }
+
+    /// <summary>
+    ///     The owner of a power, or somebody else.
+    /// </summary>
+    private sealed record Someone(bool IsOwner) : Stub(typeof(Creature));
 
     /// <summary>
     ///     What a question of whether a model acts goes by.

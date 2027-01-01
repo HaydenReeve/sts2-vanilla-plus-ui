@@ -370,6 +370,15 @@ internal static class UnreadEffects
         return givers.Matches(type);
     }
 
+    /// <summary>
+    ///     Whether what a model of <paramref name="type"/> does by itself may go by a power that
+    ///     strengthens attacks. Of the game's own, only those that play a card or attack do.
+    /// </summary>
+    public static bool MayUseStrength(Type type)
+    {
+        return players.Matches(type) || (type.Assembly != typeof(AbstractModel).Assembly && finder.Matches(type));
+    }
+
     private static bool Acts(Type type)
     {
         return !GameplayMods.IsCosmetic(type)
