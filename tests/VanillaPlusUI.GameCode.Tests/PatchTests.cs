@@ -805,10 +805,11 @@ internal static class OtherMod
             ref Task<IEnumerable<DamageResult>> __result
         )
         {
-            if (Changes != "guard" || Guarded.Value is not null || !targetData.Any(t => t.target.Pets.Any(p => p.Monster is BigDummy)))
+            List<Creature> targets = targetData.Select(t => t.target).ToList();
+            if (Changes != "guard" || Guarded.Value is not null || !targets.Exists(t => t.Pets.Any(p => p.Monster is BigDummy)))
                 return true;
 
-            __result = Guard(choiceContext, targetData.Select(t => t.target).ToList(), amount, props, dealer);
+            __result = Guard(choiceContext, targets, amount, props, dealer);
             return false;
         }
 
@@ -826,9 +827,9 @@ internal static class OtherMod
             {
                 Creature? pet = target.Pets.LastOrDefault(p => p.Monster is BigDummy);
                 Guarded.Value = pet is null ? null : target;
-                results.AddRange(await CreatureCmd.Damage(choiceContext, target, amount, props, dealer));
+                results.AddRange(await CreatureCmd.Damage(choiceContext, target, amount, props, dealer!));
                 if (pet is not null)
-                    results.AddRange(await CreatureCmd.Damage(choiceContext, pet, amount, props, dealer));
+                    results.AddRange(await CreatureCmd.Damage(choiceContext, pet, amount, props, dealer!));
             }
 
             Guarded.Value = null;

@@ -458,7 +458,7 @@ public sealed class ForecastRun
     /// <summary>
     ///     Applies <paramref name="effects"/> in order to a branch, and adds every branch that comes of it
     ///     to <paramref name="output"/>. They are what <paramref name="actor"/> does, or an answer when
-    ///     that is <see langword="null"/>.
+    ///     that is <see langword="null"/>. The first <paramref name="answers"/> of them are answers too.
     /// </summary>
     private IEnumerator ApplyAll(
         Branch branch,
@@ -466,7 +466,8 @@ public sealed class ForecastRun
         RoundStep step,
         int depth,
         BranchSet output,
-        CreatureId? actor = null
+        CreatureId? actor = null,
+        int answers = 0
     )
     {
         if (IsTooDeep(depth))
@@ -481,17 +482,18 @@ public sealed class ForecastRun
         {
             bool last = i == effects.Count - 1;
             BranchSet next = last ? output : new BranchSet();
+            CreatureId? by = i < answers ? null : actor;
 
             foreach (Branch current in branches)
             {
                 try
                 {
-                    Apply(current, effects[i], step, depth, next, actor);
+                    Apply(current, effects[i], step, depth, next, by);
                 }
                 catch (Exception ex) when (onFault is not null)
                 {
                     // The output is still empty, because that comes last.
-                    work.Push(ApplyAll(current, Missed(ex, step, current.Ledger), step, depth + 1, next, actor));
+                    work.Push(ApplyAll(current, Missed(ex, step, current.Ledger), step, depth + 1, next, by));
                 }
 
                 yield return null;
@@ -506,31 +508,6 @@ public sealed class ForecastRun
             yield return null;
 
             branches = kept;
-        }
-    }
-
-    /// <summary>
-    ///     Applies the <paramref name="answers"/> to what <paramref name="actor"/> has done so far, and then
-    ///     the <paramref name="rest"/> of that.
-    /// </summary>
-    private IEnumerator ApplyAfter(
-        Branch branch,
-        IReadOnlyList<ForecastEffect> answers,
-        Hit rest,
-        RoundStep step,
-        int depth,
-        BranchSet output,
-        CreatureId? actor
-    )
-    {
-        BranchSet answered = new();
-        work.Push(ApplyAll(branch, answers, step, depth, answered));
-        yield return null;
-
-        foreach (Branch next in Likeliest(answered.Branches))
-        {
-            work.Push(ApplyAll(next, [rest], step, depth, output, actor));
-            yield return null;
         }
     }
 
@@ -653,7 +630,7 @@ public sealed class ForecastRun
                     {
                         Hit rest = new(hit.Requests.Skip(i + 1).ToList()) { Earlier = [.. events] };
                         Branch hurt = branch with { Ledger = Settled(ledger), Trails = trails };
-                        work.Push(ApplyAfter(hurt, ahead, rest, step, depth + 1, output, actor));
+                        work.Push(ApplyAll(hurt, [.. ahead, rest], step, depth + 1, output, actor, ahead.Count));
                         return;
                     }
                 }
