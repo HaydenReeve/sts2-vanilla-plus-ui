@@ -246,6 +246,18 @@ internal sealed class Fight : IDisposable
     }
 
     /// <summary>
+    ///     Gives you, or the player whose character is <paramref name="to"/>, a pet that only stands there.
+    /// </summary>
+    public Creature AddPet<T>(int hp, Creature? to = null) where T : MonsterModel
+    {
+        Player owner = to?.Player ?? Me;
+        Run(_ => PlayerCmd.AddPet<T>(owner));
+        Creature pet = owner.PlayerCombatState!.Pets[^1];
+        SetHp(pet, hp, hp);
+        return pet;
+    }
+
+    /// <summary>
     ///     Plays a card for real, without a forecast.
     /// </summary>
     public void PlayNow(CardModel card, Creature? target)
