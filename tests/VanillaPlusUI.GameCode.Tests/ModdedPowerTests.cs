@@ -7,8 +7,6 @@ using System.Threading.Tasks;
 
 using Godot;
 
-using HarmonyLib;
-
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -46,11 +44,6 @@ public class ModdedPowerTests
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
         typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
     ];
-
-    /// <summary>
-    ///     How often something has asked who listens in the fight.
-    /// </summary>
-    private static int listens;
 
     /// <summary>
     ///     The Strength changes only the enemy's next attacks.
@@ -117,13 +110,10 @@ public class ModdedPowerTests
     public void MoreCardsInHandNeedNoMoreCounts()
     {
         using Fight fight = new();
-        WithCounts(() =>
-            {
-                int few = CountsWith(1);
-                few.ShouldBePositive();
-                CountsWith(9).ShouldBe(few);
-            }
-        );
+        using Calls listens = new(typeof(CombatState), nameof(CombatState.IterateHookListeners));
+        int few = CountsWith(1);
+        few.ShouldBePositive();
+        CountsWith(9).ShouldBe(few);
 
         int CountsWith(int cards)
         {
@@ -131,10 +121,9 @@ public class ModdedPowerTests
                 fight.Add(PileType.Hand, typeof(StrikeIronclad));
 
             fight.Forecast();
-            KnownAnswers.EndMoment();
-            listens = 0;
+            listens.Made = 0;
             fight.Forecast();
-            return listens;
+            return listens.Made;
         }
     }
 
@@ -151,13 +140,10 @@ public class ModdedPowerTests
         using Fight fight = new();
         IRunState run = fight.Me.RunState;
         ICombatState combat = fight.You.CombatState!;
-        WithCounts(() =>
-            {
-                int few = CountsWith(2);
-                few.ShouldBePositive();
-                CountsWith(40).ShouldBe(few);
-            }
-        );
+        using Calls listens = new(typeof(CombatState), nameof(CombatState.IterateHookListeners));
+        int few = CountsWith(2);
+        few.ShouldBePositive();
+        CountsWith(40).ShouldBe(few);
 
         int CountsWith(int cards)
         {
@@ -166,13 +152,13 @@ public class ModdedPowerTests
 
             fight.Forecast();
             KnownAnswers.EndMoment();
-            listens = 0;
+            listens.Made = 0;
             if (hasWaited)
                 Start();
             else
                 KnownAnswers.TryWith(Start).ShouldBeTrue();
 
-            return listens;
+            return listens.Made;
         }
 
         // Debug builds go through the cards themselves around any other start.
@@ -180,32 +166,6 @@ public class ModdedPowerTests
         {
             ForecastService.Start(run, combat, null, null, []);
         }
-    }
-
-    /// <summary>
-    ///     Runs <paramref name="test"/> while <see cref="listens"/> counts.
-    /// </summary>
-    private static void WithCounts(Action test)
-    {
-        Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Counts");
-        harmony.Patch(
-            AccessTools.Method(typeof(CombatState), nameof(CombatState.IterateHookListeners)),
-            new HarmonyMethod(typeof(ModdedPowerTests), nameof(CountListen))
-        );
-
-        try
-        {
-            test();
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
-    }
-
-    private static void CountListen()
-    {
-        listens++;
     }
 
     /// <summary>

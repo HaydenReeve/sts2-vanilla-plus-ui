@@ -23,8 +23,9 @@ public sealed record HandCard(string Source, decimal Damage, DamageFlags Flags, 
 ///     The part of a player's hand that acts as their turn ends.
 /// </summary>
 /// <param name="Exhausted">
-///     How many cards exhaust from it before its other cards act, such as Ethereal ones. Everything in the
-///     fight has a say in each card, so only an owner who answers a card that exhausts has them counted.
+///     How many cards exhaust from it before its other cards act, such as Ethereal ones. Everything in
+///     the fight has a say in each card, so only an owner who answers a card that exhausts has them
+///     counted.
 /// </param>
 /// <param name="Cards">
 ///     The cards that hurt their owner, in hand order.
