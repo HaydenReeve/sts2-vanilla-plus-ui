@@ -46,7 +46,7 @@ public class ModdedPowerTests
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
         typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
-        typeof(KeepsakePower), typeof(GrudgePower), typeof(SpitePower),
+        typeof(KeepsakePower), typeof(RancourPower), typeof(RevenantPower),
     ];
 
     /// <summary>
@@ -198,8 +198,8 @@ public class ModdedPowerTests
     [GameTheory]
     [InlineData(typeof(KeepsakePower), typeof(DoomPower), 60)]
     [InlineData(typeof(KeepsakePower), typeof(PoisonPower), 74)]
-    [InlineData(typeof(GrudgePower), typeof(PoisonPower), 70)]
-    [InlineData(typeof(SpitePower), typeof(PoisonPower), 56)]
+    [InlineData(typeof(RancourPower), typeof(PoisonPower), 70)]
+    [InlineData(typeof(RevenantPower), typeof(PoisonPower), 56)]
     public void WhatADeathBringsIsForecast(Type answer, Type killer, int left)
     {
         using Fight fight = new(2);
@@ -424,7 +424,7 @@ public class ModdedPowerTests
     /// <summary>
     ///     Has its owner hurt whoever applied it on the owner's death.
     /// </summary>
-    private sealed class GrudgePower : PowerModel
+    private sealed class RancourPower : PowerModel
     {
         public override PowerType Type => PowerType.Buff;
         public override PowerStackType StackType => PowerStackType.Counter;
@@ -445,7 +445,7 @@ public class ModdedPowerTests
     /// <summary>
     ///     Brings its owner back from death, who then hurts whoever applied it.
     /// </summary>
-    private sealed class SpitePower : PowerModel
+    private sealed class RevenantPower : PowerModel
     {
         public override PowerType Type => PowerType.Buff;
         public override PowerStackType StackType => PowerStackType.Counter;
