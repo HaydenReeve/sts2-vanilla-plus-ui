@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -25,12 +26,6 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </remarks>
 internal sealed class HpDoubtReader : IReactiveReader
 {
-    private static readonly string[] stages =
-    [
-        nameof(AbstractModel.ModifyDamageAdditive), nameof(AbstractModel.ModifyDamageMultiplicative),
-        nameof(AbstractModel.ModifyDamageMultiplicativeLate), nameof(AbstractModel.ModifyDamageCap),
-    ];
-
     private readonly FightCode code;
     private readonly IReadOnlyList<(AbstractModel Model, MethodInfo Stage)> asked;
     private readonly CreatureMap map;
@@ -46,7 +41,7 @@ internal sealed class HpDoubtReader : IReactiveReader
         this.start = start;
         asked = listeners
             .HpReaders.Where(l => !LedgerListeners.IsFromGame(l))
-            .SelectMany(l => ModelCode.StagesOf(l.GetType()).Where(s => stages.Contains(s.Name)).Select(s => (l, s)))
+            .SelectMany(l => ModelCode.StagesOf(l.GetType()).Where(IsOfDamage).Select(s => (l, s)))
             .ToList();
     }
 
@@ -69,6 +64,11 @@ internal sealed class HpDoubtReader : IReactiveReader
                     .ReachedBy(hit, ledger)
                     .Select(c => new LeaveOut(c, a.Model.Id.ToString()))
                 );
+    }
+
+    private static bool IsOfDamage(MethodInfo stage)
+    {
+        return stage.Name.StartsWith("ModifyDamage", StringComparison.Ordinal);
     }
 
     private bool AnswersTheSame(

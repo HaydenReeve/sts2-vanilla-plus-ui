@@ -62,14 +62,14 @@ public class PlayerHpTests
     }
 
     /// <summary>
-    ///     Scald takes you below half of your HP as your turn ends, and Osty then takes the hit that goes by
+    ///     Constrict takes you below half of your HP as your turn ends, and Osty then takes the hit that goes by
     ///     your HP.
     /// </summary>
     [GameFact]
     public void AHitThatOstyTakesForYouLeavesAMarkOnHimToo()
     {
         using Fight fight = new();
-        fight.SummonOsty(30).Give<ScaldPower>(fight.You, 8).GiveRelic(typeof(Gavel));
+        fight.SummonOsty(30).Give<ConstrictPower>(fight.You, 8).GiveRelic(typeof(Gavel));
         Fight.SetHp(fight.You, 45, 80);
 
         ForecastResult result = fight.Forecast()!;
