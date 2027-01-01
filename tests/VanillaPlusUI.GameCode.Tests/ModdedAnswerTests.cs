@@ -35,7 +35,7 @@ public class ModdedAnswerTests
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(CounterPower), typeof(LashPower), typeof(AvengePower), typeof(OmenPower), typeof(BoomPower),
-        typeof(GrudgePower), typeof(FusePower), typeof(BequestPower), typeof(LateBequestPower),
+        typeof(VendettaPower), typeof(FusePower), typeof(BequestPower), typeof(LateBequestPower),
         typeof(HastyFusePower), typeof(CarefulFusePower), typeof(LonelyFusePower), typeof(LastingFusePower),
         typeof(AlarmPower), typeof(SecondWindPower), typeof(RescuePower),
     ];
@@ -107,7 +107,7 @@ public class ModdedAnswerTests
         using Fight fight = new(2);
         Creature dealer = fight.Enemies[0];
         Fight.SetHp(dealer, 1, 40);
-        fight.Give<GrudgePower>(fight.You, 4);
+        fight.Give<VendettaPower>(fight.You, 4);
         fight.PlayNow(fight.Add(PileType.Hand, typeof(StrikeIronclad)), dealer);
 
         fight.AssertRight(70);
@@ -331,7 +331,7 @@ public class ModdedAnswerTests
         }
     }
 
-    private sealed class GrudgePower : Answer
+    private sealed class VendettaPower : Answer
     {
         public override async Task AfterSideTurnEnd(
             PlayerChoiceContext choiceContext,
