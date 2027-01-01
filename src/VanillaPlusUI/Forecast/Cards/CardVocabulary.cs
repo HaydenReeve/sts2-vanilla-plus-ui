@@ -312,7 +312,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
             {
                 "_currentHp" or "_maxHp" => !damaged,
                 "_block" => !damaged && !(acted && at.Steps.Any(s => s is CardBlock)),
-                "_powers" => !(acted && MayChangePowers(at.Steps, creature)),
+                "_powers" => !(acted && at.Steps.Any(s => s is CardPower || MayHit(s, creature))),
                 _ => true,
             },
             PowerModel power => !(acted && MayChange(at.Steps, power))
@@ -533,14 +533,6 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     }
 
     /// <summary>
-    ///     Whether <paramref name="steps"/> may give <paramref name="creature"/> a power, or take one away.
-    /// </summary>
-    private bool MayChangePowers(IEnumerable<object> steps, Creature creature)
-    {
-        return steps.Any(s => s is CardPower || (s is CardOrbs && OrbsGivePowers()) || MayHit(s, creature));
-    }
-
-    /// <summary>
     ///     Whether <paramref name="steps"/> may change <paramref name="power"/>. A power that they give does
     ///     when it is the same one, and Artifact goes down for a debuff. Anything may when something answers
     ///     the power that they give.
@@ -549,7 +541,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     {
         return steps.Any(s => s is CardPower given
             ? power is ArtifactPower || IsAnswered(s) || GivenBy(given).Any(g => g.GetType() == power.GetType())
-            : (s is CardOrbs && OrbsGivePowers()) || MayHit(s, power.Owner)
+            : MayHit(s, power.Owner)
         );
     }
 
@@ -565,11 +557,12 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
     /// <summary>
     ///     Whether <paramref name="step"/> may damage <paramref name="creature"/>, which can use up its
-    ///     stacks or take all its powers with it when it dies. An evoked orb can hit any enemy.
+    ///     stacks or take all its powers with it when it dies. An evoked orb can hit any enemy, and the orbs
+    ///     may have something give anyone a power.
     /// </summary>
-    private static bool MayHit(object step, Creature creature)
+    private bool MayHit(object step, Creature creature)
     {
-        return (step is CardOrbs && creature.IsEnemy)
+        return (step is CardOrbs && (creature.IsEnemy || OrbsGivePowers()))
             || step is CardDamage
             {
                 Target: var target,

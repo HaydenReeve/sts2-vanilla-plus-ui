@@ -928,10 +928,7 @@ internal static class OtherMods
                     states.Clear();
 
                 on = patch.On;
-                Trace? next = patch.Method is null
-                    ? null
-                    : PassBy(patch.Method, on, now, states, last) ?? NotesApart(patch.Method, on, now, last);
-
+                Trace? next = patch.Method is null ? null : PassBy(patch.Method, on, now, states, last);
                 if (next is null)
                 {
                     ForecastLog.Meets(patch.Method, on);
@@ -946,22 +943,6 @@ internal static class OtherMods
 
             from = last;
         }
-    }
-
-    /// <summary>
-    ///     Returns <paramref name="from"/> with what <paramref name="patch"/> may have written down in an
-    ///     earlier hook, or <see langword="null"/> when that can't be read or <paramref name="on"/> isn't
-    ///     another hook of the same model. Nothing else it does there is part of this call.
-    /// </summary>
-    private static Trace? NotesApart(MethodInfo patch, MethodBase on, Situation now, Trace? from)
-    {
-        return IsApart(on, now.Called)
-            && CodeOf(patch) is
-            {
-                IsRead: true,
-            } code
-                ? (from ?? new Trace(now.At.Steps, null, now.At.Memory)).Forget(code.Notes)
-                : null;
     }
 
     /// <summary>

@@ -768,7 +768,7 @@ internal sealed class CardPlays
                 .Distinct()
             : [null];
 
-        foreach (AnyPower? power in told.ToList())
+        foreach (AnyPower? power in told)
         {
             changed = power;
             Trace? noted = Answer(listener, method, from);

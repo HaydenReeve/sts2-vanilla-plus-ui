@@ -103,37 +103,23 @@ public sealed class PatchTests : IDisposable
 
     /// <summary>
     ///     The other mod does more as Vital Spark grows or goes away, and a card does neither. Inflame gives
-    ///     another power.
+    ///     another power, and a tainted Defend has Vital Spark make each hit on you worse.
     /// </summary>
     [GameTheory]
-    [InlineData(typeof(StrikeIronclad))]
-    [InlineData(typeof(Inflame))]
-    public void APatchOnAnotherHookOfAPowerLeavesThePreview(Type type)
+    [InlineData(typeof(StrikeIronclad), false)]
+    [InlineData(typeof(Inflame), false)]
+    [InlineData(typeof(DefendIronclad), true)]
+    public void APatchOnAnotherHookOfAPowerLeavesThePreview(Type type, bool isTainted)
     {
         using Fight fight = new(2);
         fight.Give<VitalSparkPower>(fight.Enemies[1], 3);
         CardModel card = fight.Add(PileType.Hand, type);
+        if (isTainted)
+            card.AfflictInternal(ModelDb.Affliction<Tainted>().ToMutable(), 3);
+
         OtherMod.Changes = "spark";
 
         Comparison comparison = fight.Play(card, fight.TargetFor(card));
-
-        Assert.Null(comparison.Refused);
-        Assert.Empty(comparison.Differences);
-    }
-
-    /// <summary>
-    ///     The same mod, and a card that Vital Spark answers by making each hit on you worse.
-    /// </summary>
-    [GameFact]
-    public void APatchOnAnotherHookOfAPowerLeavesItsAnswer()
-    {
-        using Fight fight = new(2);
-        fight.Give<VitalSparkPower>(fight.Enemies[1], 3);
-        CardModel card = fight.Add(PileType.Hand, typeof(DefendIronclad));
-        card.AfflictInternal(ModelDb.Affliction<Tainted>().ToMutable(), 3);
-        OtherMod.Changes = "spark";
-
-        Comparison comparison = fight.Play(card);
 
         Assert.Null(comparison.Refused);
         Assert.Empty(comparison.Differences);
