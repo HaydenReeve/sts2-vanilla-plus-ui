@@ -839,10 +839,10 @@ internal static class ModelCode
         bool LeavesTheRest(MethodInfo hook)
         {
             Stub self = new(type);
-            Someone owner = new(true);
+            PowerOwner owner = new();
             Trace held = Trace.Empty.With(self, "_owner", owner);
             return Same(null, CodeTracer.Unknown)
-                && Same(new Someone(false), CodeTracer.Unknown)
+                && Same(new Stub(typeof(Creature)), CodeTracer.Unknown)
                 && Same(owner, (int)ValueProp.Unpowered);
 
             bool Same(object? dealer, object? props)
@@ -1090,9 +1090,9 @@ internal static class ModelCode
     }
 
     /// <summary>
-    ///     The owner of a power, or somebody else.
+    ///     The creature that has a power, which a plain <see cref="Stub"/> never equals.
     /// </summary>
-    private sealed record Someone(bool IsOwner) : Stub(typeof(Creature));
+    private sealed record PowerOwner() : Stub(typeof(Creature));
 
     /// <summary>
     ///     What a question of whether a model acts goes by.

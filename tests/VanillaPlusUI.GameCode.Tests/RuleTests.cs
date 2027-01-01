@@ -470,7 +470,7 @@ public sealed class RuleTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public virtual Task OnTurnEnd(CharmRule rule, CombatSide side, IEnumerable<Creature> participants)
+        public virtual Task OnTurnEnd(CharmRule rule, CombatSide side, IReadOnlyList<Creature> participants)
         {
             return Task.CompletedTask;
         }
@@ -575,19 +575,19 @@ public sealed class RuleTests : IDisposable
     /// </summary>
     private sealed class Dusk<T>(CombatSide turn) : Charm where T : PowerModel
     {
-        public override async Task OnTurnEnd(CharmRule rule, CombatSide side, IEnumerable<Creature> participants)
+        public override async Task OnTurnEnd(CharmRule rule, CombatSide side, IReadOnlyList<Creature> participants)
         {
             if (side != turn)
                 return;
 
-            foreach (Creature creature in participants.First().CombatState!.Creatures.ToList())
+            foreach (Creature creature in participants[0].CombatState!.Creatures.ToList())
                 await PowerCmd.Apply<T>(new BlockingPlayerChoiceContext(), creature, 1m, null, null);
         }
     }
 
     private sealed class Momentum : Charm
     {
-        public override async Task OnTurnEnd(CharmRule rule, CombatSide side, IEnumerable<Creature> participants)
+        public override async Task OnTurnEnd(CharmRule rule, CombatSide side, IReadOnlyList<Creature> participants)
         {
             if (side != CombatSide.Enemy)
                 return;
@@ -672,9 +672,10 @@ public sealed class RuleTests : IDisposable
             IEnumerable<Creature> participants
         )
         {
+            List<Creature> acting = participants.ToList();
             Walk walk = new(Charms);
             while (walk.Next(out Charm? charm))
-                await charm!.OnTurnEnd(this, side, participants);
+                await charm!.OnTurnEnd(this, side, acting);
         }
 
         public override Task AfterDamageGiven(
