@@ -519,6 +519,8 @@ internal static class OtherMod
     /// <summary>A keyword that the mod adds as it loads.</summary>
     public static CardKeyword Quiet;
 
+    private static int gone;
+
     public static string Changes { get; set; } = "";
     public static int Hits { get; private set; }
 
@@ -944,13 +946,16 @@ internal static class OtherMod
         }
     }
 
+    /// <summary>
+    ///     It heals for more with each Vital Spark that has gone, which <see cref="SparkEnds"/> counts.
+    /// </summary>
     [HarmonyPatch(typeof(VitalSparkPower), nameof(VitalSparkPower.AfterPowerAmountChanged))]
     private static class SparkGrows
     {
         private static void Postfix(VitalSparkPower __instance, PowerModel power, ref Task __result)
         {
             if (Changes == "spark" && power == __instance)
-                __result = CreatureCmd.Heal(__instance.Owner, 1m);
+                __result = CreatureCmd.Heal(__instance.Owner, 1m + gone);
         }
     }
 
@@ -979,8 +984,11 @@ internal static class OtherMod
     {
         private static void Postfix(Creature oldOwner, ref Task __result)
         {
-            if (Changes == "spark")
-                __result = CreatureCmd.Heal(oldOwner, 1m);
+            if (Changes != "spark")
+                return;
+
+            gone++;
+            __result = CreatureCmd.Heal(oldOwner, 1m);
         }
     }
 
