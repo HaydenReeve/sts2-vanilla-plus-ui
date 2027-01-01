@@ -297,14 +297,14 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
 
     /// <summary>
     ///     Whether nothing in a round changes <paramref name="field"/> of <paramref name="holder"/> but a
-    ///     model that keeps notes there. A creature in a static field is somebody that a mod last saw do
-    ///     something, and the round goes on from there.
+    ///     model that keeps notes there. A creature in a model's static field is a note of who did something
+    ///     last, which the next one to do it changes.
     /// </summary>
     public static bool IsFixed(FieldInfo field, object? holder)
     {
         return holder switch
         {
-            null => field.IsInitOnly || !field.FieldType.IsAssignableTo(typeof(Creature)),
+            null => !(field.FieldType == typeof(Creature) && ModelCode.ModelOf(field) is not null),
             Creature => field.Name is not ("_currentHp" or "_maxHp" or "_block" or "_powers"),
             PowerModel => field.Name != "_amount",
             CombatState => field.Name is not ("_enemies" or "_allies"),
