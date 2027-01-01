@@ -786,6 +786,7 @@ public sealed class MismatchTests : IDisposable
         private async Task Hurt(CombatSide side)
         {
             if (side == Owner.Side && Environment.ProcessId < 0)
+            {
                 await CreatureCmd.Damage(
                     new ThrowingPlayerChoiceContext(),
                     Owner,
@@ -794,6 +795,7 @@ public sealed class MismatchTests : IDisposable
                     null,
                     null
                 );
+            }
         }
     }
 
@@ -852,7 +854,7 @@ public sealed class MismatchTests : IDisposable
     }
 
     /// <summary>
-    ///     A patch on how much of a power an enemy gets in co-op counts as one on the command that gives it.
+    ///     A patch on how much of a power an enemy gets in co-op shows like one on the command.
     /// </summary>
     [GameFact]
     public void AQuestionMarkNamesThePatchOnHowAPowerScales()
