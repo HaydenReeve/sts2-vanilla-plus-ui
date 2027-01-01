@@ -21,7 +21,7 @@ namespace VanillaPlusUI.Forecast.Cards;
 /// <summary>
 ///     Forecasts a card that something plays by itself as the players' turn ends. It reads the card as
 ///     <see cref="CardPlays"/> does for a preview, and plays it among the other effects of the turn.
-///     The live fight has to answer for the card still, so everyone is in doubt once a creature has
+///     The live fight still has to answer for the card. So everyone is in doubt once a creature has
 ///     died, a power has come or gone, or another card has been played since the turn began to end.
 /// </summary>
 /// <param name="combat">The live combat.</param>
@@ -144,8 +144,8 @@ internal sealed class AutoPlays
     /// <summary>
     ///     Returns what happens as <paramref name="by"/> plays the card. Every branch hears of what the
     ///     card leaves in doubt, and for one without the card that only costs an answer.
-    ///     <paramref name="by"/> gets no mark, because its own code is followed, and finds all of this in
-    ///     doubt if it acts again.
+    ///     <paramref name="by"/> isn't marked, because the forecast follows its code. If it acts again, it
+    ///     finds all this in doubt.
     /// </summary>
     private IReadOnlyList<ForecastEffect> Effects(
         PlayedCard played,

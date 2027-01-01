@@ -528,7 +528,7 @@ public sealed class ForecastRun
 
     /// <summary>
     ///     Applies a card that something plays in the round, with what answers that card in place of what
-    ///     answers the round. This only goes on once all of the card is done.
+    ///     answers the round. This only goes on once the whole card is done.
     /// </summary>
     private IEnumerator Play(Branch branch, AutoPlay card, int depth, BranchSet output, CreatureId? actor)
     {

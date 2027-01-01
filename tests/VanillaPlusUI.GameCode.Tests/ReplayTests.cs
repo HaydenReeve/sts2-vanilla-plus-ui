@@ -36,8 +36,8 @@ public class ReplayTests
         = [typeof(AgainPower), typeof(OnceMorePower), typeof(ChargesPower)];
 
     /// <summary>
-    ///     A single attack is the one that comes back, with the block and the powers that come with it,
-    ///     and with Strength, Vulnerable, and Thorns as they are by then.
+    ///     The turn's only attack comes back, with the block and the powers that come with it, and with
+    ///     Strength, Vulnerable, and Thorns as they are by then.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(StrikeIronclad), 1)]
@@ -272,7 +272,7 @@ public class ReplayTests
     }
 
     /// <summary>
-    ///     Gives energy just before the turn ends.
+    ///     Gives energy before the turn ends.
     /// </summary>
     internal sealed class ChargesPower : PowerModel
     {

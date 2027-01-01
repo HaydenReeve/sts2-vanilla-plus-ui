@@ -6,11 +6,11 @@ namespace VanillaPlusUI.Forecast.Cards;
 ///     How something in the round plays a card by itself, in place of its owner.
 /// </summary>
 /// <param name="Before">
-///     What the model that plays the card has written down by then, which is all in its
+///     What the model that plays the card has written down by then. All of it is in
 ///     <see cref="Trace.Memory"/>.
 /// </param>
 /// <param name="HasChanges">
-///     Whether the round has changed anyone's HP, block, or powers by then, so that the live fight no
+///     Whether the round has changed anyone's HP, block, or powers by then. If so, the live fight no
 ///     longer answers for those.
 /// </param>
 /// <param name="HasSamePiles">
