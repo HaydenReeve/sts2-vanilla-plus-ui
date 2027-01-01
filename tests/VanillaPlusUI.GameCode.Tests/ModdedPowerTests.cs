@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -103,6 +104,31 @@ public class ModdedPowerTests
         ForecastResult forecast = fight.Forecast()!;
 
         forecast.Creatures.Values.ShouldAllBe(c => c.NotPreviewed.Count > 0 == isInDoubt);
+    }
+
+    /// <summary>
+    ///     Everyone in the fight has a say in whether a card is Ethereal, which only matters to those who
+    ///     do something when it exhausts.
+    /// </summary>
+    [GameFact]
+    public void MoreCardsInHandNeedNoMoreCounts()
+    {
+        using Fight fight = new();
+        using Calls listens = new(typeof(CombatState), nameof(CombatState.IterateHookListeners));
+        int few = CountsWith(1);
+        few.ShouldBePositive();
+        CountsWith(9).ShouldBe(few);
+
+        int CountsWith(int cards)
+        {
+            while (PileType.Hand.GetPile(fight.Me).Cards.Count < cards)
+                fight.Add(PileType.Hand, typeof(StrikeIronclad));
+
+            fight.Forecast();
+            listens.Made = 0;
+            fight.Forecast();
+            return listens.Made;
+        }
     }
 
     /// <summary>
