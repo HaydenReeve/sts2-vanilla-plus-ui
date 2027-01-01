@@ -174,7 +174,8 @@ internal sealed record LineLayout
     /// </summary>
     private const float NUMBER_CLEAR = 4f;
 
-    private const float MARK_GAP = 1f;
+    /// <summary>The gap before the question mark.</summary>
+    public const float MARK_GAP = 1f;
 
     /// <summary>
     ///     How far below the middle line the middle of a cause's number is.
@@ -274,10 +275,10 @@ internal sealed record LineLayout
             { } number)
         {
             float least = (both ? SMALL_HEART : HEART) * scale;
-            float height = Math.Max(least, (number - (0.02f * least)) / HEART_SHAPE);
-            float width = height * HEART_SHAPE;
-            left += Math.Max(0f, (NUMBER_CLEAR * scale) - ((width - number) / 2f));
-            heart = Slot(left, both ? -HEART_UP * scale : 0f, width, height);
+            heart = HeartAt(left, both ? -HEART_UP * scale : 0f, number, least);
+            float clear = Math.Max(0f, (NUMBER_CLEAR * scale) - ((heart.Size.X - number) / 2f));
+            heart.Position += new Vector2(clear, 0f);
+            left += clear;
         }
 
         if (block is
@@ -291,11 +292,22 @@ internal sealed record LineLayout
         Rect2 icon = both ? heart.Merge(shield) : hp is null ? shield : heart;
         Rect2 area = new(0f, icon.Position.Y, markAt + mark, icon.Size.Y);
         return new LineLayout([], Vector2.Zero, heart, shield, markAt, 0, area);
+    }
 
-        static Rect2 Slot(float start, float middle, float width, float height)
-        {
-            return new Rect2(start, middle - (height / 2f), width, height);
-        }
+    /// <summary>
+    ///     Returns the heart that starts at <paramref name="start"/> with its middle at
+    ///     <paramref name="middle"/>. It is <paramref name="least"/> high, or more when its
+    ///     <paramref name="number"/> has three digits and needs a wider one.
+    /// </summary>
+    public static Rect2 HeartAt(float start, float middle, float number, float least)
+    {
+        float height = Math.Max(least, (number - (0.02f * least)) / HEART_SHAPE);
+        return Slot(start, middle, height * HEART_SHAPE, height);
+    }
+
+    private static Rect2 Slot(float start, float middle, float width, float height)
+    {
+        return new Rect2(start, middle - (height / 2f), width, height);
     }
 
     /// <summary>

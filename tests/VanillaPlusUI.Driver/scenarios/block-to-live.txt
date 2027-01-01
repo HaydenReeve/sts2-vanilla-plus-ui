@@ -1,0 +1,25 @@
+# The Block that would save you, in the tooltip, with real forecasts. The Mawler's first attack hits twice for 4. Run it
+# with -Scale 2 for pictures.
+fight MAWLER_NORMAL 7
+wait combat-started
+heal 80 0
+damage 75 0
+card DEFEND_IRONCLAD
+wait 5
+screenshot block-to-live-1-you-die
+point at 0 -100 8
+wait 1
+screenshot block-to-live-2-4-more-saves-you
+power STRENGTH_POWER 6 1
+wait 2
+screenshot block-to-live-3-the-open-tooltip-says-16
+power STAMPEDE_POWER 1 0
+wait 2
+screenshot block-to-live-4-not-sure
+point away
+power DOOM_POWER 5 0
+wait 2
+point at 0 -100 8
+wait 1
+screenshot block-to-live-5-no-block-stops-doom
+point away

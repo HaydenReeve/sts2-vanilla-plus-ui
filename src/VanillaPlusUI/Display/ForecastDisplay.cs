@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 
 using Godot;
@@ -61,6 +62,12 @@ internal static class ForecastDisplay
     private static readonly List<BarMarks> bars = new();
 
     /// <summary>
+    ///     The Block that would save each player who dies in <see cref="shown"/>, as far as it is known.
+    /// </summary>
+    private static IReadOnlyDictionary<CreatureId, (int Block, int Hp)> blockToLive
+        = ReadOnlyDictionary<CreatureId, (int Block, int Hp)>.Empty;
+
+    /// <summary>
     ///     The block on each creature's shield, and its line if it has one. They are worked out once for
     ///     each forecast.
     /// </summary>
@@ -82,6 +89,11 @@ internal static class ForecastDisplay
     ///     round as it stands.
     /// </summary>
     private static string? card;
+
+    /// <summary>
+    ///     The End Turn button of the fight on screen, and the mark above it.
+    /// </summary>
+    private static (NEndTurnButton Button, EndTurnMark Mark)? endTurn;
 
     /// <summary>
     ///     The bar whose creature the player points at, and whether the game's own tooltips for the
@@ -171,6 +183,7 @@ internal static class ForecastDisplay
 
         bars.Clear();
         added.Clear();
+        endTurn = null;
     }
 
     /// <summary>
@@ -195,6 +208,7 @@ internal static class ForecastDisplay
         shownBefore = withoutCard;
         card = cardId;
         random = randomHits;
+        blockToLive = ReadOnlyDictionary<CreatureId, (int Block, int Hp)>.Empty;
 
         foreach (((Control, int) place, Control badge) in badges)
             lastBadges[place] = badge;
@@ -242,6 +256,16 @@ internal static class ForecastDisplay
                 { } text)
             MakeTip(text);
 
+        ShowTip();
+    }
+
+    /// <summary>
+    ///     Adds <paramref name="found"/> to the tooltips of the players who die in the forecast on show.
+    ///     That has the Block that would save each one, and the HP that they would end on.
+    /// </summary>
+    public static void ShowBlockToLive(IReadOnlyDictionary<CreatureId, (int Block, int Hp)> found)
+    {
+        blockToLive = found;
         ShowTip();
     }
 
@@ -541,13 +565,36 @@ internal static class ForecastDisplay
         (ShieldBlock block, LineText? line) = texts.GetValueOrDefault(creature);
         block = block.After(creature.Block);
         texts[creature] = (block, line);
+        LineText? told = marks.Forecast is not null ? line : null;
         marks.Place(
-            HasLine(marks) && marks.Forecast is not null ? line : null,
+            HasLine(marks) ? told : null,
             block.Shown,
             block.FromCard,
             block.Share,
             RoomFor(marks)
         );
+
+        if (LocalContext.IsMe(creature))
+            DrawOnEndTurn(marks.HpLabel, told);
+    }
+
+    /// <summary>
+    ///     Draws the HP of <paramref name="line"/> above the End Turn button too, in the font of
+    ///     <paramref name="like"/>.
+    /// </summary>
+    private static void DrawOnEndTurn(MegaLabel like, LineText? line)
+    {
+        if (NCombatRoom.Instance?.Ui.EndTurnButton is not
+            { } button)
+            return;
+
+        if (endTurn?.Button != button)
+        {
+            endTurn = (button, new EndTurnMark(button, like));
+            added.Add(endTurn.Value.Mark.Root);
+        }
+
+        endTurn.Value.Mark.Show(line);
     }
 
     /// <summary>
@@ -595,7 +642,7 @@ internal static class ForecastDisplay
 
         CreatureId id = CreatureMap.IdOf(marks.Creature);
         DoomAhead ahead = DoomAhead.Of(shown!, id, doom);
-        return TipText.Of(
+        TipText? text = TipText.Of(
             forecast,
             WorstOf(marks.Creature, shown) ?? TipText.WithoutLoss(shown!.Receipts.GetValueOrDefault(id)),
             marks.Creature.CurrentHp,
@@ -603,6 +650,9 @@ internal static class ForecastDisplay
             (doom, ahead),
             TipPhrases.In(LocManager.Instance.Language)
         );
+        return text is not null && blockToLive.TryGetValue(id, out (int, int) toLive)
+            ? text with { ToLive = toLive }
+            : text;
     }
 
     /// <summary>
@@ -662,6 +712,7 @@ internal static class ForecastDisplay
             )
         )
         {
+            HpLeft = forecast.WorstHp,
             Totals = TotalsOf(creature, terms, sum, sumBefore),
             Said = PowerRows.SaidBy((sumBefore ?? sum).Terms, creature.Powers.Where(p => p.IsVisible)),
         };

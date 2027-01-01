@@ -1,0 +1,11 @@
+# A choice of cards on a screen of its own covers the HP above the End Turn button. The choice stays open.
+fight MAWLER_NORMAL 7
+wait combat-started
+card WOUND DISCARD
+card WOUND DISCARD
+card HEADBUTT
+wait 3
+screenshot end-turn-picker-1-before
+play HEADBUTT 1
+wait 2
+screenshot end-turn-picker-2-open

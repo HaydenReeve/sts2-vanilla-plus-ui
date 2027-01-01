@@ -59,6 +59,12 @@ internal sealed class ForecastTip
 
     private const float COLUMN_GAP = 10f;
 
+    /// <summary>
+    ///     The gap before the arrow in the first two rows, the height of a heart there, and how far the
+    ///     figure beside that starts from it.
+    /// </summary>
+    private const float ARROW_GAP = 9f, PICTURE = HEART + 1f, PAST_PICTURE = PAST_HEART + 1f;
+
     private static readonly Color grey = new("A9B4BA");
 
     private static readonly AccessTools.FieldRef<Dictionary<Control, NHoverTipSet>> gameTips
@@ -230,7 +236,7 @@ internal sealed class ForecastTip
         boldWords.Restart();
         words.Restart();
         pictures.Restart();
-        float top = WriteHeading(text, change);
+        float top = WriteToLive(text, WriteHeading(text, change));
         float end = WriteNotCounted(text, WriteNext(text, WriteMoments(text, top)), top);
         body.CustomMinimumSize = new Vector2(WIDTH, end);
         foreach (Control left in boldWords.Spare.Concat<Control>(words.Spare).Concat(pictures.Spare))
@@ -245,14 +251,10 @@ internal sealed class ForecastTip
     /// </summary>
     private float WriteHeading(TipText text, Change change)
     {
-        const float SPACE = 9f;
-        const float PICTURE = HEART + 1f;
-        const float PAST_PICTURE = PAST_HEART + 1f;
-
         lines.Clear();
         lines.Add(PictureOf(Art.HeartIcon, PICTURE, PAST_PICTURE));
         lines.Add(TextOf($"{text.Hp}", StsColors.cream, isBold: true));
-        lines.Add(PictureOf(Art.ArrowIcon, 15f, 21f) with { Before = SPACE, CanStart = true });
+        AddArrow();
 
         if (text.Worst > 0)
             lines.Add(TextOf($"{text.Worst}", Line.ColorOf(change), isBold: true));
@@ -266,8 +268,8 @@ internal sealed class ForecastTip
         if (text.Others is var (least, most))
         {
             string others = least == most ? $"{most}" : $"{least}\u2013{most}";
-            lines.Add(TextOf(phrases.Or, grey, SPACE) with { CanStart = true });
-            lines.Add(PictureOf(Art.HeartIcon, PICTURE, PAST_PICTURE) with { Before = SPACE });
+            lines.Add(TextOf(phrases.Or, grey, ARROW_GAP) with { CanStart = true });
+            lines.Add(PictureOf(Art.HeartIcon, PICTURE, PAST_PICTURE) with { Before = ARROW_GAP });
             lines.Add(TextOf(others, StsColors.cream, isBold: true));
         }
 
@@ -276,6 +278,34 @@ internal sealed class ForecastTip
 
         lines.EndEffect();
         return WriteRows(0f, HEADING);
+    }
+
+    /// <summary>
+    ///     Writes the Block that would save a player who dies, and the HP it leaves, such as +11 to 1.
+    ///     Returns where it ends.
+    /// </summary>
+    private float WriteToLive(TipText text, float y)
+    {
+        if (text.ToLive is not var (block, hp))
+            return y;
+
+        lines.Clear();
+        lines.Add(PictureOf(Art.ShieldIcon, SHIELD, PAST_SHIELD));
+        lines.Add(TextOf(TipText.Signed(block), StsColors.cream, isBold: true));
+        AddArrow();
+        lines.Add(PictureOf(Art.HeartIcon, PICTURE, PAST_PICTURE));
+        lines.Add(TextOf($"{hp}", StsColors.cream, isBold: true));
+
+        if (text.NotCounted.Count > 0)
+            lines.Add(TextOf("?", StsColors.gold, 0f, true));
+
+        lines.EndEffect();
+        return WriteRows(y, ROW);
+    }
+
+    private void AddArrow()
+    {
+        lines.Add(PictureOf(Art.ArrowIcon, 15f, 21f) with { Before = ARROW_GAP, CanStart = true });
     }
 
     /// <summary>

@@ -94,6 +94,13 @@ internal sealed record TipText
 )
 {
     /// <summary>
+    ///     The least Block that would save a player who dies, on top of their own, and the HP they would
+    ///     end on. It is <see langword="null"/> for a player who lives, while the search is going, and
+    ///     when no Block saves them.
+    /// </summary>
+    public (int Block, int Hp)? ToLive { get; init; }
+
+    /// <summary>
     ///     Writes the tooltip of <paramref name="forecast"/>, or returns <see langword="null"/> when there
     ///     is nothing to tell.
     /// </summary>

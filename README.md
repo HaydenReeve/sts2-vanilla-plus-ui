@@ -35,11 +35,15 @@ The line beside your health bar starts from your current block, lists what the r
 | A heart after `=` | The HP gained or lost |
 | A skull after `=` | The creature dies, or may die when a `?` follows |
 
+Above the End Turn button is the HP you gain or lose, and then a heart with the HP you end on, or a skull when you die. The heart stands alone when your HP won't change.
+
 When the outcome depends on chance, each creature's line shows the result that costs it the most HP.
 
 An enemy that dies before it acts has a faded intent.
 
 Point at the bar or the line to read the round in order. With a controller, focus the creature.
+
+When a player is about to die, the second row of the tooltip shows how much more block would save them, and the HP it would leave. The row is missing when no block can save them.
 
 <img src="assets/readme/tooltip.webp" width="640" alt="A tooltip that lists what happens as your turn ends, then what the enemies do, with your block and HP after each step.">
 
@@ -49,7 +53,7 @@ The forecast covers the end of your turn and the enemies' turn. It leaves out wh
 
 ## Hovering a card
 
-While you hover, hold, or aim a card, the lines show the round with that card played. If a card has several possible targets, aim it at one to see this.
+While you hover, hold, or aim a card, the lines and the HP above End Turn show the round with that card played. If a card has several possible targets, aim it at one to see this.
 
 - A green number is better for you, and a red number is worse.
 - A faded part of the line is an attack that the card stops.
