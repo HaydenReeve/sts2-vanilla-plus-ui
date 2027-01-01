@@ -36,6 +36,11 @@ internal static class SettingsRow
     private static bool hasSwitch;
 
     /// <summary>
+    ///     The box for reports on the newest screen.
+    /// </summary>
+    private static NTickbox? reports;
+
+    /// <summary>
     ///     The switch's box on the newest screen. The game makes a screen for its menu and one for each
     ///     run, and frees the last one first.
     /// </summary>
@@ -56,12 +61,14 @@ internal static class SettingsRow
     }
 
     /// <summary>
-    ///     Ticks or empties the tickbox on screen to match the forecast.
+    ///     Ticks or empties the tickboxes on screen to match the forecast and the choice about reports.
     /// </summary>
     public static void Refresh()
     {
         if (GodotObject.IsInstanceValid(tickbox))
             tickbox.IsTicked = ForecastDisplay.IsOn;
+        if (GodotObject.IsInstanceValid(reports))
+            reports.IsTicked = ModEntry.Reports.IsOn;
     }
 
     // Harmony needs this name.
@@ -118,7 +125,8 @@ internal static class SettingsRow
         box.FocusEntered += Open;
         box.FocusExited += Close;
         ModEntry.Reports.Restore();
-        box.IsTicked = ModEntry.Reports.IsOn;
+        reports = box;
+        Refresh();
 
         void Open()
         {

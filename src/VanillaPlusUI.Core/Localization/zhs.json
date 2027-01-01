@@ -11,5 +11,7 @@
   "NotCounted": "未计入",
   "AnotherMod": "其他模组可能会改变此项",
   "SendReports": "Send Bug Reports",
-  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author.",
+  "AskForReports": "愿意帮忙找出 Vanilla+ UI 的错误吗？",
+  "AskForReportsDetails": "如果你同意，当预测有误、模组出错，或游戏在模组运行过程中退出时，模组会向作者发送一份报告。报告描述该场战斗或该错误，可能包含你其他模组的名称，但绝不包含你的玩家名称。\n\n你可以随时在设置的“游戏设置”中通过 {0} 更改。"
 }

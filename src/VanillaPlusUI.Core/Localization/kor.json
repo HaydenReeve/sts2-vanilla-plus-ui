@@ -11,5 +11,7 @@
   "NotCounted": "계산되지 않음",
   "AnotherMod": "다른 모드가 바꿀 수 있음",
   "SendReports": "Send Bug Reports",
-  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author.",
+  "AskForReports": "Vanilla+ UI의 버그를 신고할까요?",
+  "AskForReportsDetails": "‘예’를 선택하면 예측이 틀리거나, 문제가 생기거나, 모드가 작동하는 도중 게임이 종료되었을 때 모드가 제작자에게 보고서를 보냅니다. 보고서에는 전투나 오류의 내용이 담기며, 다른 모드의 이름이 들어갈 수 있습니다. 플레이어 이름은 절대 들어가지 않습니다.\n\n설정의 일반 탭에 있는 {0} 항목에서 언제든지 바꿀 수 있습니다."
 }

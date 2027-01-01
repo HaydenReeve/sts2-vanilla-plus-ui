@@ -11,5 +11,7 @@
   "NotCounted": "Não contabilizado",
   "AnotherMod": "Outro mod pode alterar isto",
   "SendReports": "Send Bug Reports",
-  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author.",
+  "AskForReports": "Relatar bugs no Vanilla+ UI?",
+  "AskForReportsDetails": "Se você disser sim, o mod envia um relatório ao autor quando uma previsão está errada, algo falha ou o jogo fecha enquanto o mod trabalha. O relatório descreve o combate ou o erro e pode citar seus outros mods. Ele nunca inclui seu nome de jogador.\n\nVocê pode mudar isso a qualquer momento com {0}, na aba Geral das Configurações."
 }

@@ -22,7 +22,7 @@ public sealed class SettingsConsoleCmd : AbstractConsoleCmd
     public override string CmdName => "settings";
 
     /// <inheritdoc/>
-    public override string Args => "<open|row|press|close>";
+    public override string Args => "<open|row|press|close> [reports]";
 
     /// <inheritdoc/>
     public override string Description =>
@@ -36,9 +36,10 @@ public sealed class SettingsConsoleCmd : AbstractConsoleCmd
     {
         NRun? run = NRun.Instance;
         Node? screen = run is null ? NGame.Instance!.MainMenu : run;
-        NTickbox? tickbox = screen?.FindChild("VanillaPlusUI", owned: false)?.GetNode<NTickbox>("SettingsTickbox");
+        string row = args is [_, "reports"] ? "VanillaPlusUIReports" : "VanillaPlusUI";
+        NTickbox? tickbox = screen?.FindChild(row, owned: false)?.GetNode<NTickbox>("SettingsTickbox");
 
-        switch (args)
+        switch (args is [.. var first, "reports"] ? first : args)
         {
             case ["open"] when run is null:
                 NGame.Instance!.MainMenu!.OpenSettingsMenu();
@@ -60,6 +61,10 @@ public sealed class SettingsConsoleCmd : AbstractConsoleCmd
 
             case ["row" or "press"]:
                 return new CmdResult(false, "The settings have no Vanilla+ UI row.");
+
+            case ["close"] when run is null:
+                NGame.Instance!.MainMenu!.SubmenuStack.Pop();
+                return new CmdResult(true, "Closed the settings of the main menu.");
 
             case ["close"]:
                 NCapstoneContainer.Instance?.Close();

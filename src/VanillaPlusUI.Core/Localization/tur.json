@@ -11,5 +11,7 @@
   "NotCounted": "Hesaba katılmadı",
   "AnotherMod": "Başka bir mod bunu değiştirebilir",
   "SendReports": "Send Bug Reports",
-  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author.",
+  "AskForReports": "Vanilla+ UI hataları bildirilsin mi?",
+  "AskForReportsDetails": "Evet dersen mod, bir tahmin yanlış olduğunda, bir şey bozulduğunda veya oyun mod çalışırken kapandığında yapımcısına bir rapor gönderir. Rapor savaşı veya hatayı anlatır ve diğer modlarının adını içerebilir. Oyuncu adını asla içermez.\n\nBunu istediğin zaman Ayarlar’daki Genel sekmesinde {0} ile değiştirebilirsin."
 }

@@ -11,5 +11,7 @@
   "NotCounted": "計算対象外",
   "AnotherMod": "他のMODにより変わる可能性あり",
   "SendReports": "Send Bug Reports",
-  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author."
+  "SendReportsDetails": "When Vanilla+ UI gets a forecast wrong, hits an error, or the game ends during its work, send an anonymous report to its author.",
+  "AskForReports": "Vanilla+ UIのバグを報告しますか？",
+  "AskForReportsDetails": "「はい」を選ぶと、予測が外れたとき、不具合が起きたとき、またはMODの処理中にゲームが終了したときに、MODの作者へレポートを送信します。レポートには戦闘や不具合の内容が含まれ、他のMODの名前が入ることもあります。プレイヤー名が含まれることはありません。\n\n「設定」の「一般」にある{0}でいつでも変更できます。"
 }

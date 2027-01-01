@@ -56,11 +56,13 @@ For a play test, `dotnet build src/VanillaPlusUI -c Release -p:Uat=true` keeps t
 
 A ticked **Send Bug Reports** box sends to the live service, whose address is in `ReportSwitch.SERVICE`.
 
-The tests send to `FakeService` on your own PC instead. In a copy of the game, leave the box empty, or build the mod with another address. With an empty address, the settings don't show the box.
+The unit tests send to `FakeService` on your own PC instead. A copy of the game sends to the live service once the box is ticked, by hand or by `question yes`. Leave it unticked there, or build the mod with another address. With an empty address, the settings don't show the box.
 
 The service keeps its own copies of `every-field.json` and `every-error.json` from `tests/VanillaPlusUI.Core.Tests/Reports/`. It drops any field that they don't have. Add a new field to the service first, and then to the mod and the matching file here.
 
-When a report gets data that the README doesn't list, give `ReportSwitch.saved` a new file name. The box is then empty again for everyone, so players choose with the new facts in front of them.
+When a report gets data that the README doesn't list, give `ReportSwitch.saved` a new file name. The box is then unticked again and the question comes back for everyone, so players choose with the new facts in front of them.
+
+Give each run of the `report-question` scenarios a new `-ProfileName`, because the mod asks a profile only once.
 
 The tickbox's words are in English in every language file until someone translates them. `TipPhrasesTests` expects that.
 
@@ -76,7 +78,8 @@ A scenario is a list of the game's console commands, plus `endturn`, `wait <seco
 | --- | --- |
 | `switch` | Switches the display off or on, as F9 does. |
 | `language <code>` | Changes the game's language during a fight, such as to `zhs`. |
-| `settings <open\|row\|press\|close>` | Opens the game's settings in a run or on the main menu, goes to the Vanilla+ UI tickbox in them, presses it, or closes them. |
+| `settings <open\|row\|press\|close> [reports]` | Opens the game's settings in a run or on the main menu, goes to the Vanilla+ UI tickbox in them, presses it, or closes them. With `reports`, it goes to **Send Bug Reports** or presses that. |
+| `question <yes\|no>` | Answers the question about bug reports on the main menu. |
 | `board <name>` | Sets up a fixed board with a hand-written forecast. The `boards` and `board-25` scenarios take a screenshot of each. |
 | `preview <card> [creature]` | Shows the round as if you played a card. `preview end` goes back. |
 | `point ...` | Hovers a place, a card, or a co-op row, without moving the mouse. |

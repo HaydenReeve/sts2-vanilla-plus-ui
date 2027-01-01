@@ -29,6 +29,8 @@ using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using MegaCrit.Sts2.Core.Nodes.Screens.Settings;
 using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Rooms;
@@ -60,7 +62,7 @@ public sealed class MismatchTests : IDisposable
     private const string FRIEND = "A friend's account";
 
     private static string folder = "";
-    private static bool tick;
+    private static bool? tick;
 
     private readonly ManualResetEventSlim ended = new();
     private readonly Harmony harmony = new("VanillaPlusUI.MismatchTests");
@@ -754,6 +756,82 @@ public sealed class MismatchTests : IDisposable
         }
     }
 
+    /// <summary>
+    ///     The question is only for a player who has the box and has never chosen. No is saved before the
+    ///     box opens. A game that ends while it is open doesn't ask again at the next launch.
+    /// </summary>
+    [GameTheory]
+    [InlineData(null, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void OnlyAPlayerWhoNeverChoseIsAsked(bool? choice, bool isAsked)
+    {
+        using FakeService service = new();
+        ModEntry.Reports = new ReportSwitch(service.Address);
+        RememberTick(choice);
+        _ = harmony.Patch(
+            AccessTools.Method(typeof(SavedSwitch), nameof(SavedSwitch.Save)),
+            new HarmonyMethod(typeof(MismatchTests), nameof(SaveTick))
+        );
+
+        ModEntry.Reports.IsUndecided.ShouldBeFalse();
+        ModEntry.Reports.Restore();
+        ModEntry.Reports.IsUndecided.ShouldBe(isAsked);
+        if (!isAsked)
+            return;
+
+        ModEntry.Reports.Decline().ShouldBeTrue();
+        (ModEntry.Reports.IsUndecided, ModEntry.Reports.IsOn, tick).ShouldBe((false, false, false));
+
+        ModEntry.Reports.Switch();
+        (ModEntry.Reports.IsUndecided, ModEntry.Reports.IsOn, tick).ShouldBe((false, true, true));
+    }
+
+    /// <summary>
+    ///     A no that is lost would bring the question back at each launch.
+    /// </summary>
+    [GameFact]
+    public void AnAnswerThatCannotBeSavedIsKnown()
+    {
+        ModEntry.Reports = new ReportSwitch("http://127.0.0.1");
+        RememberTick(null);
+        _ = harmony.Patch(
+            AccessTools.Method(typeof(SavedSwitch), nameof(SavedSwitch.Save)),
+            new HarmonyMethod(typeof(MismatchTests), nameof(Skip))
+        );
+
+        ModEntry.Reports.Decline().ShouldBeFalse();
+    }
+
+    [GameFact]
+    public void TheQuestionFollowsTheMainMenuAndNamesTheBox()
+    {
+        Harmony mod = new("VanillaPlusUI.Question");
+
+        try
+        {
+            ReportQuestion.Attach(mod);
+
+            mod
+                .GetPatchedMethods()
+                .ShouldBe(
+                    [
+                        AccessTools.Method(typeof(NMainMenu), "_Ready"),
+                        AccessTools.Method(typeof(NModalContainer), nameof(NModalContainer.Add)),
+                        AccessTools.Method(typeof(NSubmenuStack), nameof(NSubmenuStack.Push)),
+                    ],
+                    true
+                );
+        }
+        finally
+        {
+            mod.UnpatchAll(mod.Id);
+        }
+
+        TipPhrases phrases = TipPhrases.In("eng");
+        ReportQuestion.DetailsOf(phrases).ShouldContain($" [gold]{phrases.SendReports}[/gold] ");
+    }
+
     [GameFact]
     public void TheTooltipOfTheBoxSaysWhatItSends()
     {
@@ -795,7 +873,7 @@ public sealed class MismatchTests : IDisposable
     /// <summary>
     ///     Makes this the choice that the last launch saved.
     /// </summary>
-    private void RememberTick(bool isTicked)
+    private void RememberTick(bool? isTicked)
     {
         tick = isTicked;
         _ = harmony.Patch(
@@ -807,6 +885,17 @@ public sealed class MismatchTests : IDisposable
     private static bool ReadTick(out bool? __result)
     {
         __result = tick;
+        return false;
+    }
+
+    private static bool SaveTick(bool isOn)
+    {
+        tick = isOn;
+        return false;
+    }
+
+    private static bool Skip()
+    {
         return false;
     }
 
