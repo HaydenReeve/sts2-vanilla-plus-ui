@@ -486,10 +486,10 @@ internal sealed class TurnReaders
     {
         IReadOnlyList<CardModel> cards = HandOf(player);
         if (LosesHand(player, played?.Card))
-            return new Hand(() => cards.Count, []);
+            return new Hand(new Lazy<int>(cards.Count), []);
 
         return new Hand(
-            () => cards.Count(c => !c.HasTurnEndInHandEffect && IsEthereal(c)),
+            new Lazy<int>(() => cards.Count(c => !c.HasTurnEndInHandEffect && IsEthereal(c))),
             cards.Where(c => c.HasTurnEndInHandEffect).Select(c => ToHandCard(c, cards.Count)).ToList()
         );
     }

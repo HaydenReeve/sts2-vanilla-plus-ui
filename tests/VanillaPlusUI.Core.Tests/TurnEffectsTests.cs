@@ -826,7 +826,7 @@ public class TurnEffectsTests
 
     private static HandReader Hand(int exhausted, params HandCard[] cards)
     {
-        Dictionary<CreatureId, Hand> hands = new() { [you] = new Hand(() => exhausted, cards) };
+        Dictionary<CreatureId, Hand> hands = new() { [you] = new Hand(new Lazy<int>(exhausted), cards) };
         return new HandReader(hands, (owner, _) => [effects.Block(owner, 3m, POWER)], effects);
     }
 

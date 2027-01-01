@@ -23,13 +23,13 @@ public sealed record HandCard(string Source, decimal Damage, DamageFlags Flags, 
 ///     The part of a player's hand that acts as their turn ends.
 /// </summary>
 /// <param name="Exhausted">
-///     Counts the cards that exhaust from it before its other cards act, such as Ethereal ones. Everything
-///     in the fight has a say in each card.
+///     How many cards exhaust from it before its other cards act, such as Ethereal ones. Everything in the
+///     fight has a say in each card, so only an owner who answers a card that exhausts has them counted.
 /// </param>
 /// <param name="Cards">
 ///     The cards that hurt their owner, in hand order.
 /// </param>
-public sealed record Hand(Func<int> Exhausted, IReadOnlyList<HandCard> Cards);
+public sealed record Hand(Lazy<int> Exhausted, IReadOnlyList<HandCard> Cards);
 
 /// <summary>
 ///     Forecasts the cards left in each player's hand as their turn ends, after their orbs.
@@ -75,8 +75,7 @@ public sealed class HandReader : IEffectReader
     /// </summary>
     private IEnumerable<ForecastEffect> Effects(CreatureId owner, Hand hand, Ledger now)
     {
-        // Few owners do anything when a card exhausts, and only those need the count.
-        int exhausted = onExhaust(owner, now).Count > 0 ? hand.Exhausted() : 0;
+        int exhausted = onExhaust(owner, now).Count > 0 ? hand.Exhausted.Value : 0;
         for (int i = 0; i < exhausted; i++)
             yield return Exhaust(owner);
 
