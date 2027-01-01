@@ -64,6 +64,11 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
     private static readonly Type[] holdersKnown =
         [typeof(PowerModel), typeof(RelicModel), typeof(OrbModel), typeof(CardModel)];
 
+    /// <summary>
+    ///     The methods that the trace can't follow, which <see cref="Search"/> has been through.
+    /// </summary>
+    private readonly HashSet<MethodBase> searched = [];
+
     private Reach found;
 
     /// <summary>
@@ -150,7 +155,7 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
                         held
                     ) is null
                 ))
-                reach.Search(method, type);
+                reach.Search(method);
         }
 
         return reach.found;
@@ -214,9 +219,16 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
         return true;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    ///     Returns an empty list, because nothing here goes by what a method writes. The trace goes on
+    ///     without a method that it can't follow, so this looks for what that one may change when it is a
+    ///     mod's. In the game's own models, such as Poison, what the trace saw on the way is enough.
+    /// </summary>
     public IReadOnlyCollection<FieldInfo> NotesOf(MethodBase method)
     {
+        if (model.Type!.Assembly != typeof(AbstractModel).Assembly && IsOwn(method) && searched.Add(method))
+            Search(method);
+
         return [];
     }
 
@@ -280,7 +292,7 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
     ///     Counts every command that <paramref name="method"/> leads to in its own code, or in that of its
     ///     mod, as one that may change another creature. What nobody can follow may reach anyone.
     /// </summary>
-    private void Search(MethodInfo method, Type type)
+    private void Search(MethodBase method)
     {
         bool isLost = CodeSearch.Reaches(
             method,
@@ -305,18 +317,23 @@ internal sealed class EffectReach(Stub model, Stub owner) : ICallReader
 
                 return false;
             },
-            called => called.DeclaringType is
-                { } declarer
-                && (declarer == type || declarer.DeclaringType == type || IsOfMod(declarer))
-                    ? [OverrideFinder.VersionIn(type, called)]
-                    : []
+            called => IsOwn(called) ? [OverrideFinder.VersionIn(model.Type!, called)] : []
         );
         if (isLost)
             found = Reach.All;
+    }
 
-        bool IsOfMod(Type declarer)
-        {
-            return declarer.Assembly == type.Assembly && type.Assembly != typeof(AbstractModel).Assembly;
-        }
+    /// <summary>
+    ///     Whether <paramref name="method"/> is the model's own code, or belongs to the mod that adds the
+    ///     model.
+    /// </summary>
+    private bool IsOwn(MethodBase method)
+    {
+        Type type = model.Type!;
+        return method.DeclaringType is
+            { } declarer
+            && (declarer == type
+                || declarer.DeclaringType == type
+                || (declarer.Assembly == type.Assembly && type.Assembly != typeof(AbstractModel).Assembly));
     }
 }

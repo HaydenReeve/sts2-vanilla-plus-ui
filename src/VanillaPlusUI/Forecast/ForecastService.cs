@@ -200,7 +200,7 @@ internal static class ForecastService
                 new BlockClearReader(map, listeners), new IntentReader(map, stages, scope.Code), .. turns.Effects,
                 .. counters, scope.Reactions, .. extra, .. scope.Effects,
             ],
-            [.. shared, .. scope.Reactors]
+            [.. shared, .. scope.Reactors, new HpDoubtReader(listeners, map, scope.Code, ledger)]
         )
         {
             OnFault = contain,

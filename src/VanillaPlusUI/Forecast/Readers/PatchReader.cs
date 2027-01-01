@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
 using VanillaPlusUI.Core.Code;
@@ -119,16 +120,22 @@ internal sealed class PatchReader : IReactiveReader
     }
 
     /// <summary>
-    ///     Returns the creatures that a patch on <paramref name="change"/> may affect. A patch on a hit can
-    ///     move its damage between a player and their pets.
+    ///     Returns the creatures that the damage of a hit from <paramref name="dealer"/> on
+    ///     <paramref name="target"/> may reach. It can move between a player and their pets, and Reflect
+    ///     turns it on the dealer.
     /// </summary>
+    public static IEnumerable<CreatureId> ReachedBy(CreatureId target, CreatureId? dealer, Ledger ledger)
+    {
+        CreatureId player = ledger[target].OwnerId ?? target;
+        bool isReflected = ledger[target].PowerAmount(PowerKeys.Of<ReflectPower>()) > 0;
+        return ledger
+            .Creatures.Where(c => c.Id == player || c.OwnerId == player || (isReflected && c.Id == dealer))
+            .Select(c => c.Id);
+    }
+
     private static IEnumerable<CreatureId> ReachedBy(LedgerEvent change, Ledger ledger)
     {
-        if (change is not HitLanded)
-            return [change.Creature];
-
-        CreatureId player = ledger[change.Creature].OwnerId ?? change.Creature;
-        return ledger.Creatures.Where(c => c.Id == player || c.OwnerId == player).Select(c => c.Id);
+        return change is HitLanded hit ? ReachedBy(hit.Creature, hit.Dealer, ledger) : [change.Creature];
     }
 
     private bool Changes(Question asked)

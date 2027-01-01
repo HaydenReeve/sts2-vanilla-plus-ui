@@ -500,7 +500,7 @@ public class ModdedRelicTests
     /// <summary>
     ///     Heals its owner by 2 each time they take HP from an enemy.
     /// </summary>
-    private sealed class Graft : RelicModel
+    internal sealed class Graft : RelicModel
     {
         public override RelicRarity Rarity => RelicRarity.Common;
 
