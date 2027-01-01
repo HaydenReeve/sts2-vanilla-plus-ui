@@ -56,7 +56,7 @@ public sealed class OverrideFinder
                     m,
                     MAX_METHODS,
                     (_, code) => CodeSearch.CallsIn(code).Any(isOfInterest),
-                    called => IsOwnCode(called, type) ? [VersionIn(type, called)] : []
+                    called => IsOwnCode(called, type, home) ? [VersionIn(type, called)] : []
                 )
             );
     }
@@ -93,7 +93,11 @@ public sealed class OverrideFinder
         return type.GetMethods(INSTANCE).FirstOrDefault(m => m.GetBaseDefinition() == declared) ?? called;
     }
 
-    private bool IsOwnCode(MethodBase method, Type type)
+    /// <summary>
+    ///     Whether <paramref name="method"/> belongs to <paramref name="type"/>, a base class of it, or
+    ///     its mod. <paramref name="home"/> is no mod.
+    /// </summary>
+    public static bool IsOwnCode(MethodBase method, Type type, Assembly home)
     {
         if (method.DeclaringType is not
             { } declarer)

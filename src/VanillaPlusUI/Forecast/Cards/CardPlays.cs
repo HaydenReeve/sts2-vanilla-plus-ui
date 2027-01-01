@@ -847,7 +847,7 @@ internal sealed class CardPlays
             {
                 FieldInfo field => trace.Memory.ContainsKey((listener, field)) && !AnswersTheSame(listener, trace),
                 Type power => given.Any(power.IsInstanceOfType),
-                "get_CurrentHp" or nameof(Creature.GetHpPercentRemaining) => damages,
+                _ when ModelCode.IsHp(lookup) => damages,
                 "get_Block" => damages || blocks,
                 _ when ModelCode.IsPowers(lookup) => given.Count > 0,
                 _ => false,
