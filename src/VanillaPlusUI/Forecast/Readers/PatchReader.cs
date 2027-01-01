@@ -114,10 +114,10 @@ internal sealed class PatchReader : IReactiveReader
     }
 
     /// <summary>
-    ///     Returns the creatures that a patch on <paramref name="change"/> may affect. A patch on a hit can
-    ///     move its damage between a player and their pets.
+    ///     Returns the creatures that another mod may affect through <paramref name="change"/>. The damage of
+    ///     a hit can move between a player and their pets.
     /// </summary>
-    private static IEnumerable<CreatureId> ReachedBy(LedgerEvent change, Ledger ledger)
+    public static IEnumerable<CreatureId> ReachedBy(LedgerEvent change, Ledger ledger)
     {
         if (change is not HitLanded)
             return [change.Creature];

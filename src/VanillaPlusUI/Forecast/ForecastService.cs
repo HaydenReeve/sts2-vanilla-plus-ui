@@ -217,6 +217,7 @@ internal static class ForecastService
             [
                 new SlipperyReader(), new BufferReader(), new NewDebuffReader(), .. counters, .. turns.Reactions,
                 reactions, new DeathReader(played?.Play.CardId, run, combat, map, code, reactions), patches,
+                new HpDoubtReader(listeners, map, code, ledger),
             ]
         )
         {
