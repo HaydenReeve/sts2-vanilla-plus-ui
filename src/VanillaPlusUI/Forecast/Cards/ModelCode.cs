@@ -406,7 +406,7 @@ internal static class ModelCode
     )
     {
         Creature about = FightCode.HolderOf(listener) ?? FirstPlayer(combat, reads);
-        Dictionary<((CombatSide, bool)?, bool, CombatSide?), CodeTracer> tracers = new();
+        Dictionary<((CombatSide, bool)?, bool, bool), CodeTracer> tracers = new();
         List<MethodInfo> round = Hooks(listener.GetType())
             .Where(h => !stages.Contains(h.Name)
                 && !NextTurn.Contains(h.Name)
@@ -464,7 +464,7 @@ internal static class ModelCode
             CodeTracer tracer = TracerFor(
                 TurnOf(hook, side),
                 terms.PassesEnemies && !IsAboutDeath(hook),
-                again ? null : LastToAct(hook, side)
+                side == CombatSide.Enemy && hook.Name.Contains("TurnEnd", StringComparison.Ordinal)
             );
             bool isTask = hook.ReturnType == typeof(Task);
             // The shortcuts go by the last trace, so that has to be the one that may stop.
@@ -478,15 +478,20 @@ internal static class ModelCode
         }
 
         // The number of the round doesn't change for a turn that a player takes again.
-        CodeTracer TracerFor((CombatSide Side, bool IsNext)? turn, bool passes, CombatSide? acted)
+        CodeTracer TracerFor((CombatSide Side, bool IsNext)? turn, bool passes, bool isAfter)
         {
             if (again && turn?.IsNext == true)
                 turn = null;
 
-            if (!tracers.TryGetValue((turn, passes, acted), out CodeTracer? tracer))
+            if (!tracers.TryGetValue((turn, passes, isAfter), out CodeTracer? tracer))
             {
-                AnyMoment moment = new(about, null, null) { Turn = turn, PassesEnemies = passes, Acted = acted };
-                tracers[(turn, passes, acted)] = tracer = new CodeTracer(moment, reads) { Shortcuts = shortcuts };
+                AnyMoment moment = new(about, null, null)
+                {
+                    Turn = turn,
+                    PassesEnemies = passes,
+                    IsAfterAttacks = isAfter,
+                };
+                tracers[(turn, passes, isAfter)] = tracer = new CodeTracer(moment, reads) { Shortcuts = shortcuts };
             }
 
             return tracer;
@@ -552,25 +557,6 @@ internal static class ModelCode
         return NextTurn.Contains(hook.Name) ? (CombatSide.Player, true) :
             !SaysSide(hook) ? null :
             (side, side == CombatSide.Player && !hook.Name.Contains("TurnEnd", StringComparison.Ordinal));
-    }
-
-    /// <summary>
-    ///     Returns the side whose attacks are the last to be over when the game runs a
-    ///     <paramref name="hook"/> in the turn of <paramref name="side"/>, or <see langword="null"/> when
-    ///     the hook doesn't say whose turn it is or the players may still attack. Some cards play
-    ///     themselves as the players' turn ends.
-    /// </summary>
-    private static CombatSide? LastToAct(MethodInfo hook, CombatSide side)
-    {
-        if (!SaysSide(hook))
-            return null;
-
-        if (side == CombatSide.Enemy)
-            return hook.Name.Contains("TurnEnd", StringComparison.Ordinal) ? CombatSide.Enemy : CombatSide.Player;
-
-        return hook.Name.StartsWith(nameof(AbstractModel.AfterSideTurnEnd), StringComparison.Ordinal)
-            ? CombatSide.Player
-            : null;
     }
 
     /// <summary>
@@ -837,8 +823,8 @@ internal static class ModelCode
     }
 
     /// <summary>
-    ///     Whether a power of <paramref name="type"/> changes nothing before the forecast ends but what
-    ///     its owner's attacks do, as Strength does.
+    ///     Whether a power of <paramref name="type"/> only changes its owner's attacks until the
+    ///     forecast ends, as Strength does.
     /// </summary>
     public static bool OnlyChangesAttacks(Type type, ITracePoint at)
     {
@@ -846,13 +832,10 @@ internal static class ModelCode
             && !IsForecast(type)
             && !type.IsAssignableTo(typeof(ITemporaryPower))
             && ReactionsOf(type).Keys.All(idle.Contains)
-            && Hooks(type)
-                .Where(h => h.ReturnType != typeof(Task)
-                    && (!idle.Contains(h.Name) || h.Name == nameof(AbstractModel.ShouldClearBlock))
-                )
-                .All(LeavesTheRest);
+            && !Answers(type, nameof(AbstractModel.ShouldClearBlock))
+            && StagesOf(type).All(LeavesTheRest);
 
-        // Some powers deal damage in their owner's name as a turn ends, and that is no attack.
+        // Some powers deal unpowered damage in their owner's name as a turn ends, and that is no attack.
         bool LeavesTheRest(MethodInfo hook)
         {
             Stub self = new(type);

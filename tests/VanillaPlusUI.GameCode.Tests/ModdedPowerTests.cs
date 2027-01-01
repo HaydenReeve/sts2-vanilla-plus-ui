@@ -52,20 +52,17 @@ public class ModdedPowerTests
     private static int listens;
 
     /// <summary>
-    ///     The Strength changes only the owner's next attacks.
+    ///     The Strength changes only the enemy's next attacks.
     /// </summary>
-    [GameTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void StrengthForTheNextTurnLeavesNoMark(bool isOnEnemy)
+    [GameFact]
+    public void StrengthForTheNextTurnLeavesNoMark()
     {
         using Fight fight = new(2);
-        Creature owner = isOnEnemy ? fight.Enemies[0] : fight.You;
-        fight.Give<ZealPower>(owner, 2);
+        fight.Give<ZealPower>(fight.Enemies[0], 2);
 
         fight.AssertRight();
 
-        owner.GetPowerAmount<StrengthPower>().ShouldBe(2);
+        fight.Enemies[0].GetPowerAmount<StrengthPower>().ShouldBe(2);
     }
 
     /// <summary>

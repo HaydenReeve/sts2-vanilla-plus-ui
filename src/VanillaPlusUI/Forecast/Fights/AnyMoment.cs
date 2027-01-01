@@ -42,6 +42,8 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
         nameof(AbstractModel.AfterCurrentHpChanged), nameof(AbstractModel.BeforeBlockGained),
         nameof(AbstractModel.AfterModifyingBlockAmount), nameof(AbstractModel.AfterBlockGained),
         nameof(AbstractModel.BeforePowerAmountChanged), nameof(AbstractModel.AfterPowerAmountChanged),
+        nameof(AbstractModel.AfterModifyingPowerAmountReceived),
+        nameof(AbstractModel.AfterModifyingPowerAmountGiven),
     ];
 
     /// <summary>
@@ -62,17 +64,16 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     public bool PassesEnemies { get; init; }
 
     /// <summary>
-    ///     The side whose attacks were the last to end before the code runs, or <see langword="null"/>
-    ///     when that isn't sure. The players attack first.
+    ///     Whether both sides have made their last attack of the round by the time the code runs.
     /// </summary>
-    public CombatSide? Acted { get; init; }
+    public bool IsAfterAttacks { get; init; }
 
     public Call? Read(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         if (method.DeclaringType == typeof(Creature))
             Asked.Add(method.Name);
 
-        if ((PassesEnemies || Acted is not null)
+        if ((PassesEnemies || IsAfterAttacks)
             && ReadSide(method, arguments, at) is
                 { } side)
             return side;
@@ -119,7 +120,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     }
 
     /// <summary>
-    ///     Reads a call that goes by the side a creature is on, or that this passes by.
+    ///     Reads a call that depends on a creature's side, or that <see cref="IsPassed"/> allows.
     /// </summary>
     private Call? ReadSide(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
@@ -153,15 +154,15 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     }
 
     /// <summary>
-    ///     Whether a call is a command that only changes enemies, in a way that doesn't matter to
-    ///     anyone else while they all live, or that gives anyone a power that only changes attacks they
-    ///     no longer make in the round. <see cref="ReactionReader"/> looks out for the deaths.
+    ///     Whether the forecast can pass by a call. It can when the call only changes enemies, in a way
+    ///     that doesn't matter to anyone else while they all live. <see cref="ReactionReader"/> looks out
+    ///     for the deaths. It also can when the call gives a power that only changes attacks after the last
+    ///     attack of the round, and nothing else uses that power.
     /// </summary>
     private bool IsPassed(MethodBase method, IReadOnlyList<object?> arguments, ITracePoint at)
     {
         Type type = method.DeclaringType!;
-        if ((!PassesEnemies && Acted is null)
-            || (type != typeof(CreatureCmd) && type != typeof(PowerCmd) && type != typeof(Creature)))
+        if (type != typeof(CreatureCmd) && type != typeof(PowerCmd) && type != typeof(Creature))
             return false;
 
         ParameterInfo? target = Array.Find(
@@ -169,10 +170,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
             p => p.Name is "target" or "targets" or "creature" or "creatures"
         );
         object? changed = !method.IsStatic ? arguments[0] : target is null ? null : arguments[target.Position];
-        if (AnyCreature.SideOf(changed) is not
-            { } side)
-            return false;
-
+        CombatSide? side = AnyCreature.SideOf(changed);
         bool passes = PassesEnemies && side == CombatSide.Enemy;
         if (type != typeof(PowerCmd))
             return passes && helping.Contains(method.Name) && !IsAnswered(at);
@@ -182,38 +180,36 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
         return method.Name == nameof(PowerCmd.Apply)
             && applier is not null
             && (arguments[applier.Position] is null
-                || AnyCreature.SideOf(arguments[applier.Position]) == side)
+                || (side is not null && AnyCreature.SideOf(arguments[applier.Position]) == side))
             && KindOf(method, arguments) is
                 { } kind
             && ((passes && EnemyPowers.KeepToTheirOwner(kind))
-                || ((Acted == side || Acted == CombatSide.Enemy)
-                    && ModelCode.OnlyChangesAttacks(kind, at)
-                    && !IsUsedLater(side, at)))
+                || (IsAfterAttacks && ModelCode.OnlyChangesAttacks(kind, at) && !IsUsedLater(kind, at)))
             && !IsAnswered(at);
     }
 
     /// <summary>
-    ///     Whether a relic, a power, or a card in the fight may still use what strengthens the attacks of
-    ///     <paramref name="side"/>, after that side has acted.
+    ///     Whether anything of another mod may use a power of type <paramref name="kind"/> after the last
+    ///     attack of the round. It may hit, heal, or block by it, or change what others do by it. A rule that
+    ///     hits, heals, or blocks leaves a mark for that itself. None of the game's own attacks then.
     /// </summary>
-    private bool IsUsedLater(CombatSide side, ITracePoint at)
+    private bool IsUsedLater(Type kind, ITracePoint at)
     {
         return at.Look(
             about.CombatState!,
-            (nameof(IsUsedLater), side),
+            (nameof(IsUsedLater), kind),
             () => about
                 .CombatState!.IterateHookListeners()
-                .Any(l => FightCode.HolderOf(l) is
-                        { } holder
-                    && (holder.Side == side || !LedgerListeners.IsFromGame(l))
-                    && UnreadEffects.MayUseStrength(l.GetType())
+                .Any(l => !LedgerListeners.IsFromGame(l)
+                    && ((FightCode.HolderOf(l) is not null && UnreadEffects.MayActOnAnyone(l.GetType()))
+                        || ModelCode.LookupsOf(l.GetType()).Overlaps([kind, $"get_{nameof(Creature.Powers)}"]))
                 )
         ) is not false;
     }
 
     /// <summary>
     ///     Whether another mod has a relic or a power in the fight that hears of what a creature gains. None
-    ///     of the game's own does anything for an enemy that helps itself.
+    ///     of the game's own changes HP or block when an enemy helps itself, or when anyone gains Strength.
     /// </summary>
     private bool IsAnswered(ITracePoint at)
     {

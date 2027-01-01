@@ -371,12 +371,11 @@ internal static class UnreadEffects
     }
 
     /// <summary>
-    ///     Whether what a model of <paramref name="type"/> does by itself may go by a power that
-    ///     strengthens attacks. Of the game's own, only those that play a card or attack do.
+    ///     Whether a model of <paramref name="type"/> may change HP or block, play a card, or attack.
     /// </summary>
-    public static bool MayUseStrength(Type type)
+    public static bool MayActOnAnyone(Type type)
     {
-        return players.Matches(type) || (type.Assembly != typeof(AbstractModel).Assembly && finder.Matches(type));
+        return finder.Matches(type) || players.Matches(type);
     }
 
     private static bool Acts(Type type)
