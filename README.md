@@ -103,7 +103,7 @@ Its manifest sets `affects_gameplay` to `false`. The mod doesn't add game conten
 
 Teammates' lines show in the party list.
 
-<img src="assets/readme/party-list.webp" width="560" alt="The party list, with a line beside each of three players.">
+<img src="assets/readme/party-list.webp" width="560" alt="The party list. The first line shows a gain of 8 HP with 21 block left, the second a loss of 14 HP, and the third 21 block left.">
 
 ## Other mods
 
