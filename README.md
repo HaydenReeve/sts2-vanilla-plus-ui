@@ -135,7 +135,6 @@ Each top-level folder has one purpose.
 - `scripts/` holds the Steam Workshop upload script.
 - `.claude/` holds settings and a skill for AI coding agents.
 - `.config/` holds the local .NET tool manifest.
-- `.githooks/` holds the leak guard that checks commits and pushes.
 - `.github/` holds the workflows, shared check versions, and Dependabot settings.
 - `artifacts/` receives build output and stays out of git.
 
@@ -180,7 +179,7 @@ Clean up only the files that you changed. A clean-up of the whole solution also 
 
 ## Contributing
 
-A leak guard blocks commits and pushes that contain personal or machine-specific data. Set it up once in each clone with the [hooks README](.githooks/README.md).
+A leak guard blocks commits and pushes that contain personal or machine-specific data. Set it up once in each clone with the [hooks README](https://github.com/HaydenReeve/.github/blob/main/.githooks/README.md#setup).
 
 The shared checks read every pull request. A leak, a failing unit test, or new text that breaks the prose rules blocks the merge.
 

@@ -50,18 +50,16 @@ internal static class EnemyPowers
 
     /// <summary>
     ///     Whether a power of <paramref name="type"/> on an enemy leaves everyone else as they would have
-    ///     been. After the enemies' turn, which <paramref name="isAfter"/> says, one that changes their hits
-    ///     has none left to change.
+    ///     been.
     /// </summary>
-    public static bool KeepToTheirOwner(Type type, bool isAfter)
+    public static bool KeepToTheirOwner(Type type)
     {
         return !EffectReach.Of(type, acting).Foes
-            && (isAfter
-                || (!givers.Matches(type)
-                    && ModelCode
-                        .HooksOf(type)
-                        .All(h => h.ReturnType == typeof(Task)
-                            || (own.Contains(h.Name) && type.Assembly == typeof(AbstractModel).Assembly)
-                        )));
+            && !givers.Matches(type)
+            && ModelCode
+                .HooksOf(type)
+                .All(h => h.ReturnType == typeof(Task)
+                    || (own.Contains(h.Name) && type.Assembly == typeof(AbstractModel).Assembly)
+                );
     }
 }
