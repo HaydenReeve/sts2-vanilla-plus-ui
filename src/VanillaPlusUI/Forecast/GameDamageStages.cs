@@ -46,8 +46,8 @@ internal sealed class GameDamageStages : IDamageStages
     public decimal ModifyDamage(DamageRequest request, Ledger ledger)
     {
         HookStates states = ledgerListeners.ForDamage(ledger);
-        if (!ledgerListeners.Damages.TryGetValue((request, Card(request), states), out decimal known))
-            ledgerListeners.Damages[(request, Card(request), states)] = known = ModifyDamage(request, states, out _);
+        if (!ledgerListeners.Damages.TryGetValue((request, states), out decimal known))
+            ledgerListeners.Damages[(request, states)] = known = ModifyDamage(request, states, out _);
 
         return known;
     }
@@ -91,7 +91,7 @@ internal sealed class GameDamageStages : IDamageStages
         HookStates states = ledgerListeners.For(ledger);
 
         if (!ledgerListeners.HpLosses.TryGetValue(
-                (request, Card(request), receiver, amount, phase, states),
+                (request, receiver, amount, phase, states),
                 out (decimal Result, IReadOnlyList<PowerRef> Spenders) known
             ))
         {
@@ -104,7 +104,7 @@ internal sealed class GameDamageStages : IDamageStages
                 out IEnumerable<AbstractModel> changed
             );
             known.Spenders = SpendersOf(changed);
-            ledgerListeners.HpLosses[(request, Card(request), receiver, amount, phase, states)] = known;
+            ledgerListeners.HpLosses[(request, receiver, amount, phase, states)] = known;
         }
 
         modifiers = known.Spenders;
@@ -222,7 +222,7 @@ internal sealed class GameDamageStages : IDamageStages
     /// <summary>
     ///     Returns the card that modifiers see on the hit <paramref name="request"/> asks for, if any.
     /// </summary>
-    public static CardModel? Card(DamageRequest request)
+    private static CardModel? Card(DamageRequest request)
     {
         return request.Card as CardModel;
     }

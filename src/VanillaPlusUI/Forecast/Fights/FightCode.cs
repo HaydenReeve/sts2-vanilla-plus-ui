@@ -201,9 +201,7 @@ internal sealed class FightCode
 
         IReadOnlyList<ForecastEffect> Do(Trace part, Ledger now)
         {
-            if (!plays && isFollowed)
-                part = LeaveOwnData(part, listener);
-
+            part = LeaveOwnData(part, listener, step);
             bool forgets = (plays || isFollowed) && Forgets(part, notes);
             if (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener))
                 return unread(now);
@@ -229,9 +227,11 @@ internal sealed class FightCode
     ///     that is its alone. Its later hooks read that as <see cref="InDoubt"/>, and none of them may ask
     ///     for it again in the round.
     /// </summary>
-    private Trace LeaveOwnData(Trace trace, AbstractModel listener)
+    private Trace LeaveOwnData(Trace trace, AbstractModel listener, RoundStep step)
     {
-        if (listener is not PowerModel power
+        if (step == RoundStep.CardPlay
+            || !UnreadEffects.MayFollow(listener.GetType())
+            || listener is not PowerModel power
             || LedgerListeners.DataOf(power) is not
                 { } data
             || ModelCode.HasStages(power.GetType()))
@@ -396,9 +396,7 @@ internal sealed class FightCode
                 OrbCommand command => [Orbs!.Do(command, at)],
                 CardAgain card =>
                 [
-                    new Deferred(l => AutoPlays?.Play(card, model, l)
-                        ?? l.Creatures.Select(c => new LeaveOut(c.Id, model.Id.ToString())).ToList()
-                    ),
+                    new Deferred(l => AutoPlays?.Play(card, model, l) ?? Cards.AutoPlays.InDoubt(model, l)),
                 ],
                 CardStep
                 {

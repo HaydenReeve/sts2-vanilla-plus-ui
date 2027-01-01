@@ -24,19 +24,13 @@ internal sealed class CardScope
     /// <summary>Reads the code in the fight.</summary>
     public FightCode Code { get; }
 
-    /// <summary>
-    ///     Plays out what the code does to orbs.
-    /// </summary>
+    /// <summary>Plays out what the code does to orbs.</summary>
     public OrbEffects Orbs { get; }
 
-    /// <summary>
-    ///     Finds what other mods' patches change.
-    /// </summary>
+    /// <summary>Finds what other mods' patches change.</summary>
     public PatchReader Patches { get; }
 
-    /// <summary>
-    ///     Answers hits, block, and powers.
-    /// </summary>
+    /// <summary>Answers hits, block, and powers.</summary>
     public ReactionReader Reactions { get; }
 
     /// <summary>
@@ -76,6 +70,7 @@ internal sealed class CardScope
         Code.Orbs = Orbs;
         Patches = new PatchReader(combat, map, played);
         Reactors = [Reactions, new DeathReader(id, run, combat, map, Code, Reactions), Patches];
+
         if (played is not null)
         {
             GameCardStages modifiers = new(played.Card, combat, map, listeners);

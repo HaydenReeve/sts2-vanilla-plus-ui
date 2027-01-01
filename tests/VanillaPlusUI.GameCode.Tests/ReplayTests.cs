@@ -32,11 +32,12 @@ public class ReplayTests
     /// <summary>
     ///     The models the tests add to the game's own.
     /// </summary>
-    public static IReadOnlyList<Type> Added { get; } = [typeof(AgainPower), typeof(OnceMorePower), typeof(ChargesPower)];
+    public static IReadOnlyList<Type> Added { get; }
+        = [typeof(AgainPower), typeof(OnceMorePower), typeof(ChargesPower)];
 
     /// <summary>
-    ///     A single attack is the one that comes back, with the block and the powers that come with it, and
-    ///     with Strength, Vulnerable, and Thorns as they are by then.
+    ///     A single attack is the one that comes back, with the block and the powers that come with it,
+    ///     and with Strength, Vulnerable, and Thorns as they are by then.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(StrikeIronclad), 1)]
@@ -189,7 +190,8 @@ public class ReplayTests
     }
 
     /// <summary>
-    ///     A card in your hand would change which attack comes back, so its preview says that it can't tell.
+    ///     A card in your hand would change which attack comes back, so its preview says that it can't
+    ///     tell.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(StrikeIronclad), true)]
@@ -237,7 +239,9 @@ public class ReplayTests
             IEnumerable<Creature> participants
         )
         {
-            if (!participants.Contains(Owner) || Owner.Player is not { } player)
+            if (!participants.Contains(Owner)
+                || Owner.Player is not
+                    { } player)
                 return;
 
             Data data = GetInternalData<Data>();

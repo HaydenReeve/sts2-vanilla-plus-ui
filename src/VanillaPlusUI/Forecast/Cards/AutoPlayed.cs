@@ -1,6 +1,4 @@
-using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
-using VanillaPlusUI.Core.Rounds;
 
 namespace VanillaPlusUI.Forecast.Cards;
 
@@ -25,3 +23,9 @@ internal sealed record AutoPlayed(Trace Before, bool HasChanges, bool HasSamePil
     /// </summary>
     public Trace Start => HasChanges ? Before with { Steps = [new EarlierChanges()] } : Before;
 }
+
+/// <summary>
+///     A step that stands for all that the round has changed in HP, block, and powers before the card is
+///     played, while its code is read.
+/// </summary>
+internal sealed record EarlierChanges;

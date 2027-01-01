@@ -38,7 +38,8 @@ namespace VanillaPlusUI.Forecast.Fights;
 ///     Knows the fight as the forecast has it, for the code of a monster's move and for what a model
 ///     does when a creature is hit or dies. A step is a <see cref="ForecastEffect"/>, a
 ///     <see cref="MoveAttack"/>, an <see cref="OrbCommand"/>, a <see cref="CardAgain"/>, or a
-///     <see cref="CardBlock"/> or <see cref="CardPower"/> that the game's modifiers have yet to change.
+///     <see cref="CardBlock"/> or <see cref="CardPower"/> that the game's modifiers have yet to
+///     change.
 /// </summary>
 /// <param name="combat">The live combat.</param>
 /// <param name="ledger">

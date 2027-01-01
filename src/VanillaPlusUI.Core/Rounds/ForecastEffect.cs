@@ -170,11 +170,8 @@ public sealed record RandomChoice
 ///     them in place of the run's own. Where the card can't be worked out after all, every creature is
 ///     in doubt, and the run goes on.
 /// </summary>
-public sealed record AutoPlay(
-    string Source,
-    IReadOnlyList<ForecastEffect> Effects,
-    IReadOnlyList<IReactiveReader> Reactors
-) : ForecastEffect;
+public sealed record AutoPlay
+    (string Source, IReadOnlyList<ForecastEffect> Effects, IReadOnlyList<IReactiveReader> Reactors) : ForecastEffect;
 
 /// <summary>
 ///     A hit that killed a player is answered as if they had stood, with all of its damage, for what

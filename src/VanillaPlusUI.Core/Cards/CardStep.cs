@@ -73,9 +73,3 @@ public sealed record CardMaxHp(CardTarget Target, int Amount) : CardStep(Target)
 ///     The card does something to a player's orbs, such as channelling one.
 /// </summary>
 public sealed record CardOrbs(OrbCommand Command) : CardStep(Command.Owner);
-
-/// <summary>
-///     Stands for all that the round has changed in HP, block, and powers before the card is played,
-///     while its code is read. It never reaches <see cref="CardReader"/>.
-/// </summary>
-public sealed record EarlierChanges() : CardStep(CardTarget.EveryEnemy);

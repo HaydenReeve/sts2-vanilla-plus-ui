@@ -20,9 +20,9 @@ namespace VanillaPlusUI.Forecast.Cards;
 
 /// <summary>
 ///     Forecasts a card that something plays by itself as the players' turn ends. It reads the card as
-///     <see cref="CardPlays"/> does for a preview, and plays it among the other effects of the turn. The
-///     live fight has to answer for the card still, so everyone is in doubt once a creature has died, a
-///     power has come or gone, or another card has been played since the turn began to end.
+///     <see cref="CardPlays"/> does for a preview, and plays it among the other effects of the turn.
+///     The live fight has to answer for the card still, so everyone is in doubt once a creature has
+///     died, a power has come or gone, or another card has been played since the turn began to end.
 /// </summary>
 /// <param name="combat">The live combat.</param>
 /// <param name="map">Finds each creature of the ledger.</param>
@@ -36,10 +36,11 @@ namespace VanillaPlusUI.Forecast.Cards;
 ///     Returns the readers that go by the card.
 /// </param>
 /// <param name="shared">
-///     What answers a change ahead of those, whatever card is played. The counts of what a turn has seen
-///     go up there, before an effect that answers the same loss can deal more damage.
+///     What answers a change ahead of those, whatever card is played. The counts of what a turn has
+///     seen go up there, before an effect that answers the same loss can deal more damage.
 /// </param>
-internal sealed class AutoPlays(
+internal sealed class AutoPlays
+(
     ICombatState combat,
     CreatureMap map,
     Ledger start,
@@ -65,7 +66,8 @@ internal sealed class AutoPlays(
     ];
 
     /// <summary>
-    ///     What may change a player's energy or Stars as their turn ends, which the forecast doesn't follow.
+    ///     What may change a player's energy or Stars as their turn ends, which the forecast doesn't
+    ///     follow.
     /// </summary>
     private static readonly OverrideFinder energizers = new(
         typeof(AbstractModel).Assembly,
@@ -86,19 +88,18 @@ internal sealed class AutoPlays(
         if (!ledger[CreatureMap.IdOf(card.Owner.Creature)].IsAlive || !stages.FightContinues(ledger))
             return [];
 
-        TargetType aimed = again.Target is null ? card.TargetType : TargetType.None;
-        if (aimed == TargetType.AnyAlly
+        if (card.TargetType == TargetType.AnyAlly
             || !HasSamePowers(ledger)
             || !KnownAnswers.Keep(combat, (nameof(CanPlay), card), () => CanPlay(card)))
             return InDoubt(by, ledger);
 
         AutoPlayed how = new(
             Trace.Empty with { Memory = again.Written },
-            HasChanges(ledger),
+            !ledger.Equals(start),
             KnownAnswers.Keep(combat, (nameof(MovesCards), by), () => !MovesCards(by))
         );
-        if (aimed != TargetType.AnyEnemy)
-            return PlayOn(again.Target);
+        if (card.TargetType != TargetType.AnyEnemy)
+            return PlayOn(null);
 
         return
         [
@@ -120,22 +121,23 @@ internal sealed class AutoPlays(
     }
 
     /// <summary>
-    ///     Returns what the card does, and whom it makes something else reach later in the round that nobody
-    ///     can follow. This is <see langword="null"/> when nobody can say what the card does.
+    ///     Returns what the card does, and whom it makes something else reach later in the round that
+    ///     nobody can follow. This is <see langword="null"/> when nobody can say what the card does.
     /// </summary>
     private (PlayedCard, IReadOnlyList<LeaveOut>)? Read(CardModel card, Creature? target, AutoPlayed how)
     {
         return CardPlays.Read(card, target, combat, how) is
-                {
-                    Play.Steps:
-                    { } steps,
-                    Returns: false,
-                } played
+            {
+                Play.Steps:
+                { } steps,
+                Returns: false,
+            } played
             && !steps.OfType<CardPower>().Any(p => ActsNow(p.PowerId))
-                ? (played, UnreadEffects
-                    .Find(combat, turns.Again, played)
-                    .SelectMany(f => f.Value.Select(s => new LeaveOut(f.Key, s)))
-                    .ToList())
+                ? (played,
+                    UnreadEffects
+                        .Find(combat, turns.Again, played)
+                        .SelectMany(f => f.Value.Select(s => new LeaveOut(f.Key, s)))
+                        .ToList())
                 : null;
     }
 
@@ -168,7 +170,10 @@ internal sealed class AutoPlays(
         ];
     }
 
-    private static IReadOnlyList<ForecastEffect> InDoubt(AbstractModel by, Ledger ledger)
+    /// <summary>
+    ///     Marks everyone, because nobody can say what the card that <paramref name="by"/> plays does.
+    /// </summary>
+    public static IReadOnlyList<ForecastEffect> InDoubt(AbstractModel by, Ledger ledger)
     {
         return ledger.Creatures.Select(c => new LeaveOut(c.Id, by.Id.ToString())).ToList();
     }
@@ -180,7 +185,10 @@ internal sealed class AutoPlays(
     /// </summary>
     private bool CanPlay(CardModel card)
     {
-        return card.Pile is { Type: not PileType.Hand }
+        return card.Pile is
+            {
+                Type: not PileType.Hand,
+            }
             && !card.Keywords.Contains(CardKeyword.Unplayable)
             && !TurnReaders.LosesHand(card.Owner, null)
             && !((card.EnergyCost.CostsX || card.HasStarCostX)
@@ -219,17 +227,6 @@ internal sealed class AutoPlays(
     {
         return ledger.Creatures.All(c => c.IsAlive == start[c.Id].IsAlive
             && c.Powers.Keys.SequenceEqual(start[c.Id].Powers.Keys)
-        );
-    }
-
-    private bool HasChanges(Ledger ledger)
-    {
-        return ledger.Creatures.Any(c => start[c.Id] is var was
-            && (c.Hp != was.Hp
-                || c.MaxHp != was.MaxHp
-                || c.Block != was.Block
-                || !c.Powers.SequenceEqual(was.Powers)
-                || !Equals(c.Orbs, was.Orbs))
         );
     }
 }
