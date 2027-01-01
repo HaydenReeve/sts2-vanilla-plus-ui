@@ -97,8 +97,8 @@ internal sealed class FightVocabulary
 
     /// <summary>
     ///     Whether the code may run inside one of the game's commands, to answer it. A hook for the start
-    ///     or the end of a turn never does. Nor does the move of an enemy, where <see cref="IntentReader"/>
-    ///     asks about the patches around it.
+    ///     or the end of a turn never does. Nor does the move of an enemy, and the patches around the move
+    ///     are a matter for <see cref="IntentReader"/>.
     /// </summary>
     public bool IsAnswer { get; init; }
 
