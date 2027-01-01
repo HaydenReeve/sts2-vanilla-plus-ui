@@ -476,6 +476,7 @@ internal sealed class Fight : IDisposable
 
     /// <summary>
     ///     Starts a forecast as the game's frames do, with what takes long read on the background thread.
+    ///     It waits for that thread without sleeping, because Windows can turn each sleep into 15 ms.
     /// </summary>
     private ForecastRun Start(CardModel? card, Creature? target, params IEffectReader[] extra)
     {
@@ -483,7 +484,12 @@ internal sealed class Fight : IDisposable
         KnownAnswers.EndMoment();
 
         for (int i = 0; i < 100 && !TryStart(); i++)
-            SpinWait.SpinUntil(() => !KnownAnswers.AreComing());
+        {
+            SpinWait wait = new();
+
+            while (KnownAnswers.AreComing())
+                wait.SpinOnce(-1);
+        }
 
         return run ?? throw new InvalidOperationException("The background thread never found every answer.");
 
