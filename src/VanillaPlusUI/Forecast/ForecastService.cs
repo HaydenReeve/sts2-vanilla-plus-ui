@@ -208,7 +208,7 @@ internal static class ForecastService
             contain
         );
         ForecastRunner runner = new(
-            new DamageResolver(recorder),
+            new DamageResolver(recorder) { PassesOn = patches.ChangesHit },
             [
                 new BlockClearReader(map, listeners), new IntentReader(map, stages, code), .. turns.Effects,
                 .. counters, reactions, .. extra,

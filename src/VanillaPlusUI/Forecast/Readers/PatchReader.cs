@@ -103,9 +103,7 @@ internal sealed class PatchReader : IReactiveReader
             IsAnswer = change.IsAnswer,
             Plays = plays && !(change is HitLanded any && !any.Flags.HasFlag(DamageFlags.Card)),
         };
-        if (!known.TryGetValue(asked, out bool changes))
-            known[asked] = changes = Changes(asked) || (asked.IsNew && IsScaleChanged(asked));
-
+        bool changes = IsChanged(asked);
         if (changes && plays)
         {
             ForecastLog.FindsChange(asked.Command);
@@ -115,6 +113,22 @@ internal sealed class PatchReader : IReactiveReader
         return !changes ? [] :
             plays ? [new NotPreviewed(played!.Card.Id.ToString())] :
             ReachedBy(change, ledger).Select(c => new LeaveOut(c, asked.Command.Name));
+    }
+
+    /// <summary>
+    ///     Whether another mod changes what <paramref name="hit"/> does in a round.
+    /// </summary>
+    public bool ChangesHit(DamageRequest hit)
+    {
+        return GameplayMods.Any && IsChanged(new Question(damage, hit.Target) { Dealer = hit.Dealer });
+    }
+
+    private bool IsChanged(Question asked)
+    {
+        if (!known.TryGetValue(asked, out bool changes))
+            known[asked] = changes = Changes(asked) || (asked.IsNew && IsScaleChanged(asked));
+
+        return changes;
     }
 
     /// <summary>

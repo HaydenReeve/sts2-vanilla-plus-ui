@@ -16,6 +16,11 @@ public sealed class DamageResolver
     private readonly IDamageStages stages;
 
     /// <summary>
+    ///     Whether a mod hands what is left of a hit to the next creature that stands in for the target.
+    /// </summary>
+    public Func<DamageRequest, bool>? PassesOn { get; init; }
+
+    /// <summary>
     ///     Creates a resolver over the game's damage stages.
     /// </summary>
     public DamageResolver(IDamageStages stages)
@@ -102,17 +107,24 @@ public sealed class DamageResolver
             receiver == request.Target ? events : redirected
         );
 
-        if (receiver != request.Target)
+        while (receiver != request.Target)
         {
+            receiver = NextAfter(request, overkill, ledger);
             decimal spill = stages.ModifyHpLost(
                 request,
-                request.Target,
+                receiver,
                 overkill,
                 HpLossPhase.AfterUnblockedRedirect,
                 before,
                 out IReadOnlyList<PowerRef> spillModifiers
             );
-            (ledger, overkill) = LoseHp(ledger, request.Target, spill, request.Source, events);
+            (ledger, overkill) = LoseHp(
+                ledger,
+                receiver,
+                spill,
+                request.Source,
+                receiver == request.Target ? events : redirected
+            );
             modifiers = [.. modifiers, .. spillModifiers];
         }
 
@@ -130,6 +142,19 @@ public sealed class DamageResolver
         );
         events.AddRange(redirected);
         return ledger;
+    }
+
+    /// <summary>
+    ///     Returns who takes the <paramref name="left"/> damage once a creature that stood in for the target
+    ///     has died. The game gives it to the target, and never asks for another to stand in.
+    /// </summary>
+    private CreatureId NextAfter(DamageRequest request, decimal left, Ledger ledger)
+    {
+        if (left <= 0m || PassesOn?.Invoke(request) != true)
+            return request.Target;
+
+        CreatureId next = stages.RedirectUnblocked(request, left, ledger);
+        return ledger[next].IsAlive ? next : request.Target;
     }
 
     /// <summary>
