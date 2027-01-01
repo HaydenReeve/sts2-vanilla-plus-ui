@@ -7,8 +7,6 @@ using System.Threading.Tasks;
 
 using Godot;
 
-using HarmonyLib;
-
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -47,16 +45,6 @@ public class ModdedPowerTests
         typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
         typeof(StirredPower),
     ];
-
-    /// <summary>
-    ///     How often something has asked who listens in the fight.
-    /// </summary>
-    private static int listens;
-
-    /// <summary>
-    ///     How often the forecast has followed some code.
-    /// </summary>
-    private static int follows;
 
     /// <summary>
     ///     The Strength changes only the enemy's next attacks.
@@ -128,22 +116,10 @@ public class ModdedPowerTests
         using Fight fight = new();
         IRunState run = fight.Me.RunState;
         ICombatState combat = fight.You.CombatState!;
-        Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Counts");
-        harmony.Patch(
-            AccessTools.Method(typeof(CombatState), nameof(CombatState.IterateHookListeners)),
-            new HarmonyMethod(typeof(ModdedPowerTests), nameof(CountListen))
-        );
-
-        try
-        {
-            int few = CountsWith(2);
-            few.ShouldBePositive();
-            CountsWith(40).ShouldBe(few);
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
+        using Calls listens = new(typeof(CombatState), nameof(CombatState.IterateHookListeners));
+        int few = CountsWith(2);
+        few.ShouldBePositive();
+        CountsWith(40).ShouldBe(few);
 
         int CountsWith(int cards)
         {
@@ -152,13 +128,13 @@ public class ModdedPowerTests
 
             fight.Forecast();
             KnownAnswers.EndMoment();
-            listens = 0;
+            listens.Made = 0;
             if (hasWaited)
                 Start();
             else
                 KnownAnswers.TryWith(Start).ShouldBeTrue();
 
-            return listens;
+            return listens.Made;
         }
 
         // Debug builds go through the cards themselves around any other start.
@@ -168,11 +144,6 @@ public class ModdedPowerTests
         }
     }
 
-    private static void CountListen()
-    {
-        listens++;
-    }
-
     /// <summary>
     ///     The power writes down the first hit. Its Block stops the second, and every hit after that finds
     ///     the same as the one before it, so the power's code is followed once for all of them.
@@ -180,42 +151,25 @@ public class ModdedPowerTests
     [GameFact]
     public void MoreHitsAfterANoteFollowNoMoreCode()
     {
-        Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Follows");
-        harmony.Patch(
-            AccessTools.Method(typeof(CodeTracer), nameof(CodeTracer.Trace)),
-            new HarmonyMethod(typeof(ModdedPowerTests), nameof(CountFollow))
-        );
+        using Calls follows = new(typeof(CodeTracer), nameof(CodeTracer.Trace));
+        int few = FollowsWith(3);
+        few.ShouldBePositive();
+        FollowsWith(12).ShouldBe(few);
 
-        try
-        {
-            int few = FollowsWith(3);
-            few.ShouldBePositive();
-            FollowsWith(12).ShouldBe(few);
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
-
-        static int FollowsWith(int hits)
+        int FollowsWith(int hits)
         {
             using Fight fight = new();
             fight.Attack(fight.Enemies[0], 1, hits).Give<StirredPower>(fight.You, 1);
             fight.Forecast();
             KnownAnswers.EndMoment();
-            follows = 0;
+            follows.Made = 0;
             ForecastResult? result = null;
             KnownAnswers
                 .TryWith(() => result = ForecastService.TryForecast(TimeSpan.FromSeconds(30)))
                 .ShouldBeTrue();
             result!.For(CreatureMap.IdOf(fight.You)).Likeliest.Hp.ShouldBe(fight.You.CurrentHp - hits + 1);
-            return follows;
+            return follows.Made;
         }
-    }
-
-    private static void CountFollow()
-    {
-        follows++;
     }
 
     /// <summary>
