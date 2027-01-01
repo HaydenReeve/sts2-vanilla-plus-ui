@@ -308,7 +308,7 @@ public sealed class RetaliationReader : IReactiveReader
     }
 
     /// <inheritdoc/>
-    public IEnumerable<ForecastEffect> ReactAhead(DamageRequest hit, Ledger ledger)
+    public IEnumerable<ForecastEffect> ReactAhead(DamageRequest hit, RoundStep step, Ledger ledger)
     {
         return hit.Dealer is
             { } dealer

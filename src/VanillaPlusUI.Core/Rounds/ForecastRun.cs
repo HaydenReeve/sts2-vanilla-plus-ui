@@ -623,7 +623,7 @@ public sealed class ForecastRun
                     Ledger? unanswered = i == 0 ? hit.Unanswered : null;
                     if (unanswered is null
                         && ledger[request.Target].IsAlive
-                        && reactors.SelectMany(r => Listed(r.ReactAhead(request, ledger))).ToList() is
+                        && reactors.SelectMany(r => Listed(r.ReactAhead(request, step, ledger))).ToList() is
                             {
                                 Count: > 0,
                             } ahead)
