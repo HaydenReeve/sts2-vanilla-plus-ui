@@ -46,7 +46,6 @@ public class ReplayTests
     [InlineData(typeof(Bash), 1)]
     [InlineData(typeof(Backstab), 1)]
     [InlineData(typeof(Rampage), 1)]
-    [InlineData(typeof(Whirlwind), 2)]
     [InlineData(typeof(Thunderclap), 2)]
     public void TheOnlyAttackComesBack(Type attack, int enemies)
     {
@@ -136,12 +135,31 @@ public class ReplayTests
     }
 
     /// <summary>
-    ///     An attack that costs X goes by your energy as it comes back, which another power can change first.
+    ///     An attack that costs X goes by the energy that you have left.
+    /// </summary>
+    [GameFact]
+    public void AnAttackThatCostsXGoesByWhatIsLeft()
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.Enemies[0], 100, 100);
+        fight.Give<AgainPower>(fight.You, 1);
+        fight.PlayNow(fight.Add(PileType.Hand, typeof(Whirlwind)), null);
+        fight.Me.PlayerCombatState!.Energy = 3;
+
+        ForecastResult result = fight.Forecast().ShouldNotBeNull();
+
+        result.For(CreatureMap.IdOf(fight.Enemies[0])).Likeliest.Hp.ShouldBe(100 - (13 * 5));
+        fight.AssertRight();
+    }
+
+    /// <summary>
+    ///     Another power can change the energy for such an attack before it comes back.
     /// </summary>
     [GameFact]
     public void AnAttackThatCostsXKeepsItsMarkBesideAnEnergyGain()
     {
         using Fight fight = new();
+        Fight.SetHp(fight.Enemies[0], 100, 100);
         fight.Give<ChargesPower>(fight.You, 2).Give<AgainPower>(fight.You, 1);
         fight.PlayNow(fight.Add(PileType.Hand, typeof(Whirlwind)), null);
 

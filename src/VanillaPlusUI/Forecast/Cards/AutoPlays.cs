@@ -60,8 +60,8 @@ internal sealed class AutoPlays(
     /// </summary>
     private static readonly string[] ending =
     [
-        nameof(AbstractModel.BeforeSideTurnEndVeryEarly), nameof(AbstractModel.BeforeSideTurnEndEarly),
-        nameof(AbstractModel.BeforeSideTurnEnd),
+        nameof(AbstractModel.AfterAutoPostPlayPhaseEntered), nameof(AbstractModel.BeforeSideTurnEndVeryEarly),
+        nameof(AbstractModel.BeforeSideTurnEndEarly), nameof(AbstractModel.BeforeSideTurnEnd),
     ];
 
     /// <summary>
@@ -71,7 +71,8 @@ internal sealed class AutoPlays(
         typeof(AbstractModel).Assembly,
         [
             .. ending, nameof(AbstractModel.AfterBlockGained), nameof(AbstractModel.AfterDamageGiven),
-            nameof(AbstractModel.AfterDamageReceived),
+            nameof(AbstractModel.AfterDamageReceived), nameof(AbstractModel.AfterCurrentHpChanged),
+            nameof(AbstractModel.AfterPowerAmountChanged),
         ],
         m => m.DeclaringType == typeof(PlayerCmd)
     );
