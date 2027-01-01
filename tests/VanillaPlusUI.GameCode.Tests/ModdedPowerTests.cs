@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 
 using Godot;
 
+using HarmonyLib;
+
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -167,7 +169,7 @@ public class ModdedPowerTests
 
     /// <summary>
     ///     The power writes down the first hit. Its Block stops the second, and every hit after that finds
-    ///     the same as the one before it, so the power's code is followed once for all of them.
+    ///     the same as the one before it, so the forecast follows the power's code once for them all.
     /// </summary>
     [GameFact]
     public void MoreHitsAfterANoteFollowNoMoreCode()
