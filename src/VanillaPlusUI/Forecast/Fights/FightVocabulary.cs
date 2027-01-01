@@ -530,7 +530,7 @@ internal sealed class FightVocabulary
     /// <summary>
     ///     Returns the orbs a player holds or how many slots they have, which is unknown once the code has
     ///     changed either. It never asks about a whole <see cref="OrbRow"/>, because that equals one with
-    ///     other orbs of the same kind, and the code gets the orbs themselves.
+    ///     other orbs of the same kind, and the code reads the orbs themselves.
     /// </summary>
     private object ReadRow(MethodBase method, CreatureId owner, ITracePoint at)
     {

@@ -11,8 +11,7 @@ using MegaCrit.Sts2.Core.Models.Relics;
 
 using Shouldly;
 
-using VanillaPlusUI.Core.Ledgers;
-using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast;
 
 using Xunit;
@@ -318,8 +317,7 @@ public class OrbTests
 
     /// <summary>
     ///     Zap leaves the third orb second in the row, and Tempest leaves it first, where Gold-Plated
-    ///     Cables trigger it again. The player looks at one card after the other, and nothing changes in
-    ///     between.
+    ///     Cables trigger it again. The player looks at one card after the other while nothing changes.
     /// </summary>
     [GameFact]
     public void TwoCardsThatLeaveRowsAlikeEachHaveTheirOwnPreview()
@@ -329,12 +327,18 @@ public class OrbTests
         fight.Me.PlayerCombatState.GainEnergy(2);
         CardModel zap = fight.Add(PileType.Hand, typeof(Zap));
         CardModel tempest = fight.Add(PileType.Hand, typeof(Tempest));
-        CreatureId enemy = CreatureMap.IdOf(fight.Enemies.Single());
-        HpOutcome alone = fight.Preview(tempest).Result!.For(enemy).Likeliest;
+        Creature enemy = fight.Enemies.Single();
+        Fight.SetHp(enemy, 200, 200);
+        int alone = LossOf(fight.Preview(tempest));
 
         fight.Preview(zap);
 
-        fight.PreviewNext(tempest).Result!.For(enemy).Likeliest.ShouldBe(alone);
+        LossOf(fight.PreviewNext(tempest)).ShouldBe(alone);
+
+        int LossOf(ForecastRun run)
+        {
+            return run.Result!.For(CreatureMap.IdOf(enemy)).Likeliest.Loss;
+        }
     }
 
     private static Fight Row(int enemies, int slots, params Type[] orbs)
