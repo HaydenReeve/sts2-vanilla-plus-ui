@@ -23,24 +23,9 @@ namespace VanillaPlusUI.Forecast.Cards;
 ///     <see cref="CardPlays"/> does for a preview, and plays it among the other effects of the turn.
 ///     The live fight still has to answer for the card. So everyone is in doubt once the end of the
 ///     turn has killed a creature, given or taken a power, or played another card.
+///     What <c>shared</c> contains answers a change first, whatever card is played. That is for the counts
+///     of what a turn has seen, which go up before an effect that answers the same loss deals more damage.
 /// </summary>
-/// <param name="combat">The live combat.</param>
-/// <param name="map">Finds each creature of the ledger.</param>
-/// <param name="start">
-///     The fight as the round begins.
-/// </param>
-/// <param name="stages">Says whether the fight goes on.</param>
-/// <param name="turns">Says who takes another turn.</param>
-/// <param name="code">
-///     Reads the code of the round, and hears of what the card leaves in doubt for the rest of it.
-/// </param>
-/// <param name="scopeFor">
-///     Returns the readers that go by the card.
-/// </param>
-/// <param name="shared">
-///     What answers a change ahead of those, whatever card is played. The counts of what a turn has
-///     seen go up there, before an effect that answers the same loss can deal more damage.
-/// </param>
 internal sealed class AutoPlays
 (
     ICombatState combat,
