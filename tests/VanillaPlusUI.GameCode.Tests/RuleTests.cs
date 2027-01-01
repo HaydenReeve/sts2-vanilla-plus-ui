@@ -41,7 +41,7 @@ public sealed class RuleTests : IDisposable
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(CharmRule), typeof(TollRule), typeof(DebtRule), typeof(PanelRule), typeof(DawnRule), typeof(GraspRule),
-        typeof(DetourRule), typeof(ReturnRule), typeof(FuryRule), typeof(SlotRule),
+        typeof(DetourRule), typeof(ReturnRule), typeof(FuryRule), typeof(SlotRule), typeof(HandyPower),
     ];
 
     public void Dispose()
@@ -109,6 +109,30 @@ public sealed class RuleTests : IDisposable
 
         comparison.Unread.ShouldBeEmpty();
         comparison.Differences.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    ///     The power moves a card as the turn ends, which the rule only answers for a card from the mod's
+    ///     own pile. While that pile is empty, none can come from there.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEmptyPileOfAModsOwnLeavesNoMark(bool holdsCard)
+    {
+        using Fight fight = new(rule: typeof(SlotRule), playerCount: 2);
+        _ = fight.Give<HandyPower>(fight.You, 1);
+        _ = fight.Add(PileType.Discard, typeof(DefendIronclad));
+        CardPile slot = fight.AddPile(SlotRule.Slot);
+        if (holdsCard)
+            slot.AddInternal(fight.Me.Creature.CombatState!.CreateCard<DefendIronclad>(fight.Me));
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        forecast
+            .Creatures.Values.Count(c => c.NotPreviewed.Contains("MODIFIER.SLOT_RULE"))
+            .ShouldBe(holdsCard ? 3 : 0);
+        forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.Count.ShouldBe(holdsCard ? 1 : 0);
     }
 
     [GameFact]
@@ -739,7 +763,7 @@ public sealed class RuleTests : IDisposable
     /// </summary>
     private sealed class SlotRule : ModifierModel
     {
-        private static PileType Slot { get; set; } = (PileType)4_711;
+        public static PileType Slot { get; set; } = (PileType)4_711;
 
         public override async Task AfterCardChangedPilesLate(
             CardModel card,
@@ -749,6 +773,25 @@ public sealed class RuleTests : IDisposable
         {
             if (oldPileType == Slot && card.Pile?.Type != Slot)
                 await CreatureCmd.Heal(card.Owner.Creature, 1m);
+        }
+    }
+
+    /// <summary>
+    ///     Moves a card from its owner's discard pile to their hand as their turn ends.
+    /// </summary>
+    private sealed class HandyPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side == Owner.Side && PileType.Discard.GetPile(Owner.Player!).Cards.FirstOrDefault() is { } card)
+                _ = await CardPileCmd.Add(card, PileType.Hand);
         }
     }
 

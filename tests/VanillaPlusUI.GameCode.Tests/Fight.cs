@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using HarmonyLib;
+
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -194,6 +196,18 @@ internal sealed class Fight : IDisposable
         Player owner = to?.Player ?? Me;
         CardModel added = combat.CreateCard(ModelDb.GetById<CardModel>(ModelDb.GetId(card)), owner);
         pile.GetPile(owner).AddInternal(added);
+        return added;
+    }
+
+    /// <summary>
+    ///     Gives you a pile of <paramref name="type"/> beside the game's own, as a mod does.
+    /// </summary>
+    public CardPile AddPile(PileType type)
+    {
+        CardPile added = new(type);
+        AccessTools
+            .Field(typeof(PlayerCombatState), "_piles")
+            .SetValue(Me.PlayerCombatState, Me.PlayerCombatState!.AllPiles.Append(added).ToArray());
         return added;
     }
 
