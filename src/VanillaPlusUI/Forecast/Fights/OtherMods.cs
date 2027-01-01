@@ -53,7 +53,7 @@ internal static class OtherMods
     /// </summary>
     private static readonly IEqualityComparer<ImmutableDictionary<Type, object?>> sameStates
         = EqualityComparer<ImmutableDictionary<Type, object?>>.Create(
-            (one, other) => !one!.Except(other!).Any(),
+            (one, other) => one!.Count == other!.Count && one.All(other.Contains),
             s => s.Count
         );
 
