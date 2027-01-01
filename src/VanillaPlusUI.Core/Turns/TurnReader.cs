@@ -30,8 +30,8 @@ public sealed record OwnedEffect
 
 /// <summary>
 ///     Forecasts effects that act at a set point of the round. Within one pass of a step, a creature's
-///     powers act in the order it gained them, then its relics act in theirs. The game leaves pets out of
-///     the players' turn, so a pet's <see cref="PowerEffect"/>s don't act in it.
+///     powers act in the order it gained them, then its relics act in theirs. The game leaves pets out
+///     of the players' turn, so a pet's <see cref="PowerEffect"/>s don't act in it.
 /// </summary>
 public sealed class TurnReader : IEffectReader
 {
