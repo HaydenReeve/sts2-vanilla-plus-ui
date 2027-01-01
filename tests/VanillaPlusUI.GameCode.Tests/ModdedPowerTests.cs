@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -109,6 +110,35 @@ public class ModdedPowerTests
     }
 
     /// <summary>
+    ///     Everyone in the fight has a say in whether a card is Ethereal, which only matters to those who
+    ///     do something when it exhausts.
+    /// </summary>
+    [GameFact]
+    public void MoreCardsInHandNeedNoMoreCounts()
+    {
+        using Fight fight = new();
+        WithCounts(() =>
+            {
+                int few = CountsWith(1);
+                few.ShouldBePositive();
+                CountsWith(9).ShouldBe(few);
+            }
+        );
+
+        int CountsWith(int cards)
+        {
+            while (PileType.Hand.GetPile(fight.Me).Cards.Count < cards)
+                fight.Add(PileType.Hand, typeof(StrikeIronclad));
+
+            fight.Forecast();
+            KnownAnswers.EndMoment();
+            listens = 0;
+            fight.Forecast();
+            return listens;
+        }
+    }
+
+    /// <summary>
     ///     A start of a forecast has no time limit, so its work can't go up with every pair of cards. It
     ///     counts who listens in the fight, because each count of the draws goes through everyone. A
     ///     forecast that has waited for too long starts without what is kept.
@@ -121,22 +151,13 @@ public class ModdedPowerTests
         using Fight fight = new();
         IRunState run = fight.Me.RunState;
         ICombatState combat = fight.You.CombatState!;
-        Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Counts");
-        harmony.Patch(
-            AccessTools.Method(typeof(CombatState), nameof(CombatState.IterateHookListeners)),
-            new HarmonyMethod(typeof(ModdedPowerTests), nameof(CountListen))
+        WithCounts(() =>
+            {
+                int few = CountsWith(2);
+                few.ShouldBePositive();
+                CountsWith(40).ShouldBe(few);
+            }
         );
-
-        try
-        {
-            int few = CountsWith(2);
-            few.ShouldBePositive();
-            CountsWith(40).ShouldBe(few);
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
 
         int CountsWith(int cards)
         {
@@ -158,6 +179,27 @@ public class ModdedPowerTests
         void Start()
         {
             ForecastService.Start(run, combat, null, null, []);
+        }
+    }
+
+    /// <summary>
+    ///     Runs <paramref name="test"/> while <see cref="listens"/> counts.
+    /// </summary>
+    private static void WithCounts(Action test)
+    {
+        Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Counts");
+        harmony.Patch(
+            AccessTools.Method(typeof(CombatState), nameof(CombatState.IterateHookListeners)),
+            new HarmonyMethod(typeof(ModdedPowerTests), nameof(CountListen))
+        );
+
+        try
+        {
+            test();
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
         }
     }
 
