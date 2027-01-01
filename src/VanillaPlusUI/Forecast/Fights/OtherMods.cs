@@ -955,7 +955,7 @@ internal static class OtherMods
     /// <summary>
     ///     Returns <paramref name="from"/> with what <paramref name="patch"/> may have written down in an
     ///     earlier hook, or <see langword="null"/> when that can't be read or <paramref name="on"/> isn't
-    ///     another hook of the same model. Nothing else it does there is part of this call.
+    ///     another hook of the same model. This call leaves out whatever else the patch does there.
     /// </summary>
     private static Trace? NotesApart(MethodInfo patch, MethodBase on, Situation now, Trace? from)
     {
