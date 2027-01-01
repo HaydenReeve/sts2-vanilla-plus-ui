@@ -22,9 +22,9 @@ internal sealed class PowerRows
     private const float INDENT = 3f;
 
     /// <summary>
-    ///     How far below the bar the first row is.
+    ///     How far below the top of the bar the first row is.
     /// </summary>
-    private const float DOWN = 3f;
+    private const float DOWN = 19f;
 
     /// <summary>
     ///     How much of the bar's right end stays clear for the shield, which narrows at this height.
@@ -58,13 +58,13 @@ internal sealed class PowerRows
     }
 
     /// <summary>
-    ///     Returns the place of the icon with <paramref name="index"/>, from the corner of a bar of the
-    ///     size <paramref name="bar"/>.
+    ///     Returns the place of the icon with <paramref name="index"/>, from the corner of a bar that is
+    ///     <paramref name="width"/> wide.
     /// </summary>
-    public static Vector2 PlaceOf(int index, Vector2 bar)
+    public static Vector2 PlaceOf(int index, float width)
     {
-        int columns = Math.Max(1, (int)((((bar.X - INDENT - SHIELD - ICON) + 0.5f) / step.X) + 1f));
-        return new Vector2(INDENT, bar.Y + DOWN) + (step * new Vector2I(index % columns, index / columns));
+        int columns = Math.Max(1, (int)((((width - INDENT - SHIELD - ICON) + 0.5f) / step.X) + 1f));
+        return new Vector2(INDENT, DOWN) + (step * new Vector2I(index % columns, index / columns));
     }
 
     /// <summary>
@@ -78,7 +78,7 @@ internal sealed class PowerRows
         foreach (NPower node in nodesOf(Container))
         {
             Shape(node, ICON, step);
-            node.Position = corner + PlaceOf(index++, bar.HpBarContainer.Size);
+            node.Position = corner + PlaceOf(index++, bar.HpBarContainer.Size.X);
         }
     }
 

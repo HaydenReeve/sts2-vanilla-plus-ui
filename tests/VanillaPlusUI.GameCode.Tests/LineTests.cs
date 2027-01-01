@@ -205,18 +205,20 @@ public class LineTests
     }
 
     /// <summary>
-    ///     The next bar is closer than the line is long, as when four enemies stand together.
+    ///     The next bar is closer than the line is long, as when four enemies stand together. Above, even
+    ///     the shield under a heart ends over the HP number, whose outline reaches 31.3 up.
     /// </summary>
     [Fact]
     public void ALineBesideACloseNeighbourGoesAboveAndEndsBeforeIt()
     {
         LineLayout line = LineLayout.Of(26f, false, 10f, false, 20f, LineSize.Beside);
 
-        (line.Up, line.Heart.GetCenter().Y).ShouldBe((67f, -67f));
+        (line.Up, line.Heart.GetCenter().Y).ShouldBe((56f, -56f));
         line.Area.End.X.ShouldBe(20f, 0.01f);
         (line.Heart.Position.X - line.EqualsSign).ShouldBe(17f, 0.01f);
         line.Area.Position.X.ShouldBe(line.EqualsSign, 0.01f);
         LineLayout.Of(26f, false, 10f, false, 82f, LineSize.Beside).Up.ShouldBe(0f);
+        LineLayout.Of(26f, true, 0f, false, 20f, LineSize.Beside).Shield.End.Y.ShouldBeLessThan(-31.3f);
     }
 
     /// <summary>

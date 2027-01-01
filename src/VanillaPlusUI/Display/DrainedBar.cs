@@ -55,8 +55,7 @@ internal sealed class DrainedBar
 
                  {{Pulse.CODE}}
 
-                 // How far down the fill starts, its height, and where the HP that the creature has now ends.
-                 uniform float top = 3.0;
+                 // The fill's height, and where the HP that the creature has now ends.
                  uniform float high = 10.0;
                  uniform float end;
 
@@ -117,7 +116,7 @@ internal sealed class DrainedBar
                  vec4 paint(vec2 p, vec2 scale, vec2 pixel) {
                      float soft = 0.5 / abs(scale.x);
                      float half_high = 0.5 * high;
-                     float down = p.y - top;
+                     float down = p.y - 3.0;
                      float up = abs(down - half_high);
 
                      // Every end in the bar is a point, so each end is one value of x, and the left end is one of left.
@@ -182,7 +181,7 @@ internal sealed class DrainedBar
                              float big = abs(scale.x);
                              float width = max(1.0, floor(1.8 * big + 0.5));
                              float odd = 0.5 * mod(width, 2.0);
-                             vec2 middle = vec2(min((a + b) * 0.5, b - arm - 2.2), top + half_high);
+                             vec2 middle = vec2(min((a + b) * 0.5, b - arm - 2.2), 3.0 + half_high);
                              vec2 z = abs(pixel - floor(pixel + (middle - p) * scale - odd + 0.51) - odd);
                              arm = floor(arm * big - odd + 0.5) + odd;
                              float show = smoothstep(0.2, 0.4, since) * before;
@@ -219,8 +218,8 @@ internal sealed class DrainedBar
                  """,
     };
 
+    private readonly Control bar;
     private readonly Clock clock;
-    private readonly Control fill;
     private readonly ShaderMaterial material = new() { Shader = shader };
     private readonly ColorRect node = new() { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
 
@@ -228,12 +227,12 @@ internal sealed class DrainedBar
     private (int Worst, int Best) was;
 
     /// <summary>
-    ///     Adds the paint to <paramref name="bar"/>, over the game's <paramref name="fill"/> and under
+    ///     Adds the paint to <paramref name="bar"/>, over the game's fill and under
     ///     <paramref name="number"/>.
     /// </summary>
-    public DrainedBar(Control bar, Control fill, Control number)
+    public DrainedBar(Control bar, Control number)
     {
-        this.fill = fill;
+        this.bar = bar;
         node.Material = material;
         node.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         bar.AddChild(node);
@@ -266,8 +265,8 @@ internal sealed class DrainedBar
             was = (last?.Worst ?? state.Shape.Hp, last?.Best ?? state.Shape.Hp);
 
         BarShape shape = state.Shape;
-        material.SetShaderParameter("top", fill.Position.Y);
-        material.SetShaderParameter("high", fill.Size.Y);
+        // The game's fill has 3 pixels above it and below it.
+        material.SetShaderParameter("high", bar.Size.Y - 6f);
         material.SetShaderParameter("end", shape.End);
         material.SetShaderParameter("keep", new Vector2(shape.EndOf(was.Worst), shape.EndOf(state.Worst)));
         material.SetShaderParameter(

@@ -117,7 +117,7 @@ internal sealed record LineLayout(float EqualsSign, float Up, Rect2 Heart, Rect2
     /// <summary>
     ///     How far up a line goes when it has no room beside the bar, which clears the bar's HP number.
     /// </summary>
-    private const float RISE = 67f;
+    private const float RISE = 56f;
 
     private const float MARK_GAP = 1f;
 
