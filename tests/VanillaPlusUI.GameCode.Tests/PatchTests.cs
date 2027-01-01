@@ -290,6 +290,20 @@ public sealed class PatchTests : IDisposable
     }
 
     /// <summary>
+    ///     Poison stuns the eel before it acts, and the patch is around that move as well.
+    /// </summary>
+    [GameFact]
+    public void AMoveThatTookAnothersPlaceIsInDoubtBesideAPatchOnTheTurn()
+    {
+        using Fight fight = new(typeof(TerrorEelElite));
+        Fight.SetHp(fight.Enemies[0], 74, 140);
+        fight.Give<PoisonPower>(fight.Enemies[0], 5);
+        OtherMod.Changes = "turn";
+
+        fight.Play().Unread.ShouldBe([fight.Enemies[0].ModelId.ToString()]);
+    }
+
+    /// <summary>
     ///     The patch moves the damage that gets past Osty from you to your other pet, which the forecast
     ///     never hits. It does nothing for the other player, whose pet is of another kind.
     /// </summary>
