@@ -36,6 +36,8 @@ namespace VanillaPlusUI.Forecast;
 /// </summary>
 internal static class ForecastLog
 {
+    private const string HP = "HP";
+
     /// <summary>
     ///     The last method that this thread found a mod to change.
     /// </summary>
@@ -58,7 +60,7 @@ internal static class ForecastLog
     /// <summary>
     ///     What has changed each creature since the forecast that is <see cref="pending"/>, in order.
     /// </summary>
-    private static readonly List<(Creature Who, string What)> changes = [];
+    private static readonly List<(Creature Who, string What, int From, int To, string Cause)> changes = [];
 
     private static bool isAttached;
     private static PendingForecast? pending;
@@ -81,12 +83,16 @@ internal static class ForecastLog
     private static readonly HashSet<string> told = [];
 
     /// <summary>
-    ///     Why each rule or relic of another mod was last found to do something in the round. The
-    ///     background thread writes here as well.
+    ///     The patches that this fight has found to change each method, in words. The background thread
+    ///     writes here and to <see cref="reasons"/> as well.
     /// </summary>
-    private static readonly ConcurrentDictionary<AbstractModel, string> reasons = new(
-        ReferenceEqualityComparer.Instance
-    );
+    private static readonly ConcurrentDictionary<MethodBase, ConcurrentDictionary<string, bool>> patches = new();
+
+    /// <summary>
+    ///     Everything in this fight that may put a <c>?</c> beside a number, by the name that the forecast
+    ///     has for what it left out, and why it does.
+    /// </summary>
+    private static readonly ConcurrentDictionary<(string Source, string Reason), bool> reasons = new();
 
     /// <summary>A number as long as a Steam ID.</summary>
     private static readonly Regex longNumber = new(@"\d{12}");
@@ -183,6 +189,20 @@ internal static class ForecastLog
     public static void FindsChange(MethodBase method)
     {
         changed = method;
+        if (met is not null)
+            patches.GetOrAdd(method, static _ => new ConcurrentDictionary<string, bool>())[met] = true;
+    }
+
+    /// <summary>
+    ///     Notes that a mod changes what one of <paramref name="methods"/> does, as it did when somebody
+    ///     asked before.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    public static void RecallsChange(IEnumerable<MethodBase> methods)
+    {
+        changed = methods.FirstOrDefault(patches.ContainsKey);
+        met = changed is null ? null : patches[changed].Keys.FirstOrDefault();
     }
 
     /// <summary>
@@ -198,13 +218,15 @@ internal static class ForecastLog
     }
 
     /// <summary>
-    ///     Notes that the patch this thread met last may change what <paramref name="model"/> does.
+    ///     Notes that the forecast leaves out <paramref name="source"/>, because of the patches it found on
+    ///     <paramref name="methods"/>.
     /// </summary>
     [Conditional("DEBUG")]
     [Conditional("UAT")]
-    public static void IsPatched(AbstractModel model)
+    public static void IsPatched(string source, IEnumerable<MethodBase> methods)
     {
-        reasons[model] = $"{met}";
+        foreach (string patch in methods.SelectMany(m => patches.GetValueOrDefault(m)?.Keys ?? []))
+            reasons[(source, patch)] = true;
     }
 
     /// <summary>
@@ -215,7 +237,8 @@ internal static class ForecastLog
     [Conditional("UAT")]
     public static void Acts(AbstractModel model, MethodBase hook, (MethodBase In, object? At)? stopped)
     {
-        reasons[model] = hook.Name + (stopped is null ? ", which does something" : PlaceOf(stopped));
+        string reason = hook.Name + (stopped is null ? ", which does something" : PlaceOf(stopped));
+        reasons[(model.Id.ToString(), reason)] = true;
     }
 
     /// <summary>
@@ -226,11 +249,11 @@ internal static class ForecastLog
         return stopped switch
         {
             null => string.Empty,
-            (var place, MemberInfo met) => $", where {NameOf(place)} meets {NameOf(met)}",
-            var (place, _) => $", where {NameOf(place)} can't be read",
+            (var place, MemberInfo met) => $", where {PathOf(place)} meets {PathOf(met)}",
+            var (place, _) => $", where {PathOf(place)} can't be read",
         };
 
-        static string NameOf(MemberInfo member)
+        static string PathOf(MemberInfo member)
         {
             string kinds = member is MethodInfo { IsGenericMethod: true } made
                 ? $"<{string.Join(", ", made.GetGenericArguments().Select(t => t.Name))}>"
@@ -394,18 +417,17 @@ internal static class ForecastLog
     }
 
     /// <summary>
-    ///     Logs why each rule or relic of another mod puts a <c>?</c> in <paramref name="forecast"/>, once
-    ///     in a fight.
+    ///     Logs each reason for a <c>?</c> in <paramref name="forecast"/>, once in a fight.
     /// </summary>
     [Conditional("DEBUG")]
     [Conditional("UAT")]
     private static void TellReasons(ForecastResult forecast)
     {
         HashSet<string> marking = [.. forecast.Creatures.SelectMany(c => c.Value.NotPreviewed)];
-        foreach ((AbstractModel model, string reason) in reasons)
+        foreach ((string source, string reason) in reasons.Keys.Where(r => marking.Contains(r.Source)))
         {
-            string line = $"[VanillaPlusUI] The ? of {model.Id} comes from {reason}.";
-            if (marking.Contains(model.Id.ToString()) && told.Add(line))
+            string line = $"[VanillaPlusUI] The ? of {source} comes from {reason}.";
+            if (told.Add(line))
                 Log.Info(line);
         }
     }
@@ -434,6 +456,7 @@ internal static class ForecastLog
     {
         told.Clear();
         placed.Clear();
+        patches.Clear();
         reasons.Clear();
         rounds = default((int, int, int));
         Guard(() => LogRules(combat));
@@ -548,13 +571,14 @@ internal static class ForecastLog
         if (chance > 0d)
         {
             rounds.Right++;
+            LogRight(round, creatures);
             return;
         }
 
         rounds.Wrong++;
         List<string> causes = changes
             .Where(c => creatures.Contains(c.Who) && Chance(round.Forecast, [c.Who]) == 0d)
-            .Select(c => $"  #{c.Who.CombatId} {c.What}")
+            .Select(c => $"  #{c.Who.CombatId} {c.What} {c.From} -> {c.To} by {c.Cause}")
             .ToList();
         if (causes.Count > 0)
             Log.Info($"[VanillaPlusUI] What changed the creatures that don't fit:\n{string.Join("\n", causes)}");
@@ -566,6 +590,27 @@ internal static class ForecastLog
                 c => comparable(c) ? Chance(round.Forecast, [c]) > 0d : null
             )
         );
+    }
+
+    /// <summary>
+    ///     Logs what happened to the HP of <paramref name="creatures"/> in a <paramref name="round"/> that
+    ///     came out right, so that a play test shows what was tried. An HP the same at both ends can hide a
+    ///     heal.
+    /// </summary>
+    [Conditional("DEBUG")]
+    [Conditional("UAT")]
+    private static void LogRight(PendingForecast round, IReadOnlyList<Creature> creatures)
+    {
+        Log.Info($"[VanillaPlusUI] Round {round.Number} was right: {string.Join("; ", creatures.Select(Summary))}.");
+
+        string Summary(Creature creature)
+        {
+            string steps = string.Concat(
+                changes.Where(c => c.Who == creature && c.What == HP).Select(c => $"{c.To - c.From:+0;-0} ")
+            );
+            string mark = IsMarked(round.Forecast, creature) ? " with a ?" : "";
+            return $"{NameOf(creature)} #{creature.CombatId} {steps}to {State(creature)}{mark}";
+        }
     }
 
     /// <summary>
@@ -582,7 +627,7 @@ internal static class ForecastLog
 
         foreach (Creature creature in creatures)
         {
-            Action<int, int> onHp = (from, to) => Note(creature, "HP", from, to);
+            Action<int, int> onHp = (from, to) => Note(creature, HP, from, to);
             Action<int, int> onBlock = (from, to) => Note(creature, "block", from, to);
             creature.CurrentHpChanged += onHp;
             creature.BlockChanged += onBlock;
@@ -597,7 +642,7 @@ internal static class ForecastLog
 
         static void Note(Creature creature, string what, int from, int to)
         {
-            Guard(() => changes.Add((creature, $"{what} {from} -> {to} by {CauseNow()}")));
+            Guard(() => changes.Add((creature, what, from, to, CauseNow())));
         }
     }
 
@@ -634,10 +679,14 @@ internal static class ForecastLog
     private static string Compare(ForecastResult forecast, Creature creature)
     {
         double chance = Chance(forecast, [creature]);
-        bool isMarked = forecast.For(CreatureMap.IdOf(creature)).NotPreviewed.Count > 0;
         return chance > 0d
             ? $"{State(creature)}, match at {chance:P0}"
-            : $"{State(creature)}, MISMATCH{(isMarked ? " beside a ?" : "")}, forecast {Describe(forecast, creature)}";
+            : $"{State(creature)}, MISMATCH{(IsMarked(forecast, creature) ? " beside a ?" : "")}, forecast {Describe(forecast, creature)}";
+    }
+
+    private static bool IsMarked(ForecastResult forecast, Creature creature)
+    {
+        return forecast.For(CreatureMap.IdOf(creature)).NotPreviewed.Count > 0;
     }
 
     /// <summary>
@@ -673,12 +722,15 @@ internal static class ForecastLog
     private static string Lines(IEnumerable<Creature> creatures, Func<Creature, string> describe)
     {
         return string.Join("\n", creatures.Select(c => $"  {NameOf(c)} #{c.CombatId}: {describe(c)}"));
+    }
 
-        // The game names a player in co-op by their account, which has no place in a log that people share.
-        static string NameOf(Creature creature)
-        {
-            return creature.Player?.Character.Title.GetFormattedText() ?? creature.Name;
-        }
+    /// <summary>
+    ///     Returns the name of <paramref name="creature"/>, or of their character for a player. The game
+    ///     names a player in co-op by their account, which has no place in a log that people share.
+    /// </summary>
+    private static string NameOf(Creature creature)
+    {
+        return creature.Player?.Character.Title.GetFormattedText() ?? creature.Name;
     }
 
     /// <summary>A round that is under way.</summary>

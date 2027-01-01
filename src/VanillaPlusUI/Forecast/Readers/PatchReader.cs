@@ -106,15 +106,16 @@ internal sealed class PatchReader : IReactiveReader
         if (!known.TryGetValue(asked, out bool changes))
             known[asked] = changes = Changes(asked) || (asked.IsNew && IsScaleChanged(asked));
 
-        if (changes && plays)
-        {
-            ForecastLog.FindsChange(asked.Command);
-            ForecastLog.Stops("what the card does");
-        }
+        if (!changes)
+            return [];
 
-        return !changes ? [] :
-            plays ? [new NotPreviewed(played!.Card.Id.ToString())] :
-            ReachedBy(change, ledger).Select(c => new LeaveOut(c, asked.Command.Name));
+        ForecastLog.IsPatched(asked.Command.Name, MethodsOf(asked));
+        if (!plays)
+            return ReachedBy(change, ledger).Select(c => new LeaveOut(c, asked.Command.Name));
+
+        ForecastLog.RecallsChange(MethodsOf(asked));
+        ForecastLog.Stops("what the card does");
+        return [new NotPreviewed(played!.Card.Id.ToString())];
     }
 
     /// <summary>
@@ -172,11 +173,27 @@ internal sealed class PatchReader : IReactiveReader
             && combat.Players.Count > 1
             && power.ShouldScaleInMultiplayer
             && Changes(
-                // Some powers have a static method by the same name.
-                power.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).Single(m => m.Name == SCALES),
+                ScaleOf(power),
                 target,
                 [new Stub(power.GetType()), combat, CodeTracer.Unknown, CodeTracer.Unknown, target, CodeTracer.Unknown]
             );
+    }
+
+    /// <summary>
+    ///     Returns what sets how much of <paramref name="power"/> an enemy gets in co-op. Some powers also
+    ///     have a static method by the same name.
+    /// </summary>
+    private static MethodInfo ScaleOf(PowerModel power)
+    {
+        return power.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).Single(m => m.Name == SCALES);
+    }
+
+    /// <summary>
+    ///     Returns the methods whose patches can answer <paramref name="asked"/>.
+    /// </summary>
+    private static IEnumerable<MethodInfo> MethodsOf(Question asked)
+    {
+        return asked.IsNew ? [asked.Command, ScaleOf(PowerKeys.ModelOf(asked.Power!))] : [asked.Command];
     }
 
     /// <summary>
@@ -292,7 +309,7 @@ internal sealed class PatchReader : IReactiveReader
                 .ToList())
             )
             .Where(l => l.Methods.Count > 0)
-            .Select(l => (Named(l.Model), l.Holder, ReachOf(l.Model, l.Holder, l.Methods)))
+            .Select(l => (Named(l.Model.Id.ToString(), l.Methods), l.Holder, ReachOf(l.Model, l.Holder, l.Methods)))
             .ToList();
         return combat
             .Creatures.Select(c => (Id: CreatureMap.IdOf(c),
@@ -303,16 +320,16 @@ internal sealed class PatchReader : IReactiveReader
                         .Select(m => m.Source),
                     .. turns
                         .Where(t => Changes(t, c, Enumerable.Repeat(CodeTracer.Unknown, t.GetParameters().Length + 1)))
-                        .Select(t => t.Name),
+                        .Select(t => Named(t.Name, [t])),
                 ])
             )
             .Where(c => c.Changed.Count > 0)
             .ToDictionary(c => c.Id, c => c.Changed);
 
-        static string Named(AbstractModel model)
+        static string Named(string source, IEnumerable<MethodInfo> patched)
         {
-            ForecastLog.IsPatched(model);
-            return model.Id.ToString();
+            ForecastLog.IsPatched(source, patched);
+            return source;
         }
     }
 

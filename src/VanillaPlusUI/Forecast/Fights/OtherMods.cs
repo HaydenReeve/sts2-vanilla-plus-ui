@@ -1021,8 +1021,8 @@ internal static class OtherMods
 
     /// <summary>
     ///     Whether a mod's <paramref name="patches"/> do nothing to the fight in <paramref name="now"/> but
-    ///     change the call itself. A patch can hand the next one of its class on the same method a different
-    ///     state for each way through it, and they only make sense together, so this follows every way apart.
+    ///     change the call itself. A patch can hand a state to the next of its class on the same method,
+    ///     and each way through it can hand on a different one. So this follows every way apart.
     /// </summary>
     private static bool OnlyChangeCall(IReadOnlyList<Patch> patches, Situation now)
     {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -13,15 +14,22 @@ using Godot;
 using HarmonyLib;
 
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Powers;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes.Screens.Settings;
 using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
 
@@ -35,6 +43,7 @@ using VanillaPlusUI.Forecast.Fights;
 
 using Xunit;
 
+using Environment = System.Environment;
 using Logger = MegaCrit.Sts2.Core.Logging.Logger;
 
 namespace VanillaPlusUI.GameCode.Tests;
@@ -53,6 +62,11 @@ public sealed class MismatchTests : IDisposable
     private readonly Harmony harmony = new("VanillaPlusUI.MismatchTests");
     private readonly ConcurrentQueue<(LogLevel Level, string Text)> lines = [];
     private readonly ReportSwitch real = ModEntry.Reports;
+
+    /// <summary>
+    ///     The power the tests add to the game's own.
+    /// </summary>
+    public static Type Added { get; } = typeof(FickleFeverPower);
 
     /// <summary>
     ///     Puts the patch on that tells the forecast when a turn ends, and lets the log hear everything.
@@ -79,6 +93,7 @@ public sealed class MismatchTests : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        OtherMod.Changes = "";
         ModEntry.Reports.Set(false);
         ModEntry.Reports = real;
         ForecastLog.Detach();
@@ -741,4 +756,129 @@ public sealed class MismatchTests : IDisposable
         if (line.StartsWith("[VanillaPlusUI]", StringComparison.Ordinal))
             lines.Enqueue((level, line));
     }
+
+    /// <summary>
+    ///     Would hurt its owner as their turn starts and as it ends, if the process had a negative ID.
+    /// </summary>
+    internal sealed class FickleFeverPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Debuff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override Task AfterSideTurnStart(
+            CombatSide side,
+            IReadOnlyList<Creature> participants,
+            ICombatState combatState
+        )
+        {
+            return Hurt(side);
+        }
+
+        public override Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            return Hurt(side);
+        }
+
+        private async Task Hurt(CombatSide side)
+        {
+            if (side == Owner.Side && Environment.ProcessId < 0)
+            {
+                await CreatureCmd.Damage(
+                    new ThrowingPlayerChoiceContext(),
+                    Owner,
+                    Amount,
+                    ValueProp.Unpowered,
+                    null,
+                    null
+                );
+            }
+        }
+    }
+
+#if DEBUG
+    /// <summary>
+    ///     A heal that the attack takes away again shows, and so does HP lost with block left.
+    /// </summary>
+    [GameFact]
+    public void ARoundThatComesOutRightSaysWhatHappenedToEveryone()
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.You, 30, 80);
+        _ = fight.Give<RegenPower>(fight.You, 10);
+        FinishForecast();
+
+        _ = fight.EndTurn();
+
+        string right = Text("Round 1 was right");
+        Level(right).ShouldBe(LogLevel.Info);
+        right.ShouldContain($"#{fight.You.CombatId} +10 -10 to 30 HP 0 block;");
+        right.ShouldContain($"#{fight.Enemies[0].CombatId} to 40 HP 0 block.");
+    }
+
+    /// <summary>
+    ///     The forecast can't follow either hook of the power.
+    /// </summary>
+    [GameFact]
+    public void AQuestionMarkGetsEveryReasonForIt()
+    {
+        using Fight fight = new();
+        _ = fight.Give<FickleFeverPower>(fight.Enemies[0], 3);
+        FinishForecast();
+
+        _ = fight.EndTurn();
+
+        string id = ModelDb.Power<FickleFeverPower>().Id.ToString();
+        string[] reasons = lines
+            .Select(l => l.Text)
+            .Where(l => l.Contains($"The ? of {id}", StringComparison.Ordinal))
+            .ToArray();
+        reasons.ShouldContain(l => l.Contains(nameof(FickleFeverPower.AfterSideTurnStart), StringComparison.Ordinal));
+        reasons.ShouldContain(l => l.Contains(nameof(FickleFeverPower.AfterSideTurnEnd), StringComparison.Ordinal));
+    }
+
+    [GameFact]
+    public void AQuestionMarkNamesThePatchBehindIt()
+    {
+        using Fight fight = new();
+        OtherMod.Changes = "damage";
+        FinishForecast();
+
+        _ = fight.EndTurn();
+
+        Text("The ? of Damage").ShouldContain("Losses.Prefix on Creature.LoseHpInternal");
+        Report().ShouldNotBeEmpty();
+    }
+
+    /// <summary>
+    ///     A patch on how much of a power an enemy gets in co-op shows like one on the command.
+    /// </summary>
+    [GameFact]
+    public void AQuestionMarkNamesThePatchOnHowAPowerScales()
+    {
+        using Fight fight = new(playerCount: 2);
+        Creature enemy = fight.Enemies[0];
+        enemy.Monster!.SetMoveImmediate(
+            new MoveState(
+                "ARMOUR",
+                async _ => await PowerCmd.Apply<PlatingPower>(
+                    new ThrowingPlayerChoiceContext(),
+                    enemy,
+                    5m,
+                    enemy,
+                    null
+                ),
+                new BuffIntent()
+            ) { FollowUpStateId = enemy.Monster.NextMove.Id }
+        );
+        FinishForecast();
+
+        _ = fight.EndTurn();
+
+        Text("The ? of Apply").ShouldContain("Scales.Prefix on PlatingPower.GetScaledAmountForMultiplayer");
+    }
+#endif
 }

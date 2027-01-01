@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
@@ -36,6 +37,7 @@ public class PowerAnswerTests
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(BracingPower), typeof(FesteringPower), typeof(HeedingPower), typeof(OpaquePower), typeof(SealedPower),
+        typeof(VengefulPower), typeof(WatchfulRule),
     ];
 
     /// <summary>
@@ -240,6 +242,62 @@ public class PowerAnswerTests
             ) { FollowUpStateId = monster.NextMove.Id },
             true
         );
+    }
+
+    /// <summary>
+    ///     The enemy's own attack kills it on your Thorns. Its power then makes whoever attacked last
+    ///     Vulnerable, which was you until that attack.
+    /// </summary>
+    [GameFact]
+    public void APowerOnWhoeverAttackedLastLeavesTheNumberInDoubt()
+    {
+        using Fight fight = new(2, rule: typeof(WatchfulRule));
+        _ = fight.Give<ThornsPower>(fight.You, 5);
+        Fight.SetHp(fight.Enemies[0], 5, 40);
+        _ = fight.Give<VengefulPower>(fight.Enemies[0], 2);
+        WatchfulRule.LastAttacker = fight.You;
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        _ = fight.EndTurn();
+        WatchfulRule.LastAttacker = null;
+        fight.You.CurrentHp.ShouldBe(60);
+        forecast.For(CreatureMap.IdOf(fight.You)).NotPreviewed.ShouldNotBeEmpty();
+    }
+
+    /// <summary>
+    ///     Keeps whoever attacked last.
+    /// </summary>
+    private sealed class WatchfulRule : ModifierModel
+    {
+        public static Creature? LastAttacker { get; set; }
+
+        public override Task BeforeAttack(AttackCommand command)
+        {
+            LastAttacker = command.Attacker;
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    ///     Makes whoever attacked last Vulnerable as its owner dies.
+    /// </summary>
+    private sealed class VengefulPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterDeath(
+            PlayerChoiceContext choiceContext,
+            Creature creature,
+            CardModel? source,
+            bool wasRemovalPrevented,
+            float deathAnimLength
+        )
+        {
+            if (creature == Owner && WatchfulRule.LastAttacker is { } last)
+                _ = await PowerCmd.Apply<VulnerablePower>(choiceContext, last, Amount, Owner, null);
+        }
     }
 
     private abstract class Answer : PowerModel
