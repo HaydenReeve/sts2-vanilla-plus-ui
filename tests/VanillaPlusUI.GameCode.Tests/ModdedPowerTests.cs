@@ -318,7 +318,7 @@ public class ModdedPowerTests
     /// <summary>
     ///     Gives its owner Strength as their turn ends.
     /// </summary>
-    private sealed class ZealPower : PowerModel
+    internal sealed class ZealPower : PowerModel
     {
         public override PowerType Type => PowerType.Buff;
         public override PowerStackType StackType => PowerStackType.Counter;

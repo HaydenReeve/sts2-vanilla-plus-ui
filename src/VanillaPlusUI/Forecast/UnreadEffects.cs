@@ -370,14 +370,6 @@ internal static class UnreadEffects
         return givers.Matches(type);
     }
 
-    /// <summary>
-    ///     Whether a model of <paramref name="type"/> may change HP or block, play a card, or attack.
-    /// </summary>
-    public static bool MayActOnAnyone(Type type)
-    {
-        return finder.Matches(type) || players.Matches(type);
-    }
-
     private static bool Acts(Type type)
     {
         return !GameplayMods.IsCosmetic(type)

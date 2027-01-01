@@ -16,6 +16,8 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.ValueProps;
 
@@ -42,12 +44,15 @@ public sealed class RuleTests : IDisposable
     [
         typeof(CharmRule), typeof(TollRule), typeof(DebtRule), typeof(PanelRule), typeof(DawnRule), typeof(GraspRule),
         typeof(DetourRule), typeof(ReturnRule), typeof(FuryRule), typeof(SlotRule), typeof(EchoPower),
-        typeof(LungePower), typeof(BrawnPower),
+        typeof(LungePower), typeof(BrawnPower), typeof(NettlePower), typeof(MournPower), typeof(WardPower),
+        typeof(SumPower), typeof(HoardPower), typeof(Goad), typeof(Fret),
     ];
 
     public void Dispose()
     {
         CharmRule.Charms = [];
+        OtherMod.Changes = "";
+        OtherMod.Spare = null;
     }
 
     [GameTheory]
@@ -161,6 +166,7 @@ public sealed class RuleTests : IDisposable
     [InlineData(typeof(Dusk<PoisonPower>), true)]
     [InlineData(typeof(Dusk<BarricadePower>), true)]
     [InlineData(typeof(Dusk<FlexPotionPower>), true)]
+    [InlineData(typeof(Dusk<SmokestackPower>), true)]
     public void OnlyAPowerThatWaitsForTheNextTurnLeavesNoMark(Type charm, bool isInDoubt)
     {
         CharmRule.Charms = [(Charm)Activator.CreateInstance(charm, CombatSide.Enemy)!];
@@ -191,20 +197,123 @@ public sealed class RuleTests : IDisposable
     }
 
     /// <summary>
-    ///     Echo hurts you when its owner gains Strength, Lunge attacks with that Strength, and Brawn adds it to
-    ///     the block its owner gains.
+    ///     Diary only writes down who lost HP, and Zeal gives Strength too.
+    /// </summary>
+    [GameFact]
+    public void LateStrengthThatNothingGoesByLeavesNoMark()
+    {
+        using Fight fight = StartDusk(new Dusk<StrengthPower>(CombatSide.Enemy), new Diary());
+        fight.Give<ModdedPowerTests.ZealPower>(fight.Enemies[1], 2);
+
+        fight.AssertRight();
+
+        fight.Enemies.Select(e => e.GetPowerAmount<StrengthPower>()).ShouldBe([1, 3]);
+    }
+
+    /// <summary>
+    ///     Nettle hits you back when an enemy is hurt, Mourn hits you when one dies, and Ward heals one that
+    ///     it keeps from dying. Sum makes the enemies lose more HP, and Brawn gives its owner more block. Echo
+    ///     hurts you when its owner gains Strength, and Lunge attacks with that Strength.
     /// </summary>
     [GameTheory]
-    [InlineData(typeof(EchoPower))]
-    [InlineData(typeof(LungePower))]
-    [InlineData(typeof(BrawnPower))]
-    public void StrengthThatAnotherPowerUsesLeavesAMark(Type power)
+    [InlineData(typeof(NettlePower), 40)]
+    [InlineData(typeof(MournPower), 3)]
+    [InlineData(typeof(WardPower), 3)]
+    [InlineData(typeof(SumPower), 40)]
+    [InlineData(typeof(BrawnPower), 40)]
+    [InlineData(typeof(EchoPower), 40)]
+    [InlineData(typeof(LungePower), 40)]
+    public void APowerThatGoesByLateStrengthLeavesAMark(Type power, int hp)
     {
-        CharmRule.Charms = [new Dusk<StrengthPower>(CombatSide.Enemy)];
-        using Fight fight = new(2, rule: typeof(CharmRule));
-        fight.Give(fight.Enemies[0], power, 2);
+        using Fight fight = StartDusk(new Dusk<StrengthPower>(CombatSide.Enemy));
+        Fight.SetHp(fight.Enemies[0], hp, 40);
+        fight.Give(fight.Enemies[1], power, 1);
 
-        fight.Play().Unread.ShouldContain("MODIFIER.CHARM_RULE");
+        AssertMarked(fight.Play());
+    }
+
+    [GameFact]
+    public void ACharmThatGoesByLateStrengthLeavesAMark()
+    {
+        using Fight fight = StartDusk(new Dusk<StrengthPower>(CombatSide.Enemy), new Guilt());
+
+        AssertMarked(fight.Play());
+    }
+
+    /// <summary>
+    ///     Nothing in the fight goes by Strength until the enemy moves.
+    /// </summary>
+    [GameFact]
+    public void AMoveThatBringsWhatGoesByLateStrengthLeavesAMark()
+    {
+        using Fight fight = StartDusk(new Dusk<StrengthPower>(CombatSide.Enemy));
+        MonsterModel monster = fight.Enemies[1].Monster!;
+        monster.SetMoveImmediate(
+            new MoveState(
+                "GIVES",
+                _ => PowerCmd.Apply<SumPower>(new BlockingPlayerChoiceContext(), monster.Creature, 1m, monster.Creature, null),
+                new BuffIntent()
+            ) { FollowUpStateId = monster.NextMove.Id },
+            true
+        );
+
+        AssertMarked(fight.Play());
+    }
+
+    [GameFact]
+    public void ACardThatBringsWhatGoesByLateStrengthLeavesAMark()
+    {
+        using Fight fight = StartDusk(new Dusk<StrengthPower>(CombatSide.Enemy));
+
+        Comparison comparison = fight.Play(fight.Add(PileType.Hand, typeof(Goad)), fight.Enemies[1]);
+
+        comparison.Refused.ShouldBeNull();
+        AssertMarked(comparison);
+    }
+
+    [GameFact]
+    public void ACardInHandThatBringsWhatGoesByLateStrengthLeavesAMark()
+    {
+        using Fight fight = StartDusk(new Dusk<StrengthPower>(CombatSide.Enemy));
+        fight.Add(PileType.Hand, typeof(Fret));
+
+        AssertMarked(fight.Play());
+    }
+
+    /// <summary>
+    ///     Black Hole hurts the enemies for the star.
+    /// </summary>
+    [GameFact]
+    public void ALatePowerThatSetsOffAnotherLeavesAMark()
+    {
+        using Fight fight = StartDusk(new Dusk<HoardPower>(CombatSide.Enemy));
+        fight.Give<BlackHolePower>(fight.You, 3);
+
+        AssertMarked(fight.Play());
+    }
+
+    /// <summary>
+    ///     The other mod's patch has a creature lose more HP by its Strength.
+    /// </summary>
+    [GameFact]
+    public void APatchThatGoesByLateStrengthLeavesAMark()
+    {
+        using Fight fight = StartDusk(new Dusk<StrengthPower>(CombatSide.Enemy));
+        OtherMod.Changes = "strength";
+
+        AssertMarked(fight.Play());
+    }
+
+    /// <summary>
+    ///     The other mod's patch gives the first enemy more Demise instead, which hurts it at once.
+    /// </summary>
+    [GameFact]
+    public void LateStrengthThatAPatchSwapsLeavesAMark()
+    {
+        using Fight fight = StartDusk(new Dusk<StrengthPower>(CombatSide.Enemy));
+        OtherMod.Spare = ModelDb.Power<DemisePower>().ToMutable();
+
+        AssertMarked(fight.Play());
     }
 
     /// <summary>
@@ -456,6 +565,22 @@ public sealed class RuleTests : IDisposable
         comparison.Unread.ShouldBe(isMarked ? ["MODIFIER.RETURN_RULE"] : []);
     }
 
+    /// <summary>
+    ///     Starts a fight in which Demise hurts the first enemy after the charms have had their say.
+    /// </summary>
+    private static Fight StartDusk(params Charm[] charms)
+    {
+        CharmRule.Charms = charms;
+        Fight fight = new(2, rule: typeof(CharmRule));
+        return fight.Give<DemisePower>(fight.Enemies[0], 3);
+    }
+
+    private static void AssertMarked(Comparison comparison)
+    {
+        comparison.Differences.ShouldBeEmpty();
+        comparison.Unread.ShouldContain("MODIFIER.CHARM_RULE");
+    }
+
     private static Comparison Play(Type? type)
     {
         using Fight fight = new(2, rule: typeof(CharmRule));
@@ -470,7 +595,17 @@ public sealed class RuleTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public virtual Task OnTurnEnd(CharmRule rule, CombatSide side, IReadOnlyList<Creature> participants)
+        public virtual Task BeforeTurnEnd(ICombatState combat, CombatSide side)
+        {
+            return Task.CompletedTask;
+        }
+
+        public virtual decimal Weigh(Creature target, decimal loss)
+        {
+            return loss;
+        }
+
+        public virtual Task OnTurnEnd(CharmRule rule, CombatSide side)
         {
             return Task.CompletedTask;
         }
@@ -571,23 +706,33 @@ public sealed class RuleTests : IDisposable
     }
 
     /// <summary>
-    ///     Gives everyone a power as the turn of <paramref name="turn"/> ends.
+    ///     Gives everyone a power right before the turn of <paramref name="turn"/> ends.
     /// </summary>
     private sealed class Dusk<T>(CombatSide turn) : Charm where T : PowerModel
     {
-        public override async Task OnTurnEnd(CharmRule rule, CombatSide side, IReadOnlyList<Creature> participants)
+        public override async Task BeforeTurnEnd(ICombatState combat, CombatSide side)
         {
             if (side != turn)
                 return;
 
-            foreach (Creature creature in participants[0].CombatState!.Creatures.ToList())
-                await PowerCmd.Apply<T>(new BlockingPlayerChoiceContext(), creature, 1m, null, null);
+            foreach (Creature enemy in combat.Enemies.ToList())
+                await PowerCmd.Apply<T>(new BlockingPlayerChoiceContext(), enemy, 1m, null, null);
+
+            await PowerCmd.Apply<T>(new BlockingPlayerChoiceContext(), combat.Allies, 1m, null, null);
+        }
+    }
+
+    private sealed class Guilt : Charm
+    {
+        public override decimal Weigh(Creature target, decimal loss)
+        {
+            return loss + target.GetPowerAmount<StrengthPower>();
         }
     }
 
     private sealed class Momentum : Charm
     {
-        public override async Task OnTurnEnd(CharmRule rule, CombatSide side, IReadOnlyList<Creature> participants)
+        public override async Task OnTurnEnd(CharmRule rule, CombatSide side)
         {
             if (side != CombatSide.Enemy)
                 return;
@@ -666,16 +811,43 @@ public sealed class RuleTests : IDisposable
             Landed.Clear();
         }
 
+        public override async Task BeforeSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            ICombatState combat = participants.First().CombatState!;
+            Walk walk = new(Charms);
+            while (walk.Next(out Charm? charm))
+                await charm!.BeforeTurnEnd(combat, side);
+        }
+
+        public override decimal ModifyHpLostAfterOsty(
+            Creature target,
+            decimal amount,
+            ValueProp props,
+            Creature? dealer,
+            CardModel? cardSource,
+            DamagePreviewTiming timing
+        )
+        {
+            Walk walk = new(Charms);
+            while (walk.Next(out Charm? charm))
+                amount = charm!.Weigh(target, amount);
+
+            return amount;
+        }
+
         public override async Task AfterSideTurnEnd(
             PlayerChoiceContext choiceContext,
             CombatSide side,
             IEnumerable<Creature> participants
         )
         {
-            List<Creature> acting = participants.ToList();
             Walk walk = new(Charms);
             while (walk.Next(out Charm? charm))
-                await charm!.OnTurnEnd(this, side, acting);
+                await charm!.OnTurnEnd(this, side);
         }
 
         public override Task AfterDamageGiven(
@@ -813,11 +985,8 @@ public sealed class RuleTests : IDisposable
     /// <summary>
     ///     Hurts the players when its owner gains Strength.
     /// </summary>
-    private sealed class EchoPower : PowerModel
+    private sealed class EchoPower : Watch
     {
-        public override PowerType Type => PowerType.Buff;
-        public override PowerStackType StackType => PowerStackType.Counter;
-
         public override async Task AfterPowerAmountChanged(
             PlayerChoiceContext choiceContext,
             PowerModel power,
@@ -834,11 +1003,8 @@ public sealed class RuleTests : IDisposable
     /// <summary>
     ///     Gives its owner more block for each Strength they have.
     /// </summary>
-    private sealed class BrawnPower : PowerModel
+    private sealed class BrawnPower : Watch
     {
-        public override PowerType Type => PowerType.Buff;
-        public override PowerStackType StackType => PowerStackType.Counter;
-
         public override decimal ModifyBlockAdditive(
             Creature target,
             decimal block,
@@ -854,11 +1020,8 @@ public sealed class RuleTests : IDisposable
     /// <summary>
     ///     Attacks the players after its owner's turn has ended.
     /// </summary>
-    private sealed class LungePower : PowerModel
+    private sealed class LungePower : Watch
     {
-        public override PowerType Type => PowerType.Buff;
-        public override PowerStackType StackType => PowerStackType.Counter;
-
         public override async Task AfterSideTurnEndLate(
             PlayerChoiceContext choiceContext,
             CombatSide side,
@@ -867,6 +1030,116 @@ public sealed class RuleTests : IDisposable
         {
             if (side == Owner.Side)
                 await CreatureCmd.Damage(choiceContext, CombatState.PlayerCreatures, Amount, ValueProp.Move, Owner);
+        }
+    }
+
+    /// <summary>
+    ///     Goes by the Strength of its owner when something happens to anyone on their side.
+    /// </summary>
+    private abstract class Watch : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        protected Task Strike(PlayerChoiceContext context)
+        {
+            int damage = Owner.GetPowerAmount<StrengthPower>();
+            return CreatureCmd.Damage(context, CombatState.PlayerCreatures, damage, ValueProp.Unpowered, Owner);
+        }
+    }
+
+    private sealed class NettlePower : Watch
+    {
+        public override async Task AfterDamageReceived(
+            PlayerChoiceContext choiceContext,
+            Creature target,
+            DamageResult result,
+            ValueProp props,
+            Creature? dealer,
+            CardModel? cardSource
+        )
+        {
+            if (target.Side == Owner.Side)
+                await Strike(choiceContext);
+        }
+    }
+
+    private sealed class MournPower : Watch
+    {
+        public override async Task AfterDeath(
+            PlayerChoiceContext choiceContext,
+            Creature creature,
+            CardModel? source,
+            bool wasRemovalPrevented,
+            float deathAnimLength
+        )
+        {
+            if (creature.Side == Owner.Side)
+                await Strike(choiceContext);
+        }
+    }
+
+    private sealed class WardPower : Watch
+    {
+        public override bool ShouldDie(Creature creature)
+        {
+            return creature.Side != Owner.Side;
+        }
+
+        public override async Task AfterPreventingDeath(Creature creature)
+        {
+            await CreatureCmd.Heal(creature, 5m + Owner.GetPowerAmount<StrengthPower>());
+        }
+    }
+
+    private sealed class SumPower : Watch
+    {
+        public override decimal ModifyHpLostAfterOsty(
+            Creature target,
+            decimal amount,
+            ValueProp props,
+            Creature? dealer,
+            CardModel? cardSource,
+            DamagePreviewTiming timing
+        )
+        {
+            return target.Side == Owner.Side
+                ? amount + CombatState.Enemies.Sum(e => e.GetPowerAmount<StrengthPower>())
+                : amount;
+        }
+    }
+
+    /// <summary>
+    ///     Gives its owner a star as the enemies' turn ends.
+    /// </summary>
+    private sealed class HoardPower : Watch
+    {
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side == CombatSide.Enemy)
+                await PlayerCmd.GainStars(1m, CombatState.Players[0]);
+        }
+    }
+
+    private sealed class Fret() : CardModel(1, CardType.Skill, CardRarity.Common, TargetType.Self)
+    {
+        public override bool HasTurnEndInHandEffect => true;
+
+        protected override async Task OnTurnEndInHand(PlayerChoiceContext choiceContext)
+        {
+            await PowerCmd.Apply<SumPower>(choiceContext, CombatState!.Enemies[1], 1m, Owner.Creature, this);
+        }
+    }
+
+    private sealed class Goad() : CardModel(1, CardType.Skill, CardRarity.Common, TargetType.AnyEnemy)
+    {
+        protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+        {
+            await PowerCmd.Apply<SumPower>(choiceContext, cardPlay.Target!, 1m, Owner.Creature, this);
         }
     }
 

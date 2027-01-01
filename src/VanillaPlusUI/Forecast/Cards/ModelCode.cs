@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Powers;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Monsters;
@@ -22,6 +23,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.ValueProps;
 
+using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Forecast.Fights;
 using VanillaPlusUI.Forecast.Readers;
@@ -108,6 +110,15 @@ internal static class ModelCode
     private static readonly IReadOnlyList<MethodInfo> shared = stages
         .Append(nameof(AbstractModel.ShouldAllowHitting))
         .Select(h => AccessTools.Method(typeof(AbstractModel), h))
+        .ToList();
+
+    /// <summary>
+    ///     What the game goes through for the number of a hit or of a gain of block.
+    /// </summary>
+    private static readonly IReadOnlyList<MethodInfo> numbers = AccessTools
+        .GetDeclaredMethods(typeof(Hook))
+        .Where(m => m.Name.StartsWith("Modify", StringComparison.Ordinal)
+            && m.GetParameters().Any(p => p.ParameterType == typeof(ValueProp)))
         .ToList();
 
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> acting = new();
@@ -327,20 +338,62 @@ internal static class ModelCode
         Terms terms
     )
     {
+        Deeds deeds = DeedsOf(listener, combat, again, played, terms);
+        return deeds == Deeds.Any || (deeds == Deeds.LateGifts && MayUseLateGifts(combat, again, played));
+    }
+
+    /// <summary>
+    ///     Whether anything of another mod may go by a power that changes attacks when that is given
+    ///     after the last attack of the round. Whatever does something in the round or changes a number
+    ///     may, and so may a power that a card or the move of an enemy still brings. None of the game's
+    ///     own changes HP or block by such a power then.
+    /// </summary>
+    private static bool MayUseLateGifts(ICombatState combat, bool again, PlayedCard? played)
+    {
+        return played?.Play.Steps?.OfType<CardPower>()
+                .Any(p => !LedgerListeners.IsFromGame(PowerKeys.ModelOf(p.PowerId))) == true
+            || combat.Enemies.Any(e => e.Monster?.NextMove is
+                    { } move
+                && FightCode.Of(move).Method.Module.Assembly != typeof(AbstractModel).Assembly)
+            || combat
+                .IterateHookListeners()
+                .Any(l => l is not BadgeModel
+                    && !LedgerListeners.IsFromGame(l)
+                    && (l is CardModel { HasTurnEndInHandEffect: true }
+                        || DeedsOf(l, combat, again, played, new Terms { AsksStages = true }) == Deeds.Any)
+                )
+            || (GameplayMods.Any
+                && combat
+                    .IterateHookListeners()
+                    .SelectMany(l => StagesOf(l.GetType()))
+                    .Concat(shared)
+                    .Concat(numbers)
+                    .Distinct()
+                    .Any(m => PatchReader.ChangesAnswer(combat, m)));
+    }
+
+    private static Deeds DeedsOf(
+        AbstractModel listener,
+        ICombatState combat,
+        bool again,
+        PlayedCard? played,
+        Terms terms
+    )
+    {
         Trace before = played?.InDoubt ?? Trace.Empty;
         return KnownAnswers.GetAfter(
             combat,
             before,
             (nameof(Acts), listener, again, terms),
-            terms.BesideFollowed,
+            terms.BesideFollowed ? Deeds.Any : Deeds.None,
             reads =>
             {
                 Shortcuts shortcuts = new();
-                bool acts;
-                do acts = Acts(listener, combat, again, before, reads, shortcuts, terms);
-                while (acts && shortcuts.CanLookCloser());
+                Deeds deeds;
+                do deeds = DeedsOf(listener, combat, again, before, reads, shortcuts, terms);
+                while (deeds == Deeds.Any && shortcuts.CanLookCloser());
 
-                return acts;
+                return deeds;
             }
         );
     }
@@ -395,7 +448,7 @@ internal static class ModelCode
         return all;
     }
 
-    private static bool Acts(
+    private static Deeds DeedsOf(
         AbstractModel listener,
         ICombatState combat,
         bool again,
@@ -406,9 +459,9 @@ internal static class ModelCode
     )
     {
         Creature about = FightCode.HolderOf(listener) ?? FirstPlayer(combat, reads);
-        Dictionary<((CombatSide, bool)?, bool, bool), CodeTracer> tracers = new();
+        Dictionary<((CombatSide, bool)?, bool, bool), (AnyMoment Moment, CodeTracer Tracer)> tracers = new();
         List<MethodInfo> round = Hooks(listener.GetType())
-            .Where(h => !stages.Contains(h.Name)
+            .Where(h => (terms.AsksStages || !stages.Contains(h.Name))
                 && !NextTurn.Contains(h.Name)
                 && !(terms.BesideFollowed && ReactionReader.Follows(h.Name))
                 && !(terms.LeavesDraws && Draws.Answering.Contains(h.Name))
@@ -447,14 +500,15 @@ internal static class ModelCode
                             ? InEachPile(p => Pass(hook, LeftFrom(p, hook, values)))
                             : Pass(hook, values)) is not
                         { } trace)
-                        return true;
+                        return Deeds.Any;
 
                     noted = noted.Or(trace);
                 }
             }
         } while (noted.Memory.Count > known);
 
-        return terms.BesideFollowed && noted.Memory.Count > before.Memory.Count;
+        return terms.BesideFollowed && noted.Memory.Count > before.Memory.Count ? Deeds.Any :
+            tracers.Values.Any(t => t.Moment.HasGivenLate) ? Deeds.LateGifts : Deeds.None;
 
         Trace? Pass(MethodInfo hook, object?[] values)
         {
@@ -483,7 +537,7 @@ internal static class ModelCode
             if (again && turn?.IsNext == true)
                 turn = null;
 
-            if (!tracers.TryGetValue((turn, passes, isAfter), out CodeTracer? tracer))
+            if (!tracers.TryGetValue((turn, passes, isAfter), out (AnyMoment, CodeTracer Tracer) found))
             {
                 AnyMoment moment = new(about, null, null)
                 {
@@ -491,10 +545,11 @@ internal static class ModelCode
                     PassesEnemies = passes,
                     IsAfterAttacks = isAfter,
                 };
-                tracers[(turn, passes, isAfter)] = tracer = new CodeTracer(moment, reads) { Shortcuts = shortcuts };
+                tracers[(turn, passes, isAfter)] = found
+                    = (moment, new CodeTracer(moment, reads) { Shortcuts = shortcuts });
             }
 
-            return tracer;
+            return found.Tracer;
         }
     }
 
@@ -823,19 +878,20 @@ internal static class ModelCode
     }
 
     /// <summary>
-    ///     Whether a power of <paramref name="type"/> only changes its owner's attacks until the
-    ///     forecast ends, as Strength does.
+    ///     Whether a power of <paramref name="type"/> changes nothing but its owner's attacks until the
+    ///     forecast ends, as Strength does. Unpowered damage that a power deals in its owner's name as a
+    ///     turn ends is no attack.
     /// </summary>
     public static bool OnlyChangesAttacks(Type type, ITracePoint at)
     {
         return HasHooks(type)
             && !IsForecast(type)
             && !type.IsAssignableTo(typeof(ITemporaryPower))
-            && ReactionsOf(type).Keys.All(idle.Contains)
+            && AnswersOf(type).Keys.All(idle.Contains)
+            && EffectReach.Of(type, idle) == default(Reach)
             && !Answers(type, nameof(AbstractModel.ShouldClearBlock))
             && StagesOf(type).All(LeavesTheRest);
 
-        // Some powers deal unpowered damage in their owner's name as a turn ends, and that is no attack.
         bool LeavesTheRest(MethodInfo hook)
         {
             Stub self = new(type);
@@ -1095,10 +1151,32 @@ internal static class ModelCode
     private sealed record PowerOwner() : Stub(typeof(Creature));
 
     /// <summary>
+    ///     What a model may do before the round is over.
+    /// </summary>
+    private enum Deeds
+    {
+        /// <summary>Nothing that the question counts.</summary>
+        None,
+
+        /// <summary>
+        ///     Nothing but give powers that only change attacks, after the last attack of the round.
+        /// </summary>
+        LateGifts,
+
+        /// <summary>Anything else, or what nobody can read.</summary>
+        Any,
+    }
+
+    /// <summary>
     ///     What a question of whether a model acts goes by.
     /// </summary>
     private readonly record struct Terms
     {
+        /// <summary>
+        ///     Whether a change to a number that the forecast asks for counts too.
+        /// </summary>
+        public bool AsksStages { get; init; }
+
         /// <summary>
         ///     Whether what <see cref="ReactionReader"/> follows is left out, and any note counts.
         /// </summary>
