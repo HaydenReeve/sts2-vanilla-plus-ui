@@ -105,11 +105,11 @@ internal sealed class PatchReader : IReactiveReader
         if (!changes)
             return [];
 
-        ForecastLog.IsPatched(asked.Command.Name, asked.Command);
+        ForecastLog.IsPatched(asked.Command.Name, MethodsOf(asked));
         if (!plays)
             return ReachedBy(change, ledger).Select(c => new LeaveOut(c, asked.Command.Name));
 
-        ForecastLog.RecallsChange(asked.Command);
+        ForecastLog.RecallsChange(MethodsOf(asked));
         ForecastLog.Stops("what the card does");
         return [new NotPreviewed(played!.Card.Id.ToString())];
     }
@@ -168,11 +168,27 @@ internal sealed class PatchReader : IReactiveReader
             && combat.Players.Count > 1
             && power.ShouldScaleInMultiplayer
             && Changes(
-                // Some powers have a static method by the same name.
-                power.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).Single(m => m.Name == SCALES),
+                ScaleOf(power),
                 target,
                 [new Stub(power.GetType()), combat, CodeTracer.Unknown, CodeTracer.Unknown, target, CodeTracer.Unknown]
             );
+    }
+
+    /// <summary>
+    ///     Returns what sets how much of <paramref name="power"/> an enemy gets in co-op. Some powers also
+    ///     have a static method by the same name.
+    /// </summary>
+    private static MethodInfo ScaleOf(PowerModel power)
+    {
+        return power.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).Single(m => m.Name == SCALES);
+    }
+
+    /// <summary>
+    ///     Returns the methods whose patches can answer <paramref name="asked"/>.
+    /// </summary>
+    private static IEnumerable<MethodInfo> MethodsOf(Question asked)
+    {
+        return asked.IsNew ? [asked.Command, ScaleOf(PowerKeys.ModelOf(asked.Power!))] : [asked.Command];
     }
 
     /// <summary>

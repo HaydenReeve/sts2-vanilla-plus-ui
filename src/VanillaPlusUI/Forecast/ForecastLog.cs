@@ -194,15 +194,15 @@ internal static class ForecastLog
     }
 
     /// <summary>
-    ///     Notes that a mod changes what <paramref name="method"/> does, as it did when somebody asked
-    ///     before.
+    ///     Notes that a mod changes what one of <paramref name="methods"/> does, as it did when somebody
+    ///     asked before.
     /// </summary>
     [Conditional("DEBUG")]
     [Conditional("UAT")]
-    public static void RecallsChange(MethodBase method)
+    public static void RecallsChange(IEnumerable<MethodBase> methods)
     {
-        changed = method;
-        met = patches.GetValueOrDefault(method)?.Keys.First();
+        changed = methods.FirstOrDefault(patches.ContainsKey);
+        met = changed is null ? null : patches[changed].Keys.FirstOrDefault();
     }
 
     /// <summary>
@@ -223,7 +223,7 @@ internal static class ForecastLog
     /// </summary>
     [Conditional("DEBUG")]
     [Conditional("UAT")]
-    public static void IsPatched(string source, params IEnumerable<MethodBase> methods)
+    public static void IsPatched(string source, IEnumerable<MethodBase> methods)
     {
         foreach (string patch in methods.SelectMany(m => patches.GetValueOrDefault(m)?.Keys ?? []))
             reasons[(source, patch)] = true;

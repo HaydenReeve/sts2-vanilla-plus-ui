@@ -23,6 +23,8 @@ using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes.Screens.Settings;
 using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Rooms;
@@ -847,6 +849,34 @@ public sealed class MismatchTests : IDisposable
 
         Text("The ? of Damage").ShouldContain("Losses.Prefix on Creature.LoseHpInternal");
         Report().ShouldNotBeEmpty();
+    }
+
+    /// <summary>
+    ///     A patch on how much of a power an enemy gets in co-op counts as one on the command that gives it.
+    /// </summary>
+    [GameFact]
+    public void AQuestionMarkNamesThePatchOnHowAPowerScales()
+    {
+        using Fight fight = new(playerCount: 2);
+        Creature enemy = fight.Enemies[0];
+        enemy.Monster!.SetMoveImmediate(
+            new MoveState(
+                "ARMOUR",
+                async _ => await PowerCmd.Apply<PlatingPower>(
+                    new ThrowingPlayerChoiceContext(),
+                    enemy,
+                    5m,
+                    enemy,
+                    null
+                ),
+                new BuffIntent()
+            ) { FollowUpStateId = enemy.Monster.NextMove.Id }
+        );
+        FinishForecast();
+
+        _ = fight.EndTurn();
+
+        Text("The ? of Apply").ShouldContain("Scales.Prefix on PlatingPower.GetScaledAmountForMultiplayer");
     }
 #endif
 }
