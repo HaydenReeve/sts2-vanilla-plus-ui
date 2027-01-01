@@ -54,7 +54,9 @@ For a play test, `dotnet build src/VanillaPlusUI -c Release -p:Uat=true` keeps t
 
 ### Reports
 
-The settings show the **Send Bug Reports** tickbox only when `ReportSwitch.SERVICE` has the address of a service.
+A ticked **Send Bug Reports** box sends to the live service, whose address is in `ReportSwitch.SERVICE`.
+
+The tests send to `FakeService` on your own PC instead. In a copy of the game, leave the box empty, or build the mod with another address. With an empty address, the settings don't show the box.
 
 The service keeps its own copies of `every-field.json` and `every-error.json` from `tests/VanillaPlusUI.Core.Tests/Reports/`. It drops any field that they don't have. Add a new field to the service first, and then to the mod and the matching file here.
 
