@@ -554,6 +554,9 @@ internal static class OtherMod
     /// </summary>
     public static bool HasReduced { get; set; }
 
+    /// <summary>What the next Strength turns into, if anything.</summary>
+    public static PowerModel? Spare { get; set; }
+
     public static bool HasBegun(CardPlay play)
     {
         return Remembers.HasBegun(play);
@@ -576,8 +579,8 @@ internal static class OtherMod
                      typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters), typeof(Upgrades),
                      typeof(Confirms), typeof(Quiets), typeof(Marks), typeof(Echoes),
                      typeof(Scales), typeof(Hushes), typeof(Remembers), typeof(Again), typeof(Hold),
-                     typeof(Heals), typeof(Grows), typeof(Guards), typeof(Spares), typeof(Halves),
-                     typeof(HalvesRegen), typeof(IsExactFor),
+                     typeof(Heals), typeof(Grows), typeof(Swaps), typeof(Weighs), typeof(Guards), typeof(Spares),
+                     typeof(Halves), typeof(HalvesRegen), typeof(IsExactFor),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -993,6 +996,39 @@ internal static class OtherMod
         {
             if (Changes == "powers" && target.IsEnemy)
                 amount++;
+        }
+    }
+
+    /// <summary>
+    ///     Gives <see cref="Spare"/> in place of Strength.
+    /// </summary>
+    [HarmonyPatch(
+        typeof(PowerCmd),
+        nameof(PowerCmd.Apply),
+        typeof(PlayerChoiceContext),
+        typeof(PowerModel),
+        typeof(Creature),
+        typeof(decimal),
+        typeof(Creature),
+        typeof(CardModel),
+        typeof(bool)
+    )]
+    private static class Swaps
+    {
+        private static void Prefix(ref PowerModel power)
+        {
+            if (power is StrengthPower && Spare is not null)
+                (power, Spare) = (Spare, null);
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyHpLost))]
+    private static class Weighs
+    {
+        private static void Postfix(Creature target, ref decimal __result)
+        {
+            if (Changes == "strength")
+                __result += target.GetPowerAmount<StrengthPower>();
         }
     }
 

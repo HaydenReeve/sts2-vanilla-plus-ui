@@ -883,7 +883,7 @@ internal static class ForecastDisplay
 
     /// <summary>
     ///     Returns how far past the bar's right end a line can reach before it comes too close to the next
-    ///     creature's bar, or to the edge of the screen.
+    ///     bar that the game hasn't turned off, or to the edge of the screen.
     /// </summary>
     private static float RoomFor(BarMarks marks)
     {
@@ -895,7 +895,8 @@ internal static class ForecastDisplay
         {
             foreach (BarMarks other in bars)
             {
-                if (other == marks || other.Listed || !other.Creature.IsAlive || !other.Bar.IsInsideTree())
+                // The game turns off the bar of a pet that nothing can target, such as your Byrdpip.
+                if (other == marks || other.Listed || !other.Creature.IsAlive || !other.Bar.IsVisibleInTree())
                     continue;
 
                 Rect2 next = AreaOf(other);

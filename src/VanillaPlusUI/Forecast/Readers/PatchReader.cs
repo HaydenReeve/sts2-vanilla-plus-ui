@@ -213,6 +213,18 @@ internal sealed class PatchReader : IReactiveReader
     }
 
     /// <summary>
+    ///     Whether another mod changes what <paramref name="method"/> answers for anyone in the
+    ///     <paramref name="combat"/> when no card is behind it.
+    /// </summary>
+    public static bool ChangesAnswer(ICombatState combat, MethodInfo method)
+    {
+        IEnumerable<object?> values = method
+            .GetParameters()
+            .Select(p => p.Name is "cardSource" or "cardPlay" ? null : CodeTracer.Unknown);
+        return combat.Creatures.Any(c => Changes(method, c, method.IsStatic ? values : values.Prepend(CodeTracer.Unknown)));
+    }
+
+    /// <summary>
     ///     Asks about <paramref name="monster"/> once until the fight changes, while it is in one.
     /// </summary>
     private static bool Keep(Creature monster, object question, Func<bool> ask)
