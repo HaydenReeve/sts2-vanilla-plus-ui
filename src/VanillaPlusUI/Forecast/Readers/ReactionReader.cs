@@ -607,6 +607,10 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
         }
     }
 
+    /// <summary>
+    ///     Returns what the game tells its hooks of <paramref name="hit"/>. A hit that did the same gives
+    ///     the same object as its result, because <see cref="FightCode"/> knows objects by identity.
+    /// </summary>
     private Dictionary<string, object?> ArgumentsOf(HitLanded hit)
     {
         Creature target = map[hit.Creature];
@@ -624,10 +628,14 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             ["dealer"] = dealer,
             ["cardSource"] = null,
             ["props"] = (int)props,
-            ["result"] = new DamageResult(target, props)
-            {
-                BlockedDamage = hit.Blocked, UnblockedDamage = hit.HpLost, WasFullyBlocked = hit.WasBlocked,
-            },
+            ["result"] = KnownAnswers.Keep(
+                combat,
+                (nameof(DamageResult), target, props, hit.Blocked, hit.HpLost, hit.WasBlocked),
+                () => new DamageResult(target, props)
+                {
+                    BlockedDamage = hit.Blocked, UnblockedDamage = hit.HpLost, WasFullyBlocked = hit.WasBlocked,
+                }
+            ),
         };
     }
 
