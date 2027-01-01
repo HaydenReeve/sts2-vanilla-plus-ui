@@ -1,7 +1,7 @@
 # Vanilla+ UI
 
 <p align="center">
-  <img src="assets/readme/hero.webp" width="100%" alt="The Ironclad facing four enemies. A line beside the Ironclad's health bar shows a loss of 5 HP, and lines above two enemies show the HP they lose.">
+  <img src="assets/readme/hero.webp" width="100%" alt="The Ironclad and four enemies. The line beside his health bar shows 5 HP lost, and above End Turn are the 58 HP he ends on.">
 </p>
 
 A Slay the Spire 2 mod that shows what the round will cost before you end your turn.
@@ -24,9 +24,11 @@ The game uses a separate `modded` save profile when a mod loads. The first time,
 
 ## The line beside a health bar
 
-The line beside your health bar starts from your current block, lists what the round does to you, and ends in the block left and the HP gained or lost. An enemy has a line when its HP will change.
+The line beside your health bar starts from your current block and lists what the round does to you. It ends in the block left, the HP gained or lost, or both.
 
-<img src="assets/readme/line.webp" width="640" alt="A health bar with 10 block. After an equals sign, a small heart shows a gain of 8 HP on the corner of a shield with 2 block left.">
+An enemy has a line when its HP will change.
+
+<img src="assets/readme/line.webp" width="640" alt="A health bar with 10 block, an attack for 8, and 8 healing. The line ends in a gain of 8 HP and 2 block left.">
 
 | You see | It means |
 | --- | --- |
@@ -35,7 +37,9 @@ The line beside your health bar starts from your current block, lists what the r
 | A heart after `=` | The HP gained or lost |
 | A skull after `=` | The creature dies, or may die when a `?` follows |
 
-Above the End Turn button is the HP you gain or lose, and then a heart with the HP you end on, or a skull when you die. The heart stands alone when your HP won't change.
+Above the End Turn button, you see the HP you gain or lose, and then a heart with the HP you end on, or a skull if you die. When your HP won't change, you see the heart alone.
+
+When a line has no room beside its health bar, it shows one total each for block, damage, and healing. If the totals don't fit either, they go under the bar. The tooltip still lists every cause.
 
 When the outcome depends on chance, each creature's line shows the result that costs it the most HP.
 
@@ -45,7 +49,7 @@ Point at the bar or the line to read the round in order. With a controller, focu
 
 When a player is about to die, the second row of the tooltip shows how much more block would save them, and the HP it would leave. The row is missing when no block can save them.
 
-<img src="assets/readme/tooltip.webp" width="640" alt="A tooltip that lists what happens as your turn ends, then what the enemies do, with your block and HP after each step.">
+<img src="assets/readme/tooltip.webp" width="640" alt="A tooltip that lists what happens as your turn ends, then what the enemies do, with your HP and any block left after each part.">
 
 The tooltip follows the game's language, in every language the game offers. AI wrote the translations. Corrections to the files in `src/VanillaPlusUI.Core/Localization/` are welcome.
 
