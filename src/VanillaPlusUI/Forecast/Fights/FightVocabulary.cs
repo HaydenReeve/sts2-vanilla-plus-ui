@@ -729,6 +729,14 @@ internal sealed class FightVocabulary
                 && !at.Steps.Any(s => s is CardBlock or MoveAttack or Hit):
                 return Each(t => new ClearBlock(t, Math.Max(0, Ask(l => l[t].Block) - (int)lost)));
 
+            // One that died before the round has left the ledger.
+            case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when command["dealer"] is Creature
+                {
+                    IsDead: true,
+                } gone
+                && IdOf(gone) is null:
+                return new Call(CodeTracer.Unknown);
+
             case (nameof(CreatureCmd), nameof(CreatureCmd.Damage)) when command is
                 {
                     Amount:
@@ -794,11 +802,11 @@ internal sealed class FightVocabulary
                 { } orbs:
                 return new Call(CodeTracer.Unknown, [orbs]);
 
-            // None of these changes HP, block, or a power by itself. While a card is played, something may answer
-            // them, which nobody follows here.
+            // Apart from a card that plays itself, none of these changes HP, block, or a power. While a card is
+            // played, something may answer them, which nobody follows here.
             case (nameof(CardPileCmd) or nameof(CardCmd) or nameof(CardSelectCmd) or nameof(PlayerCmd)
                 or nameof(RewardsCmd) or nameof(PotionCmd) or nameof(RelicCmd) or nameof(ForgeCmd), _)
-                when step != RoundStep.CardPlay:
+                when step != RoundStep.CardPlay && !UnreadEffects.ChangesHpOrBlock(method):
                 return new Call(CodeTracer.Unknown);
 
             default:

@@ -55,6 +55,7 @@ internal static class UnreadEffects
         .. hooks, nameof(AbstractModel.AfterCardExhausted), nameof(AbstractModel.AfterCardDiscarded),
         nameof(AbstractModel.AfterCardGeneratedForCombat), nameof(AbstractModel.AfterPowerAmountChanged),
         nameof(AbstractModel.AfterStarsGained), nameof(AbstractModel.AfterOrbChanneled),
+        nameof(PowerModel.AfterRemoved),
     ];
 
     /// <summary>
@@ -142,7 +143,20 @@ internal static class UnreadEffects
         m => m.DeclaringType == typeof(PowerCmd) && m.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount)
     );
 
-    private static readonly OverrideFinder triggers = new(typeof(AbstractModel).Assembly, hooks, TriggersOrb);
+    /// <summary>
+    ///     What changes HP or block, or gives a power, as it goes. Whatever takes it away follows that.
+    /// </summary>
+    private static readonly OverrideFinder endings = new(
+        typeof(AbstractModel).Assembly,
+        [nameof(PowerModel.AfterRemoved)],
+        m => ChangesHpOrBlock(m) || ReactionReader.GivesPower(m)
+    );
+
+    private static readonly OverrideFinder triggers = new(
+        typeof(AbstractModel).Assembly,
+        [.. hooks, nameof(PowerModel.AfterRemoved)],
+        TriggersOrb
+    );
 
     /// <summary>
     ///     What plays a card or attacks by itself.
@@ -356,7 +370,7 @@ internal static class UnreadEffects
         return (type.IsAssignableTo(typeof(RelicModel)) || type.IsAssignableTo(typeof(PowerModel)))
             && type.Assembly != typeof(AbstractModel).Assembly
             && !GameplayMods.IsCosmetic(type)
-            && finder.Matches(type)
+            && (finder.Matches(type) || endings.Matches(type))
             && !triggers.Matches(type)
             && !players.Matches(type);
     }
@@ -367,7 +381,16 @@ internal static class UnreadEffects
     /// </summary>
     public static bool MayGive(Type type)
     {
-        return givers.Matches(type);
+        return givers.Matches(type) || endings.Matches(type);
+    }
+
+    /// <summary>
+    ///     Whether a power of <paramref name="type"/>, which another mod adds, does something as it goes,
+    ///     in a way that <see cref="ReactionReader"/> can follow while its owner lives.
+    /// </summary>
+    public static bool ActsAsItGoes(Type type)
+    {
+        return endings.Matches(type) && MayFollow(type);
     }
 
     private static bool Acts(Type type)
@@ -375,7 +398,7 @@ internal static class UnreadEffects
         return !GameplayMods.IsCosmetic(type)
             && ((finder.Matches(type) && !ReactionReader.FollowsOrbs(type))
                 || (type.Assembly != typeof(AbstractModel).Assembly
-                    && (givers.Matches(type) || triggers.Matches(type))));
+                    && (givers.Matches(type) || triggers.Matches(type) || endings.Matches(type))));
     }
 
     /// <summary>

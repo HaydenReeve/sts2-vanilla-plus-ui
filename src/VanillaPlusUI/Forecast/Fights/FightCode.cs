@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
 using VanillaPlusUI.Core.Cards;
 using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Core.Turns;
@@ -196,7 +197,8 @@ internal sealed class FightCode
         IReadOnlyList<ForecastEffect> Do(Trace part, Ledger now)
         {
             bool forgets = (plays || isFollowed) && Forgets(part, notes);
-            if (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener))
+            if (part.Steps.Any(s => s is MoveAttack)
+                || (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener)))
                 return unread(now);
 
             IReadOnlyList<ForecastEffect> effects = Effects(part, listener, _ => [], step, notes, now);
@@ -375,13 +377,26 @@ internal sealed class FightCode
                         Id: var target,
                     },
                 } given => [CardReader.Give(given, target, model.Id.ToString(), modifiers, stages.FightContinues)],
-                // The game passes over the dead.
-                Hit hit => [new Deferred(l => [new Hit(hit.Requests.Where(r => l[r.Target].IsAlive).ToList())])],
+                // The game passes over the dead, and they deal no damage.
+                Hit hit =>
+                [
+                    new Deferred(l =>
+                        [new Hit(hit.Requests.Where(r => l[r.Target].IsAlive && IsAbleToDeal(r, l)).ToList())]
+                    ),
+                ],
                 // One that dies partway through has left, but one that starts out dead comes back.
                 Heal heal => [heal with { Revives = !ledger[heal.Target].IsAlive }],
                 _ => [(ForecastEffect)step],
             };
         }
+    }
+
+    private bool IsAbleToDeal(DamageRequest request, Ledger ledger)
+    {
+        return request.Dealer is not
+                { } dealer
+            || !ledger.Contains(dealer)
+            || ledger[dealer].IsAlive;
     }
 
     /// <summary>

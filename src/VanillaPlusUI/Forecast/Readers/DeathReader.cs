@@ -124,7 +124,12 @@ internal sealed class DeathReader : IReactiveReader
         if (doubt is not null)
             effects.Add(new LeaveOut(died.Creature, doubt));
 
-        effects.AddRange(Answers(reactions.OnDeath(ledger), nameof(AbstractModel.AfterDeath)));
+        // None of the game's own does anything to HP or block before the death.
+        IReadOnlyList<(AbstractModel Model, Creature)> answering = reactions.OnDeath(ledger).ToList();
+        effects.AddRange(
+            Answers(answering.Where(l => !LedgerListeners.IsFromGame(l.Model)), nameof(AbstractModel.BeforeDeath))
+        );
+        effects.AddRange(Answers(answering, nameof(AbstractModel.AfterDeath)));
 
         if (saver is
             { } found)
@@ -137,7 +142,10 @@ internal sealed class DeathReader : IReactiveReader
             effects.AddRange(Answers(asked, nameof(AbstractModel.AfterPotionUsed)));
         }
         else
+        {
+            effects.AddRange(reactions.OnLoss(creature, step, ledger));
             effects.AddRange(Others(creature, ledger).Select(o => new Kill(o, null, died.Forced)));
+        }
 
         return effects;
 

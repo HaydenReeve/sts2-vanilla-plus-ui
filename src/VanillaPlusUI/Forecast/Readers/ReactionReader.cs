@@ -35,8 +35,9 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
 {
     private static readonly OverrideFinder deaths = new(
         typeof(AbstractModel).Assembly,
-        [nameof(AbstractModel.AfterDeath)],
-        m => m.DeclaringType == typeof(CreatureCmd)
+        [nameof(AbstractModel.BeforeDeath), nameof(AbstractModel.AfterDeath)],
+        m => UnreadEffects.ChangesHpOrBlock(m)
+            || m.DeclaringType == typeof(CreatureCmd)
             || m.DeclaringType == typeof(PowerCmd)
             || m.Name is nameof(MonsterModel.SetMoveImmediate) or nameof(AbstractModel.AssertMutable)
     );
@@ -415,6 +416,19 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     }
 
     /// <summary>
+    ///     Returns a mark for each power from another mod that does something as <paramref name="dead"/>
+    ///     loses it. Nobody follows that, because the game has often taken them out of the fight by then.
+    /// </summary>
+    public IEnumerable<ForecastEffect> OnLoss(Creature dead, RoundStep step, Ledger ledger)
+    {
+        CreatureState state = ledger[CreatureMap.IdOf(dead)];
+        return dead
+            .Powers.Concat(listeners.Gained(state, UnreadEffects.ActsAsItGoes))
+            .Where(p => UnreadEffects.ActsAsItGoes(p.GetType()) && state.PowerAmount(PowerKeys.Of(p)) != 0)
+            .SelectMany(p => Unknown(p, nameof(PowerModel.AfterRemoved), step, ledger));
+    }
+
+    /// <summary>
     ///     Returns what the game asks in <paramref name="hook"/> of an orb, or tells there.
     /// </summary>
     public IEnumerable<(AbstractModel Model, Creature Holder)> OnOrbs(string hook, Ledger ledger)
@@ -479,7 +493,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
     /// </summary>
     public static bool Follows(string hook)
     {
-        return followed.Contains(hook);
+        return followed.Contains(hook) || hook == nameof(PowerModel.AfterRemoved);
     }
 
     private static bool GivesForHits(Type type)
@@ -531,7 +545,7 @@ internal sealed class ReactionReader : IEffectReader, IReactiveReader
             && AnswerHooks.Any(ModelCode.AnswersOf(model).ContainsKey);
     }
 
-    private static bool GivesPower(MethodBase method)
+    internal static bool GivesPower(MethodBase method)
     {
         return method.DeclaringType == typeof(PowerCmd)
             && method.Name is nameof(PowerCmd.Apply) or nameof(PowerCmd.ModifyAmount);
