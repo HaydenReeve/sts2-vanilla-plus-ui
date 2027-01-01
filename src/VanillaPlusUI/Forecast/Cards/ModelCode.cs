@@ -399,11 +399,15 @@ internal static class ModelCode
     }
 
     /// <summary>
-    ///     Whether a mod's model may move a card before the round is over. Only a mod knows of a pile of its
-    ///     own, so without one, cards leave the game's piles alone.
+    ///     Whether a mod's model may take a card from a pile of a mod's own before the round is over. Only a
+    ///     mod knows of such a pile, so without the model, or a mod's card that <paramref name="played"/>
+    ///     may put in it, cards only leave the game's piles.
     /// </summary>
     private static bool MayTakeFromOwnPile(ICombatState combat, bool again, PlayedCard? played)
     {
+        if (!HoldsCardInOwnPile(combat) && (played is null || LedgerListeners.IsFromGame(played.Card)))
+            return false;
+
         Terms terms = new() { LeavesDraws = !Draws.MayCome(combat, played) };
         return combat
             .IterateHookListeners()
@@ -412,6 +416,16 @@ internal static class ModelCode
                 && UnreadEffects.MayMoveCards(l.GetType())
                 && Follow(l, combat, again, played, terms)
             );
+    }
+
+    /// <summary>
+    ///     Whether a mod has put a card in a pile that the game itself doesn't have.
+    /// </summary>
+    private static bool HoldsCardInOwnPile(ICombatState combat)
+    {
+        return combat
+            .Players.SelectMany(p => p.PlayerCombatState?.AllPiles ?? [])
+            .Any(p => p.Cards.Count > 0 && !Enum.IsDefined(p.Type));
     }
 
     /// <summary>
