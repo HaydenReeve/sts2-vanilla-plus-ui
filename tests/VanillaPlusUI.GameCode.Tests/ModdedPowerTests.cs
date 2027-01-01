@@ -46,7 +46,7 @@ public class ModdedPowerTests
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
         typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
-        typeof(KeepsakePower), typeof(GrudgePower),
+        typeof(KeepsakePower), typeof(GrudgePower), typeof(SpitePower),
     ];
 
     /// <summary>
@@ -192,15 +192,18 @@ public class ModdedPowerTests
 
     /// <summary>
     ///     Doom kills the enemy as its turn ends, when no hit is left to meet the block. Poison kills it
-    ///     before the other enemy attacks.
+    ///     before the other enemy attacks. The game lets nobody who has died deal damage, unless they are
+    ///     brought back first.
     /// </summary>
     [GameTheory]
-    [InlineData(typeof(DoomPower), 60)]
-    [InlineData(typeof(PoisonPower), 74)]
-    public void BlockForADeathIsForecast(Type killer, int left)
+    [InlineData(typeof(KeepsakePower), typeof(DoomPower), 60)]
+    [InlineData(typeof(KeepsakePower), typeof(PoisonPower), 74)]
+    [InlineData(typeof(GrudgePower), typeof(PoisonPower), 70)]
+    [InlineData(typeof(SpitePower), typeof(PoisonPower), 56)]
+    public void WhatADeathBringsIsForecast(Type answer, Type killer, int left)
     {
         using Fight fight = new(2);
-        fight.Give<KeepsakePower>(fight.Enemies[0], 4);
+        fight.Give(fight.Enemies[0], answer, 4);
         fight.Give(fight.Enemies[0], killer, 999);
 
         CreatureForecast you = fight.Forecast()!.For(CreatureMap.IdOf(fight.You));
@@ -209,24 +212,6 @@ public class ModdedPowerTests
         you.NotPreviewed.ShouldBeEmpty();
         comparison.Differences.ShouldBeEmpty();
         fight.You.CurrentHp.ShouldBe(left);
-    }
-
-    /// <summary>
-    ///     The game lets nobody who has died deal damage.
-    /// </summary>
-    [GameFact]
-    public void DamageFromTheDeadIsNotForecast()
-    {
-        using Fight fight = new(2);
-        fight.Give<GrudgePower>(fight.Enemies[0], 4);
-        fight.Give<PoisonPower>(fight.Enemies[0], 999);
-
-        CreatureForecast you = fight.Forecast()!.For(CreatureMap.IdOf(fight.You));
-        Comparison comparison = fight.Play();
-
-        you.NotPreviewed.ShouldBeEmpty();
-        comparison.Differences.ShouldBeEmpty();
-        fight.You.CurrentHp.ShouldBe(70);
     }
 
     /// <summary>
@@ -454,6 +439,32 @@ public class ModdedPowerTests
         {
             if (creature == Owner && Applier is not null)
                 await CreatureCmd.Damage(choiceContext, Applier, new DamageVar(Amount, ValueProp.Unpowered), Owner);
+        }
+    }
+
+    /// <summary>
+    ///     Brings its owner back from death, who then hurts whoever applied it.
+    /// </summary>
+    private sealed class SpitePower : PowerModel
+    {
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override bool ShouldDie(Creature creature)
+        {
+            return creature != Owner;
+        }
+
+        public override async Task AfterPreventingDeath(Creature creature)
+        {
+            await CreatureCmd.Heal(Owner, 5m);
+            if (Applier is not null)
+                await CreatureCmd.Damage(
+                    new BlockingPlayerChoiceContext(),
+                    Applier,
+                    new DamageVar(Amount, ValueProp.Unpowered),
+                    Owner
+                );
         }
     }
 
