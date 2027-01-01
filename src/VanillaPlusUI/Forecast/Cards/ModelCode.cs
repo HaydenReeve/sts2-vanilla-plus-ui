@@ -1092,7 +1092,7 @@ internal static class ModelCode
     ///     Whether the forecast runs the hook itself. Only the game's own stages are sure to change
     ///     nothing when they are asked.
     /// </summary>
-    private static bool IsStage(MethodInfo hook)
+    public static bool IsStage(MethodInfo hook)
     {
         return stages.Contains(hook.Name) && hook.DeclaringType!.Assembly == typeof(AbstractModel).Assembly;
     }

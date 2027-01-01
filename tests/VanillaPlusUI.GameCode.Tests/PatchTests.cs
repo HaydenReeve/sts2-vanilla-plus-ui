@@ -126,15 +126,18 @@ public sealed class PatchTests : IDisposable
     }
 
     /// <summary>
-    ///     The other mod heals as a power for a time ends, in the code that each such power inherits.
+    ///     The other mod heals as a power for a time ends, in the code that each such power inherits. Or it
+    ///     changes what Artifact answers, which the forecast asks the power itself.
     /// </summary>
-    [GameFact]
-    public void APatchOnAHookThatAPowerInheritsLeavesTheMark()
+    [GameTheory]
+    [InlineData(typeof(FlexPotionPower), "lent")]
+    [InlineData(typeof(ArtifactPower), "artifact")]
+    public void APatchThatNobodyElseAsksAboutLeavesTheMark(Type power, string changes)
     {
         using Fight fight = new();
         Fight.SetHp(fight.You, 40, 80);
-        fight.Give<FlexPotionPower>(fight.You, 5);
-        OtherMod.Changes = "lent";
+        fight.Give(fight.You, power, 5);
+        OtherMod.Changes = changes;
 
         Comparison comparison = fight.Play();
 
@@ -553,7 +556,7 @@ internal static class OtherMod
                      typeof(Confirms), typeof(Quiets), typeof(Marks), typeof(Echoes),
                      typeof(Scales), typeof(Hushes), typeof(Remembers), typeof(Again), typeof(Hold),
                      typeof(Heals), typeof(Grows), typeof(Swaps), typeof(Weighs),
-                     typeof(SparkGrows), typeof(SparkEnds), typeof(LentEnds),
+                     typeof(SparkGrows), typeof(SparkEnds), typeof(LentEnds), typeof(Lets),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -948,6 +951,16 @@ internal static class OtherMod
         {
             if (Changes == "spark" && power == __instance)
                 __result = CreatureCmd.Heal(__instance.Owner, 1m);
+        }
+    }
+
+    [HarmonyPatch(typeof(ArtifactPower), nameof(ArtifactPower.TryModifyPowerAmountReceived))]
+    private static class Lets
+    {
+        private static void Postfix(ref bool __result)
+        {
+            if (Changes == "artifact")
+                __result = false;
         }
     }
 

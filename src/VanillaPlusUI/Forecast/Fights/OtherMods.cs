@@ -403,13 +403,15 @@ internal static class OtherMods
 
     /// <summary>
     ///     Whether <paramref name="method"/> is a hook of a model, and <paramref name="patched"/> belongs to
-    ///     another one. A model that inherits the hook has its own copy of the same method.
+    ///     another one that somebody else asks about. Nobody asks about a stage, because the forecast runs
+    ///     it. A model that inherits the hook has its own copy of the same method.
     /// </summary>
     private static bool IsApart(MethodBase patched, MethodBase method)
     {
         return IsHook(method)
             && !patched.HasSameMetadataDefinitionAs(method)
-            && patched != Instruction.BodyOf(method);
+            && patched != Instruction.BodyOf(method)
+            && !(patched is MethodInfo other && ModelCode.IsStage(other));
     }
 
     private static bool IsHook(MethodBase called)
