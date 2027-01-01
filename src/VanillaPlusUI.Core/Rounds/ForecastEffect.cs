@@ -30,8 +30,8 @@ public sealed record Hit(IReadOnlyList<DamageRequest> Requests) : ForecastEffect
     internal IReadOnlyList<LedgerEvent> Earlier { get; init; } = [];
 
     /// <summary>
-    ///     The state before something answered the first of these ahead, if anything did. The game works out
-    ///     the damage from that.
+    ///     The state before something answered the first of these ahead, if anything did. The game works
+    ///     out the damage from that.
     /// </summary>
     internal Ledger? Unanswered { get; init; }
 

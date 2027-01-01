@@ -26,8 +26,8 @@ public sealed class DamageResolver
     /// <summary>
     ///     Applies the hit, adds the events it caused to <paramref name="events"/> in order, and returns
     ///     the new ledger. A dead creature takes the hit as if it still stood, and the hit changes only
-    ///     its block and its aftermath. <paramref name="unanswered"/> is the state before something answered
-    ///     the hit, if anything did, and the damage goes by that.
+    ///     its block and its aftermath. <paramref name="unanswered"/> is the state before something
+    ///     answered the hit, if anything did, and the damage goes by that.
     /// </summary>
     public Ledger Resolve(Ledger ledger, DamageRequest request, List<LedgerEvent> events, Ledger? unanswered = null)
     {

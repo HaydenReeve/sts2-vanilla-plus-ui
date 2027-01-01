@@ -311,7 +311,7 @@ public sealed class RetaliationReader : IReactiveReader
     public IEnumerable<ForecastEffect> ReactAhead(DamageRequest hit, RoundStep step, Ledger ledger)
     {
         return hit.Dealer is
-            { } dealer
+                { } dealer
             && hit.Flags.IsPoweredAttack()
             && ledger[hit.Target].PowerAmount(thorns) is var spikes and > 0
                 ? [effects.HitBack(hit.Target, dealer, spikes, thorns)]
