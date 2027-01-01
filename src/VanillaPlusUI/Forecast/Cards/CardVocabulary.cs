@@ -534,8 +534,8 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
     /// <summary>
     ///     Whether <paramref name="steps"/> may change <paramref name="power"/>. A power that they give does
-    ///     when it is the same one, and Artifact goes down for a debuff. Anything may when something answers
-    ///     the power that they give.
+    ///     when it is the same one, and <see cref="ArtifactPower"/> goes down for a debuff. Anything may when
+    ///     something answers the power that they give.
     /// </summary>
     private bool MayChange(IEnumerable<object> steps, PowerModel power)
     {

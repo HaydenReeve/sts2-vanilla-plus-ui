@@ -127,7 +127,7 @@ public sealed class PatchTests : IDisposable
 
     /// <summary>
     ///     The other mod heals as a power for a time ends, in the code that each such power inherits. Or it
-    ///     changes what Artifact answers, which the forecast asks the power itself.
+    ///     changes what <see cref="ArtifactPower"/> answers, which the forecast asks the power itself.
     /// </summary>
     [GameTheory]
     [InlineData(typeof(FlexPotionPower), "lent")]
