@@ -469,7 +469,17 @@ internal sealed class Fight : IDisposable
     /// </summary>
     public ForecastRun Preview(CardModel card)
     {
-        ForecastRun run = Start(card, null);
+        KnownAnswers.EndMoment();
+        return PreviewNext(card);
+    }
+
+    /// <summary>
+    ///     Runs the same while nothing has changed since the last forecast, as when the player looks from
+    ///     one card to the next.
+    /// </summary>
+    public ForecastRun PreviewNext(CardModel card)
+    {
+        ForecastRun run = Continue(card, null);
         run.Advance(TimeSpan.MaxValue);
         return run;
     }
@@ -480,8 +490,13 @@ internal sealed class Fight : IDisposable
     /// </summary>
     private ForecastRun Start(CardModel? card, Creature? target, params IEffectReader[] extra)
     {
-        ForecastRun? run = null;
         KnownAnswers.EndMoment();
+        return Continue(card, target, extra);
+    }
+
+    private ForecastRun Continue(CardModel? card, Creature? target, params IEffectReader[] extra)
+    {
+        ForecastRun? run = null;
 
         for (int i = 0; i < 100 && !TryStart(); i++)
         {
