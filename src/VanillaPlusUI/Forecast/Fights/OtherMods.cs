@@ -391,7 +391,7 @@ internal static class OtherMods
         {
             return PatchesBehind(method)
                 .GroupBy(p => p.Mod)
-                .Select(mod => Deciding(mod.ToList()))
+                .Select(mod => Deciding(mod.ToList(), method))
                 .Where(mod => mod.Count > 0)
                 .ToList();
         }
@@ -426,16 +426,17 @@ internal static class OtherMods
     }
 
     /// <summary>
-    ///     Returns those of a mod's <paramref name="patches"/> that may do something, and those that write
-    ///     what these read.
+    ///     Returns those of a mod's <paramref name="patches"/> that may do something when the game calls
+    ///     <paramref name="method"/>, and those that write what these read. A call to one hook of a model
+    ///     runs none of the patches on its others.
     /// </summary>
-    private static IReadOnlyList<Patch> Deciding(IReadOnlyList<Patch> patches)
+    private static IReadOnlyList<Patch> Deciding(IReadOnlyList<Patch> patches, MethodBase method)
     {
         // Nothing reads around a change to the code itself, so such a mod needs no more to be in doubt.
         if (patches.Any(p => p.Method is null))
             return patches;
 
-        HashSet<Patch> deciding = [.. patches.Where(p => !IsHarmless(p.Method!))];
+        HashSet<Patch> deciding = [.. patches.Where(p => !IsHarmless(p.Method!) && !IsApart(p.On, method))];
         int count;
 
         do
@@ -454,6 +455,28 @@ internal static class OtherMods
         } while (deciding.Count > count);
 
         return patches.Where(deciding.Contains).ToList();
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="method"/> is a hook of a model, and <paramref name="patched"/> belongs to
+    ///     another one that somebody else asks about. Nobody asks about a stage, because the forecast runs
+    ///     it. A model that inherits the hook has its own copy of the same method.
+    /// </summary>
+    private static bool IsApart(MethodBase patched, MethodBase method)
+    {
+        return IsHook(method)
+            && !patched.HasSameMetadataDefinitionAs(method)
+            && patched != Instruction.BodyOf(method)
+            && !(patched is MethodInfo other && ModelCode.IsStage(other));
+    }
+
+    private static bool IsHook(MethodBase called)
+    {
+        return called is MethodInfo
+            {
+                IsVirtual: true,
+            } hook
+            && hook.GetBaseDefinition().DeclaringType == typeof(AbstractModel);
     }
 
     /// <summary>
@@ -512,15 +535,6 @@ internal static class OtherMods
         }
 
         return found.SelectMany(m => new[] { m, Instruction.BodyOf(m) }).Distinct().ToList();
-
-        static bool IsHook(MethodBase called)
-        {
-            return called is MethodInfo
-                {
-                    IsVirtual: true,
-                } hook
-                && hook.GetBaseDefinition().DeclaringType == typeof(AbstractModel);
-        }
 
         // Harmony patches a generic method by its definition.
         static MethodBase Definition(MethodBase called)
@@ -972,7 +986,10 @@ internal static class OtherMods
                     states.Clear();
 
                 on = patch.On;
-                Trace? next = patch.Method is null ? null : PassBy(patch.Method, on, now, states, last);
+                Trace? next = patch.Method is null
+                    ? null
+                    : PassBy(patch.Method, on, now, states, last) ?? NotesApart(patch.Method, on, now, last);
+
                 if (next is null)
                 {
                     ForecastLog.Meets(patch.Method, on);
@@ -988,6 +1005,22 @@ internal static class OtherMods
 
             from = last;
         }
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="from"/> with what <paramref name="patch"/> may have written down in an
+    ///     earlier hook, or <see langword="null"/> when that can't be read or <paramref name="on"/> isn't
+    ///     another hook of the same model. This call leaves out whatever else the patch does there.
+    /// </summary>
+    private static Trace? NotesApart(MethodInfo patch, MethodBase on, Situation now, Trace? from)
+    {
+        return IsApart(on, now.Called)
+            && CodeOf(patch) is
+            {
+                IsRead: true,
+            } code
+                ? (from ?? new Trace(now.At.Steps, null, now.At.Memory)).Forget(code.Notes)
+                : null;
     }
 
     /// <summary>
