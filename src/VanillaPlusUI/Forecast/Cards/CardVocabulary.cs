@@ -43,7 +43,10 @@ namespace VanillaPlusUI.Forecast.Cards;
 /// <param name="card">
 ///     The card being played, or <see langword="null"/> to read code without looking at the fight.
 /// </param>
-internal sealed class CardVocabulary(CardModel? card) : ICallReader
+/// <param name="again">
+///     How something plays the card by itself, or <see langword="null"/> when its owner does.
+/// </param>
+internal sealed class CardVocabulary(CardModel? card, AutoPlayed? again = null) : ICallReader
 {
     /// <summary>
     ///     Whether each command that the vocabulary doesn't name only shows something.
@@ -154,7 +157,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     ///     What is paid for the card, or <see langword="null"/> when something may pay with more stars for
     ///     the energy that the card is short of.
     /// </summary>
-    public ResourceInfo? Paid { get; } = card is null ? null : PriceOf(card);
+    public ResourceInfo? Paid { get; } = card is null ? null : again is null ? PriceOf(card) : FreeOf(card);
 
     /// <summary>
     ///     Whether the card still costs what it does in the live fight.
@@ -241,7 +244,7 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 return new Call(energyToSpend);
 
             case "get_LastStarsSpent" when card is not null && arguments[0] == card:
-                return new Call(Paid?.StarsSpent ?? CodeTracer.Unknown);
+                return new Call(Paid?.StarValue ?? CodeTracer.Unknown);
 
             // A card brings no Osty to a player who has none.
             case "get_Osty" when arguments[0] is Player keeper:
@@ -316,14 +319,14 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 _ => true,
             },
             PowerModel power => !(acted && MayChange(at.Steps, power))
-                || field.Name is "_owner" or "_applier" or "_target" or "_dynamicVars",
+                || field.Name is "_owner" or "_applier" or "_target" or "_dynamicVars" or "_internalData",
             CombatHistory => !acted && !Played,
             CardPile => field.Name != "_cards",
             // The card's cost is still to pay in the live fight.
             PlayerCombatState => field.Name is not ("_energy" or "_stars"),
             // What an orb has charged or spent, and what a player holds, is in the ledger alone by then.
             OrbQueue or OrbModel => field.DeclaringType!.IsAssignableFrom(typeof(OrbModel))
-                || !(acted && at.Steps.Any(s => s is CardOrbs)),
+                || !(acted && at.Steps.Any(s => s is CardOrbs or EarlierChanges)),
             CombatState => !damaged || field.Name is not ("_enemies" or "_allies"),
             _ => !(answered && (Notes?.MayBeIn(field) ?? ReactionReader.MayNoteAnAnswer(field))),
         };
@@ -349,11 +352,11 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
 
     /// <summary>
     ///     Whether <paramref name="step"/> evokes an orb, or gives a power that something may answer. Either
-    ///     can change the HP and the block of anyone.
+    ///     can change the HP and the block of anyone, as what came before the card may have.
     /// </summary>
     public bool IsAnswered(object step)
     {
-        return step is CardOrbs
+        return step is CardOrbs or EarlierChanges
             || step is CardPower
             && (answersPowers ??= Listeners.OfType<AbstractModel>().Any(ReactionReader.AnswersPowers));
     }
@@ -564,11 +567,12 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// <summary>
     ///     Whether <paramref name="step"/> may damage <paramref name="creature"/>, which can use up its
     ///     stacks or take all its powers with it when it dies. An evoked orb can hit any enemy, and the orbs
-    ///     may have something give anyone a power.
+    ///     may have something give anyone a power. What came before the card may have done either.
     /// </summary>
     private bool MayHit(object step, Creature creature)
     {
-        return (step is CardOrbs && (creature.IsEnemy || OrbsGivePowers()))
+        return step is EarlierChanges
+            || (step is CardOrbs && (creature.IsEnemy || OrbsGivePowers()))
             || step is CardDamage
             {
                 Target: var target,
@@ -581,7 +585,8 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
     /// </summary>
     private object ReadPile(CardPile? pile)
     {
-        return pile is null || card is null || Moves.MovesCards || Played ? CodeTracer.Unknown :
+        return pile is null || card is null || Moves.MovesCards || Played || again?.HasSamePiles == false
+            ? CodeTracer.Unknown :
             !Started ? pile.Cards.ToArray<object?>() :
             pile.Type == PileType.Play ? pile.Cards.Append(card).ToArray<object?>() :
             pile.Cards.Where(c => c != card).ToArray<object?>();
@@ -872,6 +877,21 @@ internal sealed class CardVocabulary(CardModel? card) : ICallReader
                 StarsSpent = stars,
                 StarValue = stars,
             };
+    }
+
+    /// <summary>
+    ///     Returns what the game notes for <paramref name="card"/> when it plays itself, which takes
+    ///     nothing. One that costs X goes by all that its owner has left.
+    /// </summary>
+    private static ResourceInfo FreeOf(CardModel card)
+    {
+        return new ResourceInfo
+        {
+            EnergySpent = 0,
+            EnergyValue = EnergyFor(card),
+            StarsSpent = 0,
+            StarValue = Math.Max(0, card.GetStarCostWithModifiers()),
+        };
     }
 
     /// <summary>

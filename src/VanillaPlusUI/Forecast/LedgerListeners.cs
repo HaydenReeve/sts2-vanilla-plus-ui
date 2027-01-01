@@ -104,14 +104,14 @@ internal sealed class LedgerListeners
     private HookStates lastStates;
 
     /// <summary>
-    ///     The damage of each hit, by the card that modifiers see on it and the listeners asked.
+    ///     The damage of each hit, by the listeners asked.
     /// </summary>
-    public Dictionary<(DamageRequest, CardModel?, HookStates), decimal> Damages { get; } = new();
+    public Dictionary<(DamageRequest, HookStates), decimal> Damages { get; } = new();
 
     /// <summary>
     ///     The HP that each amount of a hit comes to in one phase, and the powers that changed it.
     /// </summary>
-    public Dictionary<(DamageRequest, CardModel?, CreatureId, decimal, HpLossPhase, HookStates),
+    public Dictionary<(DamageRequest, CreatureId, decimal, HpLossPhase, HookStates),
         (decimal Result, IReadOnlyList<PowerRef> Spenders)> HpLosses { get; } = new();
 
     /// <summary>

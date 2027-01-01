@@ -127,6 +127,7 @@ internal static class Headless
                      .Concat(CardPowerTests.Added)
                      .Concat(HoveredCardTests.Added)
                      .Concat(ModdedRelicTests.Added)
+                     .Concat(ReplayTests.Added)
                      .Concat(WaningPowerTests.Added)
                      .Append(CostTests.Added)
                      .Append(MismatchTests.Added))

@@ -275,6 +275,61 @@ public class ForecastRunTests
         Assert.InRange(slices, 1, ForecastRunner.MAX_STEPS / 4);
     }
 
+    [Fact]
+    public void ACardThatPlaysItselfIsAnsweredByItsOwnReactors()
+    {
+        LambdaReactor round = Reactor(enemyA, 1);
+        LambdaReactor card = Reactor(enemyC, 2);
+        Hit hit = new(new DamageRequest(enemyB, 4));
+        StepReader effects = new(
+            RoundStep.PlayerTurnEnd,
+            you,
+            _ => [hit, new AutoPlay("CARD", [hit, hit], [card]), hit]
+        );
+
+        ForecastResult result = Run(start, [effects], [round]);
+
+        Assert.Equal(5 - 2, result.For(enemyA).Likeliest.Hp);
+        Assert.Equal(9 - 4, result.For(enemyC).Likeliest.Hp);
+
+        LambdaReactor Reactor(CreatureId target, int amount)
+        {
+            return new LambdaReactor((change, _) => change is HpLost lost && lost.Creature == enemyB
+                ? [new Hit(new DamageRequest(target, amount))]
+                : []
+            );
+        }
+    }
+
+    [Fact]
+    public void ACardThatPlaysItselfAndCannotBeReadLeavesEveryoneInDoubt()
+    {
+        StepReader effects = new(
+            RoundStep.PlayerTurnEnd,
+            you,
+            _ => [new AutoPlay("CARD", [new NotPreviewed("HIT")], []), new Hit(new DamageRequest(enemyC, 2))]
+        );
+
+        ForecastResult result = Run(start, [effects]);
+
+        Assert.All(result.Creatures.Values, c => Assert.Equal(["CARD"], c.NotPreviewed));
+        Assert.Equal(7, result.For(enemyC).Likeliest.Hp);
+    }
+
+    [Fact]
+    public void ACardThatPlaysItselfMayGoByACreatureInDoubt()
+    {
+        StepReader effects = new(
+            RoundStep.PlayerTurnEnd,
+            you,
+            _ => [new LeaveOut(you, "BLOCK"), new AutoPlay("CARD", [new Hit(new DamageRequest(enemyC, 2))], [])]
+        );
+
+        ForecastResult result = Run(start, [effects]);
+
+        Assert.Equal(["CARD"], result.For(enemyC).NotPreviewed);
+    }
+
     private static ForecastRunner BranchingRound()
     {
         StepReader orbs = new(

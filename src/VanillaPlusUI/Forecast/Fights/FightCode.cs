@@ -59,10 +59,16 @@ internal sealed class FightCode
     public OrbEffects? Orbs { get; set; }
 
     /// <summary>
-    ///     What the card being previewed may have written down by the time something answers it. See
-    ///     <see cref="PlayedCard.InDoubt"/>.
+    ///     Plays the cards that the code plays by itself. This is <see langword="null"/> while a card is
+    ///     previewed, because that one would change what the other meets, and everyone is in doubt.
     /// </summary>
-    public ImmutableDictionary<(object Holder, object Name), object?> InDoubt { get; init; } = Trace.Empty.Memory;
+    public AutoPlays? AutoPlays { get; set; }
+
+    /// <summary>
+    ///     What a card that has been played may have written down by the time something answers it or the
+    ///     round goes on. See <see cref="PlayedCard.InDoubt"/>.
+    /// </summary>
+    public ImmutableDictionary<(object Holder, object Name), object?> InDoubt { get; set; } = Trace.Empty.Memory;
 
     /// <summary>
     ///     Creates a reader of the code in one fight.
@@ -201,6 +207,7 @@ internal sealed class FightCode
 
         IReadOnlyList<ForecastEffect> Do(Trace part, Ledger now)
         {
+            part = LeaveOwnData(part, listener, step);
             bool forgets = (plays || isFollowed) && Forgets(part, notes);
             if (plays ? forgets || GivesUnread(part) : isFollowed && GivesOthers(part, listener))
                 return unread(now);
@@ -219,6 +226,25 @@ internal sealed class FightCode
                 ? unread(now)
                 : effects;
         }
+    }
+
+    /// <summary>
+    ///     Returns <paramref name="trace"/> without what <paramref name="listener"/> has written in the data
+    ///     that is its alone. Its later hooks read that as <see cref="InDoubt"/>, and none of them may ask
+    ///     for it again in the round.
+    /// </summary>
+    private Trace LeaveOwnData(Trace trace, AbstractModel listener, RoundStep step)
+    {
+        if (step == RoundStep.CardPlay
+            || !UnreadEffects.MayFollow(listener.GetType())
+            || listener is not PowerModel power
+            || LedgerListeners.DataOf(power) is not
+                { } data
+            || ModelCode.HasStages(power.GetType()))
+            return trace;
+
+        InDoubt = InDoubt.SetItems(Trace.Empty.Or(trace).Memory.Where(m => m.Key.Holder == data));
+        return trace with { Memory = trace.Memory.RemoveRange(trace.Memory.Keys.Where(k => k.Holder == data)) };
     }
 
     private static bool IsLeft(ForecastEffect effect, Ledger ledger)
@@ -378,6 +404,10 @@ internal sealed class FightCode
             {
                 MoveAttack hits => attack(hits),
                 OrbCommand command => [Orbs!.Do(command, at)],
+                CardAgain card =>
+                [
+                    new Deferred(l => AutoPlays?.Play(card, model, l) ?? AutoPlays.InDoubt(model, l)),
+                ],
                 CardStep
                 {
                     Target: CardTarget.One

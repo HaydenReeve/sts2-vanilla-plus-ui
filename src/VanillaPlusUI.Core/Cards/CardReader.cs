@@ -123,7 +123,15 @@ public sealed class CardReader : IEffectReader
         CreatureId? dealer = damage.Source is null ? damage.Dealer ?? play.Owner : null;
         DamageFlags flags = Flags(damage, damage.Flags);
         string source = damage.Source ?? play.CardId;
-        return new Hit(targets.Select(t => new DamageRequest(t, damage.Amount, dealer, flags, source)).ToList());
+        return new Hit(
+            targets
+                .Select(t => new DamageRequest(t, damage.Amount, dealer, flags, source)
+                    {
+                        Card = damage.FromCard ? play.Card : null,
+                    }
+                )
+                .ToList()
+        );
     }
 
     private static DamageFlags Flags(CardStep step, DamageFlags flags)

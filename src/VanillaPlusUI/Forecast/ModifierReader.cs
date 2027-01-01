@@ -43,7 +43,7 @@ internal sealed class ModifierReader : IModifierReader
     public IReadOnlyList<Modifier> OfDamage(DamageRequest request, Ledger ledger)
     {
         return Read(
-            (request, damage.Card(request)),
+            request,
             request.Amount,
             listeners.ForDamage(ledger),
             states => (damage.ModifyDamage(request, states, out IEnumerable<AbstractModel> changed), Count(changed))
@@ -60,7 +60,7 @@ internal sealed class ModifierReader : IModifierReader
     )
     {
         return Read(
-            (request, damage.Card(request), receiver, amount, phase),
+            (request, receiver, amount, phase),
             amount,
             listeners.For(ledger),
             states => (
