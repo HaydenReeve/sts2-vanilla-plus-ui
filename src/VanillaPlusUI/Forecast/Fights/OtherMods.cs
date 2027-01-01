@@ -142,6 +142,7 @@ internal static class OtherMods
         doubts.Clear();
         codes.Clear();
         unanswered.Clear();
+        CallScopes.Forget();
         ModelCode.Forget();
         KnownAnswers.Forget();
     }
@@ -249,9 +250,53 @@ internal static class OtherMods
             .Any(c => patches.Any(mod => at
                     .LookAll(() => OrbsAround(c, mod))
                     .Select(orbs => new Situation(method, arguments, c, card, at, orbs))
-                    .Any(now => !(canChangeCall ? OnlyChangeCall(mod, now) : PassBy(mod, now)))
+                    .Any(now => canChangeCall ? !OnlyChangeCall(mod, now) : PassBy(mod, now) is null)
                 )
             );
+    }
+
+    /// <summary>
+    ///     Whether no patch around a call has filled in <paramref name="scope"/> by then, which a mod keeps
+    ///     for the length of a call. <paramref name="isAnswer"/> says that the call may come from inside one
+    ///     of the game's commands.
+    /// </summary>
+    public static bool IsUnset(FieldInfo scope, ICombatState? combat, bool isAnswer, ITracePoint at)
+    {
+        return combat is not null
+            && CallScopes.Of(scope) is
+                { } filling
+            && !(isAnswer && filling.InCommands)
+            && at
+                .LookAll(() => combat.Creatures)
+                .All(c => filling.Around.All(on => LeavesUnset(scope, on, (Creature)c!, at)));
+    }
+
+    /// <summary>
+    ///     Whether the patches on <paramref name="around"/> leave <paramref name="scope"/> alone when the
+    ///     game calls it for <paramref name="creature"/>.
+    /// </summary>
+    private static bool LeavesUnset(FieldInfo scope, MethodBase around, Creature creature, ITracePoint at)
+    {
+        List<Patch> there = PatchesOn(around)
+            .Where(p => p.Module == scope.Module)
+            .Select(p => new Patch(around, p.ReturnType == typeof(IEnumerable<CodeInstruction>) ? null : p, p.Module))
+            .ToList();
+        IEnumerable<object?> arguments = around.GetParameters().Select(_ => CodeTracer.Unknown);
+        Trace held = new(at.Steps, null, at.Memory);
+
+        if (!around.IsStatic)
+        {
+            Stub called = new(around.DeclaringType);
+            arguments = arguments.Prepend(called);
+            if (AccessTools.Field(around.DeclaringType, "_owner") is
+                { } owner)
+                held = held.With(called, owner.Name, owner.FieldType == typeof(Creature) ? creature : creature.Player);
+        }
+
+        Situation now = new(around, arguments.ToList(), creature, null, at, CodeTracer.Unknown);
+        return PassBy(there, now, held) is
+            { } left
+            && !left.Memory.Keys.Any(k => scope.Equals(k.Name));
     }
 
     /// <summary>
@@ -403,7 +448,7 @@ internal static class OtherMods
     /// <summary>
     ///     Returns the patches of gameplay mods on <paramref name="method"/>, in the order they run.
     /// </summary>
-    private static IReadOnlyList<MethodInfo> PatchesOn(MethodBase method)
+    internal static IReadOnlyList<MethodInfo> PatchesOn(MethodBase method)
     {
         return Harmony.GetPatchInfo(method) is
             { } info
@@ -896,14 +941,12 @@ internal static class OtherMods
     }
 
     /// <summary>
-    ///     Whether none of a mod's <paramref name="patches"/> does anything in <paramref name="now"/>, and
-    ///     the game's own code runs. What they write down for each other can hold anything by the time
-    ///     they run again.
+    ///     Returns what a mod's <paramref name="patches"/> leave in <paramref name="now"/>, or
+    ///     <see langword="null"/> when one does something, or keeps the game's own code from running. What
+    ///     they write down for each other can hold anything by the time they run again.
     /// </summary>
-    private static bool PassBy(IReadOnlyList<Patch> patches, Situation now)
+    private static Trace? PassBy(IReadOnlyList<Patch> patches, Situation now, Trace? from = null)
     {
-        Trace? from = null;
-
         while (true)
         {
             Trace? last = from;
@@ -922,14 +965,15 @@ internal static class OtherMods
                 if (next is null)
                 {
                     ForecastLog.Meets(patch.Method, on);
-                    return false;
+                    return null;
                 }
 
                 last = next;
             }
 
-            if (last is null || !Forgets(ref last, from, now))
-                return true;
+            last ??= new Trace(now.At.Steps, null, now.At.Memory);
+            if (!Forgets(ref last, from, now))
+                return last;
 
             from = last;
         }
@@ -1044,7 +1088,7 @@ internal static class OtherMods
         return ways.All(w => w.Steps.Count == now.At.Steps.Count
             && !w.Memory.Any(m => m.Key.Name is FieldInfo field
                 && BelongsToFight(field)
-                && !(now.At.Memory.TryGetValue(m.Key, out object? kept) && Equals(kept, m.Value))
+                && !((last?.Memory ?? now.At.Memory).TryGetValue(m.Key, out object? kept) && Equals(kept, m.Value))
             )
         )
             ? ways.Select(w => ((Trace?)w, handsOn < 0 ? state : ((Variable)values[handsOn]!).After(w)))
@@ -1105,7 +1149,7 @@ internal static class OtherMods
                 .Any(p => !Equals(((Variable)values[p.Position]!).After(trace), before[p.Position]))
             || trace.Memory.Any(m => m.Key.Name is FieldInfo field
                 && BelongsToFight(field)
-                && !(now.At.Memory.TryGetValue(m.Key, out object? kept) && Equals(kept, m.Value))
+                && !((last?.Memory ?? now.At.Memory).TryGetValue(m.Key, out object? kept) && Equals(kept, m.Value))
             ))
             return null;
 
@@ -1177,7 +1221,22 @@ internal static class OtherMods
 
             return Given(name, out object? same) ? same :
                 // A command for one thing can hand it on as a list.
-                name.EndsWith('s') && Given(name[..^1], out object? one) ? new[] { one } : OfType(type, name);
+                name.EndsWith('s') && Given(name[..^1], out object? one) ? new[] { one } :
+                WrapperIn(type) is { } wrapper ? new[] { wrapper.Invoke([Creature]) } : OfType(type, name);
+        }
+
+        /// <summary>
+        ///     Returns how the game wraps the creature that a command names where it hands it on as a list of
+        ///     <paramref name="type"/>, such as one of <see cref="DamageTargetData"/>.
+        /// </summary>
+        private ConstructorInfo? WrapperIn(Type type)
+        {
+            return type.IsGenericType
+                && type.GetGenericTypeDefinition() == typeof(IEnumerable<>)
+                && Creature is Creature named
+                && Arguments.Contains(named)
+                    ? type.GetGenericArguments()[0].GetConstructor([typeof(Creature)])
+                    : null;
         }
 
         private bool Given(string name, out object? value)

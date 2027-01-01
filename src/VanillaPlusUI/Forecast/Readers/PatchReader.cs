@@ -98,7 +98,11 @@ internal sealed class PatchReader : IReactiveReader
 
         bool plays = step == RoundStep.CardPlay;
         // The game tells a hit that isn't the card's of no card, even while one is played.
-        asked = asked with { Plays = plays && !(change is HitLanded any && !any.Flags.HasFlag(DamageFlags.Card)) };
+        asked = asked with
+        {
+            IsAnswer = change.IsAnswer,
+            Plays = plays && !(change is HitLanded any && !any.Flags.HasFlag(DamageFlags.Card)),
+        };
         if (!known.TryGetValue(asked, out bool changes))
             known[asked] = changes = Changes(asked) || (asked.IsNew && IsScaleChanged(asked));
 
@@ -138,7 +142,8 @@ internal sealed class PatchReader : IReactiveReader
             arguments,
             card,
             asked.Lives,
-            played?.InDoubt ?? Trace.Empty
+            played?.InDoubt ?? Trace.Empty,
+            asked.IsAnswer
         );
     }
 
@@ -317,7 +322,8 @@ internal sealed class PatchReader : IReactiveReader
         IEnumerable<object?> arguments,
         CardModel? card = null,
         bool? lives = null,
-        Trace? before = null
+        Trace? before = null,
+        bool isAnswer = true
     )
     {
         object?[] values = [.. arguments];
@@ -326,12 +332,13 @@ internal sealed class PatchReader : IReactiveReader
         // One that has left the combat is asked about for the last time.
         return about.CombatState is
             { } combat
-            ? KnownAnswers.Get(combat, (method, about, card, lives, given, KnownAnswers.Values.Of(before)), false, Find)
+            ? KnownAnswers.Get(combat, (method, about, card, lives, isAnswer, given, KnownAnswers.Values.Of(before)), false, Find)
             : Find(null);
 
         bool Find(Reads? reads)
         {
-            return new CodeTracer(new AnyMoment(about, card, lives), reads).IsChanged(method, values, before);
+            return new CodeTracer(new AnyMoment(about, card, lives) { IsAnswer = isAnswer }, reads)
+                .IsChanged(method, values, before);
         }
     }
 
@@ -353,6 +360,9 @@ internal sealed class PatchReader : IReactiveReader
     {
         public int? Amount { get; init; }
         public CreatureId? Dealer { get; init; }
+
+        /// <inheritdoc cref="LedgerEvent.IsAnswer"/>
+        public bool IsAnswer { get; init; }
 
         /// <summary>
         ///     Whether the creature didn't have any of <see cref="Power"/> before.

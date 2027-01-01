@@ -95,6 +95,19 @@ public class CreatureForecastTests
         Assert.False(Crowd(80).For(robot).NeverActs);
     }
 
+    /// <summary>
+    ///     Its move brings it back, and may be one that the forecast can't read.
+    /// </summary>
+    [Fact]
+    public void AnEnemyThatLayDeadBeforeTheRoundStillActs()
+    {
+        Ledger start = new(
+            [new CreatureState(robot, Side.Enemy, 0, 21), new CreatureState(fabricator, Side.Enemy, 17, 17)]
+        );
+
+        Assert.False(Run(start, []).For(robot).NeverActs);
+    }
+
     [Fact]
     public void OnlyTheCreatureThatHoldsAnUnreadEffectIsMarked()
     {

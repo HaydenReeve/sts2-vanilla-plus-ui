@@ -21,6 +21,7 @@ using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Encounters;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
@@ -162,6 +163,99 @@ public sealed class PatchTests : IDisposable
         forecast
             .Creatures.SelectMany(c => c.Value.NotPreviewed.Select(source => (c.Key, source)))
             .ShouldBe([(CreatureMap.IdOf(fight.Enemies[0]), nameof(PowerCmd.Apply))]);
+    }
+
+    /// <summary>
+    ///     A patch takes over each hit on a player with a pet, and another goes by whom that hit was on. The
+    ///     enemy's Poison hits it in no such call.
+    /// </summary>
+    [GameFact]
+    public void AHitIsSureBesideAPatchForAnotherPlayersPet()
+    {
+        using Fight fight = new(playerCount: 2);
+        Creature other = fight.Others.Single();
+        fight.AddPet<BigDummy>(20, other);
+        fight.Give<PoisonPower>(fight.Enemies[0], 5);
+        OtherMod.Changes = "guard";
+
+        ForecastResult forecast = fight.Forecast()!;
+
+        fight.EndTurn();
+        InDoubt(fight, forecast).ShouldBe([other]);
+        forecast.For(CreatureMap.IdOf(fight.You)).Outcomes.Single().Hp.ShouldBe(fight.You.CurrentHp);
+        forecast.For(CreatureMap.IdOf(fight.Enemies[0])).Outcomes.Single().Hp.ShouldBe(fight.Enemies[0].CurrentHp);
+    }
+
+    /// <summary>
+    ///     Thorns hits the enemy from inside the hit that the patch takes over.
+    /// </summary>
+    [GameFact]
+    public void AHitThatAnswersAnotherIsInDoubtWithIt()
+    {
+        using Fight fight = new();
+        fight.AddPet<BigDummy>(20);
+        fight.Give<ThornsPower>(fight.You, 3);
+        OtherMod.Changes = "guard";
+
+        InDoubt(fight, fight.Forecast()!).ShouldContain(fight.Enemies[0]);
+    }
+
+    /// <summary>
+    ///     A patch halves a heal that happens inside another patched call, and only for whom has the relic
+    ///     does that call say so.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHealIsOnlyInDoubtWhereAPatchAroundItSaysSo(bool isHalved)
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.You, 30, 80);
+        fight.Give<RegenPower>(fight.You, 4);
+        if (isHalved)
+            fight.GiveRelic(typeof(TouchOfOrobas));
+
+        OtherMod.Changes = "half";
+        ForecastResult forecast = fight.Forecast()!;
+
+        fight.EndTurn();
+        InDoubt(fight, forecast).Contains(fight.You).ShouldBe(isHalved);
+        if (!isHalved)
+            forecast.For(CreatureMap.IdOf(fight.You)).Outcomes.Single().Hp.ShouldBe(fight.You.CurrentHp);
+    }
+
+    /// <summary>
+    ///     The enemy lies at 0 HP, and its next move heals it while a patch on heals has nothing to do.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(TestSubjectBoss))]
+    [InlineData(typeof(DecimillipedeElite))]
+    public void AnEnemyThatComesBackHasItsNumberAndItsMove(Type encounter)
+    {
+        using Fight fight = new(encounter);
+        Creature enemy = fight.Enemies[0];
+        Fight.SetHp(fight.You, 999, 999);
+        Fight.SetHp(enemy, 1, 40);
+        fight.PlayNow(fight.Add(PileType.Hand, typeof(StrikeIronclad)), enemy);
+        for (int round = 0; round < 3 && !enemy.Monster!.NextMove.Intents.Any(i => i is HealIntent); round++)
+            _ = fight.EndTurn();
+
+        enemy.CurrentHp.ShouldBe(0);
+        CreatureForecast forecast = fight.Forecast()!.For(CreatureMap.IdOf(enemy));
+
+        _ = fight.EndTurn();
+        enemy.CurrentHp.ShouldBeGreaterThan(0);
+        forecast.NotPreviewed.ShouldBeEmpty();
+        forecast.Outcomes.Single().Hp.ShouldBe(enemy.CurrentHp);
+        forecast.NeverActs.ShouldBeFalse();
+    }
+
+    private static IEnumerable<Creature> InDoubt(Fight fight, ForecastResult forecast)
+    {
+        return fight
+            .Enemies.Concat(fight.Others)
+            .Prepend(fight.You)
+            .Where(c => forecast.For(CreatureMap.IdOf(c)).NotPreviewed.Count > 0);
     }
 
     private sealed class StepReader(RoundStep at, CreatureId who, IReadOnlyList<ForecastEffect> effects) : IEffectReader
@@ -482,7 +576,8 @@ internal static class OtherMod
                      typeof(Consumes), typeof(Hands), typeof(Orbs), typeof(Characters), typeof(Upgrades),
                      typeof(Confirms), typeof(Quiets), typeof(Marks), typeof(Echoes),
                      typeof(Scales), typeof(Hushes), typeof(Remembers), typeof(Again), typeof(Hold),
-                     typeof(Heals), typeof(Grows),
+                     typeof(Heals), typeof(Grows), typeof(Guards), typeof(Spares), typeof(Halves),
+                     typeof(HalvesRegen), typeof(IsExactFor),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -655,6 +750,91 @@ internal static class OtherMod
     }
 
     /// <summary>
+    ///     Has the last pet of a player take each hit for them.
+    /// </summary>
+    [HarmonyPatch(typeof(CreatureCmd), nameof(CreatureCmd.Damage), typeof(PlayerChoiceContext), typeof(IEnumerable<DamageTargetData>), typeof(decimal), typeof(ValueProp), typeof(Creature), typeof(CardModel), typeof(CardPlay), typeof(ModifyDamageHookType))]
+    private static class Guards
+    {
+        public static readonly AsyncLocal<Creature?> Guarded = new();
+
+        private static bool Prefix(
+            PlayerChoiceContext choiceContext,
+            IEnumerable<DamageTargetData> targetData,
+            decimal amount,
+            ValueProp props,
+            Creature? dealer,
+            ref Task<IEnumerable<DamageResult>> __result
+        )
+        {
+            if (Changes != "guard" || Guarded.Value is not null || !targetData.Any(t => t.target.Pets.Any(p => p.IsAlive)))
+                return true;
+
+            __result = Guard(choiceContext, targetData.Select(t => t.target).ToList(), amount, props, dealer);
+            return false;
+        }
+
+        private static async Task<IEnumerable<DamageResult>> Guard(
+            PlayerChoiceContext choiceContext,
+            IReadOnlyList<Creature> targets,
+            decimal amount,
+            ValueProp props,
+            Creature? dealer
+        )
+        {
+            List<DamageResult> results = [];
+
+            foreach (Creature target in targets)
+            {
+                Guarded.Value = target;
+                results.AddRange(await CreatureCmd.Damage(choiceContext, target, amount, props, dealer));
+                if (target.Pets.LastOrDefault(p => p.IsAlive) is { } pet)
+                    results.AddRange(await CreatureCmd.Damage(choiceContext, pet, amount, props, dealer));
+            }
+
+            Guarded.Value = null;
+            return results;
+        }
+    }
+
+    [HarmonyPatch(typeof(Creature), nameof(Creature.LoseHpInternal))]
+    private static class Spares
+    {
+        private static bool Prefix(Creature __instance)
+        {
+            return Changes != "guard" || Guards.Guarded.Value != __instance;
+        }
+    }
+
+    [HarmonyPatch(typeof(CreatureCmd), nameof(CreatureCmd.Heal), typeof(Creature), typeof(decimal), typeof(bool))]
+    private static class Halves
+    {
+        public static readonly AsyncLocal<bool> IsHalf = new();
+
+        private static void Prefix(ref decimal amount)
+        {
+            if (IsHalf.Value)
+                amount = decimal.Floor(amount / 2);
+        }
+    }
+
+    [HarmonyPatch(typeof(RegenPower), nameof(RegenPower.BeforeSideTurnEndEarly))]
+    private static class HalvesRegen
+    {
+        private static void Prefix(RegenPower __instance, out bool __state)
+        {
+            __state = Changes == "half" && __instance.Owner.Player?.Relics.Any(r => r is TouchOfOrobas) == true;
+            if (__state)
+                Halves.IsHalf.Value = true;
+        }
+
+        private static void Postfix(bool __state)
+        {
+            if (__state)
+                Halves.IsHalf.Value = false;
+        }
+    }
+
+    /// <summary>
     ///     Runs what another patch keeps for a hit, which is nothing.
     /// </summary>
     [HarmonyPatch(typeof(CreatureCmd), "ApplyDamageResults")]
@@ -721,15 +901,32 @@ internal static class OtherMod
     [HarmonyPatch(typeof(PlatingPower), nameof(PlatingPower.GetScaledAmountForMultiplayer), typeof(ICombatState), typeof(Creature), typeof(decimal), typeof(Creature), typeof(CardModel))]
     private static class Scales
     {
-        private static readonly AsyncLocal<bool> isExact = new();
+        public static readonly AsyncLocal<bool> IsExact = new();
 
         private static bool Prefix(decimal amount, ref decimal __result)
         {
-            if (!isExact.Value)
+            if (!IsExact.Value)
                 return true;
 
             __result = amount;
             return false;
+        }
+    }
+
+    /// <summary>
+    ///     Leaves its note for whoever gives the power.
+    /// </summary>
+    [HarmonyPatch]
+    private static class IsExactFor
+    {
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.FirstMethod(typeof(PowerCmd), m => m is { Name: nameof(PowerCmd.Apply), IsGenericMethod: false });
+        }
+
+        private static void Prefix()
+        {
+            Scales.IsExact.Value = Changes == "exact";
         }
     }
 

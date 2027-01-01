@@ -301,6 +301,12 @@ internal sealed class FightVocabulary
         return OtherMods.NotesOf(method);
     }
 
+    /// <inheritdoc/>
+    public bool IsUnset(FieldInfo scope, ITracePoint at)
+    {
+        return OtherMods.IsUnset(scope, combat, true, at);
+    }
+
     /// <summary>
     ///     Whether the code that was read takes the same steps in <paramref name="other"/>, because
     ///     everything it asked has the same answer there.

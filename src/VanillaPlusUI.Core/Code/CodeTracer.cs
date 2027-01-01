@@ -73,6 +73,11 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
     private static readonly ConcurrentDictionary<(MethodBase, Type), MethodBase> overrides = new();
     private static readonly ConcurrentDictionary<MethodBase, ParameterInfo[]> parametersOf = new();
 
+    /// <summary>
+    ///     What the trace is asking about now. A question about a scope never asks about that scope again.
+    /// </summary>
+    private readonly HashSet<FieldInfo> asking = [];
+
     private readonly ICallReader calls = reader;
 
     /// <summary>
@@ -969,6 +974,9 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     continue;
                 }
 
+                if (machine is not null)
+                    path.Memory = LeaveScopes(path.Memory, from.Memory);
+
                 path.Return(
                     machine is not null ? path.Result :
                     path.Stack.IsEmpty ? null : path.Stack[^1]
@@ -978,6 +986,22 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
             }
 
             return ends;
+        }
+
+        /// <summary>
+        ///     Returns <paramref name="memory"/> with each <see cref="Scope"/> as it was
+        ///     <paramref name="before"/>. What an <c>async</c> method puts there never reaches its caller.
+        /// </summary>
+        private static ImmutableDictionary<(object Holder, object Name), object?> LeaveScopes(
+            ImmutableDictionary<(object Holder, object Name), object?> memory,
+            ImmutableDictionary<(object Holder, object Name), object?> before
+        )
+        {
+            return ReferenceEquals(memory, before)
+                ? memory
+                : memory
+                    .RemoveRange(memory.Keys.Where(k => k.Holder is Scope))
+                    .SetItems(before.Where(m => m.Key.Holder is Scope));
         }
 
         /// <summary>
@@ -1366,6 +1390,14 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                         );
                         return true;
 
+                    case Scope scope when method.Name == "get_Value" && Held(path, scope) is var kept && kept != Unknown:
+                        open.Push(path.Push(kept));
+                        return true;
+
+                    case Scope scope when method.Name == "set_Value":
+                        open.Push(path.Store((scope, scope.Field), values[1]));
+                        return true;
+
                     case Lambda lambda when method.Name == "Invoke":
                         return Enter(path, lambda.Method, Arguments(lambda, values[1..]), method);
 
@@ -1519,6 +1551,28 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                 : call.Result;
             open.Push(creates || HasResult(method) ? path.Push(result) : path);
             return true;
+        }
+
+        /// <summary>
+        ///     Returns what the code finds in <paramref name="scope"/>. Whether anything around it fills the
+        ///     scope in can depend on what the scope held before, which nobody knows.
+        /// </summary>
+        private object? Held(Path path, Scope scope)
+        {
+            if (path.Memory.TryGetValue((scope, scope.Field), out object? written))
+                return written;
+
+            if (!tracer.asking.Add(scope.Field))
+                return Unknown;
+
+            try
+            {
+                return tracer.calls.IsUnset(scope.Field, path) ? Blank.Of(scope.Type!.GetGenericArguments()[0]) : Unknown;
+            }
+            finally
+            {
+                tracer.asking.Remove(scope.Field);
+            }
         }
 
         /// <summary>
@@ -2039,7 +2093,7 @@ public sealed class CodeTracer(ICallReader reader, Reads? reads = null)
                     IsGenericType: true,
                 } kept
                 && kept.GetGenericTypeDefinition() == typeof(AsyncLocal<>))
-                return new Stub(kept);
+                return field.IsStatic ? new Scope(kept, field) : new Stub(kept);
 
             if (value is not null && SystemCalls.Holds(value.GetType()))
             {

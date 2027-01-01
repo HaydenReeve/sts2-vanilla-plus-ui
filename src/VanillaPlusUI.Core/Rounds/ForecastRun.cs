@@ -207,7 +207,7 @@ public sealed class ForecastRun
                 if (takesPart?.Invoke(step, actor) == false)
                     continue;
 
-                if (step == RoundStep.EnemyActions)
+                if (step == RoundStep.EnemyActions && start[actor].IsAlive)
                     MarkDead(branches, actor);
 
                 foreach (IEffectReader reader in readers)
@@ -400,6 +400,7 @@ public sealed class ForecastRun
 
     /// <summary>
     ///     Records in each branch where <paramref name="actor"/> is dead that it died before it could act.
+    ///     One that lay dead before the round began still makes its move, which brings it back.
     /// </summary>
     private static void MarkDead(List<Branch> branches, CreatureId actor)
     {
@@ -506,6 +507,28 @@ public sealed class ForecastRun
 
             branches = kept;
         }
+    }
+
+    /// <summary>
+    ///     Applies the <paramref name="answers"/> to what <paramref name="actor"/> has done so far, and then
+    ///     the <paramref name="rest"/> of that.
+    /// </summary>
+    private IEnumerator ApplyAfter(
+        Branch branch,
+        IReadOnlyList<ForecastEffect> answers,
+        Hit rest,
+        RoundStep step,
+        int depth,
+        BranchSet output,
+        CreatureId? actor
+    )
+    {
+        BranchSet answered = new();
+        work.Push(ApplyAll(branch, answers, step, depth, answered));
+        yield return null;
+
+        foreach (Branch next in Likeliest(answered.Branches).AsEnumerable().Reverse())
+            work.Push(ApplyAll(next, [rest], step, depth, output, actor));
     }
 
     /// <summary>
@@ -626,16 +649,8 @@ public sealed class ForecastRun
                     if (i < hit.Requests.Count - 1 && AnswersAhead(ledger) is { Count: > 0 } ahead)
                     {
                         Hit rest = new(hit.Requests.Skip(i + 1).ToList()) { Earlier = [.. events] };
-                        work.Push(
-                            ApplyAll(
-                                branch with { Ledger = Settled(ledger), Trails = trails },
-                                [.. ahead, rest],
-                                step,
-                                depth + 1,
-                                output,
-                                actor
-                            )
-                        );
+                        Branch hurt = branch with { Ledger = Settled(ledger), Trails = trails };
+                        work.Push(ApplyAfter(hurt, ahead, rest, step, depth + 1, output, actor));
                         return;
                     }
                 }
@@ -802,8 +817,11 @@ public sealed class ForecastRun
         Branch applied = branch with { Ledger = ledger, Trails = trails };
         List<ForecastEffect>? reactions = null;
 
-        foreach (LedgerEvent change in events)
+        foreach (LedgerEvent raised in events)
         {
+            LedgerEvent change = actor is null || (raised is Died && effect is Hit)
+                ? raised with { IsAnswer = true }
+                : raised;
             if (change is Died died && step != RoundStep.CardPlay)
                 DoubtDeath(ledger[died.Creature], ledger);
 
