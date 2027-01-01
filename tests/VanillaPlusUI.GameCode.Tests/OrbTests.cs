@@ -11,6 +11,12 @@ using MegaCrit.Sts2.Core.Models.Relics;
 
 using Shouldly;
 
+using VanillaPlusUI.Core.Ledgers;
+using VanillaPlusUI.Core.Odds;
+using VanillaPlusUI.Core.Rounds;
+using VanillaPlusUI.Forecast;
+using VanillaPlusUI.Forecast.Fights;
+
 using Xunit;
 
 namespace VanillaPlusUI.GameCode.Tests;
@@ -310,6 +316,32 @@ public class OrbTests
         fight.GiveRelic(typeof(GoldPlatedCables)).Give<LoopPower>(fight.You, 1);
 
         Play(fight, typeof(Glasswork));
+    }
+
+    /// <summary>
+    ///     Zap leaves the third orb second in the row, and Tempest leaves it first, where Gold-Plated
+    ///     Cables trigger it again. The player looks at one card after the other, and nothing changes in
+    ///     between.
+    /// </summary>
+    [GameFact]
+    public void TwoCardsThatLeaveRowsAlikeEachHaveTheirOwnPreview()
+    {
+        using Fight fight = Row(1, 3, typeof(LightningOrb), typeof(LightningOrb), typeof(LightningOrb));
+        fight.GiveRelic(typeof(GoldPlatedCables)).Me.PlayerCombatState!.LoseEnergy(8);
+        fight.Me.PlayerCombatState.GainEnergy(2);
+        CardModel zap = fight.Add(PileType.Hand, typeof(Zap));
+        CardModel tempest = fight.Add(PileType.Hand, typeof(Tempest));
+        CreatureId enemy = CreatureMap.IdOf(fight.Enemies.Single());
+        HpOutcome alone = fight.Preview(tempest).Result!.For(enemy).Likeliest;
+
+        fight.Preview(zap);
+
+        ForecastRun? next = null;
+        KnownAnswers
+            .TryWith(() => next = ForecastService.Start(fight.Me.RunState, zap.CombatState!, tempest, null, []))
+            .ShouldBeTrue();
+        next!.Advance(TimeSpan.MaxValue);
+        next.Result!.For(enemy).Likeliest.ShouldBe(alone);
     }
 
     private static Fight Row(int enemies, int slots, params Type[] orbs)
