@@ -8,6 +8,23 @@ using VanillaPlusUI.Core.Receipts;
 namespace VanillaPlusUI.Display;
 
 /// <summary>
+///     What a cause does, in the order that a line has its totals.
+/// </summary>
+internal enum TermKind
+{
+    /// <summary>It gives block.</summary>
+    Block,
+
+    /// <summary>
+    ///     It costs HP or block, or it changes what an attack does.
+    /// </summary>
+    Damage,
+
+    /// <summary>It gives HP back.</summary>
+    Healing,
+}
+
+/// <summary>
 ///     One icon and number of a <see cref="Sum"/>.
 /// </summary>
 /// <param name="Source">
@@ -41,12 +58,29 @@ internal readonly record struct Term(string? Source, int Amount)
     /// </summary>
     public bool Stopped { get; init; }
 
+    /// <summary>Whether it is block that the creature gains.</summary>
+    public bool IsBlock { get; init; }
+
+    /// <summary>
+    ///     Whether it stands for several causes of its <see cref="Kind"/>. It has no source then.
+    /// </summary>
+    public bool IsTotal { get; init; }
+
+    /// <summary>What it does.</summary>
+    public TermKind Kind =>
+        IsBlock ? TermKind.Block : Amount < 0 || Of is not null ? TermKind.Damage : TermKind.Healing;
+
+    /// <summary>
+    ///     What it stands for, whatever it does in all.
+    /// </summary>
+    public (string?, string?, bool) Cause => (Source, Of, IsBlock);
+
     /// <summary>
     ///     Whether <paramref name="other"/> stands for the same thing.
     /// </summary>
     public bool HasCauseOf(Term other)
     {
-        return Source == other.Source && Of == other.Of;
+        return Cause == other.Cause;
     }
 }
 
@@ -80,10 +114,10 @@ internal sealed record Sum(IReadOnlyList<Term> Terms)
 
     /// <summary>
     ///     Returns how much more HP and block the cause of <paramref name="term"/> leaves than in
-    ///     <paramref name="before"/>. A cause that has no term there, because block stops it, is compared
-    ///     by all that it does. When an attack splits from its modifiers in only one of the two, they
-    ///     count as one. More block can meet more of an attack, and a card can make the attack less
-    ///     certain. Neither makes it worse.
+    ///     <paramref name="before"/>. A cause that only one of the two has a term for, because block stops
+    ///     it in the other, is compared by all that it does. When an attack splits from its modifiers in
+    ///     only one of the two, they count as one. More block can meet more of an attack, and a card
+    ///     can make the attack less certain. Neither makes it worse.
     /// </summary>
     public int GainOver(Sum before, Term term)
     {
@@ -91,7 +125,7 @@ internal sealed record Sum(IReadOnlyList<Term> Terms)
             ? term.HasCauseOf
             : t => (t.Of ?? t.Source) == term.Source;
         int whole = AmountIn(Whole) - AmountIn(before.Whole);
-        if (!before.Terms.Any(isPart))
+        if (!before.Terms.Any(isPart) || !Terms.Any(isPart))
             return whole;
 
         int told = AmountIn(Terms) - AmountIn(before.Terms);
@@ -101,6 +135,39 @@ internal sealed record Sum(IReadOnlyList<Term> Terms)
         {
             return terms.Where(isPart).Sum(t => t.Amount);
         }
+    }
+
+    /// <summary>
+    ///     Returns how much more HP and block all causes of <paramref name="kind"/> leave than in
+    ///     <paramref name="before"/>, with each compared as <see cref="GainOver(Sum, Term)"/> does.
+    /// </summary>
+    public int GainOver(Sum before, TermKind kind)
+    {
+        return Terms
+            .Concat(before.Terms)
+            .Where(t => t.Kind == kind)
+            .DistinctBy(t => t.Cause)
+            .Sum(t => GainOver(before, t));
+    }
+
+    /// <summary>
+    ///     Returns one term for each kind among <paramref name="terms"/>, which add up to the same. A kind
+    ///     with one cause keeps that cause.
+    /// </summary>
+    public static IReadOnlyList<Term> TotalsOf(IEnumerable<Term> terms)
+    {
+        return terms
+            .GroupBy(t => t.Kind)
+            .OrderBy(k => k.Key)
+            .Select(k => k.ToList() is [var only]
+                ? only
+                : new Term(null, k.Sum(t => t.Amount))
+                {
+                    IsBlock = k.Key == TermKind.Block, IsTotal = true, InDoubt = k.Any(t => t.InDoubt),
+                }
+            )
+            .Where(t => t.Amount != 0)
+            .ToList();
     }
 
     /// <summary>
@@ -237,7 +304,7 @@ internal sealed record Sum(IReadOnlyList<Term> Terms)
 
             if (line.Event == ReceiptEvent.BlockGained)
             {
-                Add(gains, new Term(line.Source, amount) { InDoubt = inDoubt });
+                Add(gains, new Term(line.Source, amount) { InDoubt = inDoubt, IsBlock = true });
                 continue;
             }
 
@@ -265,7 +332,8 @@ internal sealed record Sum(IReadOnlyList<Term> Terms)
             bool isHit = line.Event == ReceiptEvent.Hit;
             List<Term> apart = isHit ? ApartFrom(line, standsApart) : [];
             int amount = isHit ? -line.Damage : line.HpChange + line.BlockChange;
-            Add(whole, new Term(line.Source, amount - apart.Sum(t => t.Amount)));
+            bool isBlock = line.Event == ReceiptEvent.BlockGained;
+            Add(whole, new Term(line.Source, amount - apart.Sum(t => t.Amount)) { IsBlock = isBlock });
             foreach (Term modifier in apart)
                 Add(whole, modifier);
         }

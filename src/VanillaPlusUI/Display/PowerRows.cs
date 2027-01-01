@@ -57,15 +57,21 @@ internal sealed class PowerRows
     /// </summary>
     private readonly HashSet<PowerModel> moved = new();
 
+    private readonly Control name;
+    private readonly float nameTop;
+
     /// <summary>The game's container of the icons.</summary>
     public NPowerContainer Container { get; }
 
     /// <summary>
-    ///     Follows the icons in <paramref name="container"/>, which go under <paramref name="bar"/>.
+    ///     Follows the icons in <paramref name="container"/>, which go under <paramref name="bar"/>, and
+    ///     the creature's <paramref name="name"/>, which the game shows over them.
     /// </summary>
-    public PowerRows(NHealthBar bar, NPowerContainer container)
+    public PowerRows(NHealthBar bar, NPowerContainer container, Control name)
     {
         this.bar = bar;
+        this.name = name;
+        nameTop = name.Position.Y;
         Container = container;
     }
 
@@ -104,7 +110,8 @@ internal sealed class PowerRows
 
     /// <summary>
     ///     Sets every icon out, after the game has. Those of <paramref name="said"/> lie on
-    ///     <paramref name="line"/> where it has a term for them, and all others are in the rows.
+    ///     <paramref name="line"/> where it has a term for them, and all others are in the rows, below the
+    ///     line and its divider when those are under the bar. The creature's name goes there too.
     /// </summary>
     public void Arrange(IReadOnlySet<PowerModel> said, Line line)
     {
@@ -127,12 +134,15 @@ internal sealed class PowerRows
             node.Position = corner + place.Position;
         }
 
+        name.Position = name.Position with { Y = nameTop + line.Under };
+        line.Divide(rows.Count > 0);
+        Vector2 first = corner + new Vector2(0f, line.Under);
         int index = 0;
 
         foreach (NPower node in rows.OrderBy(n => moved.Contains(n.Model)))
         {
             Shape(node, ICON, step, true);
-            node.Position = corner + PlaceOf(index++, bar.HpBarContainer.Size.X);
+            node.Position = first + PlaceOf(index++, bar.HpBarContainer.Size.X);
         }
     }
 
@@ -144,6 +154,7 @@ internal sealed class PowerRows
         foreach (NPower node in nodesOf(Container))
             Shape(node, GAME_ICON, gameStep, true);
 
+        name.Position = name.Position with { Y = nameTop };
         Container.Call("UpdatePositions");
     }
 

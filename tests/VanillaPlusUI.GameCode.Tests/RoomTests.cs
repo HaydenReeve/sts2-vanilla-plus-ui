@@ -72,20 +72,21 @@ public sealed class RoomTests : IDisposable
         // The game turns off the bar of a creature that nothing can target.
         byrdpip.Monster!.IsInteractable.ShouldBeFalse();
         _ = hidden.Add(birds.Bar);
-        EndOfLine(yours).ShouldBe(1104.3f, 0.5f);
+        LineLayout beside = LineOf(yours);
+        (areas[yours.Bar.HpBarContainer].End.X + (beside.Area.End.X * SCALE)).ShouldBe(1104.3f, 0.5f);
 
         hidden.Clear();
-        EndOfLine(yours).ShouldBe(713.6f, 0.5f);
+        (beside.Under, LineOf(yours).Under).ShouldBe((0f, 53f));
     }
 
     /// <summary>
-    ///     Where a line such as <c>+6 -12 = -6</c> ends beside the bar of <paramref name="marks"/>.
+    ///     Sets out a line with a loss alone for the bar of <paramref name="marks"/>.
     /// </summary>
-    private static float EndOfLine(BarMarks marks)
+    private static LineLayout LineOf(BarMarks marks)
     {
         float room = (float)AccessTools.Method(typeof(ForecastDisplay), "RoomFor").Invoke(null, [marks])!;
-        LineLayout line = LineLayout.Of(0f, 30f, null, 0f, false, room, LineSize.Beside);
-        return areas[marks.Bar.HpBarContainer].End.X + (line.Area.End.X * SCALE);
+        float bar = areas[marks.Bar.HpBarContainer].Size.X / SCALE;
+        return LineLayout.Of([], [], 30f, null, 0f, false, bar, room, LineSize.Beside);
     }
 
     private BarMarks Add(Creature creature, Rect2 area)

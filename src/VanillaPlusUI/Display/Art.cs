@@ -188,10 +188,19 @@ internal static class Art
     ///     Returns the game's own icon for <paramref name="term"/>, or <see langword="null"/> when it has
     ///     none. An attack has the sword that the game's intent shows for that much damage. Of the
     ///     cards, one that hurts your side is a small card, and one that hurts an enemy has the
-    ///     sword. A monster that heals itself has the intent for it.
+    ///     sword. The heal intent stands for a monster that heals itself. A total has that one, the sword,
+    ///     or the shield.
     /// </summary>
     public static Icon? IconOf(Term term)
     {
+        if (term.IsTotal)
+            return term.Kind switch
+            {
+                TermKind.Block => BuiltIn.Shield,
+                TermKind.Healing => BuiltIn.Heal,
+                _ => SwordFor(-term.Amount),
+            };
+
         if (term.Source == HpLoss.ATTACK)
             return SwordFor(-term.Amount);
 
