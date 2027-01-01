@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -7,6 +8,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using VanillaPlusUI.Core.Code;
+using VanillaPlusUI.Core.Damage;
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast.Cards;
@@ -25,12 +27,6 @@ namespace VanillaPlusUI.Forecast.Readers;
 /// </remarks>
 internal sealed class HpDoubtReader : IReactiveReader
 {
-    private static readonly string[] stages =
-    [
-        nameof(AbstractModel.ModifyDamageAdditive), nameof(AbstractModel.ModifyDamageMultiplicative),
-        nameof(AbstractModel.ModifyDamageMultiplicativeLate), nameof(AbstractModel.ModifyDamageCap),
-    ];
-
     private readonly FightCode code;
     private readonly IReadOnlyList<(AbstractModel Model, MethodInfo Stage)> asked;
     private readonly CreatureMap map;
@@ -46,37 +42,46 @@ internal sealed class HpDoubtReader : IReactiveReader
         this.start = start;
         asked = listeners
             .HpReaders.Where(l => !LedgerListeners.IsFromGame(l))
-            .SelectMany(l => ModelCode.StagesOf(l.GetType()).Where(s => stages.Contains(s.Name)).Select(s => (l, s)))
+            .SelectMany(l => ModelCode.StagesOf(l.GetType()).Where(IsOfDamage).Select(s => (l, s)))
             .ToList();
     }
 
     /// <inheritdoc/>
     public IEnumerable<ForecastEffect> React(LedgerEvent change, RoundStep step, Ledger ledger)
     {
-        if (asked.Count == 0 || step == RoundStep.CardPlay || change is not HitLanded hit)
+        return [];
+    }
+
+    /// <inheritdoc/>
+    public IEnumerable<ForecastEffect> ReactAhead(DamageRequest hit, RoundStep step, Ledger ledger)
+    {
+        if (asked.Count == 0 || step == RoundStep.CardPlay)
             return [];
 
-        CreatureState target = ledger[hit.Creature];
-        Ledger before = ledger.With(target with { Hp = target.Hp + hit.HpLost });
-        Ledger stale = before
+        Ledger stale = ledger
             .Creatures.Where(c => c.Side == Side.Player && start.Contains(c.Id))
-            .Aggregate(before, (all, c) => all.With(c with { Hp = start[c.Id].Hp, MaxHp = start[c.Id].MaxHp }));
-        return stale.Equals(before)
+            .Aggregate(ledger, (all, c) => all.With(c with { Hp = start[c.Id].Hp, MaxHp = start[c.Id].MaxHp }));
+        return stale.Equals(ledger)
             ? []
             : asked
-                .Where(a => !AnswersTheSame(a.Model, a.Stage, hit, step, before, stale))
+                .Where(a => !AnswersTheSame(a.Model, a.Stage, hit, step, ledger, stale))
                 .SelectMany(a => PatchReader
-                    .ReachedBy(hit, ledger)
+                    .ReachedBy(hit.Target, hit.Dealer, ledger)
                     .Select(c => new LeaveOut(c, a.Model.Id.ToString()))
                 );
+    }
+
+    private static bool IsOfDamage(MethodInfo stage)
+    {
+        return stage.Name.StartsWith("ModifyDamage", StringComparison.Ordinal);
     }
 
     private bool AnswersTheSame(
         AbstractModel model,
         MethodInfo stage,
-        HitLanded hit,
+        DamageRequest hit,
         RoundStep step,
-        Ledger before,
+        Ledger ledger,
         Ledger stale
     )
     {
@@ -84,7 +89,7 @@ internal sealed class HpDoubtReader : IReactiveReader
             .GetParameters()
             .Select(p => p.Name switch
                 {
-                    "target" => map[hit.Creature],
+                    "target" => map[hit.Target],
                     "dealer" => hit.Dealer is
                         { } dealer
                         ? map[dealer]
@@ -95,7 +100,7 @@ internal sealed class HpDoubtReader : IReactiveReader
                 }
             )
             .ToArray();
-        object? now = code.Ask(model, stage.Name, given, step, before);
+        object? now = code.Ask(model, stage.Name, given, step, ledger);
         return now is not null && now != CodeTracer.Unknown && now.Equals(code.Ask(model, stage.Name, given, step, stale));
     }
 }

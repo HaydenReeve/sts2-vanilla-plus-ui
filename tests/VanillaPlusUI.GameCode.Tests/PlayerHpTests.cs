@@ -62,14 +62,14 @@ public class PlayerHpTests
     }
 
     /// <summary>
-    ///     Scald takes you below half of your HP as your turn ends, and Osty then takes the hit that goes by
+    ///     Constrict takes you below half of your HP as your turn ends, and Osty then takes the hit that goes by
     ///     your HP.
     /// </summary>
     [GameFact]
     public void AHitThatOstyTakesForYouLeavesAMarkOnHimToo()
     {
         using Fight fight = new();
-        fight.SummonOsty(30).Give<ScaldPower>(fight.You, 8).GiveRelic(typeof(Gavel));
+        fight.SummonOsty(30).Give<ConstrictPower>(fight.You, 8).GiveRelic(typeof(Gavel));
         Fight.SetHp(fight.You, 45, 80);
 
         ForecastResult result = fight.Forecast()!;
@@ -77,6 +77,49 @@ public class PlayerHpTests
 
         fight.Me.Osty!.CurrentHp.ShouldBe(30 - 15);
         result.For(CreatureMap.IdOf(fight.Me.Osty)).NotPreviewed.ShouldBe(["RELIC.GAVEL"]);
+    }
+
+    /// <summary>
+    ///     Graft heals you for what your Thorns does to each of the two hits. The first takes you below half
+    ///     of your HP, so the second hurts more, and the heal then takes you back above half.
+    /// </summary>
+    [GameFact]
+    public void AHealBetweenTheDamageAndTheHitHidesNothing()
+    {
+        using Fight fight = new();
+        fight
+            .Attack(fight.Enemies[0], 4, 2)
+            .Give<ThornsPower>(fight.You, 3)
+            .GiveRelic(typeof(Gavel))
+            .GiveRelic(typeof(ModdedRelicTests.Graft));
+        Fight.SetHp(fight.You, 41, 80);
+
+        ForecastResult result = fight.Forecast()!;
+        fight.EndTurn();
+
+        fight.You.CurrentHp.ShouldBe(41 + 2 - 4 + 2 - 6);
+        result.For(CreatureMap.IdOf(fight.You)).NotPreviewed.ShouldBe(["RELIC.GAVEL"]);
+    }
+
+    /// <summary>
+    ///     Demise takes you below half of your HP. Your block then stops a hit that goes by your HP, and
+    ///     Reflect deals that damage to the enemy.
+    /// </summary>
+    [GameFact]
+    public void AHitThatYouReflectLeavesAMarkOnTheEnemyToo()
+    {
+        using Fight fight = new();
+        fight.Attack(fight.Enemies[0], 10).Give<DemisePower>(fight.You, 8).Give<ReflectPower>(fight.You, 1);
+        fight.GiveRelic(typeof(Gavel));
+        fight.You.GainBlockInternal(20);
+        Fight.SetHp(fight.You, 45, 80);
+        int hp = fight.Enemies[0].CurrentHp;
+
+        ForecastResult result = fight.Forecast()!;
+        fight.EndTurn();
+
+        fight.Enemies[0].CurrentHp.ShouldBe(hp - 15);
+        result.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.ShouldBe(["RELIC.GAVEL"]);
     }
 
     /// <summary>

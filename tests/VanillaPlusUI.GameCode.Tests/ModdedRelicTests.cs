@@ -37,7 +37,7 @@ public class ModdedRelicTests
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(Firework), typeof(Riffle), typeof(Whistle), typeof(Barb), typeof(Dynamo), typeof(Balm), typeof(Cairn),
-        typeof(Splint), typeof(Tally), typeof(Leech), typeof(Vial), typeof(Backlash),
+        typeof(Splint), typeof(Tally), typeof(Leech), typeof(Vial), typeof(Backlash), typeof(Graft),
     ];
 
     /// <summary>
@@ -202,6 +202,25 @@ public class ModdedRelicTests
         comparison.Unread.ShouldBeEmpty();
         comparison.Differences.ShouldBeEmpty();
         fight.Enemies[0].CurrentHp.ShouldBe(40 - 3 - 4);
+    }
+
+    /// <summary>
+    ///     Thorns hits the enemy before its attack takes your HP, so at full HP there is nothing to heal.
+    ///     The enemy attacks twice, and the second time there is.
+    /// </summary>
+    [GameTheory]
+    [InlineData(80, 1, 80 - 10)]
+    [InlineData(80, 2, 80 - 10 + 2 - 10)]
+    [InlineData(50, 1, 50 + 2 - 10)]
+    [InlineData(9, 1, 9 + 2 - 10)]
+    public void ARelicThatHealsForThornsDoesSoBeforeTheHitLands(int hp, int hits, int left)
+    {
+        using Fight fight = new();
+        fight.Attack(fight.Enemies[0], 10, hits).Give<ThornsPower>(fight.You, 3).GiveRelic(typeof(Graft));
+        Fight.SetHp(fight.You, hp, 80);
+
+        Check(fight.Play());
+        fight.You.CurrentHp.ShouldBe(left);
     }
 
     /// <summary>
@@ -475,6 +494,27 @@ public class ModdedRelicTests
         {
             if (dealer == Owner.Creature && target.Side == CombatSide.Enemy && result.UnblockedDamage > 0)
                 await PowerCmd.Apply<PoisonPower>(choiceContext, target, 4m, Owner.Creature, null);
+        }
+    }
+
+    /// <summary>
+    ///     Heals its owner by 2 each time they take HP from an enemy.
+    /// </summary>
+    internal sealed class Graft : RelicModel
+    {
+        public override RelicRarity Rarity => RelicRarity.Common;
+
+        public override async Task AfterDamageGiven(
+            PlayerChoiceContext choiceContext,
+            Creature? dealer,
+            DamageResult result,
+            ValueProp props,
+            Creature target,
+            CardModel? cardSource
+        )
+        {
+            if (dealer == Owner.Creature && target.Side == CombatSide.Enemy && result.UnblockedDamage > 0)
+                await CreatureCmd.Heal(Owner.Creature, 2m);
         }
     }
 

@@ -827,11 +827,7 @@ internal static class ModelCode
                 HashSet<object> used = [];
                 foreach (MethodInfo stage in StagesOf(t))
                 {
-                    if (CodeSearch.Reaches(stage, 200, (_, code) => IsLost(code), called =>
-                                OverrideFinder.IsOwnCode(called, t, typeof(AbstractModel).Assembly)
-                                    ? [OverrideFinder.VersionIn(t, called)]
-                                    : []
-                        ))
+                    if (OverrideFinder.Reaches(stage, t, typeof(AbstractModel).Assembly, IsLost))
                         used.UnionWith(changing);
                 }
 
