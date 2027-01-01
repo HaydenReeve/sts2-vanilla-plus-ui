@@ -30,7 +30,8 @@ public sealed record OwnedEffect
 
 /// <summary>
 ///     Forecasts effects that act at a set point of the round. Within one pass of a step, a creature's
-///     powers act in the order it gained them, then its relics act in theirs.
+///     powers act in the order it gained them, then its relics act in theirs. The game leaves pets out
+///     of the players' turn, so a pet's <see cref="PowerEffect"/>s don't act in it.
 /// </summary>
 public sealed class TurnReader : IEffectReader
 {
@@ -66,10 +67,11 @@ public sealed class TurnReader : IEffectReader
             return [];
 
         List<(int Pass, int Place, IReadOnlyList<ForecastEffect> Effects)>? acting = null;
+        bool isLeftOut = owner.OwnerId is not null && step.IsTurnOf(owner.Side);
 
         foreach ((TurnPoint point, PowerEffect[] effects) in powers)
         {
-            if (point.StepFor(owner.Side) != step)
+            if (isLeftOut || point.StepFor(owner.Side) != step)
                 continue;
 
             foreach (PowerEffect power in effects)
