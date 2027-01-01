@@ -130,7 +130,7 @@ public class WaningPowerTests
     }
 
     /// <summary>
-    ///     The game leaves Osty out of whose turn ends, so he gets no block for his Plating.
+    ///     The game leaves Osty out of whose turn ends, so his Plating doesn't give him block.
     /// </summary>
     [GameFact]
     public void OstyOnlyActsForAPowerThatAsksNobody()
