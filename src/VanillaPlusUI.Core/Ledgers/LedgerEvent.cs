@@ -58,14 +58,9 @@ public sealed record HitLanded(CreatureId Creature, CreatureId? Dealer, DamageFl
     public bool WasBlocked { get; init; }
 
     /// <summary>
-    ///     Whether what answers the hit ahead of the next creature has already done so.
-    /// </summary>
-    public bool IsAnsweredAhead { get; init; }
-
-    /// <summary>
     ///     Whether the game counts the hit as an attack, which Strength raises and Thorns answers.
     /// </summary>
-    public bool IsPoweredAttack => Flags.HasFlag(DamageFlags.Move) && !Flags.HasFlag(DamageFlags.Unpowered);
+    public bool IsPoweredAttack => Flags.IsPoweredAttack();
 }
 
 /// <summary>

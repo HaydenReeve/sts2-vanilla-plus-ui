@@ -26,6 +26,7 @@ using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
 
+using VanillaPlusUI.Core.Code;
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Forecast;
 using VanillaPlusUI.Forecast.Fights;
@@ -47,12 +48,8 @@ public class ModdedPowerTests
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
         typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
         typeof(KeepsakePower), typeof(RancourPower), typeof(RevenantPower),
+        typeof(StirredPower),
     ];
-
-    /// <summary>
-    ///     How often something has asked who listens in the fight.
-    /// </summary>
-    private static int listens;
 
     /// <summary>
     ///     The Strength changes only the enemy's next attacks.
@@ -112,6 +109,31 @@ public class ModdedPowerTests
     }
 
     /// <summary>
+    ///     Everyone in the fight has a say in whether a card is Ethereal, which only matters to those who
+    ///     do something when it exhausts.
+    /// </summary>
+    [GameFact]
+    public void MoreCardsInHandNeedNoMoreCounts()
+    {
+        using Fight fight = new();
+        using Calls listens = new(typeof(CombatState), nameof(CombatState.IterateHookListeners));
+        int few = CountsWith(1);
+        few.ShouldBePositive();
+        CountsWith(9).ShouldBe(few);
+
+        int CountsWith(int cards)
+        {
+            while (PileType.Hand.GetPile(fight.Me).Cards.Count < cards)
+                fight.Add(PileType.Hand, typeof(StrikeIronclad));
+
+            fight.Forecast();
+            listens.Made = 0;
+            fight.Forecast();
+            return listens.Made;
+        }
+    }
+
+    /// <summary>
     ///     A start of a forecast has no time limit, so its work can't go up with every pair of cards. It
     ///     counts who listens in the fight, because each count of the draws goes through everyone. A
     ///     forecast that has waited for too long starts without what is kept.
@@ -124,22 +146,10 @@ public class ModdedPowerTests
         using Fight fight = new();
         IRunState run = fight.Me.RunState;
         ICombatState combat = fight.You.CombatState!;
-        Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Counts");
-        harmony.Patch(
-            AccessTools.Method(typeof(CombatState), nameof(CombatState.IterateHookListeners)),
-            new HarmonyMethod(typeof(ModdedPowerTests), nameof(CountListen))
-        );
-
-        try
-        {
-            int few = CountsWith(2);
-            few.ShouldBePositive();
-            CountsWith(40).ShouldBe(few);
-        }
-        finally
-        {
-            harmony.UnpatchAll(harmony.Id);
-        }
+        using Calls listens = new(typeof(CombatState), nameof(CombatState.IterateHookListeners));
+        int few = CountsWith(2);
+        few.ShouldBePositive();
+        CountsWith(40).ShouldBe(few);
 
         int CountsWith(int cards)
         {
@@ -148,13 +158,13 @@ public class ModdedPowerTests
 
             fight.Forecast();
             KnownAnswers.EndMoment();
-            listens = 0;
+            listens.Made = 0;
             if (hasWaited)
                 Start();
             else
                 KnownAnswers.TryWith(Start).ShouldBeTrue();
 
-            return listens;
+            return listens.Made;
         }
 
         // Debug builds go through the cards themselves around any other start.
@@ -162,11 +172,6 @@ public class ModdedPowerTests
         {
             ForecastService.Start(run, combat, null, null, []);
         }
-    }
-
-    private static void CountListen()
-    {
-        listens++;
     }
 
     /// <summary>
@@ -230,6 +235,34 @@ public class ModdedPowerTests
         fight.EndTurn();
         fight.Enemies[0].CurrentHp.ShouldBe(33);
         forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NotPreviewed.ShouldNotBeEmpty();
+    }
+
+    /// <summary>
+    ///     The power writes down the first hit. Its Block stops the second, and every hit after that finds
+    ///     the same as the one before it. The forecast then follows the power's code once for them all.
+    /// </summary>
+    [GameFact]
+    public void MoreHitsAfterANoteFollowNoMoreCode()
+    {
+        using Calls follows = new(typeof(CodeTracer), nameof(CodeTracer.Trace));
+        int few = FollowsWith(3);
+        few.ShouldBePositive();
+        FollowsWith(12).ShouldBe(few);
+
+        int FollowsWith(int hits)
+        {
+            using Fight fight = new();
+            fight.Attack(fight.Enemies[0], 1, hits).Give<StirredPower>(fight.You, 1);
+            fight.Forecast();
+            KnownAnswers.EndMoment();
+            follows.Made = 0;
+            ForecastResult? result = null;
+            KnownAnswers
+                .TryWith(() => result = ForecastService.TryForecast(TimeSpan.FromSeconds(30)))
+                .ShouldBeTrue();
+            result!.For(CreatureMap.IdOf(fight.You)).Likeliest.Hp.ShouldBe(fight.You.CurrentHp - hits + 1);
+            return follows.Made;
+        }
     }
 
     [GameTheory]
@@ -465,6 +498,33 @@ public class ModdedPowerTests
                     new DamageVar(Amount, ValueProp.Unpowered),
                     Owner
                 );
+        }
+    }
+
+    /// <summary>
+    ///     Gives its owner Block the first time that something hurts them.
+    /// </summary>
+    private sealed class StirredPower : PowerModel
+    {
+        private int hurt;
+
+        public override PowerType Type => PowerType.Buff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterDamageReceived(
+            PlayerChoiceContext choiceContext,
+            Creature target,
+            DamageResult result,
+            ValueProp props,
+            Creature? dealer,
+            CardModel? cardSource
+        )
+        {
+            if (target != Owner || hurt > 0)
+                return;
+
+            hurt = 1;
+            await CreatureCmd.GainBlock(Owner, Amount, ValueProp.Unpowered, null);
         }
     }
 

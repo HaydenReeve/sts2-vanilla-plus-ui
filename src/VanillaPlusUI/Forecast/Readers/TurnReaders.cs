@@ -306,7 +306,10 @@ internal sealed class TurnReaders
     {
         IEnumerable<OwnedEffect> fromPowers = combat
             .Creatures.SelectMany(c => c.Powers)
-            .SelectMany(p => OfPower(p).Concat(reactions.Gifts(p)).Select(e => e with { Power = PowerKeys.Of(p) }));
+            .SelectMany(p => (p.Owner.PetOwner is null ? OfPower(p) : [])
+                .Concat(reactions.Gifts(p))
+                .Select(e => e with { Power = PowerKeys.Of(p) })
+            );
         IEnumerable<OwnedEffect> fromRelics = combat
             .Players.SelectMany(LedgerListeners.RelicsOf)
             .SelectMany(r => OfRelic(r).Concat(reactions.Gifts(r)));
@@ -486,10 +489,10 @@ internal sealed class TurnReaders
     {
         IReadOnlyList<CardModel> cards = HandOf(player);
         if (LosesHand(player, played?.Card))
-            return new Hand(cards.Count, []);
+            return new Hand(new Lazy<int>(cards.Count), []);
 
         return new Hand(
-            cards.Count(c => !c.HasTurnEndInHandEffect && IsEthereal(c)),
+            new Lazy<int>(() => cards.Count(c => !c.HasTurnEndInHandEffect && IsEthereal(c))),
             cards.Where(c => c.HasTurnEndInHandEffect).Select(c => ToHandCard(c, cards.Count)).ToList()
         );
     }

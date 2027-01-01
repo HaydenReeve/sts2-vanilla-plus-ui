@@ -274,7 +274,7 @@ public sealed class SleepReader : IReactiveReader
 /// <summary>
 ///     Forecasts the powers that hurt whoever attacks their owner: Thorns, and, while the owner lives
 ///     through the hit, Flame Barrier for its amount and Reflect for the damage the owner blocked.
-///     Thorns acts before the attack goes on to the next creature, and the others once it is over.
+///     Thorns acts before the hit lands, and the others once the attack is over.
 /// </summary>
 public sealed class RetaliationReader : IReactiveReader
 {
@@ -308,28 +308,19 @@ public sealed class RetaliationReader : IReactiveReader
     }
 
     /// <inheritdoc/>
-    public IEnumerable<ForecastEffect> ReactAhead(HitLanded hit, Ledger ledger)
+    public IEnumerable<ForecastEffect> ReactAhead(DamageRequest hit, RoundStep step, Ledger ledger)
     {
-        return hit is
-            {
-                Dealer:
-                { } dealer,
-                IsPoweredAttack: true,
-            }
-            && ledger[hit.Creature].PowerAmount(thorns) is var spikes and > 0
-                ? [effects.HitBack(hit.Creature, dealer, spikes, thorns)]
+        return hit.Dealer is
+                { } dealer
+            && hit.Flags.IsPoweredAttack()
+            && ledger[hit.Target].PowerAmount(thorns) is var spikes and > 0
+                ? [effects.HitBack(hit.Target, dealer, spikes, thorns)]
                 : [];
     }
 
     private IEnumerable<ForecastEffect> Answers(HitLanded hit, CreatureId dealer, Ledger ledger)
     {
         CreatureState owner = ledger[hit.Creature];
-
-        if (!hit.IsAnsweredAhead)
-        {
-            foreach (ForecastEffect effect in ReactAhead(hit, ledger))
-                yield return effect;
-        }
 
         if (!owner.IsAlive)
             yield break;

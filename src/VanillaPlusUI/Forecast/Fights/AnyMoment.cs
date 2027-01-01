@@ -45,6 +45,25 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
     ];
 
     /// <summary>
+    ///     What the game tells each model that has changed how much of a power a creature gains. Many only
+    ///     flash there.
+    /// </summary>
+    private static readonly string[] changes =
+    [
+        nameof(AbstractModel.AfterModifyingPowerAmountGiven), nameof(AbstractModel.AfterModifyingPowerAmountReceived),
+    ];
+
+    /// <summary>
+    ///     What the game asks each model to find out whether it changes how much of a power a creature
+    ///     gains.
+    /// </summary>
+    private static readonly string[] amounts =
+    [
+        nameof(AbstractModel.ModifyPowerAmountGivenAdditive), nameof(AbstractModel.ModifyPowerAmountGivenMultiplicative),
+        nameof(AbstractModel.TryModifyPowerAmountReceived),
+    ];
+
+    /// <summary>
     ///     The names of what the code has asked creatures for.
     /// </summary>
     public HashSet<object> Asked { get; } = [];
@@ -185,6 +204,7 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
                 ? GiftOf(method, arguments) is
                     { } kind
                 && EnemyPowers.KeepToTheirOwner(kind)
+                && (IsAfterAttacks || Turn?.IsNext == true || !EnemyPowers.MayStopTheMove(kind, Turn?.Side == CombatSide.Enemy))
                 : helping.Contains(method.Name))
             && !IsAnswered(at);
     }
@@ -246,9 +266,36 @@ internal sealed class AnyMoment(Creature about, CardModel? card, bool? lives) : 
                 .CombatState!.IterateHookListeners()
                 .Any(l => !LedgerListeners.IsFromGame(l)
                     && FightCode.HolderOf(l) is not null
-                    && gains.Any(h => ModelCode.Answers(l.GetType(), h))
+                    && (gains.Any(h => ModelCode.Answers(l.GetType(), h))
+                        || (changes.Any(ModelCode.AnswersOf(l.GetType()).ContainsKey) && ChangesGifts(l)))
                 )
         ) is not false;
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="listener"/> may change how much of a power an enemy gains from its own
+    ///     side. The game tells it of the change only then.
+    /// </summary>
+    private bool ChangesGifts(AbstractModel listener)
+    {
+        CodeTracer tracer = new(new AnyMoment(about, null, null) { PassesEnemies = true });
+        return ModelCode
+            .HooksOf(listener.GetType())
+            .Where(h => amounts.Contains(h.Name))
+            .Any(h => ResultOf(h) is not
+                    { } result
+                || !result.Equals(ResultOf(h.GetBaseDefinition()))
+            );
+
+        object? ResultOf(MethodInfo method)
+        {
+            IEnumerable<object?> given = method
+                .GetParameters()
+                .Select(p => p.ParameterType == typeof(Creature) ? new AnyCreature(CombatSide.Enemy) :
+                    p.ParameterType.IsByRef ? new Variable(CodeTracer.Unknown) : CodeTracer.Unknown
+                );
+            return ModelCode.Follow(tracer, method, [listener, .. given])?.Result;
+        }
     }
 
     /// <summary>
