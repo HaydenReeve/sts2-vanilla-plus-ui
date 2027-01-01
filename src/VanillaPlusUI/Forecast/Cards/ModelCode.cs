@@ -121,6 +121,11 @@ internal static class ModelCode
             && m.GetParameters().Any(p => p.ParameterType == typeof(ValueProp)))
         .ToList();
 
+    /// <summary>
+    ///     What code that nobody can follow may look up.
+    /// </summary>
+    private static readonly HashSet<object> changing = ["get_CurrentHp", "get_Block", "get_Powers"];
+
     private static readonly ConcurrentDictionary<Type, IReadOnlyList<MethodInfo>> acting = new();
     private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, MethodInfo>> answers = new();
     private static readonly ConcurrentDictionary<Type, MethodInfo[]> hooks = new();
@@ -777,7 +782,7 @@ internal static class ModelCode
                 ) is not null
             )
                 ? moment.Asked
-                : new HashSet<object> { "get_CurrentHp", "get_Block", "get_Powers" };
+                : changing;
         }
     }
 
@@ -791,7 +796,10 @@ internal static class ModelCode
 
     /// <summary>
     ///     Returns what the stages of a model of <paramref name="type"/> look up, where they miss what the
-    ///     card changed: a power's type, the name of a property of a creature, or a field of the model.
+    ///     card changed: a power's type, the name of a property of a creature, or a field of the model. A
+    ///     mod's stage can hand the question to the rest of its mod, or to a method of its base class that
+    ///     the type overrides. A call that only the live objects can name may look up anything in
+    ///     <see cref="changing"/>.
     /// </summary>
     public static IReadOnlySet<object> LookupsOf(Type type)
     {
@@ -799,28 +807,46 @@ internal static class ModelCode
             type,
             static t =>
             {
-                List<object> used = StagesOf(t).SelectMany(OperandsOf).ToList();
-                used.AddRange(
-                    used
-                        .OfType<MethodInfo>()
-                        .Where(m => t.IsAssignableTo(m.DeclaringType))
-                        .SelectMany(OperandsOf)
-                        .ToList()
-                );
-                return used
-                    .Select(o => o is not MethodInfo method ? o :
-                        method.DeclaringType != typeof(Creature) ? null :
-                        method.IsGenericMethod ? method.GetGenericArguments()[0] : method.Name
-                    )
-                    .OfType<object>()
-                    .ToHashSet();
+                HashSet<object> used = [];
+                foreach (MethodInfo stage in StagesOf(t))
+                {
+                    if (CodeSearch.Reaches(stage, 200, (_, code) => IsLost(code), called =>
+                                OverrideFinder.IsOwnCode(called, t, typeof(AbstractModel).Assembly)
+                                    ? [OverrideFinder.VersionIn(t, called)]
+                                    : []
+                        ))
+                        used.UnionWith(changing);
+                }
+
+                return used;
+
+                bool IsLost(IReadOnlyList<Instruction> code)
+                {
+                    used.UnionWith(code.Select(i => Lookup(i.Operand)).OfType<object>());
+                    return code.Count == 0
+                        || CodeSearch.CallsIn(code).Any(c => CodeSearch.IsReflection(c) || CodeSearch.RunsDelegate(c));
+                }
             }
         );
 
-        static IEnumerable<object> OperandsOf(MethodInfo method)
+        static object? Lookup(object? operand)
         {
-            return Instruction.Read(method).Select(i => i.Operand).Where(o => o is MethodInfo or FieldInfo)!;
+            return operand switch
+            {
+                FieldInfo => operand,
+                MethodInfo method when method.DeclaringType == typeof(Creature) =>
+                    method.IsGenericMethod ? method.GetGenericArguments()[0] : method.Name,
+                _ => null,
+            };
         }
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="lookup"/>, one of <see cref="LookupsOf(Type)"/>, goes by a creature's HP.
+    /// </summary>
+    public static bool IsHp(object lookup)
+    {
+        return lookup is $"get_{nameof(Creature.CurrentHp)}" or nameof(Creature.GetHpPercentRemaining);
     }
 
     /// <summary>

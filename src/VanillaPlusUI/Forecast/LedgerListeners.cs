@@ -133,7 +133,7 @@ internal sealed class LedgerListeners
         live = StatesOf(listeners, combat.IterateHookListeners().Where(MayAnswer).ToList());
         lastStates = live;
         damageStates = live;
-        readsHp = listeners.Any(l => ModelCode.LookupsOf(l, combat).Contains($"get_{nameof(Creature.CurrentHp)}"));
+        readsHp = listeners.Any(l => ModelCode.LookupsOf(l, combat).Any(ModelCode.IsHp));
 
         // Every card in every pile listens, and almost none has code for it.
         bool MayAnswer(AbstractModel listener)
