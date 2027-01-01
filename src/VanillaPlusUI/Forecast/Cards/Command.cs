@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -28,7 +29,8 @@ internal sealed class Command
     public string Name { get; }
 
     /// <summary>
-    ///     The amount of damage, block, or anything else, or <see langword="null"/> when it isn't known.
+    ///     The amount of damage, block, or anything else, or <see langword="null"/> when it isn't known. It
+    ///     can come from a model's own variable, or from one that the code makes for this command.
     /// </summary>
     public decimal? Amount { get; }
 
@@ -54,14 +56,16 @@ internal sealed class Command
         Targets = TargetsOf(this["target"] ?? this["targets"] ?? this["creature"] ?? this["creatures"]);
 
         object? var = this["blockVar"] ?? this["damageVar"];
-        Amount = Whole(var is DynamicVar ? Ask("BaseValue") : this["amount"] ?? this["offset"]);
-        Flags = FlagsOf(var is DynamicVar ? Ask("Props") : this["props"]);
+        Type? kind = var is Stub made ? made.Type : var?.GetType();
+        bool isVar = kind?.IsAssignableTo(typeof(DynamicVar)) == true;
+        Amount = Whole(isVar ? Ask("BaseValue") : this["amount"] ?? this["offset"]);
+        Flags = FlagsOf(isVar ? Ask("Props") : this["props"]);
 
         return;
 
         object? Ask(string property)
         {
-            return var.GetType().GetProperty(property)?.GetMethod is
+            return kind!.GetProperty(property)?.GetMethod is
                 { } getter
                 ? at.Follow(getter, [var])?.Result
                 : null;

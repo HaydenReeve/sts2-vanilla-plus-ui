@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
@@ -44,6 +45,7 @@ public class ModdedPowerTests
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
         typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower), typeof(ZealPower),
+        typeof(KeepsakePower),
     ];
 
     /// <summary>
@@ -184,6 +186,27 @@ public class ModdedPowerTests
         (you.Likeliest.Hp, you.NotPreviewed.Count).ShouldBe((left, 0));
         forecast.For(CreatureMap.IdOf(fight.Enemies[0])).NeverActs.ShouldBe(amount == 40);
         fight.EndTurn();
+        fight.You.CurrentHp.ShouldBe(left);
+    }
+
+    /// <summary>
+    ///     Doom kills the enemy as its turn ends, when no hit is left to meet the block. Poison kills it
+    ///     before the other enemy attacks.
+    /// </summary>
+    [GameTheory]
+    [InlineData(typeof(DoomPower), 60)]
+    [InlineData(typeof(PoisonPower), 74)]
+    public void BlockForADeathIsForecast(Type killer, int left)
+    {
+        using Fight fight = new(2);
+        fight.Give<KeepsakePower>(fight.Enemies[0], 4);
+        fight.Give(fight.Enemies[0], killer, 999);
+
+        CreatureForecast you = fight.Forecast()!.For(CreatureMap.IdOf(fight.You));
+        Comparison comparison = fight.Play();
+
+        you.NotPreviewed.ShouldBeEmpty();
+        comparison.Differences.ShouldBeEmpty();
         fight.You.CurrentHp.ShouldBe(left);
     }
 
@@ -350,6 +373,27 @@ public class ModdedPowerTests
         {
             if (side == Owner.Side)
                 await CreatureCmd.Damage(choiceContext, Owner, Amount, ValueProp.Move, null, null);
+        }
+    }
+
+    /// <summary>
+    ///     Gives whoever applied it block when its owner dies, in a variable made for the command.
+    /// </summary>
+    private sealed class KeepsakePower : PowerModel
+    {
+        public override PowerType Type => PowerType.Debuff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterDeath(
+            PlayerChoiceContext choiceContext,
+            Creature creature,
+            CardModel? source,
+            bool wasRemovalPrevented,
+            float deathAnimLength
+        )
+        {
+            if (creature == Owner && Applier is not null)
+                await CreatureCmd.GainBlock(Applier, new BlockVar(Amount, ValueProp.Unpowered), null);
         }
     }
 
