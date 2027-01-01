@@ -210,8 +210,8 @@ internal static class ForecastService
         ForecastRunner runner = new(
             new DamageResolver(recorder),
             [
-                new BlockClearReader(map, listeners), new PoisonReader(), new IntentReader(map, stages, code),
-                .. turns.Effects, .. counters, reactions, .. extra,
+                new BlockClearReader(map, listeners), new IntentReader(map, stages, code), .. turns.Effects,
+                .. counters, reactions, .. extra,
             ],
             // The counts go up before an effect that answers the same loss can deal more damage.
             [

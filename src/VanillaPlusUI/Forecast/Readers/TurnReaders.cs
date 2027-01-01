@@ -214,6 +214,7 @@ internal sealed class TurnReaders
             powers.Regen(PowerKeys.Of<RegenPower>()),
             powers.Hailstorm(PowerKeys.Of<HailstormPower>(), HasFrostForHailstorm),
             .. powers.Doom(PowerKeys.Of<DoomPower>(), HealsForDoom),
+            PowerRules.Poison(PowerKeys.Of<PoisonPower>(), PowerKeys.Of<AccelerantPower>()),
             powers.HurtsAfterTurn(PowerKeys.Of<ConstrictPower>(), TurnPoint.AfterEnd),
             powers.HurtsAfterTurn(
                 PowerKeys.Of<DemisePower>(),
