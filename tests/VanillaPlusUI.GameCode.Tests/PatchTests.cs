@@ -126,6 +126,23 @@ public sealed class PatchTests : IDisposable
     }
 
     /// <summary>
+    ///     The other mod heals as a power for a time ends, in the code that each such power inherits.
+    /// </summary>
+    [GameFact]
+    public void APatchOnAHookThatAPowerInheritsLeavesTheMark()
+    {
+        using Fight fight = new();
+        Fight.SetHp(fight.You, 40, 80);
+        fight.Give<FlexPotionPower>(fight.You, 5);
+        OtherMod.Changes = "lent";
+
+        Comparison comparison = fight.Play();
+
+        Assert.NotEmpty(comparison.Unread);
+        Assert.Empty(comparison.Differences);
+    }
+
+    /// <summary>
     ///     The other mod keeps the listeners from a card with its own keyword.
     /// </summary>
     [GameTheory]
@@ -536,7 +553,7 @@ internal static class OtherMod
                      typeof(Confirms), typeof(Quiets), typeof(Marks), typeof(Echoes),
                      typeof(Scales), typeof(Hushes), typeof(Remembers), typeof(Again), typeof(Hold),
                      typeof(Heals), typeof(Grows), typeof(Swaps), typeof(Weighs),
-                     typeof(SparkGrows), typeof(SparkEnds),
+                     typeof(SparkGrows), typeof(SparkEnds), typeof(LentEnds),
                  })
             harmony.CreateClassProcessor(patch).Patch();
     }
@@ -931,6 +948,16 @@ internal static class OtherMod
         {
             if (Changes == "spark" && power == __instance)
                 __result = CreatureCmd.Heal(__instance.Owner, 1m);
+        }
+    }
+
+    [HarmonyPatch(typeof(TemporaryStrengthPower), nameof(TemporaryStrengthPower.AfterSideTurnEnd))]
+    private static class LentEnds
+    {
+        private static void Postfix(TemporaryStrengthPower __instance, CombatSide side, ref Task __result)
+        {
+            if (Changes == "lent" && side == __instance.Owner.Side)
+                __result = CreatureCmd.Heal(__instance.Owner, 5m);
         }
     }
 

@@ -403,11 +403,13 @@ internal static class OtherMods
 
     /// <summary>
     ///     Whether <paramref name="method"/> is a hook of a model, and <paramref name="patched"/> belongs to
-    ///     another one.
+    ///     another one. A model that inherits the hook has its own copy of the same method.
     /// </summary>
     private static bool IsApart(MethodBase patched, MethodBase method)
     {
-        return IsHook(method) && patched != method && patched != Instruction.BodyOf(method);
+        return IsHook(method)
+            && !patched.HasSameMetadataDefinitionAs(method)
+            && patched != Instruction.BodyOf(method);
     }
 
     private static bool IsHook(MethodBase called)
