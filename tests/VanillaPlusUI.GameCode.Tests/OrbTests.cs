@@ -13,9 +13,7 @@ using Shouldly;
 
 using VanillaPlusUI.Core.Ledgers;
 using VanillaPlusUI.Core.Odds;
-using VanillaPlusUI.Core.Rounds;
 using VanillaPlusUI.Forecast;
-using VanillaPlusUI.Forecast.Fights;
 
 using Xunit;
 
@@ -336,12 +334,7 @@ public class OrbTests
 
         fight.Preview(zap);
 
-        ForecastRun? next = null;
-        KnownAnswers
-            .TryWith(() => next = ForecastService.Start(fight.Me.RunState, zap.CombatState!, tempest, null, []))
-            .ShouldBeTrue();
-        next!.Advance(TimeSpan.MaxValue);
-        next.Result!.For(enemy).Likeliest.ShouldBe(alone);
+        fight.PreviewNext(tempest).Result!.For(enemy).Likeliest.ShouldBe(alone);
     }
 
     private static Fight Row(int enemies, int slots, params Type[] orbs)

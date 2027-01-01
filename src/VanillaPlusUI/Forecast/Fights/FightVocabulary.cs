@@ -529,21 +529,20 @@ internal sealed class FightVocabulary
 
     /// <summary>
     ///     Returns the orbs a player holds or how many slots they have, which is unknown once the code has
-    ///     changed either. It never asks about a whole <see cref="OrbRow"/>, because that equals one with
-    ///     other orbs of the same kind, and the code gets the orbs themselves.
+    ///     changed either.
     /// </summary>
     private object ReadRow(MethodBase method, CreatureId owner, ITracePoint at)
     {
         return at.Steps.Any(s => s is OrbCommand)
-            ? CodeTracer.Unknown
-            : method.Name switch
-            {
-                "get_Orbs" when Ask(l => l[owner].Orbs?.Orbs) is
-                    { } orbs => orbs.Select(o => o.Model).ToArray<object?>(),
-                "get_Capacity" when Ask(l => l[owner].Orbs?.Slots) is
-                    { } slots => slots,
-                _ => CodeTracer.Unknown,
-            };
+            || Ask(l => l[owner].Orbs) is not
+                { } row
+                ? CodeTracer.Unknown
+                : method.Name switch
+                {
+                    "get_Orbs" => row.Orbs.Select(o => o.Model).ToArray<object?>(),
+                    "get_Capacity" => row.Slots,
+                    _ => CodeTracer.Unknown,
+                };
     }
 
     private Call? ReadCreature(MethodBase method, Creature creature, CreatureId id, ITracePoint at)
