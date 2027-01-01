@@ -119,6 +119,7 @@ internal static class OtherMods
             return;
 
         fight.SetTarget(combat);
+        CallScopes.Forget();
         if (GameplayMods.Refresh()
             || unanswered.Keys.Any(f => StaticFields.Read(f) is not null)
             || !patches.All(p => PatchesOn(p.Key).SequenceEqual(p.Value)))
@@ -1222,7 +1223,7 @@ internal static class OtherMods
             return Given(name, out object? same) ? same :
                 // A command for one thing can hand it on as a list.
                 name.EndsWith('s') && Given(name[..^1], out object? one) ? new[] { one } :
-                WrapperIn(type) is { } wrapper ? new[] { wrapper.Invoke([Creature]) } : OfType(type, name);
+                WrapperIn(type) is { } wrapper ? Hit().Select(c => wrapper.Invoke([c])).ToArray() : OfType(type, name);
         }
 
         /// <summary>
@@ -1237,6 +1238,20 @@ internal static class OtherMods
                 && Arguments.Contains(named)
                     ? type.GetGenericArguments()[0].GetConstructor([typeof(Creature)])
                     : null;
+        }
+
+        /// <summary>
+        ///     Returns the creatures that a hit on this one may be on. Most patches on a hit go by each
+        ///     creature alone. One that moves damage between a player and their pets may take over the whole
+        ///     hit, and then treats everyone with a pet in its own way.
+        /// </summary>
+        private object?[] Hit()
+        {
+            Creature named = (Creature)Creature!;
+            return At.LookAll(() => named.PetOwner is null && named.Pets.Count == 0
+                ? [named]
+                : named.CombatState?.PlayerCreatures ?? [named]
+            );
         }
 
         private bool Given(string name, out object? value)

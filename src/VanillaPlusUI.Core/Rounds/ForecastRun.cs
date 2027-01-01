@@ -527,8 +527,11 @@ public sealed class ForecastRun
         work.Push(ApplyAll(branch, answers, step, depth, answered));
         yield return null;
 
-        foreach (Branch next in Likeliest(answered.Branches).AsEnumerable().Reverse())
+        foreach (Branch next in Likeliest(answered.Branches))
+        {
             work.Push(ApplyAll(next, [rest], step, depth, output, actor));
+            yield return null;
+        }
     }
 
     /// <summary>

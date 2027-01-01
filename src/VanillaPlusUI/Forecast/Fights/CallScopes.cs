@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -40,11 +41,34 @@ internal static class CallScopes
     /// </summary>
     public static Filling? Of(FieldInfo scope)
     {
-        return fillings.GetOrAdd(scope, static s => mods.GetOrAdd(s.Module, static m => new Mod(m)).FillingOf(s));
+        return fillings.GetOrAdd(scope, Find);
     }
 
     /// <summary>
-    ///     Forgets what the mods were found to do, because they have changed.
+    ///     Returns what <see cref="Of"/> does. Nothing finds the code that fills in a scope of a generic
+    ///     class, or one that another mod may reach. Code that needs a mod that isn't there can't be read.
+    /// </summary>
+    private static Filling? Find(FieldInfo scope)
+    {
+        string? home = scope.Module.Assembly.GetName().Name;
+        if (scope.DeclaringType!.IsGenericType
+            || GameplayMods
+                .Changing.SelectMany(m => m.assemblies)
+                .Any(a => a.GetReferencedAssemblies().Any(r => r.Name == home)))
+            return null;
+
+        try
+        {
+            return mods.GetOrAdd(scope.Module, static m => new Mod(m)).FillingOf(scope);
+        }
+        catch (Exception ex) when (ex is IOException or TypeLoadException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     Forgets what the mods were found to do, because they may have made other patches.
     /// </summary>
     public static void Forget()
     {

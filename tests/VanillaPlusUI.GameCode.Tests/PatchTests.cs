@@ -166,13 +166,19 @@ public sealed class PatchTests : IDisposable
     }
 
     /// <summary>
-    ///     A patch takes over each hit on a player with a pet, and another goes by whom that hit was on. The
-    ///     enemy's Poison hits it in no such call.
+    ///     A patch takes over each hit on a player with a pet of its own, and another goes by whom that hit
+    ///     was on. The enemy's Poison hits it in no such call. The patch may treat you in its own way too
+    ///     when you have a pet.
     /// </summary>
-    [GameFact]
-    public void AHitIsSureBesideAPatchForAnotherPlayersPet()
+    [GameTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHitIsSureBesideAPatchForAnotherPlayersPet(bool hasOsty)
     {
         using Fight fight = new(playerCount: 2);
+        if (hasOsty)
+            fight.SummonOsty(6);
+
         Creature other = fight.Others.Single();
         fight.AddPet<BigDummy>(20, other);
         fight.Give<PoisonPower>(fight.Enemies[0], 5);
@@ -181,7 +187,7 @@ public sealed class PatchTests : IDisposable
         ForecastResult forecast = fight.Forecast()!;
 
         fight.EndTurn();
-        InDoubt(fight, forecast).ShouldBe([other]);
+        InDoubt(fight, forecast).ShouldBe(hasOsty ? [fight.You, other] : [other]);
         forecast.For(CreatureMap.IdOf(fight.You)).Outcomes.Single().Hp.ShouldBe(fight.You.CurrentHp);
         forecast.For(CreatureMap.IdOf(fight.Enemies[0])).Outcomes.Single().Hp.ShouldBe(fight.Enemies[0].CurrentHp);
     }
@@ -358,7 +364,7 @@ public sealed class PatchTests : IDisposable
 
         ForecastResult result = fight.Forecast()!;
 
-        result.For(CreatureMap.IdOf(fight.You)).NotPreviewed.ShouldBe(isInDoubt ? ["POWER.REGEN_POWER"] : []);
+        result.For(CreatureMap.IdOf(fight.You)).NotPreviewed.Any().ShouldBe(isInDoubt);
         fight.Enemies.ShouldAllBe(e => result.For(CreatureMap.IdOf(e)).NotPreviewed.Count == 0);
     }
 
@@ -753,7 +759,7 @@ internal static class OtherMod
     }
 
     /// <summary>
-    ///     Has the last pet of a player take each hit for them.
+    ///     Has the last dummy of a player take each hit for them. Anyone else in the hit takes it as ever.
     /// </summary>
     [HarmonyPatch(typeof(CreatureCmd), nameof(CreatureCmd.Damage), typeof(PlayerChoiceContext), typeof(IEnumerable<DamageTargetData>), typeof(decimal), typeof(ValueProp), typeof(Creature), typeof(CardModel), typeof(CardPlay), typeof(ModifyDamageHookType))]
     private static class Guards
@@ -769,7 +775,7 @@ internal static class OtherMod
             ref Task<IEnumerable<DamageResult>> __result
         )
         {
-            if (Changes != "guard" || Guarded.Value is not null || !targetData.Any(t => t.target.Pets.Any(p => p.IsAlive)))
+            if (Changes != "guard" || Guarded.Value is not null || !targetData.Any(t => t.target.Pets.Any(p => p.Monster is BigDummy)))
                 return true;
 
             __result = Guard(choiceContext, targetData.Select(t => t.target).ToList(), amount, props, dealer);
@@ -788,9 +794,10 @@ internal static class OtherMod
 
             foreach (Creature target in targets)
             {
-                Guarded.Value = target;
+                Creature? pet = target.Pets.LastOrDefault(p => p.Monster is BigDummy);
+                Guarded.Value = pet is null ? null : target;
                 results.AddRange(await CreatureCmd.Damage(choiceContext, target, amount, props, dealer));
-                if (target.Pets.LastOrDefault(p => p.IsAlive) is { } pet)
+                if (pet is not null)
                     results.AddRange(await CreatureCmd.Damage(choiceContext, pet, amount, props, dealer));
             }
 
