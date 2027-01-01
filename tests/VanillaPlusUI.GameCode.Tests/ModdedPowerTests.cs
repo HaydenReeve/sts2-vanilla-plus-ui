@@ -19,12 +19,14 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 
 using Shouldly;
 
 using VanillaPlusUI.Core.Odds;
 using VanillaPlusUI.Forecast;
+using VanillaPlusUI.Forecast.Fights;
 
 using Xunit;
 
@@ -41,8 +43,13 @@ public class ModdedPowerTests
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(BruisedPower), typeof(CountedPower), typeof(BruisingBlow), typeof(CountingBlow), typeof(SappedPower),
-        typeof(Flicker), typeof(EmberOrb), typeof(StormOrb),
+        typeof(Flicker), typeof(EmberOrb), typeof(StormOrb), typeof(RecoilPower),
     ];
+
+    /// <summary>
+    ///     How often something has asked who listens in the fight.
+    /// </summary>
+    private static int listens;
 
     /// <summary>
     ///     One orb only stores up its evoke as the turn ends, so nobody is in doubt. The other hits the
@@ -85,6 +92,64 @@ public class ModdedPowerTests
         ForecastResult forecast = fight.Forecast()!;
 
         forecast.Creatures.Values.ShouldAllBe(c => c.NotPreviewed.Count > 0 == isInDoubt);
+    }
+
+    /// <summary>
+    ///     A start of a forecast has no time limit, so its work can't go up with every pair of cards. It
+    ///     counts who listens in the fight, because each count of the draws goes through everyone. A
+    ///     forecast that has waited for too long starts without what is kept.
+    /// </summary>
+    [GameTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MoreCardsThatPlayThemselvesNeedNoMoreCounts(bool hasWaited)
+    {
+        using Fight fight = new();
+        IRunState run = fight.Me.RunState;
+        ICombatState combat = fight.You.CombatState!;
+        Harmony harmony = new("VanillaPlusUI.GameCode.Tests.Counts");
+        harmony.Patch(
+            AccessTools.Method(typeof(CombatState), nameof(CombatState.IterateHookListeners)),
+            new HarmonyMethod(typeof(ModdedPowerTests), nameof(CountListen))
+        );
+
+        try
+        {
+            int few = CountsWith(2);
+            few.ShouldBePositive();
+            CountsWith(40).ShouldBe(few);
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+        }
+
+        int CountsWith(int cards)
+        {
+            while (PileType.Draw.GetPile(fight.Me).Cards.Count < cards)
+                fight.Add(PileType.Draw, typeof(Flicker));
+
+            fight.Forecast();
+            KnownAnswers.EndMoment();
+            listens = 0;
+            if (hasWaited)
+                Start();
+            else
+                KnownAnswers.TryWith(Start).ShouldBeTrue();
+
+            return listens;
+        }
+
+        // Debug builds go through the cards themselves around any other start.
+        void Start()
+        {
+            ForecastService.Start(run, combat, null, null, []);
+        }
+    }
+
+    private static void CountListen()
+    {
+        listens++;
     }
 
     /// <summary>
@@ -235,6 +300,25 @@ public class ModdedPowerTests
     }
 
     private sealed class BruisedPower : Bruise;
+
+    /// <summary>
+    ///     Hits its owner with an attack as their turn ends.
+    /// </summary>
+    internal sealed class RecoilPower : PowerModel
+    {
+        public override PowerType Type => PowerType.Debuff;
+        public override PowerStackType StackType => PowerStackType.Counter;
+
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side == Owner.Side)
+                await CreatureCmd.Damage(choiceContext, Owner, Amount, ValueProp.Move, null, null);
+        }
+    }
 
     private sealed class SappedPower : PowerModel
     {

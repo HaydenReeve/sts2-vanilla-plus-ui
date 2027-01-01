@@ -37,7 +37,7 @@ public class ModdedRelicTests
     public static IReadOnlyList<Type> Added { get; } =
     [
         typeof(Firework), typeof(Riffle), typeof(Whistle), typeof(Barb), typeof(Dynamo), typeof(Balm), typeof(Cairn),
-        typeof(Splint), typeof(Tally), typeof(Leech), typeof(Vial),
+        typeof(Splint), typeof(Tally), typeof(Leech), typeof(Vial), typeof(Backlash),
     ];
 
     /// <summary>
@@ -418,6 +418,24 @@ public class ModdedRelicTests
             isSpent = true;
             foreach (Creature enemy in Owner.Creature.CombatState!.Enemies.ToList())
                 await CreatureCmd.Damage(choiceContext, enemy, 3m, ValueProp.Unpowered, Owner.Creature, null, null);
+        }
+    }
+
+    /// <summary>
+    ///     Hits its owner with an attack as the enemies' turn ends.
+    /// </summary>
+    internal sealed class Backlash : RelicModel
+    {
+        public override RelicRarity Rarity => RelicRarity.Common;
+
+        public override async Task AfterSideTurnEnd(
+            PlayerChoiceContext choiceContext,
+            CombatSide side,
+            IEnumerable<Creature> participants
+        )
+        {
+            if (side == CombatSide.Enemy)
+                await CreatureCmd.Damage(choiceContext, Owner.Creature, 10m, ValueProp.Move, null, null);
         }
     }
 

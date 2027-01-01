@@ -154,9 +154,10 @@ internal static class ForecastFeed
     /// <summary>
     ///     Hands over the forecast of the round as the players' turn ends, before anything of its end has
     ///     run. Returns <see langword="null"/> when what the players did last isn't in one, and the little
-    ///     time there is isn't enough for another.
+    ///     time there is isn't enough for another. <paramref name="missing"/> then says what stood in the
+    ///     way, unless the forecast is off.
     /// </summary>
-    public static ForecastResult? EndTurn()
+    public static ForecastResult? EndTurn(out string? missing)
     {
         long began = Stopwatch.GetTimestamp();
         StopWork();
@@ -175,16 +176,41 @@ internal static class ForecastFeed
             KnownAnswers.EndMoment();
         }
 
-        if (round?.IsDone != true
-            && ForecastDisplay.IsOn
-            && ModelReader.KnowsFight()
-            && !KnownAnswers.AreComing()
-            && !KnownAnswers.TryWith(() => WorkOn(ref round, () => ForecastService.Start(), false, lastSlice, began)))
-            round = null;
-
+        missing = ForecastDisplay.IsOn ? FinishLast(began) : null;
         ForecastResult? last = Last;
         round = null;
         return last;
+    }
+
+    /// <summary>
+    ///     Finishes the last forecast of a turn in what is left of its time since
+    ///     <paramref name="began"/>, and returns why it has no result, or <see langword="null"/> when it
+    ///     has one.
+    /// </summary>
+    private static string? FinishLast(long began)
+    {
+        if (round?.IsDone != true)
+        {
+            if (!ModelReader.KnowsFight())
+                return "the code of something new in the fight is still being read";
+
+            if (KnownAnswers.AreComing())
+                return "the background work on the fight isn't done";
+
+            if (!KnownAnswers.TryWith(() => WorkOn(ref round, () => ForecastService.Start(), false, lastSlice, began)))
+            {
+                round = null;
+                return "the fight raised a question that needs background work";
+            }
+        }
+
+        return round switch
+        {
+            null => "it couldn't start",
+            { IsDone: false } => $"{Stopwatch.GetElapsedTime(began).TotalMilliseconds:0.0} ms wasn't enough",
+            { Result: null } => "the round has too many outcomes",
+            _ => null,
+        };
     }
 
     /// <summary>

@@ -146,6 +146,44 @@ public sealed class PowerRules
     }
 
     /// <summary>
+    ///     Poison hits its owner for its amount through block as their turn starts, and then drops by one.
+    ///     <paramref name="accelerant"/> on the owner's opponents adds hits.
+    /// </summary>
+    public static PowerEffect Poison(string poison, string accelerant)
+    {
+        return new PowerEffect(TurnPoint.Start, poison, (owner, _) => [new Deferred(now => Ticks(owner, now))]);
+
+        IReadOnlyList<ForecastEffect> Ticks(CreatureState owner, Ledger now)
+        {
+            Side opponents = owner.Side == Side.Enemy ? Side.Player : Side.Enemy;
+            int ticks = Math.Min(
+                now[owner.Id].PowerAmount(poison),
+                1 + now.Alive(opponents).Sum(o => o.PowerAmount(accelerant))
+            );
+            return Enumerable.Repeat(new Deferred(l => Tick(l[owner.Id])), ticks).ToList();
+        }
+
+        IReadOnlyList<ForecastEffect> Tick(CreatureState owner)
+        {
+            int amount = owner.PowerAmount(poison);
+            return owner.IsAlive && amount > 0
+                ?
+                [
+                    new Hit(
+                        new DamageRequest(
+                            owner.Id,
+                            amount,
+                            Flags: DamageFlags.Unblockable | DamageFlags.Unpowered,
+                            Source: poison
+                        )
+                    ),
+                    new ChangePower(owner.Id, poison, -1),
+                ]
+                : [];
+        }
+    }
+
+    /// <summary>
     ///     A power that its owner loses after their turn ends, such as Shadowmeld.
     /// </summary>
     public static PowerEffect EndsWithTurn(string power)
@@ -263,6 +301,43 @@ public sealed class PowerRules
                 .. effects.HitsForStars(owner, blackHole),
                 .. once ? [Remove(owner, power)] : Array.Empty<ForecastEffect>(),
             ]
+        );
+    }
+
+    /// <summary>
+    ///     A power that loses a stack after the enemies' turn ends, such as Weak, unless
+    ///     <paramref name="skips"/> says that its owner's skips this turn.
+    /// </summary>
+    public static PowerEffect WearsOff(string power, Func<CreatureState, bool> skips)
+    {
+        return new PowerEffect(
+            TurnPoint.AfterEnemiesEnd,
+            power,
+            (owner, _) => skips(owner)
+                ? []
+                :
+                [
+                    // Another power can have taken it away by then.
+                    new Deferred(now => now[owner.Id].PowerAmount(power) > 0
+                        ? [new ChangePower(owner.Id, power, -1)]
+                        : []
+                    ),
+                ]
+        );
+    }
+
+    /// <summary>
+    ///     Nemesis gives its owner an <paramref name="intangible"/> after their turn ends, or removes all
+    ///     they have when <paramref name="gave"/> says that it gave one a turn ago.
+    /// </summary>
+    public static PowerEffect Nemesis(string nemesis, string intangible, Func<CreatureId, bool> gave)
+    {
+        return new PowerEffect(
+            TurnPoint.AfterEnd,
+            nemesis,
+            (owner, _) => gave(owner.Id)
+                ? [new Deferred(now => [Remove(now[owner.Id], intangible)])]
+                : [new ChangePower(owner.Id, intangible, 1) { Applier = owner.Id }]
         );
     }
 

@@ -155,7 +155,7 @@ public class KeptAnswerTests
 
         try
         {
-            ForecastFeed.EndTurn();
+            ForecastFeed.EndTurn(out _);
         }
         finally
         {
