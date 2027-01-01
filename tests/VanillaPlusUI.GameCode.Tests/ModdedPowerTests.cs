@@ -169,7 +169,7 @@ public class ModdedPowerTests
 
     /// <summary>
     ///     The power writes down the first hit. Its Block stops the second, and every hit after that finds
-    ///     the same as the one before it, so the forecast follows the power's code once for them all.
+    ///     the same as the one before it. The forecast then follows the power's code once for them all.
     /// </summary>
     [GameFact]
     public void MoreHitsAfterANoteFollowNoMoreCode()
